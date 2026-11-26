@@ -26,6 +26,9 @@ export interface TelemetrySessionAttrs {
   attemptId?: string;
   /** Tracker of the work unit (`github`, `linear`, …) → `factory.work_unit.source`. */
   workUnitSource?: string;
+  /** Work unit's tracker URL and title → HAR_WORK_URL / HAR_WORK_TITLE for project stages. */
+  workUnitUrl?: string;
+  workUnitTitle?: string;
   /** Credential-free repository URL → `vcs.repository.url.full`. */
   repositoryUrl?: string;
   /** HAR version → `factory.producer.version`; defaults to the running package. */
@@ -136,18 +139,23 @@ export function withCorrelationDefaults(attrs: TelemetrySessionAttrs): Telemetry
   if (repositoryUrl === undefined) {
     repositoryUrl = sanitizeGitRemoteUrl(readGitRemote(attrs.repoPath));
   }
-  let workUnitSource = attrs.workUnitSource;
-  if (workUnitSource === undefined && attrs.workUnitId) {
+  let { workUnitSource, workUnitUrl, workUnitTitle } = attrs;
+  if (attrs.workUnitId && (workUnitSource === undefined || workUnitUrl === undefined)) {
     try {
-      workUnitSource = findWorkUnit(resolveHarnessRoot(attrs.repoPath), attrs.workUnitId)?.source;
+      const unit = findWorkUnit(resolveHarnessRoot(attrs.repoPath), attrs.workUnitId);
+      workUnitSource ??= unit?.source;
+      workUnitUrl ??= unit?.sourceUrl;
+      workUnitTitle ??= unit?.title;
     } catch {
-      workUnitSource = undefined;
+      // Best-effort: a missing or unreadable record leaves them unset.
     }
   }
   return {
     ...attrs,
     ...(repositoryUrl ? { repositoryUrl } : {}),
     ...(workUnitSource ? { workUnitSource } : {}),
+    ...(workUnitUrl ? { workUnitUrl } : {}),
+    ...(workUnitTitle ? { workUnitTitle } : {}),
   };
 }
 
@@ -200,6 +208,10 @@ export function buildTelemetryEnvBlock(input: TelemetrySessionAttrs): string {
     '# HAR session attribution (generated)',
     ...(attrs.workUnitId ? [`HAR_WORK_UNIT_ID=${quoteShellArg(attrs.workUnitId)}`] : []),
     ...(attrs.attemptId ? [`HAR_ATTEMPT_ID=${quoteShellArg(attrs.attemptId)}`] : []),
+    // The bound ticket, for project stages (e.g. the ticket-review plugin).
+    ...(attrs.workUnitSource ? [`HAR_WORK_SOURCE=${quoteShellArg(attrs.workUnitSource)}`] : []),
+    ...(attrs.workUnitUrl ? [`HAR_WORK_URL=${quoteShellArg(attrs.workUnitUrl)}`] : []),
+    ...(attrs.workUnitTitle ? [`HAR_WORK_TITLE=${quoteShellArg(attrs.workUnitTitle)}`] : []),
     `HAR_CONTROL_API_URL=${quoteShellArg(apiUrl)}`,
     `OTEL_RESOURCE_ATTRIBUTES=${resourceAttributes}`,
     // Claude Code strips every OTEL_* variable from its hooks (#484); the hook
