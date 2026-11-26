@@ -1,0 +1,50 @@
+{
+  "id": "ticket-review",
+  "stageId": "ticket-review",
+  "verificationStages": [
+    "ticket-review"
+  ],
+  "stage": {
+    "id": "ticket-review",
+    "kind": "custom",
+    "description": "Ticket review — pulls the bound ticket's acceptance criteria and checks the agent's per-criterion assessment (result + evidence) against the session diff",
+    "script": "stages/ticket-review.sh",
+    "requiresAgentId": true,
+    "artifacts": [
+      {
+        "path": ".har/artifacts/ticket-review",
+        "kind": "directory",
+        "description": "criteria.json, report.json and report.md for the last reviewed slot"
+      },
+      {
+        "path": ".har/artifacts/ticket-review/report.json",
+        "kind": "report"
+      }
+    ],
+    "tier": "full"
+  },
+  "files": [
+    {
+      "src": ".har/stages/ticket-review.sh",
+      "dest": ".har/stages/ticket-review.sh",
+      "executable": true
+    },
+    {
+      "src": ".har/stages/ticket-review.cjs",
+      "dest": ".har/stages/ticket-review.cjs"
+    },
+    {
+      "src": ".har/stages/TICKET-REVIEW.md",
+      "dest": ".har/stages/TICKET-REVIEW.md"
+    }
+  ],
+  "nextSteps": [
+    "Bind a ticket at launch: har env launch 1 --work-url https://github.com/<org>/<repo>/issues/<n> (or later: har env work-bind)",
+    "Right after launch, pull the criteria and confirm them with the user: har env run-stage 1 ticket-review",
+    "Before finishing, fill <work dir>/.har/artifacts/ticket-review/assessment.json (result + evidence per criterion)",
+    "har env verify 1 --full   # renders report.json + report.md",
+    "Optional: TICKET_REVIEW_STRICT=1 in .har/harness.env fails verify on unmet or unassessed criteria",
+    "Read .har/stages/TICKET-REVIEW.md for the assessment format and the manual criteria fallback"
+  ],
+  "docsPath": ".har/stages/TICKET-REVIEW.md"
+}

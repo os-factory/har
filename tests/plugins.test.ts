@@ -225,6 +225,32 @@ describe('plugins', () => {
     expect(findPhantomVerificationStageIds(registry)).toEqual([]);
   });
 
+  it('applies ticket-review plugin to a scaffolded harness', () => {
+    const repoPath = makeTempRepo('har-ticket-review');
+    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'cli' });
+
+    const result = applyPlugin(repoPath, 'ticket-review', { skipCi: true });
+
+    expect(result.pluginId).toBe('ticket-review');
+    expect(result.stageId).toBe('ticket-review');
+    expect(result.docsPath).toBe('.har/stages/TICKET-REVIEW.md');
+    for (const file of ['ticket-review.sh', 'ticket-review.cjs', 'TICKET-REVIEW.md']) {
+      expect(fs.existsSync(path.join(repoPath, '.har', 'stages', file))).toBe(true);
+    }
+    const stat = fs.statSync(path.join(repoPath, '.har', 'stages', 'ticket-review.sh'));
+    expect(stat.mode & 0o111).not.toBe(0);
+
+    const registry = readStageRegistry(repoPath);
+    expect(registry.stages.find((s) => s.id === 'ticket-review')).toMatchObject({
+      id: 'ticket-review',
+      kind: 'custom',
+      script: 'stages/ticket-review.sh',
+      tier: 'full',
+    });
+    expect(registry.verificationStages).toEqual(expect.arrayContaining(['ticket-review']));
+    expect(findPhantomVerificationStageIds(registry)).toEqual([]);
+  });
+
   it('applies cypress plugin to a scaffolded harness', () => {
     const repoPath = makeTempRepo('har-cypress');
     fs.writeFileSync(
@@ -282,7 +308,7 @@ describe('plugins', () => {
   it('every shipped plugin manifest passes schema validation', () => {
     const ids = listPluginIds();
     expect(ids).toEqual(
-      expect.arrayContaining(['playwright', 'rocketsim', 'kerno', 'gitleaks', 'trivy', 'semgrep', 'cypress']),
+      expect.arrayContaining(['playwright', 'rocketsim', 'kerno', 'gitleaks', 'trivy', 'semgrep', 'cypress', 'ticket-review']),
     );
 
     for (const id of ids) {
