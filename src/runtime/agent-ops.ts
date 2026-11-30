@@ -5,7 +5,7 @@ import { loadAgentPorts, collectEnvironmentStatus, renderEnvironmentStatusText }
 import { loadInfraState } from '../core/slot-ports';
 import { readSlotRegistry } from '../core/slot-registry';
 import { defaultExec, ExecFn } from './exec';
-import { infraEnabled, runPg } from './infra';
+import { infraEnabled, runPg, templateDatabaseState } from './infra';
 import { pm2SlotPrefix, tmuxSessionName } from './process';
 import { pm2Argv } from '../utils/pm2';
 
@@ -154,13 +154,35 @@ export async function runAgentOp(options: AgentOpOptions): Promise<{ code: numbe
 
     case 'reset-db': {
       out(`==> Resetting database for agent ${agentId}...`);
+      const templateDb = env.HARNESS_TEMPLATE_DB ?? '';
+      if (!templateDb) {
+        process.stderr.write('reset-db needs HARNESS_TEMPLATE_DB in .har/harness.env\n');
+        return { code: 1 };
+      }
+      let state;
+      try {
+        state = templateDatabaseState(
+          (sqlArgs) => runPg('psql', ['-d', 'postgres', ...sqlArgs], { env, dbPort, exec }),
+          templateDb,
+        );
+      } catch (err) {
+        process.stderr.write(`${err instanceof Error ? err.message : String(err)}\n`);
+        return { code: 1 };
+      }
+      if (state !== 'ready') {
+        process.stderr.write(
+          `template database '${templateDb}' is ${state === 'missing' ? 'missing' : 'not marked ready (an earlier migrate/seed failed or was interrupted)'} — ` +
+            `run \`har env setup-infra\` to rebuild it; agent_${agentId} was left untouched\n`,
+        );
+        return { code: 1 };
+      }
       runPg('psql', [
         '-d', 'postgres', '-c',
         `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname='agent_${agentId}';`,
       ], { env, dbPort, exec });
       const drop = runPg('dropdb', ['--if-exists', `agent_${agentId}`], { env, dbPort, exec });
       if (drop.code !== 0) return { code: drop.code };
-      const create = runPg('createdb', ['-T', env.HARNESS_TEMPLATE_DB ?? '', `agent_${agentId}`], { env, dbPort, exec });
+      const create = runPg('createdb', ['-T', templateDb, `agent_${agentId}`], { env, dbPort, exec });
       if (create.code !== 0) return { code: create.code };
       out('✓ Database reset to clean state');
       return { code: 0 };
