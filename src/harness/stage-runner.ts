@@ -21,7 +21,7 @@ export const HARNESS_RUNNER_FILE = path.join('lib', 'verify-runner.mjs');
 
 /**
  * Checksums (computeFileChecksum) of every runner HAR ever scaffolded into
- * `.har/lib/` (1.0.0 through 2.0.0-next.5). A copy matching one of them is
+ * `.har/lib/` (1.0.0 through 1.42 and 2.0.0-next.5). A copy matching one of them is
  * stock and safe to remove; anything else was edited by hand.
  */
 export const STOCK_RUNNER_CHECKSUMS: readonly string[] = [
@@ -29,6 +29,7 @@ export const STOCK_RUNNER_CHECKSUMS: readonly string[] = [
   '42f6ba565d51b854',
   '015f3ec85247b987',
   '0f452cbb6c3fa55c',
+  '24848c47e85becf5',
 ];
 
 /** The runner shipped inside the package. */

@@ -2,6 +2,7 @@ import type { ShellResult } from '../utils/shell';
 import type { FactoryProofOutcome } from './proof';
 import type {
   EnvironmentStatus,
+  RunLineContext,
   RunRecordTriggerSchema,
   SlotReadiness,
   StageKind,
@@ -26,6 +27,7 @@ export interface ExecutionContext {
   trigger?: z.infer<typeof RunRecordTriggerSchema>;
   workUnitId?: string;
   attemptId?: string;
+  line?: RunLineContext;
 }
 
 export interface LaunchFlags {
@@ -52,6 +54,8 @@ export interface StageRunOptions {
    * index to (`HAR_STAGE_LOG_DIR`, ADR 0005 section 4).
    */
   stageLogDir?: string;
+  /** Tags the run record with the factory-line gate that ran it. */
+  line?: RunLineContext;
 }
 
 export interface LaunchOptions {

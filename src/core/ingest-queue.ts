@@ -14,8 +14,10 @@ import {
   type IngestV2ProofsBody,
   type IngestV2RecordsBody,
 } from '../harness/schema';
+import { destinationAcceptsRepository, type RepositoryTarget } from './destination-scopes';
 import {
   destinationIngestBaseUrl,
+  hqConnectionIdentity,
   readDestinations,
   resolveDestinationHeaders,
 } from './telemetry-destinations';
@@ -32,9 +34,21 @@ import {
  *   destination: a FactoryRun goes before its StageResults);
  * - `blobs/<sha256>` — the evidence bytes, copied in when the entry is queued,
  *   so a slot work dir deleted by teardown loses nothing;
- * - `dead/` — entries a receiver rejected (HTTP 400/413/422) or that expired,
- *   kept for inspection;
+ * - `dead/` — entries a receiver rejected (HTTP 400/413/422), that expired,
+ *   or evidence a receiver without evidence storage refused, kept for inspection;
  * - `state.json` — last success, last error, last capability check.
+ *
+ * Evidence a receiver cannot store (`501` on the evidence endpoints, or
+ * `capabilities.evidence: false`) never holds up the records and proofs queued
+ * after it: the entry goes to `dead/` and, for an hour, later evidence for that
+ * receiver is not queued or sent. `404`/`405` still mean "no ingest v2 yet" and
+ * are retried.
+ *
+ * Entries for a receiver keyed by the HAR HQ login carry a `consent` binding:
+ * the connection identity and repository at enqueue time. They are sent only
+ * while that login is still the current one and the repository is still
+ * listed; otherwise they are deleted unsent (see `hq-outbox.ts` for the purge
+ * on disconnect, org switch and `har hq repos remove`).
  *
  * An entry is deleted once the receiver answered 2xx, so a drain sends it
  * exactly once more at most; receivers upsert by natural key, so a resend
@@ -44,6 +58,8 @@ import {
  */
 
 export const INGEST_QUEUE_DIR_ENV = 'HAR_INGEST_QUEUE_DIR';
+/** How long a receiver that refused evidence (501, `capabilities.evidence: false`) is not sent evidence. */
+export const EVIDENCE_REFUSED_TTL_MS = 60 * 60_000;
 /** Entries older than this are moved to `dead/` without another attempt. */
 export const INGEST_QUEUE_MAX_AGE_MS = 14 * 24 * 60 * 60_000;
 /** Evidence bytes kept per destination; new evidence is refused beyond it. */
@@ -72,6 +88,17 @@ export interface EvidenceQueueBody {
 
 export type IngestQueueBody = IngestV2RecordsBody | IngestV2ProofsBody | EvidenceQueueBody;
 
+/**
+ * Who an entry for a login-keyed receiver (HAR HQ) was queued for: the
+ * connection identity (`hqConnectionIdentity`, never a token) and the
+ * repository it is about. Checked again before every send.
+ */
+export interface IngestQueueConsent {
+  identity: string;
+  repoPath?: string;
+  repositoryUrl?: string;
+}
+
 export interface IngestQueueEntry {
   version: 1;
   kind: IngestQueueKind;
@@ -83,6 +110,7 @@ export interface IngestQueueEntry {
   lastFailureAt?: number;
   /** `HTTP 503`, `ECONNREFUSED`, … — never a URL, header or response body. */
   lastError?: string;
+  consent?: IngestQueueConsent;
   body: IngestQueueBody;
 }
 
@@ -92,7 +120,15 @@ export interface IngestQueueState {
   lastErrorAt?: number;
   lastError?: string;
   /** Last `GET v2/capabilities` (doctor). */
-  capabilities?: { checkedAt: number; ok: boolean; detail: string };
+  capabilities?: { checkedAt: number; ok: boolean; detail: string; evidence?: boolean };
+  /** The receiver answered 501 on an evidence endpoint: it stores no evidence. */
+  evidenceRefused?: { at: number; detail: string };
+}
+
+/** Whether the receiver said, within the last hour, that it stores no evidence. */
+export function receiverRefusesEvidence(state: IngestQueueState, now: number): boolean {
+  if (state.evidenceRefused && now - state.evidenceRefused.at < EVIDENCE_REFUSED_TTL_MS) return true;
+  return state.capabilities?.evidence === false && now - state.capabilities.checkedAt < EVIDENCE_REFUSED_TTL_MS;
 }
 
 /**
@@ -176,12 +212,15 @@ export interface EnqueueOptions {
   /** For `evidence`: where each file's bytes are now. Copied into the queue. */
   sources?: ReadonlyMap<string, string>;
   maxBlobBytes?: number;
+  /** For a login-keyed receiver (HAR HQ): who and what the entry is for. */
+  consent?: IngestQueueConsent;
 }
 
 /**
  * Queue one send for a destination. Evidence bytes are copied into the queue
  * (and checked against their digest) before the entry is written; a file that
- * is gone or changed is left out. Returns false when nothing was queued.
+ * is gone or changed is left out. Evidence for a receiver that recently said it
+ * stores none is not queued. Returns false when nothing was queued.
  */
 export function enqueueIngest(
   destination: string,
@@ -193,6 +232,8 @@ export function enqueueIngest(
     const root = getIngestQueueRoot(options.env);
     if (!root) return false;
     const dir = destinationDir(root, destination);
+    const now = (options.now ?? Date.now)();
+    if (kind === 'evidence' && receiverRefusesEvidence(readIngestQueueState(root, destination), now)) return false;
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     let queuedBody = body;
     if (kind === 'evidence') {
@@ -203,8 +244,16 @@ export function enqueueIngest(
     const key = entryKey(kind, queuedBody);
     // The same send already waiting: one entry is enough.
     if (listEntryNames(dir).some((name) => name.endsWith(`-${key.slice(0, 16)}${ENTRY_SUFFIX}`))) return true;
-    const now = (options.now ?? Date.now)();
-    const entry: IngestQueueEntry = { version: 1, kind, key, createdAt: now, attempts: 0, nextAttemptAt: now, body: queuedBody };
+    const entry: IngestQueueEntry = {
+      version: 1,
+      kind,
+      key,
+      createdAt: now,
+      attempts: 0,
+      nextAttemptAt: now,
+      ...(options.consent ? { consent: options.consent } : {}),
+      body: queuedBody,
+    };
     sequence = (sequence + 1) % 10_000;
     const name = `${String(now).padStart(15, '0')}-${String(process.pid % 100_000).padStart(5, '0')}${String(sequence).padStart(4, '0')}-${key.slice(0, 16)}${ENTRY_SUFFIX}`;
     writeJsonAtomic(path.join(dir, name), entry);
@@ -258,9 +307,25 @@ export interface IngestReceiver {
   name: string;
   baseUrl: string;
   headers: Record<string, string>;
+  /**
+   * Set for a login-keyed receiver (HAR HQ): only entries bound to the current
+   * identity, about a repository it still accepts, are sent; others are deleted.
+   */
+  consent?: {
+    currentIdentity: () => string | undefined;
+    /** Whether it still takes this kind of data for the repository (evidence only at `outline` / `full`). */
+    accepts: (target: RepositoryTarget, kind: IngestQueueKind) => boolean;
+  };
 }
 
-type SendOutcome = { result: 'ok' } | { result: 'retry'; error: string } | { result: 'reject'; error: string };
+type SendOutcome =
+  | { result: 'ok' }
+  | { result: 'retry'; error: string }
+  | { result: 'reject'; error: string }
+  /** Evidence a receiver without evidence storage refused (501): dead-lettered, never blocks the queue. */
+  | { result: 'unsupported'; error: string };
+
+const EVIDENCE_UNSUPPORTED = { result: 'unsupported', error: 'receiver stores no evidence (HTTP 501)' } as const satisfies SendOutcome;
 
 function fetchErrorCode(err: unknown): string {
   if (err instanceof Error) {
@@ -312,7 +377,7 @@ async function postJson(
   relativePath: string,
   body: unknown,
   timeoutMs: number,
-): Promise<SendOutcome & { text?: string }> {
+): Promise<SendOutcome & { text?: string; status?: number }> {
   const reply = await request(
     fetchImpl,
     ingestUrl(receiver.baseUrl, relativePath),
@@ -320,7 +385,7 @@ async function postJson(
     timeoutMs,
   );
   if (reply.status === undefined) return { result: 'retry', error: reply.error ?? 'error' };
-  return { ...classifyIngestStatus(reply.status), text: reply.text };
+  return { ...classifyIngestStatus(reply.status), text: reply.text, status: reply.status };
 }
 
 function resolveUploadUrl(baseUrl: string, uploadUrl: string): string {
@@ -342,6 +407,8 @@ async function sendEvidence(
     { digests: body.files.map((file) => file.sha256) },
     timeout(),
   );
+  // ADR 0005: a receiver without evidence storage answers 501 on the evidence endpoints.
+  if (asked.status === 501) return EVIDENCE_UNSUPPORTED;
   if (asked.result !== 'ok') return asked;
   let parsed;
   try {
@@ -366,6 +433,7 @@ async function sendEvidence(
       timeout(),
     );
     if (reply.status === undefined) return { result: 'retry', error: reply.error ?? 'error' };
+    if (reply.status === 501) return EVIDENCE_UNSUPPORTED;
     if ((INGEST_V2_EVIDENCE_DIGEST_MISMATCH_STATUSES as readonly number[]).includes(reply.status)) {
       return { result: 'reject', error: `evidence rejected (HTTP ${reply.status})` };
     }
@@ -490,7 +558,43 @@ export function resolveQueueReceiver(
   if (!baseUrl) return 'withdrawn';
   const headers = resolveDestinationHeaders(destination, env);
   if (!headers) return { error: 'no ingest key (set HAR_PORTAL_TOKEN or run har hq connect)' };
+  if (destination.auth?.kind === 'hq-token') {
+    return {
+      name,
+      baseUrl,
+      headers,
+      consent: {
+        currentIdentity: () => hqConnectionIdentity(env),
+        accepts: (target, kind) => {
+          try {
+            return destinationAcceptsRepository(destination, target, kind);
+          } catch {
+            return false;
+          }
+        },
+      },
+    };
+  }
   return { name, baseUrl, headers };
+}
+
+/**
+ * Whether a login-keyed receiver may still be sent this entry: queued for the
+ * login that is current now, about a repository it still lists. An entry
+ * without a binding (queued before bindings existed) is not sent.
+ */
+function consentHolds(receiver: IngestReceiver, entry: IngestQueueEntry): boolean {
+  if (!receiver.consent) return true;
+  const consent = entry.consent;
+  if (!consent || consent.identity !== receiver.consent.currentIdentity()) return false;
+  if (!consent.repoPath && !consent.repositoryUrl) return false;
+  return receiver.consent.accepts(
+    {
+      ...(consent.repoPath ? { repoPath: consent.repoPath } : {}),
+      ...(consent.repositoryUrl ? { repositoryUrl: consent.repositoryUrl } : {}),
+    },
+    entry.kind,
+  );
 }
 
 /** Destination names with a queue directory. */
@@ -511,7 +615,9 @@ export function listIngestQueues(env: NodeJS.ProcessEnv = process.env): string[]
 /**
  * Send what is due, oldest first, destination by destination, within a time
  * budget. A destination stops at its first failed send (later entries depend
- * on earlier ones) and waits for its backoff. Never throws.
+ * on earlier ones) and waits for its backoff — except evidence a receiver
+ * cannot store, which is dead-lettered so it never holds records back. Entries
+ * a login-keyed receiver no longer has consent for are deleted unsent. Never throws.
  */
 export async function drainIngestQueues(options: DrainOptions = {}): Promise<DrainResult> {
   const result: DrainResult = { sent: 0, retried: 0, dead: 0, pending: 0 };
@@ -582,6 +688,17 @@ export async function drainIngestQueues(options: DrainOptions = {}): Promise<Dra
             result.dead += 1;
             continue;
           }
+          if (!consentHolds(receiver, entry)) {
+            // Logged out, another org, or the repository is no longer sent: never sent, not kept.
+            fs.rmSync(file, { force: true });
+            result.dead += 1;
+            continue;
+          }
+          if (entry.kind === 'evidence' && receiverRefusesEvidence(readIngestQueueState(root, name), now())) {
+            moveToDead(dir, entryName, entry, 'receiver stores no evidence (capabilities.evidence false or a recent HTTP 501)');
+            result.dead += 1;
+            continue;
+          }
           if (entry.nextAttemptAt > now()) {
             stopped = true;
             result.pending += 1;
@@ -593,6 +710,17 @@ export async function drainIngestQueues(options: DrainOptions = {}): Promise<Dra
             fs.rmSync(file, { force: true });
             updateState(root, name, { lastSuccessAt: now() });
             result.sent += 1;
+            continue;
+          }
+          if (outcome.result === 'unsupported') {
+            // Said once, in the status line; later evidence for this receiver is skipped for an hour.
+            updateState(root, name, {
+              lastErrorAt: now(),
+              lastError: `${outcome.error}: evidence not sent`,
+              evidenceRefused: { at: now(), detail: outcome.error },
+            });
+            moveToDead(dir, entryName, entry, outcome.error);
+            result.dead += 1;
             continue;
           }
           updateState(root, name, { lastErrorAt: now(), lastError: outcome.error });
@@ -621,6 +749,42 @@ export async function drainIngestQueues(options: DrainOptions = {}): Promise<Dra
     // fail-open
   }
   return result;
+}
+
+/**
+ * Delete queued entries the predicate selects, unsent (not moved to `dead/`),
+ * and the evidence bytes only they referred to. Returns how many were deleted.
+ * Never throws.
+ */
+export function purgeIngestQueueEntries(
+  select: (destination: string, entry: IngestQueueEntry) => boolean,
+  env: NodeJS.ProcessEnv = process.env,
+): number {
+  let removed = 0;
+  try {
+    const root = getIngestQueueRoot(env);
+    if (!root) return 0;
+    for (const name of listIngestQueues(env)) {
+      const dir = destinationDir(root, name);
+      let changed = false;
+      for (const entryName of listEntryNames(dir)) {
+        const file = path.join(dir, entryName);
+        const entry = readJson<IngestQueueEntry>(file);
+        if (!entry || !select(name, entry)) continue;
+        try {
+          fs.rmSync(file, { force: true });
+          removed += 1;
+          changed = true;
+        } catch {
+          // left for the drain, which checks consent again
+        }
+      }
+      if (changed) collectBlobs(dir);
+    }
+  } catch {
+    // fail-open
+  }
+  return removed;
 }
 
 // ---------------------------------------------------------------------------
@@ -753,7 +917,14 @@ export async function checkReceiverCapabilities(
   const root = getIngestQueueRoot(options.env);
   if (root) {
     updateState(root, receiver.name, {
-      capabilities: { checkedAt: (options.now ?? Date.now)(), ok: check.ok, detail: check.detail },
+      capabilities: {
+        checkedAt: (options.now ?? Date.now)(),
+        ok: check.ok,
+        detail: check.detail,
+        ...(check.capabilities ? { evidence: check.capabilities.evidence } : {}),
+      },
+      // A receiver that now says it stores evidence gets it again right away.
+      ...(check.capabilities?.evidence ? { evidenceRefused: undefined } : {}),
     });
   }
   return check;

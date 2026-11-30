@@ -2,8 +2,6 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import {
-  collectRunsForSync,
-  collectWorkUnitsForSync,
   hasHarnessEvidence,
   mergeSlotStatuses,
   resolveSyncSourcePaths,
@@ -46,15 +44,6 @@ function writeRun(repo: string, runId: string, startedAt: string): void {
   );
 }
 
-function writeWorkUnit(repo: string, workUnitId: string, updatedAt: string): void {
-  const dir = path.join(repo, '.har', 'work-units');
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(
-    path.join(dir, `${workUnitId}.json`),
-    JSON.stringify({ version: 1, workUnitId, createdAt: updatedAt, updatedAt }),
-  );
-}
-
 afterEach(() => {
   for (const dir of tmpDirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
@@ -84,65 +73,6 @@ describe('resolveSyncSourcePaths (#255)', () => {
       path.resolve(canonical),
       path.resolve(workspace),
     ]);
-  });
-});
-
-describe('collectRunsForSync (#255)', () => {
-  it('reads records written only in the workspace', () => {
-    const canonical = makeHarness('har-runs-canon-');
-    const workspace = makeHarness('har-runs-ws-');
-    writeRun(canonical, '11111111-1111-4111-8111-111111111111', '2026-08-31T10:00:00.000Z');
-    writeRun(workspace, '22222222-2222-4222-8222-222222222222', '2026-08-31T11:00:00.000Z');
-
-    const runs = collectRunsForSync(resolveSyncSourcePaths(canonical, workspace));
-    expect(runs.map((r) => r.runId)).toEqual([
-      '22222222-2222-4222-8222-222222222222',
-      '11111111-1111-4111-8111-111111111111',
-    ]);
-  });
-
-  it('does not double-count a run present in both sources', () => {
-    const canonical = makeHarness('har-runs-canon-');
-    const workspace = makeHarness('har-runs-ws-');
-    const shared = '33333333-3333-4333-8333-333333333333';
-    writeRun(canonical, shared, '2026-08-31T10:00:00.000Z');
-    writeRun(workspace, shared, '2026-08-31T10:00:00.000Z');
-
-    const runs = collectRunsForSync(resolveSyncSourcePaths(canonical, workspace));
-    expect(runs).toHaveLength(1);
-  });
-
-  it('is unchanged for a HAR-owned worktree that holds no records', () => {
-    const canonical = makeHarness('har-runs-canon-');
-    const workspace = makeHarness('har-runs-ws-');
-    writeRun(canonical, '44444444-4444-4444-8444-444444444444', '2026-08-31T10:00:00.000Z');
-
-    const union = collectRunsForSync(resolveSyncSourcePaths(canonical, workspace));
-    const canonicalOnly = collectRunsForSync([canonical]);
-    expect(union).toEqual(canonicalOnly);
-  });
-});
-
-describe('collectWorkUnitsForSync (#255)', () => {
-  it('surfaces a work unit bound inside the workspace', () => {
-    const canonical = makeHarness('har-wu-canon-');
-    const workspace = makeHarness('har-wu-ws-');
-    writeWorkUnit(canonical, 'main-1', '2026-08-31T10:00:00.000Z');
-    writeWorkUnit(workspace, 'demo', '2026-08-31T11:00:00.000Z');
-
-    const { workUnits } = collectWorkUnitsForSync(resolveSyncSourcePaths(canonical, workspace));
-    expect(workUnits.map((u) => u.workUnitId)).toEqual(['demo', 'main-1']);
-  });
-
-  it('prefers the canonical record on an id collision', () => {
-    const canonical = makeHarness('har-wu-canon-');
-    const workspace = makeHarness('har-wu-ws-');
-    writeWorkUnit(canonical, 'demo', '2026-08-31T10:00:00.000Z');
-    writeWorkUnit(workspace, 'demo', '2026-08-31T11:00:00.000Z');
-
-    const { workUnits } = collectWorkUnitsForSync(resolveSyncSourcePaths(canonical, workspace));
-    expect(workUnits).toHaveLength(1);
-    expect(workUnits[0].updatedAt).toBe('2026-08-31T10:00:00.000Z');
   });
 });
 

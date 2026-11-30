@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { parseBoolean } from '../utils/parse-boolean';
 import { hqDestination } from './hq-repositories';
+import { refreshAgentTelemetryRoute } from './otel-hooks';
 import { disconnectPortal, displayPortalTargetLabel, readPortalConnectionState } from './portal-targets';
 import { readTelemetryPreference } from './telemetry-config';
 import { getDestinationsDir, readDestinations, resolveHqToken } from './telemetry-destinations';
@@ -129,6 +130,8 @@ export function migrateHqLogout(env: NodeJS.ProcessEnv = process.env): HqUpgrade
     // Record first: a crash between the two never logs a later login out.
     recordMigration(HQ_LOGOUT_MIGRATION, { result: 'logged-out', defaults }, env);
     disconnectPortal();
+    // The hook config and direct.env still name HAR HQ with the old key.
+    refreshAgentTelemetryRoute();
     return { status: 'logged-out', notice: HQ_LOGOUT_NOTICE, defaults };
   } catch (err) {
     return {

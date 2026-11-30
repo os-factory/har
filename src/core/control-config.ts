@@ -45,19 +45,7 @@ export function resolvePortalUrl(explicit?: string): {
 }
 
 export function getPortalTarget(repoPath?: string): PortalTarget | null {
-  const resolved = resolvePortalTarget(repoPath);
-  if (resolved) return resolved;
-
-  if (process.env.HAR_CLOUD_API_URL && process.env.HAR_CLOUD_API_KEY) {
-    const url = normalizePortalUrl(process.env.HAR_CLOUD_API_URL);
-    return {
-      url,
-      token: process.env.HAR_CLOUD_API_KEY,
-      identityKey: url,
-    };
-  }
-
-  return null;
+  return resolvePortalTarget(repoPath);
 }
 
 export function describePortalTarget(target: PortalTarget): string {

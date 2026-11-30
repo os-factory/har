@@ -71,20 +71,20 @@ har telemetry destination add collector --preset otlp --endpoint <base OTLP/HTTP
 You do not need to do anything for these; each happens once, on the first 2.0
 command that needs it.
 
-- **HAR HQ keeps receiving.** A machine conn- **You are logged out of HAR HQ.** A machine logged in to HAR HQ with 1.x is
+- **You are logged out of HAR HQ.** A machine logged in to HAR HQ with 1.x is
   logged out on the first 2.0 command, with one notice line, and nothing is sent to
   HAR HQ until you log in again with `har hq connect` and choose repositories and a
   scope. Your 1.x repositories and trajectory choice are only pre-selected at that
   login. Details in
   [HAR HQ is opt-in per repository](#har-hq-is-opt-in-per-repository-the-upgrade-logs-you-out).
-are removed.** The next time HAR
+- **HAR's Claude Code native telemetry keys are removed.** The next time HAR
   configures the agent hooks (`har telemetry install-hooks`, `har telemetry on`,
   a slot launch, or a destination change), it deletes the
   `CLAUDE_CODE_ENABLE_TELEMETRY` and `OTEL_*` keys that an earlier HAR wrote into
   `~/.claude/settings.json`. It removes only the keys it recorded writing, and only
   while they still hold the value it wrote: a key you set or changed yourself is
   left alone.
-- **otel-hook is upgraded.** HAR installs `@osfactory/otel-hook@0.14.0` in place of
+- **otel-hook is upgraded.** HAR installs `@osfactory/otel-hook@0.14.1` in place of
   an older copy on the next launch or `har telemetry on`, and registers the Claude
   Code hook with `--claude-transcript-usage --logs --metrics` and the Codex hook
   with `--codex-rollout-usage`.
@@ -140,7 +140,7 @@ here. The generated list of every change is in the
   what it accepts. otel-hook gets one `exporter.destinations[]` entry per destination,
   with the keys in a `0600` file. Without Mission Control the list simply has no
   enabled `mission-control` entry. A prerelease `telemetry.json` is migrated on first
-  read. See [Agent hooks need otel-hook 0.12.0](#agent-hooks-need-otel-hook-0120).
+  read. See [otel-hook 0.14.1 installed, 0.12.0 required](#otel-hook-0141-installed-0120-required).
 - **Records go straight to every receiver.** The CLI sends work units, attempts,
   session segments, factory runs, stage results, commit bindings, proofs and stage
   evidence to Mission Control and HAR HQ directly (ingest v2), each through its own
@@ -211,7 +211,7 @@ An explicit `off`, `notes` or `notes+trailers` behaves exactly as before.
 In 1.x, HAR HQ received a copy of what Mission Control held: `har control sync`
 read it back from Mission Control and posted it to the connected org, so HQ got
 nothing while Mission Control was down. In 2.0 `har control sync` sends to local
-Mission Control only (or to HAR Cloud with `--cloud`). The CLI and the agent hook
+Mission Control only. The CLI and the agent hook
 send records, proofs, evidence and telemetry to every destination directly, HAR HQ
 included (only for the repositories you chose); Mission Control forwards nothing.
 
@@ -245,8 +245,8 @@ for all of them, or one per repository:
 | Scope | HAR HQ receives |
 |-------|-----------------|
 | `off` | nothing |
-| `usage` | records, proofs, verification evidence, tokens and cost (agent spans and metrics, no event records) |
-| `outline` | `usage` plus every step and its timing, no text |
+| `usage` | records, proofs (verification verdicts), tokens and cost (agent spans and metrics, no event records); no stage logs or artifacts |
+| `outline` | `usage` plus stage logs and artifacts (evidence) and every step and its timing, no text |
 | `full` | `outline` plus prompts, replies and tool output, as you choose: `none`, `redacted` (secrets replaced), `masked` (every character masked) or `raw` |
 
 The scope pre-selected is what 1.x sent: the outline, or the full trajectory with raw
@@ -262,7 +262,13 @@ prints the command that does. Change the choice any time with
 `har hq repos add <path|url>… --scope …`, `har hq repos remove <path|url>…` and
 `har hq repos` (or `har hq status`). A repository you register later is not sent
 until you add it. The local telemetry level still caps every destination: at
-`outline`, a repository at the `full` scope gets the outline.
+`outline`, a repository at the `full` scope gets the outline. Stage logs and
+artifacts (evidence) go to HAR HQ only at `outline` and `full`: at `usage` it gets
+the verification verdict, not the output behind it.
+
+`har hq disconnect` stops agent telemetry to HAR HQ at once: HAR rewrites the hook
+config without the `hq` entry and removes its key from `~/.har/otel-hooks/direct.env`.
+Logging in again (or to another org) rewrites them with the new key.
 
 The `hq` destination carries the choice (its `repositories`); agent telemetry is
 filtered per record by otel-hook from the repository it names
@@ -362,10 +368,14 @@ outside any segment (before launch, after complete) carries none.
 
 ### Agent hooks (`@osfactory/otel-hook`)
 
-HAR 2.0 installs `@osfactory/otel-hook@0.14.0` (0.12.0 or later is required; 0.14.0 or later to send agent telemetry to HAR HQ). HAR replaces an older installed copy
+HAR 2.0 installs `@osfactory/otel-hook@0.14.1`. HAR replaces an older installed copy
 on the next `har env launch` or `har telemetry on`.
 
-#### Agent hooks need otel-hook 0.12.0
+#### otel-hook 0.14.1 installed, 0.12.0 required
+
+HAR 2.0 needs otel-hook 0.12.0 or later, and 0.14.0 or later to send agent telemetry
+to HAR HQ. It installs 0.14.1, which also routes events that name no repository by
+their session's repository, so HAR HQ keeps a session's start and first prompt.
 
 - **Work identity comes from the session context (0.12.0).** HAR sets
   `sessionContext.dir` in the hook config to `~/.har/sessions` (or
@@ -378,9 +388,9 @@ on the next `har env launch` or `har telemetry on`.
   turns it off); a scoped destination (HAR HQ) carries its own in its scopes.
 - **Repository scopes.** The `hq` destination is written with otel-hook's per-destination
   `scopes` (repositories, signals, content mode per scope), so HAR HQ gets only the
-  repositories chosen for it. The otel-hook release HAR pins does not have scopes yet:
-  until it does, HAR leaves `hq` out of the hook config (records and verification
-  still go there; agent telemetry does not). `providers.claudeCode.readTranscriptUsage: true` (0.10.0) gives Claude
+  repositories chosen for it. Scopes arrived in otel-hook 0.14.0: with an older copy
+  HAR leaves `hq` out of the hook config (records and verification still go there;
+  agent telemetry does not). `providers.claudeCode.readTranscriptUsage: true` (0.10.0) gives Claude
   Code sessions token counts read from the transcript at `Stop`.
 - **Older copies.** HAR writes only the keys the installed otel-hook understands.
   Before 0.9.0 it sends agent traces to Mission Control only, and
@@ -450,6 +460,11 @@ relaunch the slot to get the new variable.
 - **Relaying between receivers.** `har control sync` no longer posts records to
   Mission Control or forwards anything to HAR HQ, and Mission Control 2.0 forwards
   nothing. `har control sync --full` and `HAR_SYNC_ALLOW_USAGE_VIOLATIONS` are gone.
+- **The 1.x cloud upload.** `har control sync --cloud`, which posted the 1.x sync
+  payload (local paths included) to `HAR_CLOUD_API_URL` with `HAR_CLOUD_API_KEY`, is
+  removed, and those variables no longer configure a HAR HQ target. Passing
+  `--cloud` fails with a pointer: send to a hosted receiver with `har hq connect` or
+  `har telemetry destination add`.
 - **Factory notes by default.** A note is written only with a `git-notes`
   destination or an explicit `HAR_FACTORY_PROOF=notes…` (see
   [What changed by default](#what-changed-by-default)).
@@ -501,7 +516,7 @@ commit or a launch.
 |---|---|---|
 | `har hq status` or doctor: "Logged out of HAR HQ by the upgrade to 2.0", or "repositories: none chosen" | 2.0 sends to HAR HQ only for repositories you choose | `har hq connect`, then `har hq repos add <repo> --scope usage` (scopes: off, usage, outline, full) |
 | doctor `ingest-destinations`: the receiver does not support ingest v2 | Mission Control (or another receiver) still runs a 1.x version | `har control up`. Records stay queued until the receiver answers v2 |
-| doctor `ingest-destinations`: entries queued, or a last failure | The receiver is down or rejected the key. Unknown routes (404, 405, 501) and rejected keys (401, 403) are retried, so nothing is lost before a receiver is upgraded | Fix the receiver or the key, then `har telemetry flush`. Every `har` command also drains what is due |
+| doctor `ingest-destinations`: entries queued, or a last failure | The receiver is down or rejected the key. Unknown routes (404, 405, 501) and rejected keys (401, 403) are retried, so nothing is lost before a receiver is upgraded. Evidence a receiver cannot store (501 on the evidence endpoints) is set aside in `dead/` instead, so it never holds back the records queued after it | Fix the receiver or the key, then `har telemetry flush`. Every `har` command also drains what is due |
 | doctor `ingest-destinations`: entries in `dead/` | The receiver rejected a batch as invalid, or it was older than 14 days | Inspect `~/.har/queue/<destination>/dead/`; those entries are not retried |
 | doctor `telemetry-destinations`: batches queued or dropped | An OTLP backend is unreachable | Check the backend, then `har telemetry destination flush` |
 | No Claude Code usage or trajectory | The Claude Code hook was registered by 1.x, or the session started before the upgrade | `har telemetry install-hooks`, then start a new Claude Code session. `har telemetry status` names the otel-hook version it needs |

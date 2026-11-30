@@ -211,7 +211,7 @@ green, the workstations currently in use, and the skills, MCP servers and
 plugins each line declares.
 
 The board reads the repository's own `.har/lines.json` and program — the same
-source `har line status` reads — so the dashboard and the CLI always agree. It
+source `har line describe` reads — so the dashboard and the CLI always agree. It
 is read-only: installing or adapting a line is `har line add` plus the
 adaptation prompt that install writes, and running a gate is
 `har line gate <station>`.
@@ -425,19 +425,25 @@ conflict and can select another port in the slot lane.
 
 HAR HQ is opt-in per repository. `har hq connect` opens browser SSO (or stores
 `--api-key`), then asks which repositories the org receives and at which scope:
-`off`, `usage` (records, verification, tokens and cost), `outline` (plus every step,
-no text) or `full` (plus the text: `none`, `redacted`, `masked` or `raw`). Nothing
+`off`, `usage` (records, verification verdicts, tokens and cost; no stage logs or
+artifacts), `outline` (plus every step, stage logs and artifacts; no agent text) or
+`full` (plus the text: `none`, `redacted`, `masked` or `raw`). Nothing
 else is sent: a repository registered later waits until you add it with
 `har hq repos add <path|url> --scope …`. Without a terminal, pass `--repo`,
 `--scope` and `--content`; without them `connect` only logs in and prints the
 command to choose.
+With `--api-key <portal API key>` there is no browser: the key decides the org,
+which suits CI (see the [CLI reference](/docs/reference/cli/#har-hq)).
 
 The CLI holds one org login at a time. Logging in to a different org forgets the
 repositories chosen for the previous one. The login lives in
 `~/.har/portal-targets.json`, the choice in the `hq` destination of
 `~/.har/destinations/destinations.json`; neither is committed into `.har/`.
 `har hq status` shows both, `har hq disconnect` logs out and keeps the choice for
-the next login. `har control login` still works as a deprecated alias. Mission
+the next login. Anything queued for HAR HQ and not yet sent belongs to the login
+and repository it was queued for: logging out or switching org deletes it,
+`har hq repos remove` deletes that repository's, and nothing is queued while
+logged out. `har control login` still works as a deprecated alias. Mission
 Control is not affected by any of this: it receives what the local level records.
 
 ### A slot's trajectory starts at the prompt
@@ -448,5 +454,6 @@ An agent usually reads your prompt in the main checkout and only then runs
 opens with them: it includes the session's main-checkout steps from the last prompt
 before the launch, marked **Before launch · main checkout**. Records are never moved.
 
-`har control sync --cloud` targets HAR Cloud. Hosted coordination is separate from
-the local open-source dashboard and portable `.har/` contract.
+`har control sync` talks to local Mission Control only. To send to a hosted receiver,
+use `har hq connect` or `har telemetry destination add`; the 1.x
+`har control sync --cloud` upload was removed in 2.0.

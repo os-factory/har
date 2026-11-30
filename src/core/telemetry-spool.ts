@@ -11,7 +11,8 @@ import {
   removeDeniedOtlpAttributes,
   type TelemetryDestination,
 } from '../harness/schema';
-import { readTelemetryDestinations } from './telemetry-destinations';
+import { otelScopesAllow } from './destination-scopes';
+import { hqConnectionIdentity, readTelemetryDestinations } from './telemetry-destinations';
 
 /**
  * A small durable spool for the OTLP payloads the CLI sends itself (today:
@@ -29,6 +30,10 @@ import { readTelemetryDestinations } from './telemetry-destinations';
  * Payloads are stripped before they are written, with the destination's
  * denylist (`forwardDeniedAttributes`, `removeDeniedOtlpAttributes`), and
  * `factory.local.*` is always removed.
+ *
+ * A copy for HAR HQ is bound to the login and repository it was made for
+ * (`consent`); it is sent only while that login is current and the repository
+ * is still sent at a scope with traces, and deleted otherwise.
  *
  * The spool is bounded: 64 MB, 24 h, 8 attempts.
  * Flushing is opportunistic (start of `har env verify` / `launch`, and
@@ -65,6 +70,12 @@ const CLAIM_MARK = '.claim-';
 
 export type SpoolTarget = { kind: 'destination'; name: string } | { kind: 'control' };
 
+/** Who a HAR HQ copy was spooled for: the connection identity (never a token) and the trace's repository. */
+export interface SpoolConsent {
+  identity: string;
+  repositoryUrl?: string;
+}
+
 interface SpoolEntry {
   version: 1;
   signal: 'traces';
@@ -75,6 +86,7 @@ interface SpoolEntry {
   /** When the last attempt failed (ms), and how: `HTTP 503`, `ECONNREFUSED`, … (never a URL or header value). */
   lastFailureAt?: number;
   lastError?: string;
+  consent?: SpoolConsent;
   /** OTLP/JSON request body, already stripped. */
   payload: unknown;
 }
@@ -156,6 +168,8 @@ export interface SpoolOptions {
   maxBytes?: number;
   /** Why the live attempt failed, kept for health reports. */
   lastError?: string;
+  /** For a HAR HQ copy: who and what it is for (required to ever send it). */
+  consent?: SpoolConsent;
 }
 
 /**
@@ -182,6 +196,7 @@ export function spoolOtlpPayload(
       nextAttemptAt: now,
       lastFailureAt: now,
       ...(options.lastError ? { lastError: options.lastError } : {}),
+      ...(options.consent ? { consent: options.consent } : {}),
       payload: strippedOtlpPayload(payload, [...denied, `${LOCAL_ATTR_PREFIX}*`]),
     };
     // Sortable by time, unique per copy.
@@ -378,6 +393,12 @@ export async function flushTelemetrySpool(options: SpoolFlushOptions = {}): Prom
           }
           continue;
         }
+        if (destination.preset === 'hq' && !hqConsentHolds(entry, destination, options.env)) {
+          // Logged out, another org, or the repository is no longer sent: never sent, not kept.
+          removeQuietly(claim);
+          result.dropped += 1;
+          continue;
+        }
         url = otlpSignalUrl(destination.endpoint, 'traces');
         headers = { ...destination.headers };
       } else {
@@ -435,6 +456,43 @@ export async function flushTelemetrySpool(options: SpoolFlushOptions = {}): Prom
     // fail-open
   }
   return result;
+}
+
+/** A HAR HQ copy goes only to the login it was spooled for, for a repository still sent with traces. */
+function hqConsentHolds(entry: SpoolEntry, destination: TelemetryDestination, env?: NodeJS.ProcessEnv): boolean {
+  const consent = entry.consent;
+  if (!consent || consent.identity !== hqConnectionIdentity(env)) return false;
+  return otelScopesAllow(destination.scopes, consent.repositoryUrl, 'traces');
+}
+
+/**
+ * Delete spooled copies the predicate selects (claimed, in-flight ones are left:
+ * their flush checks consent before sending). Returns how many. Never throws.
+ */
+export function purgeTelemetrySpool(
+  select: (entry: { target: SpoolTarget; consent?: SpoolConsent }) => boolean,
+  env: NodeJS.ProcessEnv = process.env,
+): number {
+  let removed = 0;
+  try {
+    const dir = getTelemetrySpoolDir(env);
+    if (!dir) return 0;
+    for (const name of listEntries(dir)) {
+      const filePath = path.join(dir, name);
+      let entry: SpoolEntry;
+      try {
+        entry = JSON.parse(fs.readFileSync(filePath, 'utf8')) as SpoolEntry;
+      } catch {
+        continue;
+      }
+      if (!entry?.target || !select({ target: entry.target, ...(entry.consent ? { consent: entry.consent } : {}) })) continue;
+      removeQuietly(filePath);
+      removed += 1;
+    }
+  } catch {
+    // fail-open
+  }
+  return removed;
 }
 
 /** Entries currently queued (for `har telemetry destination flush`). */
