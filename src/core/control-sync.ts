@@ -7,7 +7,7 @@ import {
   RegisterRepoInput,
   SyncSlotsInputSchema,
 } from '../harness/schema';
-import { getControlApiUrl, isControlEnabled } from './control-config';
+import { controlApiErrorMessage, getControlApiUrl, isControlEnabled } from './control-config';
 import {
   listRegisteredRepos,
   recordRepoForControlSync,
@@ -109,7 +109,7 @@ async function postJson<T>(url: string, body: unknown, dryRun?: boolean): Promis
 
   if (!response.ok) {
     const text = await response.text().catch(() => '');
-    throw new Error(`Control API ${response.status}: ${text || response.statusText}`);
+    throw new Error(controlApiErrorMessage(response.status, response.statusText, text));
   }
 
   return (await response.json()) as T;
@@ -319,7 +319,7 @@ export async function registerRepoWithControl(
 
   if (!response.ok) {
     const text = await response.text().catch(() => '');
-    throw new Error(`Control API ${response.status}: ${text || response.statusText}`);
+    throw new Error(controlApiErrorMessage(response.status, response.statusText, text));
   }
 
   return (await response.json()) as { id: string };
