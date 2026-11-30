@@ -31,6 +31,7 @@ const RESULT_LABELS = {
   unassessed: '❔ unassessed',
 };
 const MAX_DERIVED = 12;
+const CHECKABLE = new Set(['file', 'test', 'stage']);
 
 // ── Extraction ────────────────────────────────────────────────────────────────
 
@@ -227,26 +228,66 @@ function skeletonAssessment(criteria) {
   return out;
 }
 
-/** Normalise an evidence entry (string or object) to { type, ref, path? }. */
+const TEST_SEPARATOR_RE = /\s+›\s+|\s+>\s+|::|#/;
+const LOOKS_LIKE_PATH_RE = /^[\w./@-]+\.[\w]+$/;
+
+/**
+ * Split a test reference into { path?, name? }:
+ *   "tests/a.test.ts › suite › case" → path + name, "tests/a.test.ts" → path,
+ *   "handles empty input" → name only.
+ */
+function parseTestRef(ref) {
+  const text = String(ref || '').trim();
+  const sep = TEST_SEPARATOR_RE.exec(text);
+  const head = sep ? text.slice(0, sep.index).trim() : text;
+  const tail = sep ? text.slice(sep.index + sep[0].length).trim() : '';
+  if ((LOOKS_LIKE_PATH_RE.test(head) && head.includes('/')) || /\.(test|spec)\.\w+$/.test(head)) {
+    return { path: head, ...(tail ? { name: tail } : {}) };
+  }
+  return { name: text };
+}
+
+/** The innermost test title: "suite › case" → "case". */
+function testLeafName(name) {
+  const parts = String(name).split(/\s+›\s+|\s+>\s+/);
+  return parts[parts.length - 1].trim();
+}
+
+function typedEvidence(type, ref, extra = {}) {
+  if (type === 'file') return { type, ref, path: extra.path || ref.split(':')[0] };
+  if (type === 'test') {
+    const parsed = parseTestRef(ref);
+    return { type, ref, ...parsed, ...(extra.path ? { path: extra.path } : {}), ...(extra.name ? { name: extra.name } : {}) };
+  }
+  if (type === 'stage') return { type, ref, id: extra.id || ref };
+  return { type, ref };
+}
+
+/** Normalise an evidence entry (string or object) to { type, ref, path?, name?, id? }. */
 function normalizeEvidence(entry) {
   if (typeof entry === 'string') {
     const s = entry.trim();
     const typed = /^(file|test|stage|commit|note)\s*:\s*(.+)$/i.exec(s);
-    if (typed) {
-      const type = typed[1].toLowerCase();
-      const ref = typed[2].trim();
-      return type === 'file' ? { type, ref, path: ref.split(':')[0] } : { type, ref };
-    }
-    if (/^[\w./@-]+\.[\w]+(?::[\d,-]+)?$/.test(s)) return { type: 'file', ref: s, path: s.split(':')[0] };
+    if (typed) return typedEvidence(typed[1].toLowerCase(), typed[2].trim());
+    if (/^[\w./@-]+\.[\w]+(?::[\d,-]+)?$/.test(s)) return typedEvidence('file', s);
     return { type: 'note', ref: s };
   }
   if (entry && typeof entry === 'object') {
     const type = String(entry.type || (entry.path ? 'file' : 'note')).toLowerCase();
-    const ref = String(entry.ref || entry.path || entry.name || entry.id || '');
-    const lines = entry.lines ? `:${entry.lines}` : '';
-    return type === 'file'
-      ? { type, ref: `${entry.path || ref}${lines}`, path: entry.path || ref.split(':')[0] }
-      : { type, ref };
+    if (type === 'file') {
+      const ref = String(entry.ref || entry.path || '');
+      const lines = entry.lines ? `:${entry.lines}` : '';
+      return typedEvidence('file', `${entry.path || ref}${lines}`, { path: entry.path });
+    }
+    if (type === 'test') {
+      const ref = String(entry.ref || [entry.path, entry.name].filter(Boolean).join(' › '));
+      return typedEvidence('test', ref, { path: entry.path, name: entry.name });
+    }
+    if (type === 'stage') {
+      const id = String(entry.id || entry.ref || entry.name || '');
+      return typedEvidence('stage', id, { id });
+    }
+    return { type, ref: String(entry.ref || entry.name || entry.id || '') };
   }
   return { type: 'note', ref: String(entry) };
 }
@@ -258,6 +299,8 @@ function normalizeEvidence(entry) {
 function buildReport(input) {
   const changed = new Set(input.changedFiles || []);
   const fileExists = input.fileExists || (() => true);
+  const checkTest = input.checkTest;
+  const checkStage = input.checkStage;
   const entries = (input.assessment && input.assessment.criteria) || {};
   const rows = input.criteria.map((criterion) => {
     const raw = entries[criterion.id] || {};
@@ -275,10 +318,23 @@ function buildReport(input) {
       warnings.push(`${result} without notes explaining why`);
     }
     for (const ev of evidence) {
-      if (ev.type !== 'file' || !ev.path) continue;
-      if (!fileExists(ev.path)) warnings.push(`evidence file not found: ${ev.path}`);
-      else if (changed.size > 0 && !changed.has(ev.path)) {
-        warnings.push(`evidence file not changed in this session: ${ev.path}`);
+      if (ev.type === 'file' && ev.path) {
+        if (!fileExists(ev.path)) warnings.push(`evidence file not found: ${ev.path}`);
+        else if (changed.size > 0 && !changed.has(ev.path)) {
+          warnings.push(`evidence file not changed in this session: ${ev.path}`);
+        } else ev.check = 'ok';
+      } else if (ev.type === 'test' && checkTest) {
+        const res = checkTest(ev);
+        if (res.ok) {
+          ev.check = 'ok';
+          if (res.path && !ev.path) ev.path = res.path;
+        } else warnings.push(res.reason);
+      } else if (ev.type === 'stage' && checkStage) {
+        const res = checkStage(ev.id);
+        if (res.ok) {
+          ev.check = 'ok';
+          ev.source = res.source;
+        } else warnings.push(res.reason);
       }
     }
     return { ...criterion, result, evidence, notes, warnings };
@@ -288,12 +344,16 @@ function buildReport(input) {
   for (const row of rows) counts[row.result] += 1;
   const unknownIds = Object.keys(entries).filter((id) => !input.criteria.some((c) => c.id === id));
 
+  // met, cites checkable evidence (file/test/stage), yet none of it checked out.
+  const unconfirmed = (row) =>
+    row.evidence.some((ev) => CHECKABLE.has(ev.type)) && !row.evidence.some((ev) => ev.check === 'ok');
   const blocking = rows.filter(
     (row) =>
       row.result === 'not_met' ||
       row.result === 'partial' ||
       row.result === 'unassessed' ||
-      (row.result === 'met' && row.evidence.length === 0),
+      (row.result === 'met' && row.evidence.length === 0) ||
+      (row.result === 'met' && unconfirmed(row)),
   );
   const status = input.strict && blocking.length > 0 ? 'fail' : 'pass';
   return {
@@ -345,9 +405,13 @@ function renderMarkdown(report) {
   for (const row of report.criteria) {
     const label = `${row.text}${row.derived ? ' _(derived)_' : ''}`;
     const evidence = row.evidence.length
-      ? row.evidence.map((ev) => (ev.type === 'file' ? `\`${ev.ref}\`` : `${ev.type}: ${ev.ref}`)).join('<br>')
+      ? row.evidence
+          .map((ev) => `${ev.type === 'file' ? `\`${ev.ref}\`` : `${ev.type}: ${ev.ref}`}${ev.check === 'ok' ? ' ✓' : ''}`)
+          .join('<br>')
       : '—';
-    out.push(`| ${row.id} | ${cell(label)} | ${RESULT_LABELS[row.result]} | ${cell(evidence)} |`);
+    const result =
+      row.result === 'met' && (report.blocking || []).includes(row.id) ? '⚠️ met, unconfirmed' : RESULT_LABELS[row.result];
+    out.push(`| ${row.id} | ${cell(label)} | ${result} | ${cell(evidence)} |`);
   }
   const gaps = report.criteria.filter((row) => row.result !== 'met');
   if (gaps.length > 0) {
@@ -358,6 +422,8 @@ function renderMarkdown(report) {
       out.push(`- **${row.id}** (${RESULT_LABELS[row.result]}): ${row.notes || '_no reason given_'}`);
     }
   }
+  out.push('');
+  out.push('_✓ = checked by the stage: file changed in this session, test found in the repo, or stage passed._');
   const warned = report.criteria.filter((row) => row.warnings.length > 0);
   if (warned.length > 0) {
     out.push('');
@@ -428,6 +494,92 @@ function changedFiles(workDir, base) {
   add(git(workDir, ['diff', '--name-only', 'HEAD']));
   add(git(workDir, ['ls-files', '--others', '--exclude-standard']));
   return [...files].filter((f) => !f.startsWith('.har/artifacts/'));
+}
+
+/** Check a test reference against the work dir: file exists, name appears in it. */
+function makeTestChecker(workDir) {
+  return (ev) => {
+    const leaf = ev.name ? testLeafName(ev.name) : '';
+    if (ev.path) {
+      const abs = path.join(workDir, ev.path);
+      if (!fs.existsSync(abs)) return { ok: false, reason: `test file not found: ${ev.path}` };
+      if (leaf && !fs.readFileSync(abs, 'utf8').includes(leaf)) {
+        return { ok: false, reason: `test "${leaf}" not found in ${ev.path}` };
+      }
+      return { ok: true };
+    }
+    if (!leaf) return { ok: false, reason: `test evidence has no file or name: ${ev.ref}` };
+    const hits = git(workDir, ['grep', '-l', '-F', '--', leaf]).split('\n').filter(Boolean);
+    if (hits.length === 0) return { ok: false, reason: `test not found in the repo: "${leaf}"` };
+    return { ok: true, path: hits[0] };
+  };
+}
+
+function listRunRecords(harnessDir, agentId) {
+  const runsDir = path.join(harnessDir, 'runs');
+  let days = [];
+  try {
+    days = fs.readdirSync(runsDir).sort().reverse();
+  } catch {
+    return [];
+  }
+  const files = [];
+  for (const day of days.slice(0, 7)) {
+    let names = [];
+    try {
+      names = fs.readdirSync(path.join(runsDir, day));
+    } catch {
+      continue;
+    }
+    for (const name of names.sort().reverse()) {
+      if (name.endsWith(`_agent-${agentId}.json`)) files.push(path.join(runsDir, day, name));
+    }
+  }
+  return files;
+}
+
+/**
+ * Check a stage reference: it must be registered, and have passed — earlier in
+ * the current verify (HAR_VERIFY_RESULTS) or in its latest run in this session.
+ */
+function makeStageChecker({ harnessDir, agentId, workDir, env }) {
+  const registry = readJson(path.join(harnessDir, 'stages.json')) || {};
+  const stageIds = new Set((registry.stages || []).map((st) => st.id));
+  let current = [];
+  try {
+    current = JSON.parse(env.HAR_VERIFY_RESULTS || '[]');
+  } catch {
+    current = [];
+  }
+  const slot = readJson(path.join(harnessDir, 'slots', `agent-${agentId}.json`)) || {};
+  const since = slot.createdAt || '';
+  let records;
+  const lastRun = (id) => {
+    records = records || listRunRecords(harnessDir, agentId);
+    for (const file of records) {
+      const rec = readJson(file);
+      if (!rec || (rec.workDir && path.resolve(rec.workDir) !== path.resolve(workDir))) continue;
+      if (since && rec.startedAt && rec.startedAt < since) continue;
+      if (rec.stageId === id) return { pass: rec.status === 'pass', file };
+      const step = rec.stageId === 'verify' && rec.result && Array.isArray(rec.result.stages)
+        ? rec.result.stages.find((st) => st.name === id)
+        : undefined;
+      if (step) return { pass: Boolean(step.pass), file };
+    }
+    return undefined;
+  };
+  return (id) => {
+    if (id === 'ticket-review') return { ok: false, reason: 'ticket-review cannot be evidence for itself' };
+    if (!stageIds.has(id)) return { ok: false, reason: `unknown stage: ${id} (not in .har/stages.json)` };
+    const now = current.find((st) => st.name === id);
+    if (now) {
+      return now.pass ? { ok: true, source: 'this verify' } : { ok: false, reason: `stage ${id} failed in this verify` };
+    }
+    const prev = lastRun(id);
+    if (!prev) return { ok: false, reason: `stage ${id} has not run in this session` };
+    const source = path.relative(harnessDir, prev.file);
+    return prev.pass ? { ok: true, source } : { ok: false, reason: `stage ${id} failed in its last run (${source})` };
+  };
 }
 
 function log(message) {
@@ -552,6 +704,8 @@ function run(argv, env = process.env) {
     assessment,
     changedFiles: changedFiles(workDir, base),
     fileExists: (rel) => fs.existsSync(path.join(workDir, rel)),
+    checkTest: makeTestChecker(workDir),
+    checkStage: makeStageChecker({ harnessDir, agentId, workDir, env }),
     strict,
     ticket: doc.ticket,
     extraction: doc.extraction,
@@ -615,6 +769,9 @@ module.exports = {
   extractCriteria,
   skeletonAssessment,
   normalizeEvidence,
+  parseTestRef,
+  makeTestChecker,
+  makeStageChecker,
   buildReport,
   renderMarkdown,
   parseGithubIssueUrl,

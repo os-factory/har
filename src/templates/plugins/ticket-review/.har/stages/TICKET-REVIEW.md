@@ -70,12 +70,24 @@ folded into their parent.
 - Every criterion has a result. A missing one shows as **unassessed**.
 - `met` / `partial` cite at least one piece of evidence.
 - Any result other than `met` has notes.
-- File evidence exists in the work dir and was changed in this session (diff
-  against the slot's base commit, plus uncommitted and untracked files).
+- Evidence is checked. Confirmed evidence gets a ✓ in `report.md`:
+
+  | Evidence | Confirmed when |
+  |----------|----------------|
+  | file (`src/a.ts:10-40`) | it exists in the work dir and changed in this session (diff against the slot's base commit, plus uncommitted and untracked files) |
+  | `test: tests/a.test.ts › suite › case` | the file exists and contains the test's last title (`case`). Separators: `›`, `>`, `::`, `#` |
+  | `test: case` (no file) | `git grep` finds the title somewhere in the work dir |
+  | `stage: unit-tests` | the stage is in `.har/stages.json` and passed earlier in this verify, or in its latest run in this slot's session |
+
+  Tests are found, not run. Cite a `stage:` too when you need proof that they pass.
+  For stage evidence from the current verify, `ticket-review` must come after
+  the stages it cites in `verificationStages`. `add-plugin` appends it last.
+- A `met` criterion whose file/test/stage evidence all fails these checks
+  counts as a gap, like `not_met`.
 
 ## Gate policy
 
-| Setting | Unmet / partial / unassessed / evidence-less | Result |
+| Setting | Unmet / partial / unassessed / unconfirmed `met` | Result |
 |---------|----------------------------------------------|--------|
 | default | warning on stderr and in `report.md` | pass |
 | `TICKET_REVIEW_STRICT=1` in `.har/harness.env` | blocking | fail |

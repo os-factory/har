@@ -114,13 +114,14 @@ describe('ticket-review report', () => {
     const report = review.buildReport({ ...input, strict: false });
     expect(report.status).toBe('pass');
     expect(report.counts).toEqual({ met: 2, partial: 0, not_met: 1, not_verifiable: 0, unassessed: 1 });
-    expect(report.blocking).toEqual(['AC-3', 'AC-4']);
+    // AC-2 claims met, but its only evidence is a file this session did not change.
+    expect(report.blocking).toEqual(['AC-2', 'AC-3', 'AC-4']);
     expect(report.unknownAssessmentIds).toEqual(['AC-9']);
     const byId = Object.fromEntries(report.criteria.map((r: { id: string }) => [r.id, r]));
     expect(byId['AC-1'].warnings).toEqual([]);
     expect(byId['AC-1'].evidence).toEqual([
-      { type: 'file', ref: 'src/export.ts:10-40', path: 'src/export.ts' },
-      { type: 'test', ref: 'tests/export.test.ts › csv' },
+      { type: 'file', ref: 'src/export.ts:10-40', path: 'src/export.ts', check: 'ok' },
+      { type: 'test', ref: 'tests/export.test.ts › csv', path: 'tests/export.test.ts', name: 'csv' },
     ]);
     expect(byId['AC-2'].warnings).toEqual(['evidence file not changed in this session: src/untouched.ts']);
     expect(byId['AC-4'].result).toBe('unassessed');
@@ -153,11 +154,131 @@ describe('ticket-review report', () => {
     expect(md).toContain('[Export](https://github.com/o/r/issues/1)');
     expect(md).toContain('Coverage: **2/4 met** · 1 not met · 1 unassessed');
     expect(md).toContain('| ID | Criterion | Result | Evidence |');
-    expect(md).toContain('| AC-1 | Export downloads a CSV | ✅ met | `src/export.ts:10-40`<br>test: tests/export.test.ts › csv |');
+    expect(md).toContain('| AC-1 | Export downloads a CSV | ✅ met | `src/export.ts:10-40` ✓<br>test: tests/export.test.ts › csv |');
     expect(md).toContain('Streams \\| large exports _(derived)_');
     expect(md).toContain('### Not covered');
     expect(md).toContain('- **AC-3** (❌ not met): Out of scope, follow-up ticket.');
     expect(md).toContain('### Review warnings');
+    expect(md).toContain('| AC-2 | Respects filters | ⚠️ met, unconfirmed | `src/untouched.ts` |');
+  });
+});
+
+describe('ticket-review evidence checks', () => {
+  it('parses test references with and without a file', () => {
+    expect(review.parseTestRef('tests/a.test.ts › suite › handles x')).toEqual({
+      path: 'tests/a.test.ts',
+      name: 'suite › handles x',
+    });
+    expect(review.parseTestRef('tests/a_test.py::test_x')).toEqual({ path: 'tests/a_test.py', name: 'test_x' });
+    expect(review.parseTestRef('src/a.spec.ts')).toEqual({ path: 'src/a.spec.ts' });
+    expect(review.parseTestRef('skip test')).toEqual({ name: 'skip test' });
+  });
+
+  it('confirms test and stage evidence and blocks met criteria whose evidence does not check out', () => {
+    const criteria = [
+      { id: 'AC-1', text: 'a', derived: false, origin: { kind: 'task-list', line: 1 } },
+      { id: 'AC-2', text: 'b', derived: false, origin: { kind: 'task-list', line: 2 } },
+    ];
+    const report = review.buildReport({
+      criteria,
+      assessment: {
+        criteria: {
+          'AC-1': { result: 'met', evidence: ['test: tests/a.test.ts › works', 'stage: unit-tests'] },
+          'AC-2': { result: 'met', evidence: ['test: skip test', 'stage: lint'] },
+        },
+      },
+      changedFiles: [],
+      checkTest: (ev: { name?: string }) =>
+        ev.name === 'works' ? { ok: true } : { ok: false, reason: `test not found in the repo: "${ev.name}"` },
+      checkStage: (id: string) =>
+        id === 'unit-tests' ? { ok: true, source: 'this verify' } : { ok: false, reason: `stage ${id} failed in this verify` },
+      strict: true,
+    });
+    expect(report.criteria[0].warnings).toEqual([]);
+    expect(report.criteria[0].evidence.map((ev: { check?: string }) => ev.check)).toEqual(['ok', 'ok']);
+    expect(report.criteria[1].warnings).toEqual([
+      'test not found in the repo: "skip test"',
+      'stage lint failed in this verify',
+    ]);
+    expect(report.blocking).toEqual(['AC-2']);
+    expect(report.status).toBe('fail');
+  });
+
+  describe('against a real work dir and harness', () => {
+    let root: string;
+    let workDir: string;
+    let harnessDir: string;
+
+    beforeEach(() => {
+      root = fs.mkdtempSync(path.join(os.tmpdir(), 'har-ticket-evidence-'));
+      workDir = path.join(root, 'wt');
+      harnessDir = path.join(root, 'main', '.har');
+      fs.mkdirSync(path.join(workDir, 'tests'), { recursive: true });
+      fs.mkdirSync(path.join(harnessDir, 'slots'), { recursive: true });
+      fs.writeFileSync(
+        path.join(workDir, 'tests', 'health.test.ts'),
+        "describe('health', () => { it('returns ok', () => {}); });\n",
+      );
+      execFileSync('git', ['init', '-q'], { cwd: workDir });
+      execFileSync('git', ['add', '.'], { cwd: workDir });
+      fs.writeFileSync(
+        path.join(harnessDir, 'stages.json'),
+        JSON.stringify({ stages: [{ id: 'unit-tests' }, { id: 'lint' }, { id: 'e2e' }, { id: 'docs' }] }),
+      );
+      fs.writeFileSync(
+        path.join(harnessDir, 'slots', 'agent-1.json'),
+        JSON.stringify({ createdAt: '2026-01-02T00:00:00.000Z' }),
+      );
+      const day = path.join(harnessDir, 'runs', '2026-01-02');
+      fs.mkdirSync(day, { recursive: true });
+      fs.writeFileSync(
+        path.join(day, '10-00-00_verify_agent-1.json'),
+        JSON.stringify({
+          stageId: 'verify',
+          status: 'fail',
+          workDir,
+          startedAt: '2026-01-02T10:00:00.000Z',
+          result: { stages: [{ name: 'e2e', pass: true }, { name: 'docs', pass: false }] },
+        }),
+      );
+      // Before the slot was launched: must be ignored.
+      fs.writeFileSync(
+        path.join(day, '09-00-00_lint_agent-1.json'),
+        JSON.stringify({ stageId: 'lint', status: 'pass', workDir, startedAt: '2026-01-01T09:00:00.000Z' }),
+      );
+    });
+
+    afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
+
+    it('finds tests by file + name, or by name with git grep', () => {
+      const check = review.makeTestChecker(workDir);
+      expect(check({ path: 'tests/health.test.ts', name: 'health › returns ok' })).toEqual({ ok: true });
+      expect(check({ path: 'tests/health.test.ts', name: 'returns 500' })).toEqual({
+        ok: false,
+        reason: 'test "returns 500" not found in tests/health.test.ts',
+      });
+      expect(check({ path: 'tests/missing.test.ts' })).toEqual({
+        ok: false,
+        reason: 'test file not found: tests/missing.test.ts',
+      });
+      expect(check({ name: 'returns ok' })).toEqual({ ok: true, path: 'tests/health.test.ts' });
+      expect(check({ name: 'skip test' })).toEqual({ ok: false, reason: 'test not found in the repo: "skip test"' });
+    });
+
+    it('checks stages against this verify, then this session\'s run records', () => {
+      const check = review.makeStageChecker({
+        harnessDir,
+        agentId: '1',
+        workDir,
+        env: { HAR_VERIFY_RESULTS: JSON.stringify([{ name: 'unit-tests', pass: true, ms: 5 }]) },
+      });
+      expect(check('unit-tests')).toEqual({ ok: true, source: 'this verify' });
+      expect(check('e2e')).toEqual({ ok: true, source: path.join('runs', '2026-01-02', '10-00-00_verify_agent-1.json') });
+      expect(check('docs').reason).toMatch(/^stage docs failed in its last run/);
+      expect(check('lint')).toEqual({ ok: false, reason: 'stage lint has not run in this session' });
+      expect(check('nope')).toEqual({ ok: false, reason: 'unknown stage: nope (not in .har/stages.json)' });
+      expect(check('ticket-review').ok).toBe(false);
+    });
   });
 });
 
