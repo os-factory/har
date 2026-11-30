@@ -14,7 +14,14 @@ vi.mock('@/server/otel-ingest', () => ({
   ingestOtelLogsBody: ingest.logs,
 }));
 
-import { handleOtlpHttpExport, partialSuccessErrorMessage, receiveOtlpExport } from './otlp-receiver';
+import {
+  encodeRpcStatus,
+  handleOtlpHttpExport,
+  OtlpBodyTooLargeError,
+  OtlpUnavailableError,
+  partialSuccessErrorMessage,
+  receiveOtlpExport,
+} from './otlp-receiver';
 
 type Codec = { decode: (bytes: Uint8Array) => unknown; toObject: (m: unknown, o?: object) => Record<string, unknown> };
 const collector = (
@@ -101,10 +108,96 @@ describe('OTLP/HTTP export responses', () => {
     expect(ingest.logs).not.toHaveBeenCalled();
   });
 
-  it('reports an ingest failure as a result, never a throw', async () => {
+  it('never answers a storage failure as a success: it throws OtlpUnavailableError', async () => {
     ingest.metrics.mockRejectedValue(new Error('database is locked'));
-    const result = await receiveOtlpExport('metrics', { body: Buffer.from('{}'), contentType: 'application/json' });
-    expect(result).toEqual({ accepted: 0, dropped: 0, reasons: ['database is locked'] });
+    await expect(
+      receiveOtlpExport('metrics', { body: Buffer.from('{}'), contentType: 'application/json' }),
+    ).rejects.toBeInstanceOf(OtlpUnavailableError);
+  });
+
+  it('answers a storage failure with 503 + Retry-After, so the producer spools and retries (JSON)', async () => {
+    const PrismaTimeout = class extends Error {
+      code = 'P2024';
+    };
+    ingest.traces.mockRejectedValue(new PrismaTimeout('Timed out fetching a new connection from the connection pool'));
+    const response = await handleOtlpHttpExport('traces', post('traces', Buffer.from('{}'), { 'content-type': 'application/json' }));
+    expect(response.status).toBe(503);
+    expect(response.headers.get('retry-after')).toBe('5');
+    expect(await response.json()).toEqual({
+      code: 14,
+      message: 'not stored, retry: Timed out fetching a new connection from the connection pool',
+    });
+  });
+
+  it('answers a storage failure with 503 and a protobuf Status (protobuf)', async () => {
+    ingest.logs.mockRejectedValue(new Error('SQLITE_BUSY: database is locked'));
+    const response = await handleOtlpHttpExport('logs', post('logs', Buffer.from([0x0a, 0x00]), { 'content-type': 'application/x-protobuf' }));
+    expect(response.status).toBe(503);
+    expect(response.headers.get('content-type')).toBe('application/x-protobuf');
+    const bytes = Buffer.from(await response.arrayBuffer());
+    expect(bytes.equals(encodeRpcStatus(14, 'not stored, retry: SQLITE_BUSY: database is locked'))).toBe(true);
+    expect([...bytes.subarray(0, 3)]).toEqual([0x08, 14, 0x12]);
+  });
+
+  it('keeps a body that cannot be decoded a 200 partial success (the producer must not retry it)', async () => {
+    const response = await handleOtlpHttpExport(
+      'traces',
+      post('traces', Buffer.from('not gzip'), { 'content-type': 'application/json', 'content-encoding': 'gzip' }),
+    );
+    expect(response.status).toBe(200);
+    expect(((await response.json()) as { har: { dropped: number } }).har.dropped).toBe(1);
+    expect(ingest.traces).not.toHaveBeenCalled();
+  });
+
+  it('answers a body that inflates past the cap with 413, without inflating it all', async () => {
+    const bomb = zlib.gzipSync(Buffer.alloc(8 * 1024 * 1024));
+    await expect(
+      receiveOtlpExport('traces', { body: bomb, contentType: 'application/json', contentEncoding: 'gzip' }, 1024 * 1024),
+    ).rejects.toBeInstanceOf(OtlpBodyTooLargeError);
+    for (const encoding of ['deflate', 'br'] as const) {
+      const compressed = encoding === 'br' ? zlib.brotliCompressSync(Buffer.alloc(4 * 1024 * 1024)) : zlib.deflateSync(Buffer.alloc(4 * 1024 * 1024));
+      await expect(
+        receiveOtlpExport('traces', { body: compressed, contentType: 'application/json', contentEncoding: encoding }, 1024 * 1024),
+      ).rejects.toBeInstanceOf(OtlpBodyTooLargeError);
+    }
+    const response = await handleOtlpHttpExport(
+      'traces',
+      post('traces', bomb, { 'content-type': 'application/json', 'content-encoding': 'gzip' }),
+      1024 * 1024,
+    );
+    expect(response.status).toBe(413);
+    expect(ingest.traces).not.toHaveBeenCalled();
+  });
+
+  it('answers a chunked body over the cap with 413 while reading it', async () => {
+    const chunk = new Uint8Array(64 * 1024).fill(0x20);
+    let sent = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        sent += 1;
+        controller.enqueue(chunk);
+        if (sent > 100) controller.close();
+      },
+    });
+    const request = new Request('http://localhost/api/otel/v1/metrics', {
+      method: 'POST',
+      body,
+      headers: { 'content-type': 'application/json' },
+      duplex: 'half',
+    } as RequestInit);
+    const response = await handleOtlpHttpExport('metrics', request, 1024 * 1024);
+    expect(response.status).toBe(413);
+    expect(sent).toBeLessThanOrEqual(18);
+    expect(ingest.metrics).not.toHaveBeenCalled();
+  });
+
+  it('answers a declared content-length over the cap with 413 before reading', async () => {
+    const response = await handleOtlpHttpExport(
+      'logs',
+      post('logs', Buffer.alloc(2048), { 'content-type': 'application/json', 'content-length': '2048' }),
+      1024,
+    );
+    expect(response.status).toBe(413);
   });
 
   it('keeps the error message short with many distinct reasons', () => {

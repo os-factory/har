@@ -15,6 +15,7 @@ import { isNewOccupancy, shouldApplySlotSync, type OccupancyCandidate } from '@/
 import { cleanupSessionWorktrees } from '@/server/worktree-cleanup';
 import { claimLateSlotEvidenceSafely } from '@/server/late-slot-evidence';
 import { placeFactoryRunsOfAttemptSafely } from '@/server/factory-run-placement';
+import { backfillAttemptRepositorySafely } from '@/server/attempt-repository';
 
 function toJson(value: unknown) {
   return JSON.parse(JSON.stringify(value)) as object;
@@ -242,6 +243,9 @@ export async function syncSlots(repositoryId: string, input: unknown) {
     }
     // The slot view is where a v2 factory run's work dir comes from.
     await placeFactoryRunsOfAttemptSafely(fields.attemptId);
+    // The slot says which registered checkout holds the attempt: its records
+    // stored without a repository (no remote, or a shared one) take this one.
+    if (fields.active) await backfillAttemptRepositorySafely(prisma, fields.attemptId);
     synced++;
   }
 

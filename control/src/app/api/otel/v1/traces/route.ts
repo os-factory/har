@@ -2,7 +2,7 @@ import { handleOtlpHttpExport } from '@/server/otlp-receiver';
 
 export const runtime = 'nodejs';
 
-/** OTLP/HTTP Export (JSON or protobuf); the response is a spec `Export*ServiceResponse`, always 200. */
+/** OTLP/HTTP Export (JSON or protobuf): 200 with a spec `Export*ServiceResponse`, 413 too large, 503 not stored (retry). */
 export async function POST(request: Request) {
   return handleOtlpHttpExport('traces', request);
 }

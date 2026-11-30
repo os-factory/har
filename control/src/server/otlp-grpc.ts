@@ -2,7 +2,13 @@ import * as net from 'node:net';
 import * as grpc from '@grpc/grpc-js';
 import type { OtlpSignal } from '@har/schemas';
 import type { OtelIngestResult } from '@/server/otel-ingest';
-import { encodeOtlpExportResponse, receiveOtlpExport, type OtlpExportRequest } from '@/server/otlp-receiver';
+import {
+  encodeOtlpExportResponse,
+  OtlpBodyTooLargeError,
+  receiveOtlpExport,
+  type OtlpExportRequest,
+} from '@/server/otlp-receiver';
+import { MAX_OTLP_BODY_BYTES } from '@/server/request-body';
 
 /**
  * OTLP/gRPC receiver: `opentelemetry.proto.collector.{trace,metrics,logs}.v1.
@@ -48,17 +54,23 @@ export function otlpGrpcServiceDefinition(signal: OtlpSignal): grpc.ServiceDefin
 
 export type OtlpReceive = (signal: OtlpSignal, request: OtlpExportRequest) => Promise<OtelIngestResult>;
 
+/**
+ * A failed Export: RESOURCE_EXHAUSTED for a body over the cap, else
+ * UNAVAILABLE (storing failed), which OTLP exporters retry with backoff.
+ */
+export function grpcErrorCode(err: unknown): grpc.status {
+  return err instanceof OtlpBodyTooLargeError ? grpc.status.RESOURCE_EXHAUSTED : grpc.status.UNAVAILABLE;
+}
+
 /** A server with the three Export services; `receive` defaults to the shared receive path. */
 export function createOtlpGrpcServer(receive: OtlpReceive = receiveOtlpExport): grpc.Server {
-  const server = new grpc.Server({ 'grpc.max_receive_message_length': 16 * 1024 * 1024 });
+  const server = new grpc.Server({ 'grpc.max_receive_message_length': MAX_OTLP_BODY_BYTES });
   for (const signal of Object.keys(SERVICES) as OtlpSignal[]) {
     server.addService(otlpGrpcServiceDefinition(signal), {
       Export: (call: grpc.ServerUnaryCall<Buffer, Buffer>, callback: grpc.sendUnaryData<Buffer>) => {
         receive(signal, { body: call.request, contentType: PROTOBUF, contentEncoding: null })
           .then((result) => callback(null, encodeOtlpExportResponse(signal, result)))
-          .catch((err: unknown) =>
-            callback({ code: grpc.status.INTERNAL, details: err instanceof Error ? err.message : String(err) }),
-          );
+          .catch((err: unknown) => callback({ code: grpcErrorCode(err), details: err instanceof Error ? err.message : String(err) }));
       },
     });
   }

@@ -8,6 +8,7 @@ import { toast } from 'sonner';
 import { DataTable } from '@/components/data-table/data-table';
 import { worktreeColumns, type WorktreeRow } from '@/components/columns/worktree-columns';
 import { isAutoCleanupRecommendation } from '@/lib/worktree-cleanup-plan';
+import { replaceSearchParams } from '@/lib/url-state';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
@@ -73,8 +74,8 @@ export function WorktreeGrid({ worktrees }: { worktrees: WorktreeRow[] }) {
     const params = new URLSearchParams(searchParams.toString());
     if (value === 'all') params.delete('cleanup');
     else params.set('cleanup', value);
-    const query = params.toString();
-    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+    // Client-side filter: no server re-render, the URL changes at once.
+    replaceSearchParams(pathname, params);
     setRowSelection({});
   };
 
@@ -96,8 +97,8 @@ export function WorktreeGrid({ worktrees }: { worktrees: WorktreeRow[] }) {
     const params = new URLSearchParams(searchParams.toString());
     if (value === 'all') params.delete('repo');
     else params.set('repo', value);
-    const query = params.toString();
-    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+    // Client-side filter: no server re-render, the URL changes at once.
+    replaceSearchParams(pathname, params);
     setRowSelection({});
   };
 

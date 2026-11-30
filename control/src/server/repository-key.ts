@@ -58,6 +58,11 @@ type Db = Pick<PrismaClient, 'repository' | 'agentSlot'>;
  * registered checkouts can share a remote (a monorepo registered per harness):
  * the one whose slot holds the attempt, else the one on the attempt's branch,
  * else none.
+ *
+ * A record without a URL comes from a checkout without a remote: only a slot
+ * can place it, the one holding the attempt (attempt ids are unique), else the
+ * one remote-less checkout with a slot on the attempt's branch. A remote-less
+ * checkout is never guessed from being the only one registered.
  */
 export async function registeredRepositoryFor(
   db: Db,
@@ -65,22 +70,21 @@ export async function registeredRepositoryFor(
   hint: { attemptId?: string | null; branch?: string | null } = {},
 ): Promise<string | null> {
   const key = repositoryUrlKey(repositoryUrl);
-  if (!key) return null;
   const repos = await db.repository.findMany({ select: { id: true, gitRemote: true } });
   const matches = repos.filter((repo) => repositoryUrlKey(repo.gitRemote) === key);
-  if (matches.length === 1) return matches[0].id;
-  if (matches.length === 0) return null;
-  const ids = matches.map((repo) => repo.id);
+  if (key && matches.length === 1) return matches[0].id;
+  if (key && matches.length === 0) return null;
   if (hint.attemptId) {
+    // The URL is checked too: a slot never moves a record to another repository.
     const slot = await db.agentSlot.findFirst({
-      where: { repositoryId: { in: ids }, attemptId: hint.attemptId },
+      where: { attemptId: hint.attemptId, ...(key ? { repositoryId: { in: matches.map((repo) => repo.id) } } : {}) },
       select: { repositoryId: true },
     });
     if (slot) return slot.repositoryId;
   }
-  if (hint.branch) {
+  if (hint.branch && matches.length > 0) {
     const slots = await db.agentSlot.findMany({
-      where: { repositoryId: { in: ids }, branch: hint.branch },
+      where: { repositoryId: { in: matches.map((repo) => repo.id) }, branch: hint.branch },
       select: { repositoryId: true },
     });
     const owners = [...new Set(slots.map((slot) => slot.repositoryId))];

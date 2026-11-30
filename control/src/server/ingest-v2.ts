@@ -16,6 +16,7 @@ import {
 } from '@har/schemas';
 import { prisma } from '@/lib/db';
 import { MAX_EVIDENCE_BYTES } from '@/server/evidence-store';
+import { backfillAttemptRepository } from '@/server/attempt-repository';
 import { recordRepositoryKey, registeredRepositoryFor } from '@/server/repository-key';
 
 /**
@@ -189,16 +190,10 @@ async function writeAttempt(db: Db, record: IngestV2RecordOf<'Attempt'>): Promis
   );
   // Factory runs that arrived before their attempt learn where they ran.
   await placeFactoryRunsOfAttemptSafely(record.attemptId, db);
-  // A work unit seen before its first attempt takes the attempt's registered repository.
-  if (record.workUnitId && status !== 'unchanged') {
-    const attempt = await attemptRepository(db, record.attemptId);
-    if (attempt?.repositoryId) {
-      await db.workUnit.updateMany({
-        where: { repositoryKey, workUnitId: record.workUnitId, repositoryId: null },
-        data: { repositoryId: attempt.repositoryId },
-      });
-    }
-  }
+  // The attempt's records stored before its repository was known (its work
+  // unit, factory runs, segments, commits and proofs) take it now; an
+  // unchanged resend still tries, since a slot sync may have placed it since.
+  await backfillAttemptRepository(db, record.attemptId);
   return status;
 }
 
@@ -340,11 +335,13 @@ async function writeCommitBinding(db: Db, record: IngestV2RecordOf<'CommitBindin
 }
 
 async function writeEvidenceBlob(db: Db, record: IngestV2RecordOf<'EvidenceBlob'>): Promise<WriteStatus> {
-  // `location` is the receiver's to set, never the sender's.
-  const data = { size: record.size, mediaType: record.mediaType };
+  // `location` is the receiver's to set, never the sender's. Once the bytes are
+  // stored, their measured size wins over the size a record claims.
+  const existing = await db.evidenceBlob.findUnique({ where: { sha256: record.sha256 } });
+  const data = existing?.location ? { mediaType: record.mediaType } : { size: record.size, mediaType: record.mediaType };
   return upsertBy(
-    () => db.evidenceBlob.findUnique({ where: { sha256: record.sha256 } }),
-    () => db.evidenceBlob.create({ data: { ...data, sha256: record.sha256 } }),
+    async () => existing,
+    () => db.evidenceBlob.create({ data: { ...data, size: record.size, sha256: record.sha256 } }),
     () => db.evidenceBlob.update({ where: { sha256: record.sha256 }, data }),
     data,
   );
@@ -419,13 +416,10 @@ async function linkProof(db: Db, proof: DecodedProof): Promise<void> {
   }
 }
 
-async function writeAttestation(
-  db: Db,
-  envelope: DsseEnvelope,
-  overrides: Partial<Omit<DecodedProof, 'statementDigest' | 'payloadType' | 'predicateType'>> = {},
-): Promise<{ statementDigest: string; status: WriteStatus }> {
-  const decoded = decodeProofEnvelope(envelope);
-  const proof = { ...decoded, ...Object.fromEntries(Object.entries(overrides).filter(([, v]) => v != null)) } as DecodedProof;
+async function writeAttestation(db: Db, envelope: DsseEnvelope): Promise<{ statementDigest: string; status: WriteStatus }> {
+  // Every stored field comes from the envelope: the signed statement, never a
+  // field a sender put beside it.
+  const proof = decodeProofEnvelope(envelope);
   const run = proof.factoryRunId
     ? await db.factoryRun.findUnique({ where: { factoryRunId: proof.factoryRunId }, select: { repositoryId: true } })
     : null;
@@ -456,20 +450,35 @@ async function writeAttestation(
   return { statementDigest: proof.statementDigest, status };
 }
 
-async function writeAttestationRecord(db: Db, record: IngestV2RecordOf<'Attestation'>): Promise<WriteStatus> {
-  const recomputed = decodeProofEnvelope(record.envelope).statementDigest;
-  if (recomputed !== record.statementDigest) {
-    throw new InvalidProofError(
-      `Attestation ${record.statementDigest}: the envelope payload digests to ${recomputed}`,
-    );
+const ATTESTATION_RECORD_FIELDS = ['factoryRunId', 'tree', 'verdict', 'trust', 'signer'] as const;
+
+/**
+ * Why an `Attestation` record cannot be stored, or null: its envelope must hash
+ * to its digest, and each of its fields must say what the signed statement says
+ * (the signer is the envelope's first signature key id).
+ */
+export function attestationRecordProblem(record: IngestV2RecordOf<'Attestation'>): string | null {
+  let decoded: DecodedProof;
+  try {
+    decoded = decodeProofEnvelope(record.envelope);
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
   }
-  const { status } = await writeAttestation(db, record.envelope, {
-    factoryRunId: record.factoryRunId,
-    tree: record.tree,
-    verdict: record.verdict,
-    trust: record.trust,
-    signer: record.signer,
-  });
+  if (decoded.statementDigest !== record.statementDigest) {
+    return `Attestation ${record.statementDigest}: the envelope payload digests to ${decoded.statementDigest}`;
+  }
+  const disagreeing = ATTESTATION_RECORD_FIELDS.filter((key) => (record[key] ?? null) !== decoded[key]);
+  if (disagreeing.length === 0) return null;
+  const detail = disagreeing
+    .map((key) => `${key} ${JSON.stringify(record[key] ?? null)} (statement: ${JSON.stringify(decoded[key])})`)
+    .join(', ');
+  return `Attestation ${record.statementDigest}: the record disagrees with its signed statement: ${detail}`;
+}
+
+async function writeAttestationRecord(db: Db, record: IngestV2RecordOf<'Attestation'>): Promise<WriteStatus> {
+  const problem = attestationRecordProblem(record);
+  if (problem) throw new InvalidProofError(problem);
+  const { status } = await writeAttestation(db, record.envelope);
   return status;
 }
 
@@ -484,20 +493,12 @@ function invalid(error: { issues: unknown }, what: string): IngestReply<never> {
 export async function ingestV2Records(input: unknown, db: Db = prisma): Promise<IngestReply<IngestV2RecordsResponse>> {
   const parsed = IngestV2RecordsBodySchema.safeParse(input);
   if (!parsed.success) return invalid(parsed.error, 'v2/records');
-  // A wrong proof digest rejects the batch before anything is written.
+  // A wrong proof digest, or a record field its signed statement does not
+  // carry, rejects the batch before anything is written.
   for (const record of parsed.data.records) {
     if (record.type !== 'Attestation') continue;
-    try {
-      const recomputed = decodeProofEnvelope(record.envelope).statementDigest;
-      if (recomputed !== record.statementDigest) {
-        return {
-          status: 422,
-          body: { error: `Attestation ${record.statementDigest}: the envelope payload digests to ${recomputed}` },
-        };
-      }
-    } catch (error) {
-      return { status: 422, body: { error: error instanceof Error ? error.message : String(error) } };
-    }
+    const problem = attestationRecordProblem(record);
+    if (problem) return { status: 422, body: { error: problem } };
   }
   const results: NonNullable<IngestV2RecordsResponse['results']> = [];
   for (const record of parsed.data.records) {
