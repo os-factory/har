@@ -260,3 +260,14 @@ describe('instruction-files', () => {
     expect(stripClaudePointerFromAgentsMd(content)).toBe(content);
   });
 });
+
+describe('managed AGENTS.md section formatting', () => {
+  it.each([false, true])('is Markdown-formatter stable (ejected=%s)', (ejected) => {
+    const section = loadHarAgentsSectionFromTemplate({ ejected });
+    // Prettier requires a blank line between the marker comments and the content they wrap,
+    // and collapses runs of blank lines; repos that check formatting would fail otherwise.
+    expect(section.startsWith(`${HAR_SECTION_START}\n\n## `)).toBe(true);
+    expect(section.endsWith(`.\n\n${HAR_SECTION_END}`)).toBe(true);
+    expect(section).not.toMatch(/\n\n\n/);
+  });
+});

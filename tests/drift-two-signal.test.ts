@@ -4,6 +4,8 @@ import * as path from 'path';
 import { compareHarnessToTemplate, computeTemplateChecksums } from '../src/harness/drift';
 import { finalizeHarness, scaffoldHarnessBoilerplate } from '../src/harness/generator';
 import { readManifest } from '../src/harness/manifest';
+import { ensureHarnessSubdirIgnored } from '../src/core/gitignore';
+import { SESSION_BINDINGS_DIR } from '../src/core/session-bindings';
 
 describe('two-signal drift (#237)', () => {
   const tmpDirs: string[] = [];
@@ -30,6 +32,36 @@ describe('two-signal drift (#237)', () => {
     expect(drift.conflict).toEqual([]);
     expect(drift.missing).toEqual([]);
     expect(drift.unchanged.length).toBeGreaterThan(0);
+  });
+
+  it.each(['default', 'cli', 'ios'] as const)(
+    'runtime-ignored record dirs leave a fresh %s harness .gitignore unchanged',
+    (profile) => {
+      const repoPath = fs.mkdtempSync(path.join(os.tmpdir(), `har-two-signal-ignore-${profile}-`));
+      tmpDirs.push(repoPath);
+      scaffoldHarnessBoilerplate(repoPath, { force: true, profile });
+      const gitignore = path.join(repoPath, '.har', '.gitignore');
+      const before = fs.readFileSync(gitignore, 'utf8');
+
+      // Launch records a session binding; it must not rewrite a fresh .gitignore.
+      ensureHarnessSubdirIgnored(repoPath, SESSION_BINDINGS_DIR);
+
+      expect(fs.readFileSync(gitignore, 'utf8')).toBe(before);
+      const entry = compareHarnessToTemplate(repoPath).files.find((f) => f.file === '.gitignore');
+      expect(entry?.status).toBe('unchanged');
+    },
+  );
+
+  it('installed-bundle ledgers (plugins.json, lines.json) are never reported as stale extras', () => {
+    const repoPath = scaffoldRepo('har-two-signal-ledgers-');
+    const ledger = JSON.stringify({ version: '1', lines: [] });
+    fs.writeFileSync(path.join(repoPath, '.har', 'plugins.json'), ledger);
+    fs.writeFileSync(path.join(repoPath, '.har', 'lines.json'), ledger);
+
+    const drift = compareHarnessToTemplate(repoPath);
+
+    expect(drift.extra).not.toContain('plugins.json');
+    expect(drift.extra).not.toContain('lines.json');
   });
 
   it('adapted-then-finalized harness with no upstream changes reports zero drift', () => {

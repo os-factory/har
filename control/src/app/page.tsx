@@ -4,6 +4,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { AttentionPanel } from '@/components/attention-panel';
 import { WorktreeGrid, type WorktreeRow } from '@/components/worktree-grid';
 import { attentionItems } from '@/lib/attention';
+import { onDiskWhenHostVisible } from '@/lib/repo-hygiene';
 import { classifyWorktreeCleanup } from '@/lib/worktree-cleanup-plan';
 import { listSessionWorktrees } from '@/server/repositories';
 import { loadLatestVerifyBySlot } from '@/server/slot-verify';
@@ -21,11 +22,17 @@ export default async function NowPage() {
     if (!views.has(repositoryId)) views.set(repositoryId, loadUsageView(repositoryId));
     return views.get(repositoryId)!;
   };
-  const rows: WorktreeRow[] = await Promise.all(
-    slots.map(async (s) => {
-      const usage = await summarizeUsageForBranch(s.repositoryId, s.branch, s.suffix, await viewFor(s.repositoryId));
+  // Inside the Docker image no host path is visible; then "missing" means unknown, not gone.
+  const onDiskBySlot = onDiskWhenHostVisible(
+    slots.map((s) => {
       const path = s.worktreePath ?? s.workDir;
-      const onDisk = path ? fs.existsSync(path) : false;
+      return path ? fs.existsSync(path) : false;
+    }),
+  );
+  const rows: WorktreeRow[] = await Promise.all(
+    slots.map(async (s, index) => {
+      const usage = await summarizeUsageForBranch(s.repositoryId, s.branch, s.suffix, await viewFor(s.repositoryId));
+      const onDisk = onDiskBySlot[index];
       const cleanup = classifyWorktreeCleanup({
         active: s.active,
         dirty: s.dirty,

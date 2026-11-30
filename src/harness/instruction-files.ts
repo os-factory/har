@@ -252,8 +252,7 @@ export function formatInstallPlan(
  * Ejected harnesses vendor the runtime; invocation is still CLI/MCP (or
  * `node .har/runtime/har.cjs env …` with no `har` install). No wrapper scripts.
  */
-const HAR_EJECTED_SHELL_SECTION = `
-### Ejected harness
+const HAR_EJECTED_SHELL_SECTION = `### Ejected harness
 
 This harness is **ejected** (\`har env eject\`): the runtime is vendored in
 \`.har/runtime/\`. Drive it with \`har env …\` or
@@ -261,6 +260,7 @@ This harness is **ejected** (\`har env eject\`): the runtime is vendored in
 
 You own \`.har/runtime/\` — HAR will not update it. Return to the packaged
 runtime with \`har env adopt\`.
+
 `;
 
 /** Extract the marked HAR section body from the AGENTS.md template (including markers). */
