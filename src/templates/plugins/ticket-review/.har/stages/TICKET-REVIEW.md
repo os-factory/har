@@ -1,117 +1,101 @@
 # Ticket review stage
 
 Installed by `har env add-plugin ticket-review`. Stage id `ticket-review`
-(kind `custom`, tier `full`), so it runs in `har env verify <id> --full`.
+(kind `custom`, tier `full`): it runs in `har env verify <slot> --full`, and you
+can run it on its own with `har env run-stage <slot> ticket-review`.
 
-It answers one question for the coding agent's feedback loop: **does this
-change do what the ticket asked?** It does not open, edit or comment on PRs.
-HAR never calls a model. The coding agent makes the judgment, and this stage
-records it, checks it against the diff, and flags the gaps.
+It answers one question: **does this change do what the ticket asked?** HAR
+never calls a model. You, the coding agent, read the ticket and judge the
+change. The stage records that, checks it, and writes a short table for the PR.
 
-## Flow
+## Workflow for the agent
 
-1. **Bind a ticket** when you launch the slot:
-   `har env launch 1 --work-id gh-42 --work-url https://github.com/org/repo/issues/42`
-   (or later with `har env work-bind`). HAR exports `HAR_WORK_URL`,
-   `HAR_WORK_SOURCE` and `HAR_WORK_TITLE` into the slot env.
-2. **Pull and confirm the criteria right after launch**:
-   `har env run-stage 1 ticket-review`. The stage reads the issue with `gh`
-   and writes `<work dir>/.har/artifacts/ticket-review/criteria.json`. It
-   prints the criteria. **Show them to the user and ask them to confirm** before
-   you write code. To fix a wrong reading, edit `criteria.json`. It is reused on
-   later runs until you pass `--refresh`.
+1. **Right after launch**, run `har env run-stage <slot> ticket-review` and do
+   what its `→` lines say:
+   - If the ticket lists acceptance criteria (an *Acceptance criteria* section
+     or a task list), the stage takes them as written.
+   - If it lists none, **draft 3–8 testable criteria** from `ticket.md` into
+     `criteria.json`, **before you write code**, then run the stage again.
+   - If the ticket is in Linear, Jira or another tracker, fetch it with your
+     tracker tool and save it to `ticket.md` (`# <title>`, then the
+     description), then run the stage again.
+2. **Confirm drafted criteria** (default `TICKET_REVIEW_CONFIRM=ask`): show them
+   to the user. If they agree, run
+   `har env run-stage <slot> ticket-review -- --confirm`. Don't wait if they're
+   away.
 3. **Implement the change.**
-4. **Assess every criterion** in
-   `<work dir>/.har/artifacts/ticket-review/assessment.json` (a skeleton is
-   created for you):
+4. **Assess** every criterion in `assessment.json`:
 
    ```json
    {
      "criteria": {
        "AC-1": {
          "result": "met",
-         "evidence": ["src/feature.ts:10-42", "test: tests/feature.test.ts › handles empty input", "stage: unit-tests"],
-         "notes": ""
+         "title": "CSV export button",
+         "evidence": ["src/export.ts:10-42", "test: tests/export.test.ts › downloads a csv", "stage: unit-tests"]
        },
        "AC-2": {
-         "result": "not_met",
-         "evidence": [],
-         "notes": "Linear support is out of scope for this PR (agreed with the user)."
+         "result": "partial",
+         "title": "Respects filters",
+         "evidence": ["src/export.ts"],
+         "notes": "Date filter only; the status filter needs an API change (#613)."
        }
      }
    }
    ```
 
    - `result`: `met`, `partial`, `not_met` or `not_verifiable`.
-   - `evidence`: file refs (`path` or `path:lines`), `test: …`, `stage: …`,
-     `commit: …`, or objects `{ "type": "file", "path": "…", "lines": "10-20" }`.
-   - `notes`: required for every result except `met`. Say why.
-5. **Run `har env verify 1 --full`.** The stage writes `report.json` and
-   `report.md` (also copied to the main checkout's `.har/artifacts/ticket-review/`).
-   Fix what it flags and run it again.
-
-## How criteria are extracted
-
-Order of preference:
-
-1. An explicit **Acceptance criteria** (or *Definition of done*) section: a
-   heading, a bold line or a bare `Acceptance criteria:` line, followed by a
-   list or task list.
-2. Any **task list** (`- [ ]` / `- [x]`) in the ticket.
-3. **Derived**: list items (or paragraphs) from the description, marked
-   `"derived": true`. Confirm these with the user. They are a guess.
-
-Code blocks, HTML comments, `+++` collapsible sections (for example
-*Agent notes*) and ~~struck-through~~ lines are ignored. Nested list items are
-folded into their parent.
-
-## What the stage checks
-
-- Every criterion has a result. A missing one shows as **unassessed**.
-- `met` / `partial` cite at least one piece of evidence.
-- Any result other than `met` has notes.
-- Evidence is checked. Confirmed evidence gets a ✓ in `report.md`:
-
-  | Evidence | Confirmed when |
-  |----------|----------------|
-  | file (`src/a.ts:10-40`) | it exists in the work dir and changed in this session (diff against the slot's base commit, plus uncommitted and untracked files) |
-  | `test: tests/a.test.ts › suite › case` | the file exists and contains the test's last title (`case`). Separators: `›`, `>`, `::`, `#` |
-  | `test: case` (no file) | `git grep` finds the title somewhere in the work dir |
-  | `stage: unit-tests` | the stage is in `.har/stages.json` and passed earlier in this verify, or in its latest run in this slot's session |
-
-  Tests are found, not run. Cite a `stage:` too when you need proof that they pass.
-  For stage evidence from the current verify, `ticket-review` must come after
-  the stages it cites in `verificationStages`. `add-plugin` appends it last.
-- A `met` criterion whose file/test/stage evidence all fails these checks
-  counts as a gap, like `not_met`.
-
-## Gate policy
-
-| Setting | Unmet / partial / unassessed / unconfirmed `met` | Result |
-|---------|----------------------------------------------|--------|
-| default | warning on stderr and in `report.md` | pass |
-| `TICKET_REVIEW_STRICT=1` in `.har/harness.env` | blocking | fail |
-
-With no ticket bound (and no manual file), the stage skips and passes.
-
-## Without tracker access
-
-Set `TICKET_REVIEW_CRITERIA_FILE` in `.har/harness.env` (relative to the work
-dir) to either:
-
-- a Markdown file: it is parsed like a ticket body, or
-- a JSON file: `["criterion one", "criterion two"]` or
-  `{ "criteria": [{ "id": "AC-1", "text": "…" }] }`.
-
-Linear and Jira tickets are not fetched yet. Use the manual file for them.
+   - `title`: a few words. It is the "What" column of the PR table.
+   - `evidence`: file refs (`path` or `path:lines`), `test: <file> › <name>`,
+     `test: <name>`, `stage: <id>`, `commit: …`, or `note: …`.
+   - `notes`: the "Why" column. Required for every result except `met`.
+5. **Run `har env verify <slot> --full`**, then **read `report.md`**: a passing
+   verify does not show this stage's warnings. Fix what it flags.
+6. **When you open the PR**, paste `report.md` into the description.
 
 ## Files
 
+All in `<work dir>/.har/artifacts/ticket-review/` (gitignored, one set per slot):
+
 | File | Written by | Purpose |
 |------|------------|---------|
-| `criteria.json` | stage (editable) | What the ticket asks for |
-| `assessment.json` | coding agent | Result + evidence per criterion |
-| `report.json` | stage | Merged result, warnings, counts, diff context |
-| `report.md` | stage | Human-readable summary |
+| `ticket.md` | stage (GitHub, manual file) or agent (other trackers) | The ticket text |
+| `criteria.json` | stage, or agent when drafting | Criteria, their source (`ticket`, `agent`, `human`), the lock, confirmation |
+| `assessment.json` | agent | Result, title, evidence and notes per criterion |
+| `report.json` | stage | Everything, with warnings and checks; sent with the verify evidence |
+| `report.md` | stage | The short PR table |
 
-All four live under `<work dir>/.har/artifacts/ticket-review/` (gitignored).
+## What the stage checks
+
+- Every criterion has a result. A missing one shows as **Not assessed**.
+- `met` / `partial` cite evidence; anything but `met` has notes.
+- Evidence is confirmed:
+
+  | Evidence | Confirmed when |
+  |----------|----------------|
+  | file | it exists and changed in this session (diff against the slot's base commit, plus uncommitted and untracked files) |
+  | `test: tests/a.test.ts › suite › case` | the file exists and contains `case` (separators `›`, `>`, `::`, `#`) |
+  | `test: case` | `git grep` finds `case` in the work dir |
+  | `stage: unit-tests` | the stage passed earlier in this verify, or in its latest run in this session |
+
+  Tests are found, not run. Add a `stage:` when you need proof they pass.
+- A `met` whose file/test/stage evidence all fails these checks shows as
+  **Met, unverified**.
+- Evidence files edited after `assessment.json` was last written are flagged.
+- **Criteria lock**: the first time the stage sees criteria it records a hash,
+  the commit, and whether code had already changed. Later edits to the
+  criteria, and criteria set after coding started, are shown in the report.
+  `--confirm` keeps the original lock time.
+- **Ticket changes**: if the ticket text changes, the stage says so. Run with
+  `--refresh` to take the criteria again (this resets the lock and confirmation).
+
+## Settings (`.har/harness.env`)
+
+| Variable | Values | Effect |
+|----------|--------|--------|
+| `TICKET_REVIEW_CONFIRM` | `ask` (default), `none`, `required` | `ask`: tell the agent to show drafted criteria to the user, without waiting. `none`: don't ask. `required`: verify fails until drafted criteria are confirmed |
+| `TICKET_REVIEW_STRICT` | `1` | Gaps fail verify: not met, partial, not assessed, unverified, missing criteria, criteria edited after the lock, ticket changed |
+| `TICKET_REVIEW_CRITERIA_FILE` | path (relative to the work dir) | Read the ticket from this file instead of the tracker |
+
+With no ticket bound, the stage skips and passes. Criteria taken straight from
+the ticket never need confirmation.

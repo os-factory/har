@@ -2,97 +2,98 @@
 /*
  * HAR ticket-review stage logic (installed by `har env add-plugin ticket-review`).
  *
- * The shell wrapper (ticket-review.sh) runs `node ticket-review.cjs run`. This file
- * is plain CommonJS with no dependencies so it runs on any Node ≥ 18 without an
- * install step, and exports its pure helpers for tests.
+ * The shell wrapper (ticket-review.sh) runs `node ticket-review.cjs run [flags]`.
+ * Plain CommonJS, no dependencies: it runs on any Node >= 18 without an install
+ * step, and exports its pure helpers for tests.
  *
- * Flow (provider-neutral — HAR never calls a model):
- *   1. criteria.json   — pulled from the bound ticket (HAR_WORK_URL, GitHub via gh)
- *                        or a manual file (TICKET_REVIEW_CRITERIA_FILE). Reused on
- *                        later runs so user-confirmed edits stick (--refresh refetches).
- *   2. assessment.json — written by the coding agent: one result + evidence per
- *                        criterion. A skeleton is created on first run.
- *   3. report.json / report.md — the stage merges both with the session diff,
- *                        flags gaps, and decides the gate (warn by default,
- *                        fail with TICKET_REVIEW_STRICT=1).
+ * HAR never calls a model. Rules read criteria a ticket states explicitly; when
+ * it states none, the coding agent already in the session drafts them. The agent
+ * also judges each criterion; this stage records that, checks the evidence, and
+ * renders the report.
+ *
+ * Files, per slot, under <work dir>/.har/<artifactsDir>/ticket-review/:
+ *   ticket.md       the ticket text (written by the stage, or by the agent for
+ *                   trackers the stage cannot read)
+ *   criteria.json   the acceptance criteria, their source, and the lock
+ *   assessment.json the agent's result + evidence per criterion
+ *   report.json     everything, for the agent and the evidence pipeline
+ *   report.md       a short table for the PR description
  */
 'use strict';
 
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 
+const STAGE_ID = 'ticket-review';
 const RESULTS = ['met', 'partial', 'not_met', 'not_verifiable'];
-const RESULT_LABELS = {
-  met: '✅ met',
-  partial: '🟡 partially met',
-  not_met: '❌ not met',
-  not_verifiable: '⚪ not verifiable',
-  unassessed: '❔ unassessed',
-};
-const MAX_DERIVED = 12;
+const CONFIRM_MODES = ['ask', 'none', 'required'];
 const CHECKABLE = new Set(['file', 'test', 'stage']);
+const TITLE_MAX = 60;
+// Written by installs (e.g. launch's npm install), so they alone don't mean coding started.
+const LOCKFILES = new Set([
+  'package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'pnpm-lock.yaml', 'bun.lockb', 'bun.lock',
+  'Gemfile.lock', 'poetry.lock', 'uv.lock', 'Pipfile.lock', 'Cargo.lock', 'go.sum', 'composer.lock',
+]);
 
-// ── Extraction ────────────────────────────────────────────────────────────────
+const RESULT_LABELS = {
+  met: '✅ Met',
+  partial: '🟡 Partial',
+  not_met: '❌ Not met',
+  not_verifiable: '⚪ Not verifiable',
+  unassessed: '❔ Not assessed',
+  unverified: '⚠️ Met, unverified',
+};
+
+// ── Extraction (rules only) ───────────────────────────────────────────────────
 
 const HEADING_RE = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
 const LIST_ITEM_RE = /^(\s*)(?:[-*+]|\d+[.)])\s+(?:\[( |x|X)\]\s+)?(.*)$/;
 const TASK_ITEM_RE = /^(\s*)[-*+]\s+\[( |x|X)\]\s+(.*)$/;
-const AC_TITLE_RE = /^(?:acceptance\s+criteria|definition\s+of\s+done|\bAC\b)\s*:?\s*$/i;
+const AC_TITLE_RE = /^(?:acceptance\s+criteria|definition\s+of\s+done|AC)\s*:?\s*$/i;
+const AC_SECTION_RE = /acceptance\s+criteria|definition\s+of\s+done|^AC$/i;
 
-/** Remove the parts of a ticket body that are not requirements. */
+/** Drop the parts of a ticket body that are not requirements. */
 function cleanBody(markdown) {
   const lines = String(markdown || '').replace(/\r\n?/g, '\n').split('\n');
   const out = [];
   let inFence = false;
   let inCollapsible = false;
   let inComment = false;
-  for (let i = 0; i < lines.length; i += 1) {
-    const raw = lines[i];
+  lines.forEach((raw, i) => {
     const trimmed = raw.trim();
+    const blank = () => out.push({ text: '', line: i + 1 });
     if (inComment) {
       if (trimmed.includes('-->')) inComment = false;
-      out.push({ text: '', line: i + 1 });
-      continue;
+      return blank();
     }
     if (trimmed.startsWith('<!--')) {
       if (!trimmed.includes('-->')) inComment = true;
-      out.push({ text: '', line: i + 1 });
-      continue;
+      return blank();
     }
     if (/^(```|~~~)/.test(trimmed)) {
       inFence = !inFence;
-      out.push({ text: '', line: i + 1 });
-      continue;
+      return blank();
     }
-    // Linear-style collapsible section: "+++ Agent notes" … "+++"
-    if (/^\+\+\+/.test(trimmed)) {
+    // Collapsible sections ("+++ Agent notes" … "+++", Linear also uses ">>>").
+    if (/^(\+\+\+|>>>)/.test(trimmed)) {
       inCollapsible = !inCollapsible;
-      out.push({ text: '', line: i + 1 });
-      continue;
+      return blank();
     }
-    if (inFence || inCollapsible) {
-      out.push({ text: '', line: i + 1 });
-      continue;
-    }
-    // Struck-through lines are scope that was removed from the ticket.
-    if (/^(?:[-*+]\s+|\d+[.)]\s+|#+\s+)?~~.*~~\s*$/.test(trimmed)) {
-      out.push({ text: '', line: i + 1 });
-      continue;
-    }
+    if (inFence || inCollapsible) return blank();
+    // Struck-through lines are scope removed from the ticket.
+    if (/^(?:[-*+]\s+|\d+[.)]\s+|#+\s+)?~~.*~~\s*$/.test(trimmed)) return blank();
     out.push({ text: raw, line: i + 1 });
-  }
+  });
   return out;
 }
 
 function normalizeText(text) {
-  return text
-    .replace(/\s+/g, ' ')
-    .replace(/^\*\*(.*)\*\*$/, '$1')
-    .trim();
+  return text.replace(/\s+/g, ' ').replace(/^\*\*(.*)\*\*$/, '$1').trim();
 }
 
-/** A line that opens a section: a markdown heading, a bold-only line, or a bare "Title:" line. */
+/** A heading, a bold-only line, or a bare "Acceptance criteria:" line. */
 function sectionTitle(text) {
   const trimmed = text.trim();
   const heading = HEADING_RE.exec(trimmed);
@@ -103,10 +104,7 @@ function sectionTitle(text) {
   return undefined;
 }
 
-/**
- * Collect list items from `lines`, folding nested items and wrapped lines into
- * their top-level parent so each criterion is one entry.
- */
+/** List items, with nested items and wrapped lines folded into their top-level parent. */
 function collectListItems(lines, matcher) {
   const items = [];
   let baseIndent;
@@ -128,114 +126,123 @@ function collectListItems(lines, matcher) {
       items.push(current);
       continue;
     }
-    if (current && /^\s+\S/.test(text)) {
-      current.text = `${current.text} ${normalizeText(text)}`;
-    } else {
-      current = undefined;
-    }
+    if (current && /^\s+\S/.test(text)) current.text = `${current.text} ${normalizeText(text)}`;
+    else current = undefined;
   }
   return items.filter((item) => item.text.length > 0);
 }
 
-/** Lines of the first "Acceptance criteria" section, or undefined. */
 function findCriteriaSection(lines) {
   for (let i = 0; i < lines.length; i += 1) {
     const opened = sectionTitle(lines[i].text);
-    if (!opened || !/acceptance\s+criteria|definition\s+of\s+done|^AC$/i.test(opened.title)) continue;
+    if (!opened || !AC_SECTION_RE.test(opened.title)) continue;
     const body = [];
     for (let j = i + 1; j < lines.length; j += 1) {
       const next = sectionTitle(lines[j].text);
       if (next && next.level <= opened.level) break;
       body.push(lines[j]);
     }
-    return { title: opened.title, line: lines[i].line, lines: body };
+    return { title: opened.title, lines: body };
   }
   return undefined;
 }
 
-function derivedCandidates(lines) {
-  const fromLists = collectListItems(lines, LIST_ITEM_RE).filter((item) => item.text.length >= 12);
-  if (fromLists.length > 0) return fromLists;
-  // No lists at all: fall back to paragraphs (each non-heading paragraph = one candidate).
-  const paragraphs = [];
-  let current;
-  for (const { text, line } of lines) {
-    if (!text.trim() || sectionTitle(text)) {
-      current = undefined;
-      continue;
-    }
-    if (current) current.text = `${current.text} ${normalizeText(text)}`;
-    else {
-      current = { text: normalizeText(text), line };
-      paragraphs.push(current);
-    }
-  }
-  return paragraphs.filter((p) => p.text.length >= 20);
-}
-
 /**
- * Extract acceptance criteria from a ticket body.
- * Order: explicit "Acceptance criteria" section → task list anywhere → derived.
- * @returns {{ mode: 'explicit-section'|'task-list'|'derived'|'none', criteria: Array }}
+ * Criteria the ticket states explicitly: an "Acceptance criteria" section,
+ * else a task list. Returns mode 'none' when the ticket states none — the
+ * agent drafts them then; rules do not guess.
  */
 function extractCriteria(markdown) {
   const lines = cleanBody(markdown);
-  const build = (items, origin) =>
+  const build = (items, kind, section) =>
     items.map((item, index) => ({
       id: `AC-${index + 1}`,
       text: item.text,
-      derived: origin.kind === 'derived',
+      source: 'ticket',
       ...(item.checked !== undefined ? { checkedInTicket: item.checked } : {}),
-      origin: { ...origin, line: item.line },
+      origin: { kind, ...(section ? { section } : {}), line: item.line },
     }));
 
   const section = findCriteriaSection(lines);
   if (section) {
     const items = collectListItems(section.lines, LIST_ITEM_RE);
     if (items.length > 0) {
-      return {
-        mode: 'explicit-section',
-        criteria: build(items, { kind: 'explicit-section', section: section.title }),
-      };
+      return { mode: 'ticket-section', criteria: build(items, 'section', section.title) };
     }
   }
-
   const tasks = collectListItems(lines, TASK_ITEM_RE);
-  if (tasks.length > 0) {
-    return { mode: 'task-list', criteria: build(tasks, { kind: 'task-list' }) };
-  }
-
-  const derived = derivedCandidates(lines).slice(0, MAX_DERIVED);
-  if (derived.length > 0) {
-    return { mode: 'derived', criteria: build(derived, { kind: 'derived' }) };
-  }
+  if (tasks.length > 0) return { mode: 'ticket-task-list', criteria: build(tasks, 'task-list') };
   return { mode: 'none', criteria: [] };
 }
 
-// ── Assessment ────────────────────────────────────────────────────────────────
+// ── Criteria lifecycle ────────────────────────────────────────────────────────
+
+function sha256(text) {
+  return crypto.createHash('sha256').update(String(text)).digest('hex');
+}
+
+/** Hash of what the criteria say (ids + text), so formatting edits don't count as changes. */
+function criteriaHash(criteria) {
+  return sha256(JSON.stringify(criteria.map((c) => [c.id, normalizeText(String(c.text || ''))])));
+}
+
+function normalizeCriteria(list) {
+  return (Array.isArray(list) ? list : [])
+    .map((item) => (typeof item === 'string' ? { text: item } : item || {}))
+    .filter((item) => typeof item.text === 'string' && item.text.trim())
+    .map((item, i) => ({
+      ...item,
+      id: item.id || `AC-${i + 1}`,
+      text: item.text.trim(),
+      source: ['ticket', 'agent', 'human'].includes(item.source) ? item.source : 'agent',
+    }));
+}
+
+/**
+ * Lock the criteria the first time they are seen, and report later changes.
+ * Mutates doc.lock; returns the facts the report needs.
+ */
+function applyLock(doc, { now, head, codeChanged }) {
+  const hash = criteriaHash(doc.criteria);
+  if (!doc.lock) {
+    doc.lock = { hash, at: now, head, codeChangedBeforeLock: Boolean(codeChanged) };
+    return { lockedNow: true, changedAfterLock: false };
+  }
+  return { lockedNow: false, changedAfterLock: doc.lock.hash !== hash };
+}
+
+/** Agent-drafted criteria that still need the user's confirmation. */
+function unconfirmedDrafts(doc) {
+  if (doc.confirmedAt) return [];
+  return doc.criteria.filter((c) => c.source === 'agent').map((c) => c.id);
+}
+
+function shortTitle(text) {
+  const clean = normalizeText(String(text)).replace(/[`*_]/g, '');
+  if (clean.length <= TITLE_MAX) return clean;
+  const cut = clean.slice(0, TITLE_MAX);
+  const space = cut.lastIndexOf(' ');
+  return `${(space > 30 ? cut.slice(0, space) : cut).replace(/[,.;:]$/, '')}…`;
+}
+
+// ── Assessment and evidence ───────────────────────────────────────────────────
 
 function skeletonAssessment(criteria) {
   const out = {
     $comment:
-      'Fill one entry per criterion. result: met | partial | not_met | not_verifiable. ' +
-      'evidence: files/lines changed ("src/a.ts:10-40"), tests ("test: tests/a.test.ts › handles x"), ' +
-      'or verify stages ("stage: unit-tests"). notes: why, required for anything but met.',
+      'One entry per criterion. result: met | partial | not_met | not_verifiable. ' +
+      'title: a few words for the PR table. evidence: "src/a.ts:10-40", "test: tests/a.test.ts › case", ' +
+      '"stage: unit-tests". notes: why — required for anything but met.',
     criteria: {},
   };
-  for (const c of criteria) {
-    out.criteria[c.id] = { result: null, evidence: [], notes: '' };
-  }
+  for (const c of criteria) out.criteria[c.id] = { result: null, title: '', evidence: [], notes: '' };
   return out;
 }
 
 const TEST_SEPARATOR_RE = /\s+›\s+|\s+>\s+|::|#/;
 const LOOKS_LIKE_PATH_RE = /^[\w./@-]+\.[\w]+$/;
 
-/**
- * Split a test reference into { path?, name? }:
- *   "tests/a.test.ts › suite › case" → path + name, "tests/a.test.ts" → path,
- *   "handles empty input" → name only.
- */
+/** "tests/a.test.ts › suite › case" → { path, name }; "case" → { name }. */
 function parseTestRef(ref) {
   const text = String(ref || '').trim();
   const sep = TEST_SEPARATOR_RE.exec(text);
@@ -256,8 +263,13 @@ function testLeafName(name) {
 function typedEvidence(type, ref, extra = {}) {
   if (type === 'file') return { type, ref, path: extra.path || ref.split(':')[0] };
   if (type === 'test') {
-    const parsed = parseTestRef(ref);
-    return { type, ref, ...parsed, ...(extra.path ? { path: extra.path } : {}), ...(extra.name ? { name: extra.name } : {}) };
+    return {
+      type,
+      ref,
+      ...parseTestRef(ref),
+      ...(extra.path ? { path: extra.path } : {}),
+      ...(extra.name ? { name: extra.name } : {}),
+    };
   }
   if (type === 'stage') return { type, ref, id: extra.id || ref };
   return { type, ref };
@@ -293,16 +305,19 @@ function normalizeEvidence(entry) {
 }
 
 /**
- * Merge criteria + assessment + diff context into the report model.
- * @param {object} input { criteria, assessment, changedFiles, existingFiles?, strict, ticket, base, head }
+ * Merge criteria + assessment + checks into the report model.
+ * Checkers are injected (tests pass fakes): fileExists, fileChangedAfter(path) →
+ * bool (changed after the assessment was written), checkTest(ev), checkStage(id).
  */
 function buildReport(input) {
   const changed = new Set(input.changedFiles || []);
   const fileExists = input.fileExists || (() => true);
-  const checkTest = input.checkTest;
-  const checkStage = input.checkStage;
+  const fileChangedAfter = input.fileChangedAfter || (() => false);
+  const { checkTest, checkStage } = input;
   const entries = (input.assessment && input.assessment.criteria) || {};
-  const rows = input.criteria.map((criterion) => {
+  const criteria = input.criteria || [];
+
+  const rows = criteria.map((criterion) => {
     const raw = entries[criterion.id] || {};
     const result = RESULTS.includes(raw.result) ? raw.result : 'unassessed';
     const evidence = (Array.isArray(raw.evidence) ? raw.evidence : []).map(normalizeEvidence);
@@ -311,18 +326,14 @@ function buildReport(input) {
     if (raw.result != null && !RESULTS.includes(raw.result)) {
       warnings.push(`unknown result "${raw.result}" (use ${RESULTS.join(' | ')})`);
     }
-    if ((result === 'met' || result === 'partial') && evidence.length === 0) {
-      warnings.push(`${result} without evidence`);
-    }
-    if (result !== 'met' && result !== 'unassessed' && !notes) {
-      warnings.push(`${result} without notes explaining why`);
-    }
+    if ((result === 'met' || result === 'partial') && evidence.length === 0) warnings.push(`${result} without evidence`);
+    if (result !== 'met' && result !== 'unassessed' && !notes) warnings.push(`${result} without notes explaining why`);
+
     for (const ev of evidence) {
       if (ev.type === 'file' && ev.path) {
         if (!fileExists(ev.path)) warnings.push(`evidence file not found: ${ev.path}`);
-        else if (changed.size > 0 && !changed.has(ev.path)) {
-          warnings.push(`evidence file not changed in this session: ${ev.path}`);
-        } else ev.check = 'ok';
+        else if (changed.size > 0 && !changed.has(ev.path)) warnings.push(`evidence file not changed in this session: ${ev.path}`);
+        else ev.check = 'ok';
       } else if (ev.type === 'test' && checkTest) {
         const res = checkTest(ev);
         if (res.ok) {
@@ -336,103 +347,125 @@ function buildReport(input) {
           ev.source = res.source;
         } else warnings.push(res.reason);
       }
+      if ((ev.type === 'file' || ev.type === 'test') && ev.path && ev.check === 'ok' && fileChangedAfter(ev.path)) {
+        ev.stale = true;
+        warnings.push(`${ev.path} changed after the assessment was written`);
+      }
     }
-    return { ...criterion, result, evidence, notes, warnings };
+
+    const unverified =
+      result === 'met' &&
+      evidence.some((ev) => CHECKABLE.has(ev.type)) &&
+      !evidence.some((ev) => ev.check === 'ok');
+    return {
+      id: criterion.id,
+      title: (typeof raw.title === 'string' && raw.title.trim()) || criterion.title || shortTitle(criterion.text),
+      text: criterion.text,
+      source: criterion.source,
+      result,
+      ...(unverified ? { unverified: true } : {}),
+      evidence,
+      notes,
+      warnings,
+    };
   });
 
   const counts = { met: 0, partial: 0, not_met: 0, not_verifiable: 0, unassessed: 0 };
   for (const row of rows) counts[row.result] += 1;
-  const unknownIds = Object.keys(entries).filter((id) => !input.criteria.some((c) => c.id === id));
 
-  // met, cites checkable evidence (file/test/stage), yet none of it checked out.
-  const unconfirmed = (row) =>
-    row.evidence.some((ev) => CHECKABLE.has(ev.type)) && !row.evidence.some((ev) => ev.check === 'ok');
-  const blocking = rows.filter(
-    (row) =>
-      row.result === 'not_met' ||
-      row.result === 'partial' ||
-      row.result === 'unassessed' ||
-      (row.result === 'met' && row.evidence.length === 0) ||
-      (row.result === 'met' && unconfirmed(row)),
-  );
-  const status = input.strict && blocking.length > 0 ? 'fail' : 'pass';
+  const blocking = rows
+    .filter(
+      (row) =>
+        row.result === 'not_met' ||
+        row.result === 'partial' ||
+        row.result === 'unassessed' ||
+        (row.result === 'met' && (row.evidence.length === 0 || row.unverified)),
+    )
+    .map((row) => row.id);
+
+  const confirm = CONFIRM_MODES.includes(input.confirm) ? input.confirm : 'ask';
+  const unconfirmed = input.unconfirmed || [];
+  const problems = [];
+  if (input.state && input.state !== 'ready') problems.push(input.state);
+  if (input.changedAfterLock) problems.push('criteria-changed-after-lock');
+  if (input.ticketChanged) problems.push('ticket-changed');
+  const failStrict = Boolean(input.strict) && (blocking.length > 0 || problems.length > 0);
+  const failConfirm = confirm === 'required' && unconfirmed.length > 0;
+
   return {
-    version: 1,
+    version: 2,
     generatedAt: input.now || new Date().toISOString(),
     ticket: input.ticket,
+    state: input.state || 'ready',
     extraction: input.extraction,
+    lock: input.lock || null,
+    changedAfterLock: Boolean(input.changedAfterLock),
+    ticketChanged: Boolean(input.ticketChanged),
+    confirm,
+    confirmedAt: input.confirmedAt || null,
+    unconfirmed,
     base: input.base,
     head: input.head,
     changedFiles: [...changed],
     strict: Boolean(input.strict),
-    status,
+    status: failStrict || failConfirm ? 'fail' : 'pass',
     counts,
     total: rows.length,
-    blocking: blocking.map((row) => row.id),
-    unknownAssessmentIds: unknownIds,
+    blocking,
+    problems,
+    unknownAssessmentIds: Object.keys(entries).filter((id) => !criteria.some((c) => c.id === id)),
     criteria: rows,
   };
 }
 
-// ── Rendering ─────────────────────────────────────────────────────────────────
+// ── Rendering: a short table for the PR description ──────────────────────────
 
 function cell(text) {
-  return String(text).replace(/\|/g, '\\|').replace(/\n+/g, ' ');
+  return String(text).replace(/\|/g, '\\|').replace(/\n+/g, ' ').trim();
+}
+
+function rowLabel(row) {
+  return row.unverified ? RESULT_LABELS.unverified : RESULT_LABELS[row.result];
+}
+
+function rowWhy(row) {
+  if (row.result === 'unassessed') return 'Not assessed yet';
+  if (row.unverified) return 'Evidence could not be confirmed';
+  if (row.result === 'met') return '';
+  return row.notes || '—';
 }
 
 function renderMarkdown(report) {
-  const out = [];
   const t = report.ticket || {};
-  const ticketRef = t.url ? `[${t.title || t.url}](${t.url})` : t.title || t.source || 'manual criteria';
-  out.push('## Ticket review');
-  out.push('');
-  out.push(`Ticket: ${ticketRef}`);
   const c = report.counts;
-  out.push(
-    `Coverage: **${c.met}/${report.total} met**` +
-      (c.partial ? ` · ${c.partial} partial` : '') +
-      (c.not_met ? ` · ${c.not_met} not met` : '') +
-      (c.not_verifiable ? ` · ${c.not_verifiable} not verifiable` : '') +
-      (c.unassessed ? ` · ${c.unassessed} unassessed` : ''),
-  );
-  if (report.extraction && report.extraction.mode === 'derived') {
-    out.push('');
-    out.push('> The ticket has no explicit acceptance criteria. These were derived from its description — confirm them with the ticket author.');
+  const out = [`## Ticket review: ${c.met - report.criteria.filter((r) => r.unverified).length}/${report.total} met`, ''];
+  if (t.url) out.push(`[${cell(t.title || t.url)}](${t.url})`, '');
+
+  if (report.total === 0) {
+    out.push(
+      report.state === 'needs-ticket'
+        ? '_The ticket text is not available yet._'
+        : '_No acceptance criteria yet._',
+    );
+    return `${out.join('\n')}\n`;
   }
-  out.push('');
-  out.push('| ID | Criterion | Result | Evidence |');
-  out.push('|----|-----------|--------|----------|');
+
+  out.push('| AC | What | Result | Why |', '|----|------|--------|-----|');
   for (const row of report.criteria) {
-    const label = `${row.text}${row.derived ? ' _(derived)_' : ''}`;
-    const evidence = row.evidence.length
-      ? row.evidence
-          .map((ev) => `${ev.type === 'file' ? `\`${ev.ref}\`` : `${ev.type}: ${ev.ref}`}${ev.check === 'ok' ? ' ✓' : ''}`)
-          .join('<br>')
-      : '—';
-    const result =
-      row.result === 'met' && (report.blocking || []).includes(row.id) ? '⚠️ met, unconfirmed' : RESULT_LABELS[row.result];
-    out.push(`| ${row.id} | ${cell(label)} | ${result} | ${cell(evidence)} |`);
+    out.push(`| ${row.id} | ${cell(row.title)} | ${rowLabel(row)} | ${cell(rowWhy(row))} |`);
   }
-  const gaps = report.criteria.filter((row) => row.result !== 'met');
-  if (gaps.length > 0) {
-    out.push('');
-    out.push('### Not covered');
-    out.push('');
-    for (const row of gaps) {
-      out.push(`- **${row.id}** (${RESULT_LABELS[row.result]}): ${row.notes || '_no reason given_'}`);
-    }
+
+  const notes = [];
+  if (report.unconfirmed.length > 0) {
+    notes.push(`${report.unconfirmed.join(', ')} drafted by the agent from the ticket, not confirmed by a person.`);
+  } else if (report.criteria.some((r) => r.source === 'agent')) {
+    notes.push('Criteria drafted by the agent from the ticket and confirmed.');
   }
-  out.push('');
-  out.push('_✓ = checked by the stage: file changed in this session, test found in the repo, or stage passed._');
-  const warned = report.criteria.filter((row) => row.warnings.length > 0);
-  if (warned.length > 0) {
-    out.push('');
-    out.push('### Review warnings');
-    out.push('');
-    for (const row of warned) out.push(`- **${row.id}**: ${row.warnings.join('; ')}`);
-  }
-  out.push('');
-  return out.join('\n');
+  if (report.changedAfterLock) notes.push('The criteria were edited after they were first locked.');
+  if (report.lock && report.lock.codeChangedBeforeLock) notes.push('The criteria were set after coding had started.');
+  if (report.ticketChanged) notes.push('The ticket changed after the criteria were taken from it.');
+  if (notes.length > 0) out.push('', ...notes.map((n) => `_${n}_`));
+  return `${out.join('\n')}\n`;
 }
 
 // ── Sources ───────────────────────────────────────────────────────────────────
@@ -446,15 +479,23 @@ function fetchGithubTicket(url, exec = execFileSync) {
   const ref = parseGithubIssueUrl(url);
   if (!ref) throw new Error(`not a GitHub issue URL: ${url}`);
   const sub = ref.kind === 'pull' ? 'pr' : 'issue';
-  const raw = exec('gh', [sub, 'view', String(ref.number), '--repo', `${ref.owner}/${ref.repo}`, '--json', 'title,body,url'], {
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  const raw = exec(
+    'gh',
+    [sub, 'view', String(ref.number), '--repo', `${ref.owner}/${ref.repo}`, '--json', 'title,body,url'],
+    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
+  );
   const parsed = JSON.parse(raw);
-  return { source: 'github', url: parsed.url || url, title: parsed.title, body: parsed.body || '' };
+  return { source: 'github', url, title: parsed.title, body: parsed.body || '' };
 }
 
-// ── CLI ───────────────────────────────────────────────────────────────────────
+/** "# Title\n\nbody" → { title, body } (ticket.md written by the agent). */
+function parseTicketFile(content) {
+  const text = String(content || '');
+  const m = /^\s*#\s+(.+)\n/.exec(text);
+  return m ? { title: m[1].trim(), body: text.slice(m[0].length) } : { title: undefined, body: text };
+}
+
+// ── IO helpers ────────────────────────────────────────────────────────────────
 
 function readJson(file) {
   try {
@@ -487,16 +528,25 @@ function resolveBase(workDir, harnessDir, agentId) {
   return '';
 }
 
+/** Files this session changed: committed since base, uncommitted, untracked — minus .har/. */
 function changedFiles(workDir, base) {
   const files = new Set();
   const add = (out) => out.split('\n').map((s) => s.trim()).filter(Boolean).forEach((f) => files.add(f));
   if (base) add(git(workDir, ['diff', '--name-only', `${base}...HEAD`]));
   add(git(workDir, ['diff', '--name-only', 'HEAD']));
   add(git(workDir, ['ls-files', '--others', '--exclude-standard']));
-  return [...files].filter((f) => !f.startsWith('.har/artifacts/'));
+  return [...files].filter((f) => !f.startsWith('.har/'));
 }
 
-/** Check a test reference against the work dir: file exists, name appears in it. */
+function mtime(file) {
+  try {
+    return fs.statSync(file).mtimeMs;
+  } catch {
+    return 0;
+  }
+}
+
+/** Check a test reference against the work dir: file exists and contains the title. */
 function makeTestChecker(workDir) {
   return (ev) => {
     const leaf = ev.name ? testLeafName(ev.name) : '';
@@ -539,8 +589,8 @@ function listRunRecords(harnessDir, agentId) {
 }
 
 /**
- * Check a stage reference: it must be registered, and have passed — earlier in
- * the current verify (HAR_VERIFY_RESULTS) or in its latest run in this session.
+ * A stage reference must be registered and have passed — earlier in this
+ * verify (HAR_VERIFY_RESULTS) or in its latest run in this slot's session.
  */
 function makeStageChecker({ harnessDir, agentId, workDir, env }) {
   const registry = readJson(path.join(harnessDir, 'stages.json')) || {};
@@ -561,15 +611,14 @@ function makeStageChecker({ harnessDir, agentId, workDir, env }) {
       if (!rec || (rec.workDir && path.resolve(rec.workDir) !== path.resolve(workDir))) continue;
       if (since && rec.startedAt && rec.startedAt < since) continue;
       if (rec.stageId === id) return { pass: rec.status === 'pass', file };
-      const step = rec.stageId === 'verify' && rec.result && Array.isArray(rec.result.stages)
-        ? rec.result.stages.find((st) => st.name === id)
-        : undefined;
+      const steps = rec.result && Array.isArray(rec.result.stages) ? rec.result.stages : [];
+      const step = rec.stageId === 'verify' ? steps.find((st) => st.name === id) : undefined;
       if (step) return { pass: Boolean(step.pass), file };
     }
     return undefined;
   };
   return (id) => {
-    if (id === 'ticket-review') return { ok: false, reason: 'ticket-review cannot be evidence for itself' };
+    if (id === STAGE_ID) return { ok: false, reason: 'ticket-review cannot be evidence for itself' };
     if (!stageIds.has(id)) return { ok: false, reason: `unknown stage: ${id} (not in .har/stages.json)` };
     const now = current.find((st) => st.name === id);
     if (now) {
@@ -586,177 +635,240 @@ function log(message) {
   process.stderr.write(`==> [ticket-review] ${message}\n`);
 }
 
-/** Load (or pull) criteria.json. Returns undefined when there is nothing to review. */
-function loadCriteria({ outDir, env, refresh, workDir }) {
-  const criteriaFile = path.join(outDir, 'criteria.json');
-  const manualFile = env.TICKET_REVIEW_CRITERIA_FILE
-    ? path.resolve(workDir, env.TICKET_REVIEW_CRITERIA_FILE)
-    : undefined;
-  const wantedUrl = manualFile ? `file:${manualFile}` : env.HAR_WORK_URL || '';
-  const existing = readJson(criteriaFile);
-  if (!refresh && existing && existing.ticket && existing.ticket.url === wantedUrl && Array.isArray(existing.criteria)) {
-    return { doc: existing, fresh: false };
-  }
+// ── Stage run ─────────────────────────────────────────────────────────────────
 
-  let ticket;
-  if (manualFile) {
-    if (!fs.existsSync(manualFile)) throw new Error(`TICKET_REVIEW_CRITERIA_FILE not found: ${manualFile}`);
-    const content = fs.readFileSync(manualFile, 'utf8');
-    if (manualFile.endsWith('.json')) {
-      const parsed = JSON.parse(content);
-      const list = Array.isArray(parsed) ? parsed : parsed.criteria || [];
-      const doc = {
-        version: 1,
-        ticket: { source: 'manual', url: wantedUrl, title: path.basename(manualFile) },
-        extraction: { mode: 'manual' },
-        criteria: list.map((item, i) => ({
-          id: (item && item.id) || `AC-${i + 1}`,
-          text: typeof item === 'string' ? item : item.text,
-          derived: false,
-          origin: { kind: 'manual' },
-        })),
-      };
-      writeJson(criteriaFile, doc);
-      return { doc, fresh: true };
-    }
-    ticket = { source: 'manual', url: wantedUrl, title: path.basename(manualFile), body: content };
-  } else if (env.HAR_WORK_URL) {
-    if (!parseGithubIssueUrl(env.HAR_WORK_URL)) {
-      log(`bound ticket ${env.HAR_WORK_URL} is not a GitHub issue — only GitHub is supported in this version.`);
-      log('Export the criteria to a file and set TICKET_REVIEW_CRITERIA_FILE in .har/harness.env.');
-      return undefined;
-    }
-    ticket = fetchGithubTicket(env.HAR_WORK_URL);
-    ticket.url = env.HAR_WORK_URL;
-  } else {
-    return undefined;
+/**
+ * Get the ticket text: GitHub via gh, a manual file, or ticket.md the agent
+ * saved for trackers the stage cannot read. Returns undefined when unbound.
+ */
+function readTicket({ env, workDir, outDir, exec }) {
+  const ticketFile = path.join(outDir, 'ticket.md');
+  if (env.TICKET_REVIEW_CRITERIA_FILE) {
+    const file = path.resolve(workDir, env.TICKET_REVIEW_CRITERIA_FILE);
+    if (!fs.existsSync(file)) throw new Error(`TICKET_REVIEW_CRITERIA_FILE not found: ${file}`);
+    return { source: 'manual', url: `file:${file}`, title: path.basename(file), body: fs.readFileSync(file, 'utf8'), file };
   }
-
-  const extraction = extractCriteria(ticket.body);
-  const doc = {
-    version: 1,
-    ticket: { source: ticket.source, url: ticket.url, title: ticket.title },
-    extraction: { mode: extraction.mode },
-    criteria: extraction.criteria,
-  };
-  writeJson(criteriaFile, doc);
-  return { doc, fresh: true };
+  const url = env.HAR_WORK_URL || '';
+  if (!url) return undefined;
+  if (parseGithubIssueUrl(url)) {
+    const ticket = fetchGithubTicket(url, exec);
+    fs.mkdirSync(outDir, { recursive: true });
+    fs.writeFileSync(ticketFile, `# ${ticket.title || url}\n\n${ticket.body}\n`);
+    return ticket;
+  }
+  // Linear, Jira, …: the agent fetches the ticket with its own connector.
+  if (!fs.existsSync(ticketFile)) return { source: env.HAR_WORK_SOURCE || 'tracker', url, missing: true };
+  const parsed = parseTicketFile(fs.readFileSync(ticketFile, 'utf8'));
+  return { source: env.HAR_WORK_SOURCE || 'tracker', url, title: parsed.title || env.HAR_WORK_TITLE, body: parsed.body, agentFetched: true };
 }
 
-function run(argv, env = process.env) {
-  const refresh = argv.includes('--refresh');
+function parseArgs(argv) {
+  return { refresh: argv.includes('--refresh'), confirm: argv.includes('--confirm') };
+}
+
+function run(argv, env = process.env, deps = {}) {
+  const flags = parseArgs(argv);
+  const now = (deps.now || (() => new Date().toISOString()))();
   const agentId = env.AGENT_ID;
   const workDir = env.WORK_DIR || process.cwd();
   const harnessDir = env.HAR_HARNESS_DIR || path.join(process.cwd(), '.har');
-  const outDir = path.join(workDir, '.har', 'artifacts', 'ticket-review');
-  const mirrorDir = path.join(harnessDir, 'artifacts', 'ticket-review');
+  const registry = readJson(path.join(harnessDir, 'stages.json')) || {};
+  const outDir = path.join(workDir, '.har', registry.artifactsDir || 'artifacts', STAGE_ID);
+  const rel = (file) => path.relative(workDir, file);
+  const files = {
+    ticket: path.join(outDir, 'ticket.md'),
+    criteria: path.join(outDir, 'criteria.json'),
+    assessment: path.join(outDir, 'assessment.json'),
+    reportJson: path.join(outDir, 'report.json'),
+    reportMd: path.join(outDir, 'report.md'),
+  };
   const strict = /^(1|true|yes|on)$/i.test(env.TICKET_REVIEW_STRICT || '');
-  const result = { status: 'pass', stageId: 'ticket-review', kind: 'custom', data: {} };
+  const confirmMode = CONFIRM_MODES.includes(env.TICKET_REVIEW_CONFIRM) ? env.TICKET_REVIEW_CONFIRM : 'ask';
+  const runStage = `har env run-stage ${agentId || '<id>'} ${STAGE_ID}`;
+  const actions = [];
+  const result = { status: 'pass', stageId: STAGE_ID, kind: 'custom', data: {} };
+  const finish = (data, status) => {
+    result.data = { ...data, actions };
+    if (status) result.status = status;
+    for (const action of actions) log(`→ ${action}`);
+    return result;
+  };
 
-  let loaded;
+  // 1. The ticket.
+  let ticket;
   try {
-    loaded = loadCriteria({ outDir, env, refresh, workDir });
+    ticket = readTicket({ env, workDir, outDir, exec: deps.exec || execFileSync });
   } catch (error) {
-    log(`✗ could not read the ticket: ${error.message}`);
-    result.status = strict ? 'fail' : 'pass';
-    result.error = `ticket fetch failed: ${error.message}`;
-    result.data.skipped = true;
-    return result;
+    const stored = readJson(files.criteria);
+    if (stored && stored.ticket && Array.isArray(stored.criteria) && stored.criteria.length > 0) {
+      // Offline or gh logged out: keep reviewing against the criteria already taken.
+      log(`⚠ could not re-read the ticket (${error.message}); using the stored criteria.`);
+      ticket = { ...stored.ticket, unreadable: true };
+    } else {
+      log(`✗ could not read the ticket: ${error.message}`);
+      actions.push(`Check gh is installed and logged in (gh auth status), then re-run: ${runStage}`);
+      result.error = `ticket fetch failed: ${error.message}`;
+      return finish({ skipped: true, reason: 'ticket-unreadable' }, strict ? 'fail' : 'pass');
+    }
   }
-  if (!loaded) {
-    log('No ticket bound to this slot (HAR_WORK_URL unset) and no TICKET_REVIEW_CRITERIA_FILE — skipping.');
-    log('Bind one with: har env work-bind --work-id <id> --work-url <issue url>');
-    result.data.skipped = true;
-    result.data.reason = 'no-ticket';
-    return result;
+  if (!ticket) {
+    log('No ticket bound to this slot — skipping. Bind one with: har env work-bind --work-id <id> --work-url <url>');
+    return finish({ skipped: true, reason: 'no-ticket' });
   }
+  if (ticket.missing) {
+    log(`The ticket ${ticket.url} is in a tracker this stage cannot read.`);
+    actions.push(
+      `Fetch ${ticket.url} with your tracker tool (e.g. its MCP connector) and save "# <title>" plus its description to ${rel(files.ticket)}, then run: ${runStage}`,
+    );
+    const empty = buildReport({ criteria: [], ticket: { source: ticket.source, url: ticket.url }, state: 'needs-ticket', strict, confirm: confirmMode, now });
+    writeReport(files, empty);
+    return finish({ state: 'needs-ticket', ticket: rel(files.ticket) }, empty.status);
+  }
+  const ticketHash = ticket.unreadable ? ticket.hash : sha256(ticket.body);
 
-  const { doc, fresh } = loaded;
-  const criteriaRel = path.relative(workDir, path.join(outDir, 'criteria.json'));
-  const assessmentFile = path.join(outDir, 'assessment.json');
-  const assessmentRel = path.relative(workDir, assessmentFile);
-
-  if (doc.criteria.length === 0) {
-    log(`No acceptance criteria found in ${doc.ticket.url || 'the ticket'}.`);
-    log(`Add them by hand to ${criteriaRel} (array of { id, text }) and re-run.`);
-    result.data = { skipped: true, reason: 'no-criteria', criteria: criteriaRel };
-    return result;
+  // 2. The criteria.
+  let doc = readJson(files.criteria);
+  const sameTicket = doc && doc.ticket && doc.ticket.url === ticket.url;
+  if (!doc || !sameTicket || (flags.refresh && !ticket.unreadable)) {
+    const extracted = extractCriteria(ticket.body);
+    doc = {
+      version: 2,
+      ticket: { source: ticket.source, url: ticket.url, title: ticket.title, hash: ticketHash },
+      extraction: extracted.mode === 'none' ? 'agent' : extracted.mode,
+      criteria: extracted.criteria,
+      confirmedAt: null,
+      lock: null,
+    };
+    if (extracted.mode !== 'none') {
+      log(`Took ${extracted.criteria.length} criteria from the ticket (${extracted.mode}) → ${rel(files.criteria)}`);
+    }
   }
-
-  if (fresh) {
-    log(`Pulled ${doc.criteria.length} criteria (${doc.extraction.mode}) from ${doc.ticket.url} → ${criteriaRel}`);
-    for (const c of doc.criteria) log(`  ${c.id}${c.derived ? ' (derived)' : ''}: ${c.text}`);
-    log('ASK THE USER to confirm these criteria before you write code; edit criteria.json if they are wrong.');
-  }
-
-  if (!fs.existsSync(assessmentFile)) {
-    writeJson(assessmentFile, skeletonAssessment(doc.criteria));
-    log(`Created ${assessmentRel} — fill result + evidence per criterion before you finish.`);
-  }
-  const assessment = readJson(assessmentFile);
-  if (!assessment) {
-    log(`✗ ${assessmentRel} is not valid JSON`);
-  }
+  doc.criteria = normalizeCriteria(doc.criteria);
+  const ticketChanged = Boolean(doc.ticket.hash && doc.ticket.hash !== ticketHash);
 
   const base = resolveBase(workDir, harnessDir, agentId);
+  const changed = changedFiles(workDir, base);
+  const head = git(workDir, ['rev-parse', 'HEAD']);
+
+  if (flags.confirm) {
+    if (doc.criteria.length === 0) log('Nothing to confirm yet — draft the criteria first.');
+    else {
+      doc.confirmedAt = now;
+      // The confirmed list is the new reference; keep when it was first locked.
+      if (doc.lock) doc.lock = { ...doc.lock, hash: criteriaHash(doc.criteria), confirmedHash: criteriaHash(doc.criteria) };
+      log(`Criteria confirmed at ${now}.`);
+    }
+  }
+
+  let lockInfo = { lockedNow: false, changedAfterLock: false };
+  let state = 'ready';
+  if (doc.criteria.length === 0) {
+    state = 'needs-draft';
+    actions.push(
+      `The ticket states no acceptance criteria. Read ${rel(files.ticket)} and write 3–8 testable criteria to ${rel(files.criteria)} ` +
+        '("criteria": [{ "id": "AC-1", "title": "<few words>", "text": "<testable statement>", "source": "agent" }]), ' +
+        `before you write code. Then run: ${runStage}`,
+    );
+  } else {
+    const codeChanged = changed.some((f) => !LOCKFILES.has(path.basename(f)));
+    lockInfo = applyLock(doc, { now, head, codeChanged });
+    if (lockInfo.lockedNow) log(`Locked ${doc.criteria.length} criteria at ${head ? head.slice(0, 7) : 'HEAD'}.`);
+  }
+  writeJson(files.criteria, doc);
+
+  const unconfirmed = unconfirmedDrafts(doc);
+  if (state === 'ready' && (lockInfo.lockedNow || flags.refresh)) {
+    for (const c of doc.criteria) log(`  ${c.id}${c.source === 'agent' ? ' (agent)' : ''}: ${c.text}`);
+  }
+  if (unconfirmed.length > 0 && confirmMode !== 'none') {
+    actions.push(
+      `Show ${unconfirmed.join(', ')} to the user and ask if they match the ticket${confirmMode === 'ask' ? ' (do not wait if they are away)' : ''}. ` +
+        `When they agree, run: ${runStage} -- --confirm`,
+    );
+  }
+  if (ticketChanged) actions.push(`The ticket changed since the criteria were taken from it. Review it and run: ${runStage} -- --refresh`);
+
+  // 3. The assessment.
+  if (state === 'ready' && !fs.existsSync(files.assessment)) {
+    writeJson(files.assessment, skeletonAssessment(doc.criteria));
+    log(`Created ${rel(files.assessment)}.`);
+  }
+  const assessment = readJson(files.assessment);
+  const assessedAt = mtime(files.assessment);
+
   const report = buildReport({
     criteria: doc.criteria,
     assessment,
-    changedFiles: changedFiles(workDir, base),
-    fileExists: (rel) => fs.existsSync(path.join(workDir, rel)),
+    changedFiles: changed,
+    fileExists: (p) => fs.existsSync(path.join(workDir, p)),
+    fileChangedAfter: (p) => assessedAt > 0 && mtime(path.join(workDir, p)) > assessedAt,
     checkTest: makeTestChecker(workDir),
     checkStage: makeStageChecker({ harnessDir, agentId, workDir, env }),
     strict,
+    confirm: confirmMode,
+    unconfirmed,
+    state,
+    changedAfterLock: lockInfo.changedAfterLock,
+    ticketChanged,
+    lock: doc.lock,
+    confirmedAt: doc.confirmedAt,
     ticket: doc.ticket,
     extraction: doc.extraction,
     base,
-    head: git(workDir, ['rev-parse', 'HEAD']),
+    head,
+    now,
   });
-  const markdown = renderMarkdown(report);
-  for (const dir of [outDir, mirrorDir]) {
-    writeJson(path.join(dir, 'report.json'), report);
-    fs.writeFileSync(path.join(dir, 'report.md'), markdown);
-    if (dir !== outDir) writeJson(path.join(dir, 'criteria.json'), doc);
-  }
+  writeReport(files, report);
 
-  const c = report.counts;
-  log(`${c.met}/${report.total} met · ${c.partial} partial · ${c.not_met} not met · ${c.not_verifiable} not verifiable · ${c.unassessed} unassessed`);
-  for (const row of report.criteria) {
-    if (row.result !== 'met' || row.warnings.length > 0) {
-      log(`  ${row.id} ${RESULT_LABELS[row.result]}${row.warnings.length ? ` — ${row.warnings.join('; ')}` : ''}`);
+  if (state === 'ready') {
+    const c = report.counts;
+    log(`${c.met}/${report.total} met · ${c.partial} partial · ${c.not_met} not met · ${c.not_verifiable} not verifiable · ${c.unassessed} not assessed`);
+    for (const row of report.criteria) {
+      if (row.result !== 'met' || row.unverified || row.warnings.length > 0) {
+        log(`  ${row.id} ${rowLabel(row)}${row.warnings.length ? ` — ${row.warnings.join('; ')}` : ''}`);
+      }
     }
+    if (report.blocking.length > 0) {
+      actions.push(`Before you finish, fill result, title and evidence for ${report.blocking.join(', ')} in ${rel(files.assessment)}, then re-run verify.`);
+    }
+    if (lockInfo.changedAfterLock) log('⚠ the criteria changed after they were locked — this shows in the report.');
   }
-  if (report.blocking.length > 0) {
-    log(
-      strict
-        ? `✗ strict mode: ${report.blocking.join(', ')} block verify (TICKET_REVIEW_STRICT=1)`
-        : `⚠ ${report.blocking.join(', ')} need attention — update ${assessmentRel} (warning only; TICKET_REVIEW_STRICT=1 fails verify)`,
-    );
-  } else {
-    log('✓ every criterion is assessed with evidence');
+  actions.push(`When you open the PR, paste ${rel(files.reportMd)} into its description.`);
+  if (report.status === 'fail') {
+    log(strict ? '✗ TICKET_REVIEW_STRICT=1: gaps fail verify.' : '✗ TICKET_REVIEW_CONFIRM=required: the drafted criteria are not confirmed.');
   }
 
-  result.status = report.status;
-  result.data = {
-    counts: report.counts,
-    total: report.total,
-    blocking: report.blocking,
-    strict,
-    criteria: criteriaRel,
-    assessment: assessmentRel,
-    report: path.relative(workDir, path.join(outDir, 'report.md')),
-  };
   result.artifacts = [
-    { path: '.har/artifacts/ticket-review', kind: 'directory' },
-    { path: '.har/artifacts/ticket-review/report.json', kind: 'report' },
+    { path: rel(outDir), kind: 'directory' },
+    { path: rel(files.reportMd), kind: 'report' },
   ];
-  return result;
+  return finish(
+    {
+      state,
+      counts: report.counts,
+      total: report.total,
+      blocking: report.blocking,
+      problems: report.problems,
+      unconfirmed,
+      strict,
+      confirm: confirmMode,
+      criteria: rel(files.criteria),
+      assessment: rel(files.assessment),
+      report: rel(files.reportMd),
+    },
+    report.status,
+  );
+}
+
+function writeReport(files, report) {
+  writeJson(files.reportJson, report);
+  fs.writeFileSync(files.reportMd, renderMarkdown(report));
 }
 
 if (require.main === module) {
   const [command, ...rest] = process.argv.slice(2);
   if (command !== 'run') {
-    process.stderr.write('Usage: node ticket-review.cjs run [--refresh]\n');
+    process.stderr.write('Usage: node ticket-review.cjs run [--refresh] [--confirm]\n');
     process.exit(2);
   }
   const result = run(rest);
@@ -767,14 +879,19 @@ if (require.main === module) {
 module.exports = {
   RESULTS,
   extractCriteria,
+  criteriaHash,
+  applyLock,
+  normalizeCriteria,
+  shortTitle,
   skeletonAssessment,
   normalizeEvidence,
   parseTestRef,
-  makeTestChecker,
-  makeStageChecker,
+  parseTicketFile,
   buildReport,
   renderMarkdown,
   parseGithubIssueUrl,
   fetchGithubTicket,
+  makeTestChecker,
+  makeStageChecker,
   run,
 };

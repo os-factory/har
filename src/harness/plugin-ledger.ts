@@ -12,6 +12,8 @@ export const PluginLedgerEntrySchema = z.object({
   /** Package/plugin version when known. */
   version: z.string().optional(),
   stageIds: z.array(z.string().min(1)).min(1),
+  /** The plugin's sessionNotes, copied at install so launch can show them without the bundle. */
+  sessionNotes: z.array(z.string().min(1)).optional(),
   installedAt: z.string(),
   /**
    * Installed for a tool the repository already used (#661): only the plugin's
@@ -94,4 +96,22 @@ export function ensurePluginLedgerScaffold(
   };
   writePluginLedger(repoPath, ledger);
   return ledger;
+}
+
+export interface PluginSessionNotes {
+  pluginId: string;
+  notes: string[];
+}
+
+/**
+ * Session notes of every installed plugin that declares them, in install order.
+ * With an agent id, `<slot>` in a note becomes that slot's id.
+ */
+export function collectPluginSessionNotes(repoPath: string, agentId?: number): PluginSessionNotes[] {
+  const ledger = readPluginLedger(repoPath);
+  if (!ledger) return [];
+  const fill = (note: string) => (agentId === undefined ? note : note.split('<slot>').join(String(agentId)));
+  return ledger.plugins
+    .filter((entry) => entry.sessionNotes && entry.sessionNotes.length > 0)
+    .map((entry) => ({ pluginId: entry.id, notes: (entry.sessionNotes ?? []).map(fill) }));
 }
