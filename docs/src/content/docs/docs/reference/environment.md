@@ -116,7 +116,7 @@ registry and environment. Consumers should never assume the default remains free
 | Variable | Meaning |
 | --- | --- |
 | `HARNESS_INFRA_SERVICES` | Space-separated services from `docker-compose.agent.yml` |
-| `HARNESS_TEMPLATE_DB` | Database cloned for each slot |
+| `HARNESS_TEMPLATE_DB` | Database cloned for each slot. Marked as a PostgreSQL template only after migrate and seed succeed; a failed build is dropped and launch fails, and an unmarked leftover is rebuilt on the next launch |
 | `HARNESS_TEMPLATE_DBS` | Optional logical-name/template pairs for multiple stores |
 | `HARNESS_DB_MIGRATE_CMD` | Idempotent schema command |
 | `HARNESS_DB_SEED_CMD` | Seed command — once against the Postgres template DB, or once per slot at launch for file-backed databases |

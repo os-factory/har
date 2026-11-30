@@ -442,6 +442,116 @@ describe('setupInfra', () => {
     expect(calls.some((c) => c.includes('pg_stat_statements'))).toBe(true);
   });
 
+  describe('template database readiness', () => {
+    /** Minimal stateful pg_database: name → datistemplate. */
+    function fakePostgres(options: { migrateCode: () => number; seedCode?: () => number }) {
+      const databases = new Map<string, boolean>();
+      const calls: string[] = [];
+      const exec: ExecFn = (command, args) => {
+        const line = [command, ...args].join(' ');
+        calls.push(line);
+        if (command === 'pg_isready') return { stdout: '', code: 0 };
+        if (command === 'bash') {
+          if (line.includes('MIGRATE')) return { stdout: '', code: options.migrateCode() };
+          if (line.includes('SEED')) return { stdout: '', code: options.seedCode?.() ?? 0 };
+          return { stdout: '', code: 0 };
+        }
+        const sql = args[args.length - 1];
+        let match: RegExpMatchArray | null;
+        if ((match = sql.match(/SELECT datistemplate FROM pg_database WHERE datname = '(\w+)'/))) {
+          const value = databases.get(match[1]);
+          return { stdout: value === undefined ? '' : value ? 't\n' : 'f\n', code: 0 };
+        }
+        if ((match = sql.match(/^CREATE DATABASE (\w+)$/))) {
+          if (databases.has(match[1])) return { stdout: '', code: 1 };
+          databases.set(match[1], false);
+        } else if ((match = sql.match(/^DROP DATABASE IF EXISTS (\w+)$/))) {
+          databases.delete(match[1]);
+        } else if ((match = sql.match(/SET datistemplate = true WHERE datname = '(\w+)'/))) {
+          if (databases.has(match[1])) databases.set(match[1], true);
+        }
+        return { stdout: '', code: 0 };
+      };
+      return { exec, calls, databases };
+    }
+
+    const env = {
+      HARNESS_PROJECT_NAME: 'proj',
+      HARNESS_INFRA_SERVICES: 'db',
+      HARNESS_TEMPLATE_DB: 'tmpl_db',
+      HARNESS_DB_MIGRATE_CMD: 'MIGRATE',
+      HARNESS_DB_SEED_CMD: 'SEED',
+    };
+
+    async function runSetup(exec: ExecFn, logs: string[] = []) {
+      const harnessDir = tmpDir();
+      return setupInfra({
+        harnessDir,
+        repoRoot: path.dirname(harnessDir),
+        env,
+        exec,
+        log: (m) => logs.push(m),
+        sleep: async () => undefined,
+        portInUse: () => false,
+        hasHostTool: () => true,
+      });
+    }
+
+    it('drops the template when migrations fail, then rebuilds it on the next launch', async () => {
+      let migrateCode = 1;
+      const pg = fakePostgres({ migrateCode: () => migrateCode });
+
+      await expect(runSetup(pg.exec)).rejects.toThrow(
+        /template database migration \(HARNESS_DB_MIGRATE_CMD\) failed \(exit 1\).*dropped 'tmpl_db'/,
+      );
+      expect(pg.databases.has('tmpl_db')).toBe(false);
+      expect(pg.calls.some((c) => c.includes('SET datistemplate = true'))).toBe(false);
+
+      migrateCode = 0;
+      pg.calls.length = 0;
+      const logs: string[] = [];
+      await runSetup(pg.exec, logs);
+      expect(pg.databases.get('tmpl_db')).toBe(true);
+      expect(pg.calls.some((c) => c.includes('CREATE DATABASE tmpl_db'))).toBe(true);
+      expect(pg.calls.some((c) => c.startsWith('bash') && c.includes('MIGRATE'))).toBe(true);
+      expect(logs).toContain('Template database ready: tmpl_db');
+    });
+
+    it('drops the template when seeding fails', async () => {
+      const pg = fakePostgres({ migrateCode: () => 0, seedCode: () => 3 });
+      await expect(runSetup(pg.exec)).rejects.toThrow(/seed \(HARNESS_DB_SEED_CMD\) failed \(exit 3\)/);
+      expect(pg.databases.has('tmpl_db')).toBe(false);
+    });
+
+    it('rebuilds an existing template that was never marked ready', async () => {
+      const pg = fakePostgres({ migrateCode: () => 0 });
+      pg.databases.set('tmpl_db', false);
+      const logs: string[] = [];
+      await runSetup(pg.exec, logs);
+      expect(logs.some((l) => l.includes("'tmpl_db' exists but was never marked ready"))).toBe(true);
+      expect(pg.calls.some((c) => c.includes('DROP DATABASE IF EXISTS tmpl_db'))).toBe(true);
+      expect(pg.calls.some((c) => c.startsWith('bash') && c.includes('MIGRATE'))).toBe(true);
+      expect(pg.databases.get('tmpl_db')).toBe(true);
+    });
+
+    it('reuses a template that is marked ready without re-running migrations', async () => {
+      const pg = fakePostgres({ migrateCode: () => 0 });
+      pg.databases.set('tmpl_db', true);
+      const logs: string[] = [];
+      await runSetup(pg.exec, logs);
+      expect(logs).toContain("Template database 'tmpl_db' already exists. Skipping creation.");
+      expect(pg.calls.some((c) => c.includes('DROP DATABASE'))).toBe(false);
+      expect(pg.calls.some((c) => c.startsWith('bash'))).toBe(false);
+    });
+
+    it('fails loudly when the readiness check itself cannot run', async () => {
+      const { exec } = mockExec([
+        { match: (c) => c.includes('SELECT datistemplate'), code: 2 },
+      ]);
+      await expect(runSetup(exec)).rejects.toThrow("could not query pg_database for template database 'tmpl_db'");
+    });
+  });
+
   it('logs the no-services message when HARNESS_INFRA_SERVICES is empty', async () => {
     const harnessDir = tmpDir();
     const { exec, calls } = mockExec();

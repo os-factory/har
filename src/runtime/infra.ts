@@ -350,52 +350,14 @@ export async function setupInfra(options: SetupInfraOptions): Promise<InfraPorts
 
     const templateDb = env.HARNESS_TEMPLATE_DB;
     if (templateDbFlow && templateDb) {
-      // datistemplate is set only after migrations and seeds succeed, so it marks a finished template.
-      const exists = psql(['-tAc', `SELECT datistemplate FROM pg_database WHERE datname = '${templateDb}'`]);
-      const state = exists.stdout.trim();
-      if (state === 't') {
-        log(`Template database '${templateDb}' already exists. Skipping creation.`);
-      } else if (state === 'f') {
-        log(
-          `Warning: '${templateDb}' exists but is not marked as a template — an earlier setup ` +
-            'stopped before migrations and seeds finished, so slots would clone an incomplete database. ' +
-            `Drop it and rerun setup-infra: psql -c "DROP DATABASE ${templateDb}"`,
-        );
-      } else {
-        log(`Creating template database '${templateDb}'...`);
-        const create = psql(['-c', `CREATE DATABASE ${templateDb}`]);
-        if (create.code !== 0) throw new Error(`could not create database ${templateDb}`);
-
-        const dbEnv: NodeJS.ProcessEnv = {
-          ...process.env,
-          PGPASSWORD: 'password',
-          PGHOST: 'localhost',
-          PGPORT: String(ports.AGENT_DB_PORT),
-          PGUSER: 'postgres',
-          PGDATABASE: templateDb,
-        };
-        // A failed step drops the database this run created: left behind, the next run would
-        // find it, skip creation, and report an unmigrated template as ready.
-        const runStep = (label: string, command: string) => {
-          const result = exec('bash', ['-c', `cd '${repoRoot}' && ${command}`], { env: dbEnv });
-          if (result.code === 0) return;
-          psql(['-c', `DROP DATABASE IF EXISTS ${templateDb}`]);
-          const tail = failureTail(result);
-          throw new Error(`${label} failed (exit ${result.code})${tail ? `:\n${tail}` : ''}`);
-        };
-        if (env.HARNESS_DB_MIGRATE_CMD) {
-          log('Running migrations...');
-          runStep('migrations', env.HARNESS_DB_MIGRATE_CMD);
-        }
-        if (env.HARNESS_DB_SEED_CMD) {
-          log('Running seeds...');
-          runStep('seeds', env.HARNESS_DB_SEED_CMD);
-        }
-
-        log(`Marking '${templateDb}' as a PostgreSQL template...`);
-        psql(['-c', `UPDATE pg_database SET datistemplate = true WHERE datname = '${templateDb}'`]);
-        log(`Template database ready: ${templateDb}`);
-      }
+      ensureTemplateDatabase(templateDb, {
+        env,
+        repoRoot,
+        dbPort: ports.AGENT_DB_PORT,
+        exec,
+        log,
+        psql,
+      });
     }
   }
 
@@ -413,6 +375,107 @@ export async function setupInfra(options: SetupInfraOptions): Promise<InfraPorts
   if (infraEnabled(env, 'headless-browser')) log(`  Browser:    http://localhost:${ports.AGENT_BROWSER_PORT}`);
   if (infraEnabled(env, 'mailpit')) log(`  Mailpit:    http://localhost:${ports.AGENT_MAILPIT_WEB_PORT}`);
   return ports;
+}
+
+// ── Template database (setup-infra.sh) ───────────────────────────────────────
+
+type PsqlFn = (args: string[]) => { stdout: string; code: number };
+
+export type TemplateDatabaseState = 'missing' | 'ready' | 'incomplete';
+
+/**
+ * `datistemplate` is the readiness marker: it is set only after migrate and
+ * seed succeed, so a database that exists without it is a leftover from a
+ * failed or interrupted build and must not be cloned.
+ */
+export function templateDatabaseState(psql: PsqlFn, templateDb: string): TemplateDatabaseState {
+  const result = psql(['-tAc', `SELECT datistemplate FROM pg_database WHERE datname = '${templateDb}'`]);
+  if (result.code !== 0) {
+    throw new Error(`could not query pg_database for template database '${templateDb}'`);
+  }
+  const value = result.stdout.trim();
+  if (!value) return 'missing';
+  return value === 't' ? 'ready' : 'incomplete';
+}
+
+function dropTemplateDatabase(psql: PsqlFn, templateDb: string): boolean {
+  psql([
+    '-c',
+    `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '${templateDb}' AND pid <> pg_backend_pid()`,
+  ]);
+  return psql(['-c', `DROP DATABASE IF EXISTS ${templateDb}`]).code === 0;
+}
+
+export interface EnsureTemplateDatabaseOptions {
+  env: Record<string, string>;
+  repoRoot: string;
+  dbPort: number;
+  exec: ExecFn;
+  log: LogFn;
+  psql: PsqlFn;
+}
+
+/**
+ * Build HARNESS_TEMPLATE_DB once: create, migrate, seed, then mark it as a
+ * template. A failed step drops the half-built database so the next launch
+ * rebuilds it instead of cloning an empty schema into every slot.
+ */
+export function ensureTemplateDatabase(templateDb: string, options: EnsureTemplateDatabaseOptions): void {
+  const { env, repoRoot, dbPort, exec, log, psql } = options;
+  const state = templateDatabaseState(psql, templateDb);
+  if (state === 'ready') {
+    log(`Template database '${templateDb}' already exists. Skipping creation.`);
+    return;
+  }
+  if (state === 'incomplete') {
+    log(
+      `Template database '${templateDb}' exists but was never marked ready (an earlier migrate/seed failed or was interrupted). Rebuilding it...`,
+    );
+    if (!dropTemplateDatabase(psql, templateDb)) {
+      throw new Error(
+        `could not drop incomplete template database '${templateDb}' — drop it manually, then launch again`,
+      );
+    }
+  }
+
+  log(`Creating template database '${templateDb}'...`);
+  const create = psql(['-c', `CREATE DATABASE ${templateDb}`]);
+  if (create.code !== 0) throw new Error(`could not create database ${templateDb}`);
+
+  const dbEnv: NodeJS.ProcessEnv = {
+    ...process.env,
+    PGPASSWORD: 'password',
+    PGHOST: 'localhost',
+    PGPORT: String(dbPort),
+    PGUSER: 'postgres',
+    PGDATABASE: templateDb,
+  };
+  const fail = (what: string, result: ReturnType<ExecFn>): never => {
+    const dropped = dropTemplateDatabase(psql, templateDb);
+    const tail = failureTail(result);
+    throw new Error(
+      `template database ${what} failed (exit ${result.code}) — ` +
+        (dropped
+          ? `dropped '${templateDb}' so the next launch rebuilds it`
+          : `could not drop '${templateDb}'; it stays unmarked and the next launch rebuilds it`) +
+        (tail ? `:\n${tail}` : ''),
+    );
+  };
+  if (env.HARNESS_DB_MIGRATE_CMD) {
+    log('Running migrations...');
+    const migrate = exec('bash', ['-c', `cd '${repoRoot}' && ${env.HARNESS_DB_MIGRATE_CMD}`], { env: dbEnv });
+    if (migrate.code !== 0) fail('migration (HARNESS_DB_MIGRATE_CMD)', migrate);
+  }
+  if (env.HARNESS_DB_SEED_CMD) {
+    log('Running seeds...');
+    const seed = exec('bash', ['-c', `cd '${repoRoot}' && ${env.HARNESS_DB_SEED_CMD}`], { env: dbEnv });
+    if (seed.code !== 0) fail('seed (HARNESS_DB_SEED_CMD)', seed);
+  }
+
+  log(`Marking '${templateDb}' as a PostgreSQL template...`);
+  const mark = psql(['-c', `UPDATE pg_database SET datistemplate = true WHERE datname = '${templateDb}'`]);
+  if (mark.code !== 0) fail('readiness marker (datistemplate)', mark);
+  log(`Template database ready: ${templateDb}`);
 }
 
 // ── Per-slot database / bucket lifecycle (launch.sh + teardown.sh halves) ────
