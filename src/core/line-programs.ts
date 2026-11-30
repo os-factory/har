@@ -1,16 +1,4 @@
-import { readInstalledLineProgram } from '../harness/lines';
-import { readLineLedger } from '../harness/line-ledger';
-import { listLocalLineIds } from '../harness/line-resolve';
-
-/** Ids of every line installed in this repo (ledger first, then on-disk). */
-export function listInstalledLineIds(repoPath: string): string[] {
-  const ledger = readLineLedger(repoPath);
-  const fromLedger = ledger?.lines.map((l) => l.id) ?? [];
-  const onDisk = listLocalLineIds(repoPath).filter(
-    (id) => readInstalledLineProgram(repoPath, id) !== null,
-  );
-  return [...new Set([...fromLedger, ...onDisk])].sort();
-}
+import { listInstalledLineIds, readInstalledLineProgram } from '../harness/lines';
 
 /**
  * The factory line and station a verify runs under (`har env verify --line

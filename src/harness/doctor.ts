@@ -8,14 +8,30 @@ import { readValidatedHarnessEnv } from './env';
 import { getHarnessDir, readManifest } from './manifest';
 import { PACKAGE_RUNTIME_KINDS, stagePointsAtLifecycleShim } from './lifecycle-shims';
 import { HarnessStage, HarnessStageRegistry, PortLane } from './schema';
-import { readLineLedger } from './line-ledger';
-import { readInstalledLineProgram } from './lines';
-import { readStageRegistry } from './stages';
+import { readAllLineLedgerEntries } from './line-ledger';
+import { installedLineScopes, lineScopeClashMessage, readInstalledLineProgram } from './lines';
+import {
+  findStageOverlayClashes,
+  readCommittedStageRegistry,
+  readStageOverlay,
+  STAGE_OVERLAY_FILE,
+  stageOverlayClashMessage,
+} from './stages';
+import { HAR_LOCAL_DIR, resolveHarPath } from './line-scope';
 import { findPhantomVerificationStageIds } from './verification';
 import { LIFECYCLE_HOOKS } from '../runtime/hooks';
 import { AGENT_ENV_TEMPLATE_VARS, findUnsubstitutedTemplateVars } from '../runtime/agent-env';
 import { LEGACY_MACHINERY_FILES } from './migrations';
 import { findStaleRunnerCopy, staleRunnerHint } from './stage-runner';
+import {
+  describeRequirements,
+  nodeInstallRemedy,
+  NodeToolchainChoice,
+  planNodeToolchain,
+  PlanNodeToolchainOptions,
+  unmetNodeRequirements,
+} from './node-toolchain';
+import { findPathNode, probeNodeVersion } from '../utils/node-installs';
 
 /**
  * `har env doctor` — harness contract validation (#232).
@@ -39,6 +55,7 @@ export type DoctorCheckId =
   | 'retired-machinery'
   | 'ejected-runtime'
   | 'factory-lines'
+  | 'node-toolchain'
   /** Added by `core/telemetry-health.ts` for `har env doctor`; runDoctor itself never reports it. */
   | 'telemetry-destinations'
   | 'ingest-destinations';
@@ -64,6 +81,33 @@ export interface DoctorCheck {
   id: DoctorCheckId;
   label: string;
   status: 'pass' | 'warn' | 'fail' | 'skip';
+  /** Informational lines (not findings), e.g. the resolved Node constraint. */
+  details?: string[];
+}
+
+/** What the node-toolchain check resolved (same data on CLI --json and MCP). */
+export interface DoctorNodeToolchain {
+  /** Combined constraint, e.g. `>=20 (package.json engines.node) and >=22.23.4 (docs/package.json engines.node)`. */
+  constraint: string;
+  requirements: { source: string; field: string; range: string }[];
+  ignored: { source: string; value: string; reason: string }[];
+  pathNode: { nodeBin: string; version: string | null } | null;
+  /** How the next launch resolves Node. */
+  choice: NodeToolchainChoice;
+  /** The Node the next launch would pin. */
+  nextLaunch: { version: string | null; nodeBin: string; source: string } | null;
+  slots: {
+    agentId: number;
+    envFile: string;
+    nodeBin: string;
+    version: string | null;
+    /**
+     * The `node` stage commands actually resolve from the env file's PATH,
+     * when it is a different binary than NODE_BIN.
+     */
+    pathNode?: { nodeBin: string; version: string | null };
+    satisfies: boolean;
+  }[];
 }
 
 export interface DoctorReport {
@@ -80,6 +124,13 @@ export interface DoctorReport {
   findings: DoctorFinding[];
   /** Advisory one-liners (never a warning, never the verdict): e.g. how to get the hosted receiver's full experience. */
   hints?: string[];
+  /** Present when the harness declares a Node requirement (engines/.nvmrc/…). */
+  nodeToolchain?: DoctorNodeToolchain;
+}
+
+export interface DoctorOptions {
+  /** Node discovery seam (env/HOME/PATH node) for the node-toolchain check — tests. */
+  node?: PlanNodeToolchainOptions;
 }
 
 /**
@@ -118,6 +169,7 @@ const CHECK_LABELS: Record<HarnessDoctorCheckId, string> = {
   'retired-machinery': 'no references to retired runtime machinery',
   'ejected-runtime': 'ejected runtime (user-owned)',
   'factory-lines': 'factory lines stay off verify',
+  'node-toolchain': 'Node toolchain satisfies engines',
 };
 
 /** Legacy helper functions whose presence marks a pre-1.0 harness.env. */
@@ -140,22 +192,24 @@ function detectContract(harnessDir: string): DoctorContract {
  * lifecycle stages and command stages that run arbitrary shell (e.g. `npm test`)
  * resolve to null and are not file-checked.
  */
-function resolveStageFile(harnessDir: string, stage: HarnessStage): string | null {
+function resolveStageFile(repoPath: string, stage: HarnessStage): { rel: string; file: string } | null {
   if (PACKAGE_RUNTIME_KINDS.has(stage.kind) && (!stage.command && !stage.script || stagePointsAtLifecycleShim(stage))) {
     return null;
   }
-  if (stage.script) return path.join(harnessDir, stage.script);
+  // `.har/`-relative; personal (`local/…`) files resolve from the main checkout inside a slot.
+  const at = (rel: string) => ({ rel: path.normalize(rel), file: resolveHarPath(repoPath, rel) });
+  if (stage.script) return at(stage.script);
   if (stage.command) {
     const first = stage.command.trim().split(/\s+/)[0];
     if (first.startsWith('./.har/')) {
-      return path.join(harnessDir, first.replace(/^\.\/\.har\//, ''));
+      return at(first.replace(/^\.\/\.har\//, ''));
     }
     if (first.startsWith('.har/')) {
-      return path.join(harnessDir, first.replace(/^\.har\//, ''));
+      return at(first.replace(/^\.har\//, ''));
     }
     return null;
   }
-  return path.join(harnessDir, 'stages', `${stage.id}.sh`);
+  return at(path.join('stages', `${stage.id}.sh`));
 }
 
 function checkStatus(findings: DoctorFinding[], id: HarnessDoctorCheckId): DoctorCheck {
@@ -165,7 +219,7 @@ function checkStatus(findings: DoctorFinding[], id: HarnessDoctorCheckId): Docto
   return { id, label: CHECK_LABELS[id], status: 'pass' };
 }
 
-export function runDoctor(repoPath: string): DoctorReport {
+export function runDoctor(repoPath: string, options: DoctorOptions = {}): DoctorReport {
   const harnessDir = getHarnessDir(repoPath);
   const findings: DoctorFinding[] = [];
   const skipped = new Set<HarnessDoctorCheckId>();
@@ -264,7 +318,7 @@ export function runDoctor(repoPath: string): DoctorReport {
         throw new Error('stages.json has no `stages` array — the registry is structurally invalid');
       }
     }
-    registry = readStageRegistry(repoPath);
+    registry = readCommittedStageRegistry(repoPath);
     if (registry.stages.length === 0) {
       findings.push({
         check: 'stages-registry',
@@ -288,12 +342,66 @@ export function runDoctor(repoPath: string): DoctorReport {
     skipped.add('verification-ids');
   }
 
+  // 2b. Personal stage overlay (.har/local/stages.json, gitignored): valid,
+  // no id shared with the committed registry, never on the verify plan.
+  let overlayStages: HarnessStage[] = [];
+  try {
+    overlayStages = readStageOverlay(repoPath)?.stages ?? [];
+  } catch (err) {
+    findings.push({
+      check: 'stages-registry',
+      severity: 'error',
+      file: STAGE_OVERLAY_FILE,
+      message: err instanceof Error ? err.message : String(err),
+      remedy: `Fix .har/${STAGE_OVERLAY_FILE} (it holds personal line stages only) or delete it and reinstall your personal lines`,
+    });
+  }
+  if (registry && overlayStages.length > 0) {
+    const clashes = findStageOverlayClashes(registry, { version: '1', stages: overlayStages });
+    if (clashes.length > 0) {
+      findings.push({
+        check: 'stages-registry',
+        severity: 'error',
+        file: STAGE_OVERLAY_FILE,
+        message: stageOverlayClashMessage(clashes),
+        remedy: `Remove the duplicate from .har/${STAGE_OVERLAY_FILE} or from .har/stages.json`,
+      });
+      overlayStages = overlayStages.filter((s) => !clashes.includes(s.id));
+    }
+    const overlayIds = new Set(overlayStages.map((s) => s.id));
+    for (const id of registry.verificationStages ?? []) {
+      if (overlayIds.has(id)) {
+        findings.push({
+          check: 'factory-lines',
+          severity: 'error',
+          file: 'stages.json',
+          message: `verificationStages lists \`${id}\`, a personal stage from .har/${STAGE_OVERLAY_FILE}`,
+          remedy: `Remove \`${id}\` from verificationStages — personal stages never run on verify, and teammates do not have them`,
+        });
+      }
+    }
+  }
+  if (registry) {
+    for (const stage of registry.stages) {
+      if ((stage.script ?? '').replace(/^\.\//, '').startsWith(`${HAR_LOCAL_DIR}/`)) {
+        findings.push({
+          check: 'factory-lines',
+          severity: 'warning',
+          file: 'stages.json',
+          message: `committed stage \`${stage.id}\` runs ${stage.script}, a gitignored personal script — teammates do not have it`,
+          remedy: `Reinstall the personal line (\`har line add <id> --personal --force\`) to move the stage to .har/${STAGE_OVERLAY_FILE}, then commit .har/stages.json`,
+        });
+      }
+    }
+  }
+
   if (registry) {
     // 3. Every registered stage's script/command file exists and is executable
-    for (const stage of registry.stages) {
-      const file = resolveStageFile(harnessDir, stage);
-      if (!file) continue;
-      const rel = path.relative(harnessDir, file);
+    // (committed stages plus this machine's personal overlay).
+    for (const stage of [...registry.stages, ...overlayStages]) {
+      const resolvedFile = resolveStageFile(repoPath, stage);
+      if (!resolvedFile) continue;
+      const { rel, file } = resolvedFile;
       if (!fs.existsSync(file)) {
         findings.push({
           check: 'stage-files',
@@ -328,14 +436,14 @@ export function runDoctor(repoPath: string): DoctorReport {
         });
         continue;
       }
-      const file = resolveStageFile(harnessDir, stage);
-      if (file && !fs.existsSync(file)) {
+      const resolvedFile = resolveStageFile(repoPath, stage);
+      if (resolvedFile && !fs.existsSync(resolvedFile.file)) {
         findings.push({
           check: 'lifecycle-stages',
           severity: contractSeverity,
-          file: path.relative(harnessDir, file),
+          file: resolvedFile.rel,
           message: `Lifecycle stage \`${stage.id}\` (${kind}) points at a missing file`,
-          remedy: `Restore .har/${path.relative(harnessDir, file)} or fix the \`${stage.id}\` entry in stages.json`,
+          remedy: `Restore .har/${resolvedFile.rel} or fix the \`${stage.id}\` entry in stages.json`,
         });
       }
     }
@@ -521,12 +629,32 @@ export function runDoctor(repoPath: string): DoctorReport {
   // the verify plan. A hand edit (or a bad bundle) that leaks one there turns
   // an opt-in station gate into a tax on every `verify --full` — the exact
   // failure mode the separate bundle kind exists to prevent.
-  const lineLedger = readLineLedger(repoPath);
-  if (lineLedger) {
+  // Team (.har/lines.json) and personal (.har/local/lines.json) ledgers alike.
+  const lineEntries = readAllLineLedgerEntries(repoPath);
+  if (lineEntries.length > 0) {
     const verificationStages = registry?.verificationStages ?? [];
-    const registeredIds = new Set((registry?.stages ?? []).map((stage) => stage.id));
+    const registeredIds = new Set(
+      [...(registry?.stages ?? []), ...overlayStages].map((stage) => stage.id),
+    );
+    // CI sees only the committed registry, never the personal overlay.
+    const committedIds = new Set((registry?.stages ?? []).map((stage) => stage.id));
+    const reportedClashes = new Set<string>();
 
-    for (const line of lineLedger.lines) {
+    for (const line of lineEntries) {
+      if (installedLineScopes(repoPath, line.id).length > 1) {
+        if (!reportedClashes.has(line.id)) {
+          reportedClashes.add(line.id);
+          findings.push({
+            check: 'factory-lines',
+            severity: 'error',
+            file: line.programPath,
+            message: lineScopeClashMessage(line.id),
+            remedy: `Delete the copy you do not want (team: .har/lines/${line.id}, personal: .har/local/lines/${line.id}) and its ledger entry`,
+          });
+        }
+        continue;
+      }
+
       for (const stageId of line.stageIds) {
         if (verificationStages.includes(stageId)) {
           findings.push({
@@ -540,25 +668,55 @@ export function runDoctor(repoPath: string): DoctorReport {
         }
       }
 
-      const program = readInstalledLineProgram(repoPath, line.id);
+      const ledgerFile = line.scope === 'personal' ? '.har/local/lines.json' : '.har/lines.json';
+      // Required lines (BE-3803): CI checks them, so the policy must be one CI can see and satisfy.
+      if (line.required && line.scope === 'personal') {
+        findings.push({
+          check: 'factory-lines',
+          severity: 'error',
+          file: ledgerFile,
+          message: `personal line "${line.id}" is marked required — only team lines can be required (CI and teammates cannot see it)`,
+          remedy: `Share it with \`har line promote ${line.id}\` and then \`har line require ${line.id}\`, or drop "required" from ${ledgerFile}`,
+        });
+      }
+      const program = readInstalledLineProgram(repoPath, line.id, line.scope);
       if (!program) {
         findings.push({
           check: 'factory-lines',
           severity: 'warning',
           file: line.programPath,
-          message: `line "${line.id}" is in .har/lines.json but its program is missing or invalid`,
-          remedy: `Reinstall it (\`har line add ${line.id}\`) or drop the entry from .har/lines.json`,
+          message: `line "${line.id}" is in ${ledgerFile} but its program is missing or invalid`,
+          remedy: `Reinstall it (\`har line add ${line.id}${line.scope === 'personal' ? ' --personal' : ''}\`) or drop the entry from ${ledgerFile}`,
         });
         continue;
       }
 
+      // Gate stages up to the required station must be runnable — a required
+      // gate that cannot run can never be attested. Later ones stay a warning.
+      const stationIndex = new Map(program.stations.map((s, i) => [s.id, i]));
+      const requiredIndex =
+        line.required && line.scope === 'team' ? stationIndex.get(line.required.station) : undefined;
+      if (line.required && line.scope === 'team' && requiredIndex === undefined) {
+        findings.push({
+          check: 'factory-lines',
+          severity: 'error',
+          file: ledgerFile,
+          message: `line "${line.id}" is required up to station "${line.required.station}", which its program does not have (stations: ${program.stations.map((s) => s.id).join(', ')})`,
+          remedy: `Re-run \`har line require ${line.id} --station <station>\` with an existing station, or \`har line unrequire ${line.id}\``,
+        });
+      }
+
       for (const gateStage of program.gate.stages) {
-        if (!registeredIds.has(gateStage.id)) {
+        const from = stationIndex.get(gateStage.fromStation);
+        const blocksRequired = requiredIndex !== undefined && from !== undefined && from <= requiredIndex;
+        if (!(blocksRequired ? committedIds : registeredIds).has(gateStage.id)) {
           findings.push({
             check: 'factory-lines',
-            severity: 'warning',
+            severity: blocksRequired ? 'error' : 'warning',
             file: line.programPath,
-            message: `line "${line.id}" gate stage "${gateStage.id}" (from ${gateStage.fromStation}) is not registered in stages.json`,
+            message: blocksRequired
+              ? `required line "${line.id}" gate stage "${gateStage.id}" (from ${gateStage.fromStation}, required up to ${line.required?.station}) is not registered in the committed .har/stages.json`
+              : `line "${line.id}" gate stage "${gateStage.id}" (from ${gateStage.fromStation}) is not registered in stages.json`,
             remedy:
               'Install the plugin that provides it, add it to the line bundle, or drop the gate tag',
           });
@@ -567,9 +725,17 @@ export function runDoctor(repoPath: string): DoctorReport {
     }
   }
 
-  const checks = (Object.keys(CHECK_LABELS) as HarnessDoctorCheckId[]).map((id) =>
+  // 13. Node toolchain vs the harness's declared Node requirements.
+  const nodeToolchain = checkNodeToolchain(repoPath, findings, options.node ?? {});
+  if (!nodeToolchain) skipped.add('node-toolchain');
+
+  const checks: DoctorCheck[] = (Object.keys(CHECK_LABELS) as HarnessDoctorCheckId[]).map((id) =>
     skipped.has(id) ? { id, label: CHECK_LABELS[id], status: 'skip' as const } : checkStatus(findings, id),
   );
+  if (nodeToolchain) {
+    const check = checks.find((c) => c.id === 'node-toolchain');
+    if (check) check.details = nodeToolchainDetails(nodeToolchain);
+  }
 
   // Advisory: a stage-runner copy in .har/lib/ that verify no longer runs.
   const runnerHint = staleRunnerHint(findStaleRunnerCopy(repoPath));
@@ -580,7 +746,148 @@ export function runDoctor(repoPath: string): DoctorReport {
     checks,
     findings,
     ...(runnerHint ? { hints: [runnerHint] } : {}),
+    ...(nodeToolchain ? { nodeToolchain } : {}),
   };
+}
+
+/** Unquote a `KEY=value` line written by quoteEnvValue (single-quote style). */
+function readEnvFileValue(envFile: string, key: string): string | null {
+  let content: string;
+  try {
+    content = fs.readFileSync(envFile, 'utf8');
+  } catch {
+    return null;
+  }
+  let value: string | null = null;
+  for (const line of content.split('\n')) {
+    const m = line.match(new RegExp(`^(?:export\\s+)?${key}=(.*)$`));
+    if (!m) continue;
+    let raw = m[1].trim();
+    if (raw.startsWith("'") && raw.endsWith("'") && raw.length >= 2) {
+      raw = raw.slice(1, -1).replace(/'\\''/g, "'");
+    } else if (raw.startsWith('"') && raw.endsWith('"') && raw.length >= 2) {
+      raw = raw.slice(1, -1);
+    }
+    value = raw; // last assignment wins, as when sourced
+  }
+  return value;
+}
+
+function sameFile(a: string, b: string): boolean {
+  try {
+    return fs.realpathSync(a) === fs.realpathSync(b);
+  } catch {
+    return a === b;
+  }
+}
+
+function checkNodeToolchain(
+  repoPath: string,
+  findings: DoctorFinding[],
+  options: PlanNodeToolchainOptions,
+): DoctorNodeToolchain | null {
+  const plan = planNodeToolchain(repoPath, options);
+  const reqs = plan.requirements.requirements;
+  if (reqs.length === 0) return null;
+  const constraint = describeRequirements(reqs);
+
+  if (plan.choice === 'unsatisfied') {
+    findings.push({
+      check: 'node-toolchain',
+      severity: 'warning',
+      message: plan.summary,
+      remedy: plan.remedy,
+    });
+  }
+
+  const pinned = plan.choice === 'pinned' || plan.choice === 'path' ? plan.node : null;
+  const slots: DoctorNodeToolchain['slots'] = [];
+  for (const entry of listSlotRegistryEntries(repoPath)) {
+    if (entry.status === 'completed' || !entry.workDir) continue;
+    const envFile = path.join(entry.workDir, `.env.agent.${entry.agentId}`);
+    const nodeBin = readEnvFileValue(envFile, 'NODE_BIN');
+    if (!nodeBin || !path.isAbsolute(nodeBin)) continue;
+    const version = probeNodeVersion(nodeBin);
+    const unmet = version ? unmetNodeRequirements(version, reqs) : reqs;
+    // Stage commands run a bare `node` off the env file's PATH, not NODE_BIN:
+    // a hand-edited env file can pin one and still run the other.
+    const envPath = readEnvFileValue(envFile, 'PATH');
+    const pathBin = envPath ? findPathNode({ PATH: envPath }) : null;
+    const stageNode =
+      pathBin && !sameFile(pathBin, nodeBin) ? { nodeBin: pathBin, version: probeNodeVersion(pathBin) } : null;
+    const stageUnmet = stageNode
+      ? stageNode.version
+        ? unmetNodeRequirements(stageNode.version, reqs)
+        : reqs
+      : [];
+    slots.push({
+      agentId: entry.agentId,
+      envFile,
+      nodeBin,
+      version,
+      ...(stageNode ? { pathNode: stageNode } : {}),
+      satisfies: unmet.length === 0 && stageUnmet.length === 0,
+    });
+    if (unmet.length === 0 && stageUnmet.length === 0) continue;
+    const envRel = path.relative(repoPath, envFile) || envFile;
+    const edit =
+      pinned && pinned.source !== 'path'
+        ? `, or edit ${envFile}: set NODE_BIN=${pinned.nodeBin}, NPM_BIN=${path.join(pinned.binDir, 'npm')} and prepend ${pinned.binDir}: to PATH`
+        : pinned
+          ? `, or edit ${envFile}: set NODE_BIN=${pinned.nodeBin}`
+          : '';
+    const message =
+      unmet.length > 0
+        ? `Slot ${entry.agentId} pins node ${version ?? `of unknown version (${nodeBin})`}, which does not satisfy ${describeRequirements(unmet)}`
+        : `Slot ${entry.agentId} pins NODE_BIN ${version ?? nodeBin}, but its PATH resolves \`node\` to ${stageNode?.version ?? 'an unknown version'} (${stageNode?.nodeBin}), which does not satisfy ${describeRequirements(stageUnmet)} — stage commands run that one`;
+    findings.push({
+      check: 'node-toolchain',
+      severity: 'warning',
+      file: envRel.startsWith('..') ? envFile : envRel,
+      message,
+      remedy: pinned
+        ? `Relaunch the slot (\`har env complete ${entry.agentId}\` / \`teardown\`, then \`har env launch ${entry.agentId}\`) so it pins ${pinned.version ?? pinned.nodeBin}${edit}`
+        : nodeInstallRemedy(reqs),
+    });
+  }
+
+  return {
+    constraint,
+    requirements: reqs.map((r) => ({ source: r.source, field: r.field, range: r.range })),
+    ignored: plan.requirements.ignored,
+    pathNode: plan.pathNode,
+    choice: plan.choice,
+    nextLaunch: plan.node ? { version: plan.node.version, nodeBin: plan.node.nodeBin, source: plan.node.source } : null,
+    slots,
+  };
+}
+
+function nodeToolchainDetails(node: DoctorNodeToolchain): string[] {
+  const lines = [`constraint: ${node.constraint}`];
+  for (const ignored of node.ignored) {
+    lines.push(`ignored: ${ignored.source} "${ignored.value}" (${ignored.reason})`);
+  }
+  lines.push(
+    node.pathNode
+      ? `PATH node: ${node.pathNode.version ?? 'unknown version'} (${node.pathNode.nodeBin})`
+      : 'PATH node: none',
+  );
+  if (node.nextLaunch && node.choice !== 'unsatisfied') {
+    lines.push(
+      `next launch pins: ${node.nextLaunch.version ?? 'unknown version'} (${node.nextLaunch.source}, ${node.nextLaunch.nodeBin})`,
+    );
+  } else {
+    lines.push('next launch pins: nothing satisfies — keeps the PATH node');
+  }
+  for (const slot of node.slots) {
+    const onPath = slot.pathNode
+      ? `; PATH node ${slot.pathNode.version ?? 'unknown'} (${slot.pathNode.nodeBin})`
+      : '';
+    lines.push(
+      `slot ${slot.agentId}: node ${slot.version ?? 'unknown'} ${slot.satisfies ? '✓' : '✗'} (${slot.nodeBin}${onPath})`,
+    );
+  }
+  return lines;
 }
 
 const STATUS_SYMBOL: Record<DoctorCheck['status'], string> = {
@@ -595,6 +902,7 @@ export function formatDoctorReport(report: DoctorReport): string {
   const lines: string[] = [];
   for (const check of report.checks) {
     lines.push(`${STATUS_SYMBOL[check.status]} ${check.label}`);
+    for (const detail of check.details ?? []) lines.push(`    · ${detail}`);
     for (const finding of report.findings.filter((f) => f.check === check.id)) {
       const where = finding.file
         ? ` [${finding.file}${finding.line !== undefined ? `:${finding.line}` : ''}]`

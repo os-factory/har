@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { getHarnessDir, resolveHarnessRoot } from '../harness/manifest';
 import { readHarnessEnv } from '../harness/env';
+import { resolveHarPath } from '../harness/line-scope';
 import {
   getArtifactsDir,
   resolveStage,
@@ -23,8 +24,7 @@ import {
   StageExecutor,
   StageRunOptions,
 } from './types';
-import { readSlotRegistry } from './slot-registry';
-import { readAgentEnvFile, resolveAgentEnvFile } from './slot-status';
+import { readSlotRegistry, resolveSlotRegistryContext } from './slot-registry';
 import {
   launchSession,
   runAgentOp,
@@ -121,8 +121,9 @@ function substituteAgentId(value: string, agentId?: number): string {
 function resolveStageScriptPath(repoPath: string, stage: HarnessStage): string {
   const harnessDir = getHarnessDir(repoPath);
 
+  // Personal scripts (`local/…`) resolve from the main checkout inside a worktree slot.
   if (stage.script) {
-    return path.join(harnessDir, stage.script);
+    return resolveHarPath(repoPath, stage.script);
   }
 
   if (stage.command) {
@@ -130,7 +131,7 @@ function resolveStageScriptPath(repoPath: string, stage: HarnessStage): string {
       .split(/\s+/)[0]
       .replace(/^\.\/\.har\//, '')
       .replace(/^\.\//, '');
-    return path.join(harnessDir, scriptName);
+    return resolveHarPath(repoPath, scriptName);
   }
 
   const stageScript = path.join(harnessDir, 'stages', `${stage.id}.sh`);
@@ -155,30 +156,45 @@ function resolveStageScriptPath(repoPath: string, stage: HarnessStage): string {
 /** Project stage kinds the verify runner runs; `run-stage` gives them the same slot context. */
 const SLOT_CONTEXT_KINDS: ReadonlySet<HarnessStage['kind']> = new Set(['test', 'custom']);
 
+interface LaunchedSlot {
+  agentId: number;
+  workDir: string;
+  envFile: string;
+}
+
+/** The slot's work dir and env file, once launched (registry work dir holds .env.agent.<id>). */
+function launchedSlot(repoPath: string, agentId: number | undefined): LaunchedSlot | undefined {
+  if (agentId === undefined) return undefined;
+  // From inside a worktree slot the registry lives in the main checkout.
+  const session = resolveSlotRegistryContext(repoPath, agentId)?.session;
+  if (!session?.workDir || session.status === 'completed') return undefined;
+  const envFile = path.join(session.workDir, `.env.agent.${agentId}`);
+  return fs.existsSync(envFile) ? { agentId, workDir: session.workDir, envFile } : undefined;
+}
+
 /**
- * `har env run-stage <id> <stage>` runs a project stage the way verify runs it
- * for that slot: cwd = the slot work dir (stage `cwd` relative to it), the
- * slot env file loaded, and WORK_DIR / AGENT_ID / ENV_FILE / HAR_HARNESS_DIR
- * exported. Undefined when no slot is given or the slot has no work dir yet.
+ * Run a project stage the way verify runs it: from the slot's work dir with
+ * .env.agent.<id> sourced (pinned NODE_BIN / PATH, ports) and the WORK_DIR /
+ * AGENT_ID / ENV_FILE contract — not from the main checkout's environment.
  */
-function slotStageContext(
+function inSlot(
+  slot: LaunchedSlot,
+  command: string,
+  cwd: string,
+  env: NodeJS.ProcessEnv,
   repoPath: string,
-  stage: HarnessStage,
-  agentId: number | undefined,
-): { workDir: string; env: Record<string, string> } | undefined {
-  if (agentId === undefined || !SLOT_CONTEXT_KINDS.has(stage.kind)) return undefined;
-  const harnessRoot = resolveHarnessRoot(repoPath);
-  const workDir = readSlotRegistry(harnessRoot, agentId)?.workDir;
-  if (!workDir || !fs.existsSync(workDir)) return undefined;
-  const envFile = resolveAgentEnvFile(harnessRoot, agentId);
+): StageExecutionPlan {
   return {
-    workDir,
+    mode: 'shell',
+    shellCommand: `set -a; . ${quoteShellArg(slot.envFile)}; set +a; ${command}`,
+    args: [],
+    cwd,
     env: {
-      ...(envFile ? readAgentEnvFile(envFile) : {}),
-      WORK_DIR: workDir,
-      AGENT_ID: String(agentId),
-      HAR_HARNESS_DIR: getHarnessDir(harnessRoot),
-      ...(envFile ? { ENV_FILE: envFile } : {}),
+      ...env,
+      WORK_DIR: slot.workDir,
+      AGENT_ID: String(slot.agentId),
+      ENV_FILE: slot.envFile,
+      HAR_HARNESS_DIR: getHarnessDir(resolveHarnessRoot(repoPath)),
     },
   };
 }
@@ -190,14 +206,18 @@ function buildExecutionPlan(
 ): StageExecutionPlan {
   const resolvedRepo = resolveRepoPath(repoPath);
   const harnessEnv = readHarnessEnv(resolvedRepo);
-  const slot = slotStageContext(resolvedRepo, stage, options.agentId);
   const mergedEnv: NodeJS.ProcessEnv = {
     ...process.env,
     ...harnessEnv,
-    ...(slot?.env ?? {}),
     ...(stage.env ?? {}),
     ...(stage.kind === 'verify' && options.stageLogDir ? { HAR_STAGE_LOG_DIR: options.stageLogDir } : {}),
   };
+  // A slot stage (requiresAgentId) and a project test/custom stage both run in
+  // the launched slot, the way verify runs them.
+  const slot =
+    stageRequiresAgentId(stage) || SLOT_CONTEXT_KINDS.has(stage.kind)
+      ? launchedSlot(resolvedRepo, options.agentId)
+      : undefined;
   const baseDir = slot?.workDir ?? resolvedRepo;
   const cwd = stage.cwd ? path.resolve(baseDir, stage.cwd) : baseDir;
   const extraArgs = options.args ?? [];
@@ -212,6 +232,7 @@ function buildExecutionPlan(
     for (const extra of [...extraArgs, ...launchFlagArgs]) {
       shellCommand = `${shellCommand} ${quoteShellArg(extra)}`;
     }
+    if (slot) return inSlot(slot, shellCommand, cwd, mergedEnv, resolvedRepo);
     return { mode: 'shell', shellCommand, args: [], cwd, env: mergedEnv };
   }
 
@@ -220,6 +241,12 @@ function buildExecutionPlan(
     args.push(String(options.agentId));
   }
   args.push(...extraArgs, ...launchFlagArgs);
+
+  if (slot) {
+    const scriptPath = resolveStageScriptPath(resolvedRepo, stage);
+    const command = ['exec', 'bash', scriptPath, ...args].map(quoteShellArg).join(' ');
+    return inSlot(slot, command, cwd, mergedEnv, resolvedRepo);
+  }
 
   return {
     mode: 'script',

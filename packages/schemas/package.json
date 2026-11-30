@@ -28,7 +28,7 @@
   },
   "license": "Apache-2.0",
   "dependencies": {
-    "@pydantic/genai-prices": "^0.2.3",
+    "@pydantic/genai-prices": "^0.2.5",
     "zod": "^4.6.7"
   }
 }

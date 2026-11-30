@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { LINE_SCOPES } from '../harness/line-scope';
 import {
   EnvironmentStatusSchema,
   HAR_AGENT_SLOT_MIN,
@@ -222,6 +223,22 @@ export const RunVerificationOutputSchema = ShellRunOutputSchema.extend({
   proof: FactoryProofOutcomeSchema.optional(),
   /** Note added to HEAD when HEAD already had the verified tree (re-verify after a rebase). */
   proofNote: FactoryProofOutcomeSchema.optional(),
+  /**
+   * After a pass: installed factory lines (never run by verify) with how to run
+   * each one against this slot — an optional next step.
+   */
+  lines: z
+    .array(
+      z.object({
+        lineId: z.string(),
+        title: z.string(),
+        stationIds: z.array(z.string()),
+        nextStationId: z.string().optional(),
+        allGreen: z.boolean(),
+        runAll: z.object({ station: z.string(), force: z.boolean(), command: z.string() }),
+      }),
+    )
+    .optional(),
 });
 
 export const GetLogsInputSchema = z.object({
@@ -356,7 +373,10 @@ export const CreateLineInputSchema = z.object({
     .min(1)
     .optional()
     .describe('Env var that must be "1" for the gate to run (e.g. HAR_FIXTURE_E2E)'),
-  force: z.boolean().default(false),
+  force: z.boolean().default(false),  personal: z
+    .boolean()
+    .default(false)
+    .describe('Scaffold under the gitignored .har/local/lines/ (yours only, not the team or CI)'),
 });
 
 export const AddLineInputSchema = z.object({
@@ -365,12 +385,43 @@ export const AddLineInputSchema = z.object({
     .string()
     .min(1)
     .describe('Line id, local path (./line), npm package (@org/pkg), or git URL (github:org/repo)'),
-  force: z.boolean().default(false).describe('Overwrite existing line files and stage entries'),
+  force: z.boolean().default(false).describe('Overwrite existing line files and stage entries'),  personal: z
+    .boolean()
+    .default(false)
+    .describe('Install under the gitignored .har/local/ (yours only, not the team or CI)'),
 });
 
-export const LineStatusInputSchema = z.object({
+export const LinePromoteInputSchema = z.object({
   repo: z.string().default('.'),
-  line: z.string().min(1).optional().describe('Line id (default: every installed line)'),
+  line: z.string().min(1).describe('Personal line id to share with the team'),
+});
+
+export const LineRequireInputSchema = z.object({
+  repo: z.string().default('.'),
+  line: z.string().min(1).describe('Team line id to mark as required'),
+  station: z
+    .string()
+    .min(1)
+    .optional()
+    .describe("Required up to this station (default: the line's last station)"),
+});
+
+export const LineUnrequireInputSchema = z.object({
+  repo: z.string().default('.'),
+  line: z.string().min(1).describe('Team line id whose required policy to drop'),
+});
+
+export const LineListInputSchema = z.object({
+  repo: z.string().default('.'),
+  scope: z
+    .enum(LINE_SCOPES)
+    .optional()
+    .describe('Only team (committed) or personal (gitignored) lines'),
+});
+
+export const LineDescribeInputSchema = z.object({
+  repo: z.string().default('.'),
+  line: z.string().min(1).optional().describe('Installed line id (default: every installed line)'),
 });
 
 export const RunLineGateInputSchema = z.object({
