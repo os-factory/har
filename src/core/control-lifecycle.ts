@@ -1,5 +1,6 @@
 import { spawnSync } from 'child_process';
 import * as path from 'path';
+import { inheritStdio } from '../utils/protocol-stdout';
 import {
   DEFAULT_CONTROL_IMAGE,
   getControlImageRef,
@@ -106,7 +107,7 @@ export function controlOtlpEndpoints(apiUrl: string, otlpGrpcHostPort: number | 
 
 function runDocker(args: string[], quiet = false): number {
   const result = spawnSync('docker', args, {
-    stdio: quiet ? ['ignore', 'ignore', 'inherit'] : 'inherit',
+    stdio: quiet ? ['ignore', 'ignore', 'inherit'] : inheritStdio(),
     env: process.env,
   });
   if (result.error) {

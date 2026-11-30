@@ -237,6 +237,15 @@ function deriveHarnessUsage(
   return run.trigger;
 }
 
+/** A verify from an earlier session of this slot says nothing about the current one. */
+function runInSession(run: RunRecord, sessionCreatedAt: string | undefined): boolean {
+  if (!sessionCreatedAt) return true;
+  const sessionStart = Date.parse(sessionCreatedAt);
+  const runStart = Date.parse(run.startedAt);
+  if (Number.isNaN(sessionStart) || Number.isNaN(runStart)) return true;
+  return runStart >= sessionStart;
+}
+
 function lastVerifyStatus(run: RunRecord | undefined): HarnessStageRunStatus | undefined {
   if (!run || run.stageId !== 'verify') return undefined;
   return run.status;
@@ -319,7 +328,9 @@ function collectSlotStatus(
     envInWorktree;
 
   const latest = latestRunForAgent(runs, agentId);
-  const verifyRun = runs.find((r) => r.agentId === agentId && r.stageId === 'verify');
+  const verifyRun = runs.find(
+    (r) => r.agentId === agentId && r.stageId === 'verify' && runInSession(r, session?.createdAt),
+  );
 
   let previewUrls = session?.previewUrls;
   if (!previewUrls && active) {

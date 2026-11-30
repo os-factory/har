@@ -5,6 +5,7 @@ import { loadAgentPorts, collectEnvironmentStatus, renderEnvironmentStatusText }
 import { loadInfraState } from '../core/slot-ports';
 import { readSlotRegistry } from '../core/slot-registry';
 import { defaultExec, ExecFn } from './exec';
+import { inheritStdio } from '../utils/protocol-stdout';
 import { infraEnabled, runPg } from './infra';
 import { pm2SlotPrefix, tmuxSessionName } from './process';
 import { pm2Argv } from '../utils/pm2';
@@ -31,7 +32,7 @@ const defaultSpawn = (
   env?: NodeJS.ProcessEnv,
   cwd?: string,
 ): number => {
-  const result = spawnSync(cmd, args, { stdio: 'inherit', env: env ?? process.env, cwd });
+  const result = spawnSync(cmd, args, { stdio: inheritStdio(), env: env ?? process.env, cwd });
   return result.status ?? 1;
 };
 

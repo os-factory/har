@@ -1,6 +1,7 @@
 import { spawn, execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
+import { childStdout } from '../utils/protocol-stdout';
 import { signalExitCode, signalNote } from '../utils/shell';
 
 // Two exec seams coexist here for now: SystemOps (async, streaming — used by
@@ -52,7 +53,7 @@ function spawnResult(
       env: opts.env ?? process.env,
       shell: false,
       stdio: stream
-        ? ['ignore', 'inherit', 'inherit']
+        ? ['ignore', childStdout(), 'inherit']
         : ['ignore', 'pipe', opts.quietStderr ? 'ignore' : 'pipe'],
     });
     void shell;

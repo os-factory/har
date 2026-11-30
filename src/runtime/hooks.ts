@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
 import { ExecFn } from './exec';
+import { childStdout } from '../utils/protocol-stdout';
 import { parseHarnessEnvSource } from '../harness/schema';
 
 /** HARNESS_* config from <harnessDir>/harness.env (empty when absent). */
@@ -117,7 +118,7 @@ export function runLifecycleHook(hook: LifecycleHook, context: HookContext): Hoo
   const result = spawnSync('bash', [file], {
     cwd,
     env,
-    stdio: ['ignore', 'inherit', 'inherit'],
+    stdio: ['ignore', childStdout(), 'inherit'],
   });
   return { ran: true, code: result.status ?? 1, file: hookDisplayPath(hook) };
 }

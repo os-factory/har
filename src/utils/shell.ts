@@ -1,5 +1,6 @@
 import { execSync, spawn, SpawnOptions } from 'child_process';
 import { constants as osConstants } from 'os';
+import { childStdin } from './protocol-stdout';
 
 export interface ShellResult {
   stdout: string;
@@ -31,7 +32,7 @@ export function run(command: string, options: { cwd?: string; env?: NodeJS.Proce
       cwd: options.cwd,
       env: { ...process.env, ...options.env },
       encoding: 'utf8',
-      stdio: ['inherit', 'pipe', 'pipe'],
+      stdio: [childStdin(), 'pipe', 'pipe'],
     });
     return { stdout: stdout || '', stderr: '', code: 0 };
   } catch (err: unknown) {
@@ -123,7 +124,7 @@ function spawnCaptured(cmd: string, cmdArgs: string[], options: RunScriptOptions
     const proc = spawn(cmd, cmdArgs, {
       ...spawnOptions,
       ...(bounded ? { detached: true } : {}),
-      stdio: [bounded ? 'ignore' : 'inherit', 'pipe', 'pipe'],
+      stdio: [bounded ? 'ignore' : childStdin(), 'pipe', 'pipe'],
     });
     let stdout = '';
     let stderr = '';

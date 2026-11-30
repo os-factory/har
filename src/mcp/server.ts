@@ -2,6 +2,7 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import * as path from 'path';
 import { LINE_SCOPES } from '../harness/line-scope';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { reserveStdoutForProtocol } from '../utils/protocol-stdout';
 import {
   CallToolRequestSchema,
   ListToolsRequestSchema,
@@ -1054,6 +1055,8 @@ export async function handleMcpToolCall(
 }
 
 export async function runHarMcpServer(defaultRepo = '.'): Promise<void> {
+  // stdout carries JSON-RPC only: everything else (logs, installs, hooks) goes to stderr.
+  const protocolOut = reserveStdoutForProtocol();
   ensureDefaultTelemetryPreference();
   // Same one-time 1.x → 2.0 migration as the CLI; its notice goes to stderr, never the protocol stream.
   runHqUpgradeMigration();
@@ -1078,6 +1081,6 @@ export async function runHarMcpServer(defaultRepo = '.'): Promise<void> {
     }
   });
 
-  const transport = new StdioServerTransport();
+  const transport = new StdioServerTransport(process.stdin, protocolOut);
   await server.connect(transport);
 }
