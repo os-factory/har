@@ -34,6 +34,12 @@ FIXTURE="$MONOREPO_ROOT/tests/fixtures/fixture-e2e"
 CLI="$MONOREPO_ROOT/dist/index.js"
 CONTROL_URL="${HAR_FIXTURE_E2E_CONTROL_URL:-http://localhost:${API_PORT:?API_PORT not set — run har env launch ${AGENT_ID} first}}"
 CONTROL_URL="${CONTROL_URL%/}"
+# The URL the CLI under test is given. The CLI takes http://localhost:3847 for
+# the machine's shared Mission Control and sends records there only when its
+# `har-control` container exists; any other URL names a receiver explicitly.
+# This slot's Mission Control is not that container but can sit on 3847 (slot 1
+# with the default ports, as in CI), so name it by 127.0.0.1.
+CLI_CONTROL_URL="$(printf '%s' "$CONTROL_URL" | sed -E 's#^(https?://)localhost([:/]|$)#\1127.0.0.1\2#')"
 WORK_ID="fx-1"
 
 log() { echo "==> [fixture-e2e agent-$AGENT_ID] $*" >&2; }
@@ -92,7 +98,7 @@ sandbox() {
     HOME="$TMP/home" \
     TMPDIR="$TMP" \
     TERM=dumb \
-    HAR_CONTROL_API_URL="$CONTROL_URL" \
+    HAR_CONTROL_API_URL="$CLI_CONTROL_URL" \
     HAR_DESTINATIONS_DIR="$TMP/destinations" \
     HAR_INGEST_QUEUE_DIR="$TMP/queue" \
     HAR_SESSIONS_DIR="$TMP/sessions" \
@@ -121,7 +127,12 @@ sandbox git commit -qm "harness"
 sandbox har hooks install >&2
 
 log "har env launch 1 --work-id $WORK_ID (session $SESSION_ID)"
-as_agent har env launch 1 --work-id "$WORK_ID" --work-title "Fixture e2e" >&2
+as_agent har env launch 1 --work-id "$WORK_ID" --work-title "Fixture e2e" 2>&1 | tee "$TMP/launch.log" >&2
+# Fail here, not at the read-back: a CLI that does not count this Mission
+# Control as a receiver sends it no records at all ("0 queued, 0 sent").
+if grep -q "Agent traces: nowhere" "$TMP/launch.log"; then
+  fail "the CLI does not see the Mission Control at $CLI_CONTROL_URL as a receiver (launch: Agent traces: nowhere)"
+fi
 SLOT_DIR="$(node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(".har/slots/agent-1.json","utf8")).workDir)')"
 [ -d "$SLOT_DIR" ] || fail "launch left no work dir"
 

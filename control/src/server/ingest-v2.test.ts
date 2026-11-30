@@ -115,6 +115,76 @@ describe('ingest v2 contract against Mission Control', () => {
     expect(response.status).toBe(422);
   });
 
+  it('rejects the whole batch when an attestation record disagrees with its signed statement', async () => {
+    const [attestation] = ingestV2FixtureRecords().filter((record) => record.type === 'Attestation');
+    const before = await prisma.attestation.count();
+    for (const lie of [
+      { verdict: 'fail' },
+      { trust: 'independent' },
+      { factoryRunId: 'some-other-run' },
+      { tree: 'f'.repeat(40) },
+      { signer: 'someone@example.com' },
+    ]) {
+      const response = await receiver(`${BASE}/v2/records`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          records: [
+            { type: 'WorkUnit', workUnitId: 'WU-LIE', repositoryUrl: 'https://github.com/acme/lie', links: [] },
+            { ...attestation, ...lie },
+          ],
+        }),
+      });
+      expect(response.status, JSON.stringify(lie)).toBe(422);
+      expect(((await response.json()) as { error: string }).error).toMatch(/disagrees with its signed statement/);
+    }
+    expect(await prisma.attestation.count()).toBe(before);
+    expect(await prisma.workUnit.count({ where: { workUnitId: 'WU-LIE' } })).toBe(0);
+  });
+
+  it('stores the decoded statement and the first signature key id as the signer', async () => {
+    const [attestation] = ingestV2FixtureRecords().filter((record) => record.type === 'Attestation');
+    if (attestation.type !== 'Attestation') throw new Error('fixture');
+    const envelope = { ...attestation.envelope, signatures: [{ sig: 'c2ln' }, { keyid: 'key-1', sig: 'c2ln' }] };
+    const response = await receiver(`${BASE}/v2/records`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ records: [{ ...attestation, envelope, signer: 'key-1' }] }),
+    });
+    expect(response.status).toBe(200);
+    const stored = await prisma.attestation.findUnique({ where: { statementDigest: attestation.statementDigest } });
+    expect(stored).toMatchObject({
+      factoryRunId: attestation.factoryRunId,
+      tree: attestation.tree,
+      verdict: attestation.verdict,
+      trust: attestation.trust,
+      signer: 'key-1',
+    });
+    // Put the fixture envelope back for the read checks below.
+    await receiver(`${BASE}/v2/records`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ records: [attestation] }),
+    });
+  });
+
+  it('answers a JSON body over the cap with 413 while reading it, chunked', async () => {
+    const chunk = new Uint8Array(1024 * 1024).fill(0x20);
+    let sent = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        sent += 1;
+        controller.enqueue(chunk);
+        if (sent > 40) controller.close();
+      },
+    });
+    const response = await recordsRoute.POST(
+      new Request(`${BASE}/v2/records`, { method: 'POST', body, duplex: 'half' } as RequestInit),
+    );
+    expect(response.status).toBe(413);
+    expect(sent).toBeLessThanOrEqual(34);
+  });
+
   it('answers a body that is not JSON with 400', async () => {
     const response = await receiver(`${BASE}/v2/records`, { method: 'POST', body: '{not json' });
     expect(response.status).toBe(400);
@@ -222,6 +292,41 @@ describe('work unit view', () => {
       }),
     ]);
     expect(attempt.usage.byModel[0].observations).toBe(3);
+  });
+
+  it('keeps the measured size of stored evidence over the size a record claims', async () => {
+    const blob = INGEST_V2_FIXTURE_BLOBS.passingReport;
+    const response = await receiver(`${BASE}/v2/records`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ records: [{ type: 'EvidenceBlob', sha256: blob.sha256, size: 999_999, mediaType: blob.mediaType }] }),
+    });
+    expect(response.status).toBe(200);
+    expect((await prisma.evidenceBlob.findUnique({ where: { sha256: blob.sha256 } }))?.size).toBe(blob.size);
+    // Even a row whose size is wrong is served with the length of the bytes.
+    await prisma.evidenceBlob.update({ where: { sha256: blob.sha256 }, data: { size: 5 } });
+    const served = await receiver(`${BASE}/v2/evidence/${blob.sha256}`);
+    expect(served.headers.get('content-length')).toBe(String(blob.size));
+    expect(await served.text()).toBe(blob.content);
+    await prisma.evidenceBlob.update({ where: { sha256: blob.sha256 }, data: { size: blob.size } });
+  });
+
+  it('answers an evidence upload over the cap with 413 while reading it, chunked', async () => {
+    const chunk = new Uint8Array(1024 * 1024);
+    let sent = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        sent += 1;
+        controller.enqueue(chunk);
+        if (sent > 200) controller.close();
+      },
+    });
+    const response = await evidenceRoute.PUT(
+      new Request(`${BASE}/v2/evidence/${'a'.repeat(64)}`, { method: 'PUT', body, duplex: 'half' } as RequestInit),
+      { params: Promise.resolve({ sha256: 'a'.repeat(64) }) },
+    );
+    expect(response.status).toBe(413);
+    expect(sent).toBeLessThanOrEqual(102);
   });
 
   it('serves the stored evidence bytes for a stage log', async () => {

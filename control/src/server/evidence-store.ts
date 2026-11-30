@@ -97,5 +97,6 @@ export async function readEvidence(sha256: string, db: Db = prisma) {
   if (!blob?.location) return null;
   const file = absolute(blob.location);
   if (!fs.existsSync(file)) return null;
-  return { bytes: fs.readFileSync(file), mediaType: blob.mediaType, size: blob.size };
+  const bytes = fs.readFileSync(file);
+  return { bytes, mediaType: blob.mediaType, size: bytes.byteLength };
 }

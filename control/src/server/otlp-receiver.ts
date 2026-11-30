@@ -7,6 +7,7 @@ import {
   ingestOtelTracesBody,
   type OtelIngestResult,
 } from '@/server/otel-ingest';
+import { MAX_OTLP_BODY_BYTES, readBodyCapped } from '@/server/request-body';
 
 /**
  * The one OTLP receive path shared by the OTLP/HTTP routes
@@ -39,13 +40,35 @@ const INGEST: Record<OtlpSignal, (body: Buffer, contentType: string | null) => P
   logs: ingestOtelLogsBody,
 };
 
-const DECOMPRESS: Record<string, (body: Buffer) => Buffer> = {
+/** Decoders bounded by `maxOutputLength`: a small compressed body cannot expand past the cap. */
+const DECOMPRESS: Record<string, (body: Buffer, maxOutputLength: number) => Buffer> = {
   identity: (body) => body,
-  gzip: (body) => zlib.gunzipSync(body),
-  'x-gzip': (body) => zlib.gunzipSync(body),
-  deflate: (body) => zlib.inflateSync(body),
-  br: (body) => zlib.brotliDecompressSync(body),
+  gzip: (body, maxOutputLength) => zlib.gunzipSync(body, { maxOutputLength }),
+  'x-gzip': (body, maxOutputLength) => zlib.gunzipSync(body, { maxOutputLength }),
+  deflate: (body, maxOutputLength) => zlib.inflateSync(body, { maxOutputLength }),
+  br: (body, maxOutputLength) => zlib.brotliDecompressSync(body, { maxOutputLength }),
 };
+
+/** The Export body is larger than Mission Control accepts (HTTP 413, gRPC RESOURCE_EXHAUSTED). */
+export class OtlpBodyTooLargeError extends Error {
+  constructor(maxBytes: number) {
+    super(`body larger than ${maxBytes} bytes`);
+  }
+}
+
+/**
+ * The records could not be stored (database busy or locked, a timeout, any
+ * other server-side failure): HTTP 503 / gRPC UNAVAILABLE, so the producer
+ * keeps the batch and retries. Never answered as a success.
+ */
+export class OtlpUnavailableError extends Error {}
+
+function isBufferTooLarge(err: unknown): boolean {
+  return (
+    err instanceof RangeError ||
+    (typeof err === 'object' && err !== null && (err as { code?: unknown }).code === 'ERR_BUFFER_TOO_LARGE')
+  );
+}
 
 const LOG_PREFIX: Record<OtlpSignal, string> = {
   traces: '[otel-traces]',
@@ -54,36 +77,41 @@ const LOG_PREFIX: Record<OtlpSignal, string> = {
 };
 
 /**
- * Ingest one Export request. Never throws: an ingest failure is logged and
- * reported as a result with no rejected records, as the HTTP routes always did.
+ * Ingest one Export request. A body that cannot be decoded is a result with
+ * rejected records (partial success, the producer drops it). A body larger than
+ * `maxBytes` once decoded throws `OtlpBodyTooLargeError`; a failure to store
+ * throws `OtlpUnavailableError` so the producer retries instead of losing the
+ * batch.
  */
-export async function receiveOtlpExport(signal: OtlpSignal, request: OtlpExportRequest): Promise<OtelIngestResult> {
-  try {
-    return await ingestDecoded(signal, request);
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : String(err);
-    console.error(LOG_PREFIX[signal], message);
-    return { accepted: 0, dropped: 0, reasons: [message] };
-  }
-}
-
-async function ingestDecoded(signal: OtlpSignal, request: OtlpExportRequest): Promise<OtelIngestResult> {
+export async function receiveOtlpExport(
+  signal: OtlpSignal,
+  request: OtlpExportRequest,
+  maxBytes: number = MAX_OTLP_BODY_BYTES,
+): Promise<OtelIngestResult> {
   const encoding = (request.contentEncoding ?? 'identity').trim().toLowerCase() || 'identity';
   const decompress = DECOMPRESS[encoding];
   if (!decompress) {
     return { accepted: 0, dropped: 1, reasons: [`unsupported content-encoding ${encoding}`] };
   }
+  if (request.body.byteLength > maxBytes) throw new OtlpBodyTooLargeError(maxBytes);
   let plain: Buffer;
   try {
-    plain = decompress(request.body);
+    plain = decompress(request.body, maxBytes);
   } catch (err) {
+    if (isBufferTooLarge(err)) throw new OtlpBodyTooLargeError(maxBytes);
     return {
       accepted: 0,
       dropped: 1,
       reasons: [`${encoding} body could not be decoded: ${err instanceof Error ? err.message : String(err)}`],
     };
   }
-  return INGEST[signal](plain, request.contentType);
+  try {
+    return await INGEST[signal](plain, request.contentType);
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error(LOG_PREFIX[signal], message);
+    throw new OtlpUnavailableError(message);
+  }
 }
 
 const MAX_ERROR_MESSAGE = 300;
@@ -145,6 +173,48 @@ export function isJsonOtlpRequest(contentType: string | null, body: Buffer): boo
   return body[0] === 0x7b; /* { */
 }
 
+/** `google.rpc.Status` as protobuf: `code` (field 1, varint) and `message` (field 2, string). */
+export function encodeRpcStatus(code: number, message: string): Buffer {
+  const text = Buffer.from(message, 'utf8');
+  const varint = (value: number) => {
+    const out: number[] = [];
+    let rest = value;
+    while (rest > 0x7f) {
+      out.push((rest & 0x7f) | 0x80);
+      rest >>>= 7;
+    }
+    out.push(rest);
+    return out;
+  };
+  return Buffer.concat([Buffer.from([0x08, ...varint(code), 0x12, ...varint(text.byteLength)]), text]);
+}
+
+/** gRPC status codes OTLP/HTTP errors carry in their `Status` body. */
+const RPC_UNAVAILABLE = 14;
+const RPC_RESOURCE_EXHAUSTED = 8;
+const RPC_INVALID_ARGUMENT = 3;
+
+/**
+ * OTLP/HTTP failure response: the spec's `Status` body in the request's
+ * encoding. 503 is retryable (the producer spools and retries); 400 and 413
+ * are not.
+ */
+export function otlpHttpError(
+  status: 400 | 413 | 503,
+  message: string,
+  request: { contentType: string | null; body: Buffer },
+): Response {
+  const code = status === 503 ? RPC_UNAVAILABLE : status === 413 ? RPC_RESOURCE_EXHAUSTED : RPC_INVALID_ARGUMENT;
+  const headers: Record<string, string> = status === 503 ? { 'retry-after': '5' } : {};
+  if (!isJsonOtlpRequest(request.contentType, request.body)) {
+    return new Response(new Uint8Array(encodeRpcStatus(code, message)), {
+      status,
+      headers: { ...headers, 'content-type': 'application/x-protobuf' },
+    });
+  }
+  return Response.json({ code, message }, { status, headers });
+}
+
 /**
  * OTLP/HTTP response: 200 with `Export*ServiceResponse` in the request's
  * encoding. JSON responses also carry Mission Control's own ingest diagnostic
@@ -160,21 +230,33 @@ export function otlpHttpResponse(signal: OtlpSignal, result: OtelIngestResult, r
   return Response.json({ partialSuccess: otlpPartialSuccess(signal, result), har: result }, { status: 200 });
 }
 
-/** Route handler body shared by the three OTLP/HTTP routes. */
-export async function handleOtlpHttpExport(signal: OtlpSignal, request: Request): Promise<Response> {
+/**
+ * Route handler body shared by the three OTLP/HTTP routes: 200 with
+ * `partial_success` for what was received (stored or rejected), 413 for a body
+ * over `maxBytes` (on the wire or decoded), 503 when storing failed.
+ */
+export async function handleOtlpHttpExport(
+  signal: OtlpSignal,
+  request: Request,
+  maxBytes: number = MAX_OTLP_BODY_BYTES,
+): Promise<Response> {
+  const contentType = request.headers.get('content-type');
   let exportRequest: OtlpExportRequest;
   try {
-    exportRequest = {
-      body: Buffer.from(await request.arrayBuffer()),
-      contentType: request.headers.get('content-type'),
-      contentEncoding: request.headers.get('content-encoding'),
-    };
+    const body = await readBodyCapped(request, maxBytes);
+    if (!body.ok) return otlpHttpError(413, body.error, { contentType, body: Buffer.alloc(0) });
+    exportRequest = { body: body.bytes, contentType, contentEncoding: request.headers.get('content-encoding') };
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);
     console.error(LOG_PREFIX[signal], message);
-    const result: OtelIngestResult = { accepted: 0, dropped: 0, reasons: [message] };
-    return Response.json({ partialSuccess: otlpPartialSuccess(signal, result), har: result });
+    return otlpHttpError(400, `body could not be read: ${message}`, { contentType, body: Buffer.alloc(0) });
   }
-  const result = await receiveOtlpExport(signal, exportRequest);
-  return otlpHttpResponse(signal, result, exportRequest);
+  try {
+    const result = await receiveOtlpExport(signal, exportRequest, maxBytes);
+    return otlpHttpResponse(signal, result, exportRequest);
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (err instanceof OtlpBodyTooLargeError) return otlpHttpError(413, message, exportRequest);
+    return otlpHttpError(503, `not stored, retry: ${message}`, exportRequest);
+  }
 }

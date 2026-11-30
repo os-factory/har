@@ -728,7 +728,7 @@ export function slotRowFromBucket(
   const attemptId = attemptIdFromOccupancyKey(bucket.occupancyKey) ?? slot?.attemptId ?? null;
   const attempt = attemptId ? attempts.find((candidate) => candidate.attemptId === attemptId) : undefined;
   return {
-    // Unique across repositories: one session's usage can be booked in two (FE-2058), and the usage page lists every repository's rows.
+    // Unique across repositories: one session's usage can be booked in two, and the usage page lists every repository's rows.
     id: `obs:${repositoryId}:${bucket.agentTool}:${bucket.sessionId}:${bucket.slotId}:${bucket.occupancyKey ?? ''}`,
     repositoryId,
     sessionKey: bucket.sessionId,

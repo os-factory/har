@@ -111,6 +111,13 @@ describe('OTLP/gRPC receiver', () => {
     });
   }
 
+  it('answers a storage failure with UNAVAILABLE, so the exporter retries', async () => {
+    ingest.metrics.mockRejectedValue(new Error('SQLITE_BUSY: database is locked'));
+    const Request = collector.metrics.v1.ExportMetricsServiceRequest;
+    const body = Buffer.from(Request.encode(SIGNALS[1].request).finish());
+    await expect(exportOverGrpc(port, 'metrics', body)).rejects.toMatchObject({ code: grpc.status.UNAVAILABLE });
+  });
+
   it('logs one line and resolves null when the port is busy', async () => {
     const holder = net.createServer();
     await new Promise<void>((resolve) => holder.listen(0, '127.0.0.1', resolve));

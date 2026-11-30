@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { Check, Link2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
@@ -48,14 +48,14 @@ export function readTrajectoryTarget(params: URLSearchParams): TrajectoryTarget 
 
 /** Hook used by timeline rows to open the drawer: it only rewrites the URL. */
 export function useOpenTrajectory() {
-  const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   return useCallback(
     (target: TrajectoryTarget | null) => {
-      router.replace(trajectoryHref(pathname, new URLSearchParams(searchParams.toString()), target), { scroll: false });
+      // The drawer fetches its own data: no server re-render, the URL changes at once.
+      window.history.replaceState(null, '', trajectoryHref(pathname, new URLSearchParams(searchParams.toString()), target));
     },
-    [pathname, router, searchParams],
+    [pathname, searchParams],
   );
 }
 

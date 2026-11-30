@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { isSha256, MAX_EVIDENCE_BYTES, readEvidence, storeEvidence } from '@/server/evidence-store';
+import { readBodyCapped } from '@/server/request-body';
 
 export const runtime = 'nodejs';
 
@@ -9,12 +10,15 @@ type Params = { params: Promise<{ sha256: string }> };
 export async function PUT(request: Request, { params }: Params) {
   const { sha256 } = await params;
   if (!isSha256(sha256)) return NextResponse.json({ error: 'not a lowercase hex sha256' }, { status: 400 });
-  const declared = Number(request.headers.get('content-length') ?? '0');
-  if (declared > MAX_EVIDENCE_BYTES) {
-    return NextResponse.json({ error: `larger than ${MAX_EVIDENCE_BYTES} bytes` }, { status: 413 });
+  // Read with the cap: a chunked upload has no content-length to check first.
+  let body: Awaited<ReturnType<typeof readBodyCapped>>;
+  try {
+    body = await readBodyCapped(request, MAX_EVIDENCE_BYTES);
+  } catch (error) {
+    return NextResponse.json({ error: `body could not be read: ${error instanceof Error ? error.message : String(error)}` }, { status: 400 });
   }
-  const bytes = new Uint8Array(await request.arrayBuffer());
-  const result = await storeEvidence(sha256, bytes, request.headers.get('content-type'));
+  if (!body.ok) return NextResponse.json({ error: `larger than ${MAX_EVIDENCE_BYTES} bytes` }, { status: 413 });
+  const result = await storeEvidence(sha256, new Uint8Array(body.bytes), request.headers.get('content-type'));
   switch (result.status) {
     case 'mismatch':
       return NextResponse.json({ error: `the bytes digest to ${result.actual}, not ${result.expected}` }, { status: 422 });
@@ -36,7 +40,8 @@ export async function GET(_request: Request, { params }: Params) {
   return new Response(new Uint8Array(evidence.bytes), {
     headers: {
       'content-type': evidence.mediaType,
-      'content-length': String(evidence.size),
+      // The bytes on disk, never a size a record claimed.
+      'content-length': String(evidence.bytes.byteLength),
       'x-content-type-options': 'nosniff',
       'content-security-policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox",
       'cache-control': 'private, max-age=31536000, immutable',
