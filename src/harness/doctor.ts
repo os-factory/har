@@ -18,7 +18,7 @@ import {
   stageOverlayClashMessage,
 } from './stages';
 import { HAR_LOCAL_DIR, resolveHarPath } from './line-scope';
-import { findPhantomVerificationStageIds } from './verification';
+import { findPhantomVerificationStageIds, findPlaceholderVerificationStageIds } from './verification';
 import { LIFECYCLE_HOOKS } from '../runtime/hooks';
 import { AGENT_ENV_TEMPLATE_VARS, findUnsubstitutedTemplateVars } from '../runtime/agent-env';
 import { LEGACY_MACHINERY_FILES } from './migrations';
@@ -456,6 +456,15 @@ export function runDoctor(repoPath: string, options: DoctorOptions = {}): Doctor
         file: 'stages.json',
         message: `verificationStages id \`${id}\` does not resolve to a registered runnable stage`,
         remedy: `Register a stage with id \`${id}\` (har plugin create ${id}, or a command stage in .har/stages.json) or remove it from verificationStages`,
+      });
+    }
+    for (const id of findPlaceholderVerificationStageIds(registry)) {
+      findings.push({
+        check: 'verification-ids',
+        severity: 'warning',
+        file: 'stages.json',
+        message: `verification stage \`${id}\` is a HAR placeholder, not a real check for this repo`,
+        remedy: `Replace the \`${id}\` command in .har/stages.json with a real check, or remove the stage and its verificationStages entry`,
       });
     }
   }

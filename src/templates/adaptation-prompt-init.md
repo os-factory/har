@@ -97,6 +97,11 @@ such as `--prefix` — use a subshell like `(cd docs && ${NPM_BIN:-npm} run buil
 - Reuse real commands from `package.json`, `Makefile`, CI, `pyproject.toml`, etc.
 - Remove stock stage commands that do not apply; keep every listed id resolvable.
 - Replace all TODO placeholders in both tiers.
+- When HAR has no stock check for the ecosystem it registers a `typecheck`
+  placeholder whose command starts with `har:placeholder` and **fails on
+  purpose**. Replace it with a real quick check, or remove it (stage and
+  `verificationStages` entry). HAR does not re-add a removed stage, and
+  `har env doctor` warns while a placeholder remains.
 
 ### Readiness vs liveness (required)
 Do not treat a passing health check as adaptation complete. Before finishing,

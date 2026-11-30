@@ -74,6 +74,24 @@ describe('har env doctor (#232)', () => {
     expect(summarizeDoctorReport(report)).toBeNull();
   });
 
+  it('warns (without blocking launch) while a placeholder verification stage remains', () => {
+    const repo = makeRepo();
+    const registry = JSON.parse(fs.readFileSync(path.join(repo, '.har', 'stages.json'), 'utf8'));
+    registry.stages.find((s: { id: string }) => s.id === 'typecheck').command =
+      "echo 'No stock smoke for HARNESS_ECOSYSTEM=none; adapt .har/stages.json for this repo.'";
+    writeStages(repo, registry);
+
+    const report = runDoctor(repo);
+    expect(report.ok).toBe(true);
+    expect(report.findings).toContainEqual(
+      expect.objectContaining({
+        check: 'verification-ids',
+        severity: 'warning',
+        message: expect.stringContaining('`typecheck` is a HAR placeholder'),
+      }),
+    );
+  });
+
   it('fails with an actionable message when a stage script is deleted', () => {
     const repo = makeRepo();
     fs.rmSync(path.join(repo, '.har', 'stages', 'unit-tests.sh'));

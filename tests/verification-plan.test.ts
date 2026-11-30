@@ -3,10 +3,13 @@ import * as os from 'os';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
 import { HarnessStageRegistrySchema } from '../src/harness/schema';
+import { initHarness, maintainHarness } from '../src/core/harness';
 import {
   deriveEcosystemDefaultStages,
   ensureEcosystemVerificationStages,
   findPhantomVerificationStageIds,
+  findPlaceholderVerificationStageIds,
+  isPlaceholderStage,
   resolveVerificationPlan,
 } from '../src/harness/verification';
 
@@ -139,6 +142,98 @@ describe('ensureEcosystemVerificationStages', () => {
     expect(ids.indexOf('unit-tests')).toBeLessThan(ids.indexOf('browser-e2e'));
     // idempotent
     expect(ensureEcosystemVerificationStages(dir)).toBe(false);
+  });
+
+  function readRegistry(dir: string): { verificationStages: string[]; stages: { id: string; command?: string }[] } {
+    return JSON.parse(fs.readFileSync(path.join(dir, '.har', 'stages.json'), 'utf8'));
+  }
+
+  it('never adds the placeholder once the plan has a real quick check', () => {
+    const dir = makeHarness('none');
+    fs.rmSync(path.join(dir, 'package.json'));
+    fs.writeFileSync(
+      path.join(dir, '.har', 'stages.json'),
+      JSON.stringify({
+        version: '1',
+        agentSlots: { min: 1, max: 3 },
+        verificationStages: ['build'],
+        stages: [{ id: 'build', kind: 'test', tier: 'quick', command: 'make' }],
+      }),
+    );
+
+    ensureEcosystemVerificationStages(dir);
+    const registry = readRegistry(dir);
+    expect(registry.stages.some((s) => s.id === 'typecheck')).toBe(false);
+    expect(registry.verificationStages).toEqual(['readiness', 'build']);
+  });
+
+  it('registers a failing placeholder only when no quick check exists', () => {
+    const dir = makeHarness('none');
+    fs.writeFileSync(
+      path.join(dir, '.har', 'stages.json'),
+      JSON.stringify({ version: '1', agentSlots: { min: 1, max: 3 }, verificationStages: [], stages: [] }),
+    );
+
+    expect(ensureEcosystemVerificationStages(dir)).toBe(true);
+    const registry = HarnessStageRegistrySchema.parse(readRegistry(dir));
+    expect(registry.verificationStages?.[0]).toBe('typecheck');
+    expect(findPlaceholderVerificationStageIds(registry)).toEqual(['typecheck']);
+  });
+});
+
+describe('maintain keeps a removed typecheck stage removed', () => {
+  it('neither plain maintain nor --finalize resurrects it', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'har-noeco-'));
+    await initHarness({ repoPath: dir, profile: 'cli' });
+    const file = path.join(dir, '.har', 'stages.json');
+    const registry = JSON.parse(fs.readFileSync(file, 'utf8'));
+    registry.stages = registry.stages.filter((s: { id: string }) => s.id !== 'typecheck');
+    registry.stages.push({ id: 'make-check', kind: 'test', tier: 'quick', command: 'make check' });
+    registry.verificationStages = [
+      'make-check',
+      ...registry.verificationStages.filter((id: string) => id !== 'typecheck'),
+    ];
+    fs.writeFileSync(file, JSON.stringify(registry, null, 2));
+
+    await maintainHarness({ repoPath: dir });
+    await maintainHarness({ repoPath: dir, finalize: true, summary: 'removed placeholder' });
+
+    const after = JSON.parse(fs.readFileSync(file, 'utf8'));
+    expect(after.stages.some((s: { id: string }) => s.id === 'typecheck')).toBe(false);
+    expect(after.verificationStages[0]).toBe('make-check');
+  });
+});
+
+describe('placeholder verification stage', () => {
+  const placeholder = () => deriveEcosystemDefaultStages('none', os.tmpdir()).stages.find((s) => s.id === 'typecheck')!;
+
+  it('fails with a replace-me message instead of passing', () => {
+    const result = spawnSync('bash', ['-c', placeholder().command!], { encoding: 'utf8' });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('har:placeholder');
+    expect(result.stderr).toMatch(/Replace the 'typecheck' stage in \.har\/stages\.json/);
+  });
+
+  it('detects scaffolded and legacy always-pass placeholders, not real checks', () => {
+    expect(isPlaceholderStage(placeholder())).toBe(true);
+    const legacy = {
+      ...placeholder(),
+      command: "echo 'No stock smoke for HARNESS_ECOSYSTEM=none; adapt .har/stages.json for this repo.'",
+    };
+    expect(isPlaceholderStage(legacy)).toBe(true);
+    expect(isPlaceholderStage({ ...placeholder(), command: 'make check' })).toBe(false);
+  });
+
+  it('stock fallbacks for a missing tool fail instead of passing', () => {
+    const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'har-eco-'));
+    const javaCompile = deriveEcosystemDefaultStages('java', empty).stages.find((s) => s.id === 'typecheck')!;
+    const result = spawnSync('/bin/bash', ['-c', javaCompile.command!], {
+      cwd: empty,
+      encoding: 'utf8',
+      env: { PATH: '/nonexistent' },
+    });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('No Maven/Gradle command found');
   });
 });
 

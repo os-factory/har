@@ -57,6 +57,29 @@ interface EcosystemStageDefaults {
   stages: HarnessStage[];
 }
 
+/** Token in a placeholder stage's command; replacing the command removes it. */
+export const PLACEHOLDER_STAGE_MARKER = 'har:placeholder';
+/** The always-passing placeholder command HAR scaffolded before it failed on purpose. */
+const LEGACY_PLACEHOLDER_RE = /No stock smoke for HARNESS_ECOSYSTEM=/;
+
+/** True for a HAR-scaffolded placeholder stage that was never replaced with a real check. */
+export function isPlaceholderStage(stage: HarnessStage): boolean {
+  const command = stage.command ?? '';
+  return command.includes(PLACEHOLDER_STAGE_MARKER) || LEGACY_PLACEHOLDER_RE.test(command);
+}
+
+/** Ids in verificationStages that still point at a placeholder stage. */
+export function findPlaceholderVerificationStageIds(registry: HarnessStageRegistry): string[] {
+  return resolveVerificationPlan(registry, { full: true })
+    .steps.filter(isPlaceholderStage)
+    .map((s) => s.id);
+}
+
+/** Fallback for a stock command whose tool is missing: not running the check is a failure, not a pass. */
+function adaptOrFail(message: string): string {
+  return `echo "${message}; adapt .har/stages.json for this repo." >&2; exit 1`;
+}
+
 function nodeSmokeCommand(repoPath: string): { id: string; command: string; description: string } {
   const pkgPath = path.join(repoPath, 'package.json');
   let scripts: Record<string, unknown> = {};
@@ -147,7 +170,7 @@ export function deriveEcosystemDefaultStages(
           full({
             id: 'unit-tests',
             command:
-              'if ${PYTHON_BIN:-python3} -c "import pytest" >/dev/null 2>&1; then ${PYTHON_BIN:-python3} -m pytest -q; else echo "pytest not installed; adapt stages.json for this Python repo."; fi',
+              `if \${PYTHON_BIN:-python3} -c "import pytest" >/dev/null 2>&1; then \${PYTHON_BIN:-python3} -m pytest -q; else ${adaptOrFail('pytest not installed')}; fi`,
             description: 'Unit tests (pytest)',
           }),
           readiness,
@@ -178,13 +201,13 @@ export function deriveEcosystemDefaultStages(
           quick({
             id: 'typecheck',
             command:
-              'if [ -x ./mvnw ]; then ./mvnw -q -DskipTests compile; elif command -v mvn >/dev/null 2>&1; then mvn -q -DskipTests compile; elif [ -x ./gradlew ]; then ./gradlew classes; elif command -v gradle >/dev/null 2>&1; then gradle classes; else echo "No Maven/Gradle command found; adapt stages.json for this Java repo."; fi',
+              `if [ -x ./mvnw ]; then ./mvnw -q -DskipTests compile; elif command -v mvn >/dev/null 2>&1; then mvn -q -DskipTests compile; elif [ -x ./gradlew ]; then ./gradlew classes; elif command -v gradle >/dev/null 2>&1; then gradle classes; else ${adaptOrFail('No Maven/Gradle command found')}; fi`,
             description: 'Java compile smoke',
           }),
           full({
             id: 'unit-tests',
             command:
-              'if [ -x ./mvnw ]; then ./mvnw -q test; elif command -v mvn >/dev/null 2>&1; then mvn -q test; elif [ -x ./gradlew ]; then ./gradlew test; elif command -v gradle >/dev/null 2>&1; then gradle test; else echo "No Maven/Gradle command found; adapt stages.json for this Java repo."; fi',
+              `if [ -x ./mvnw ]; then ./mvnw -q test; elif command -v mvn >/dev/null 2>&1; then mvn -q test; elif [ -x ./gradlew ]; then ./gradlew test; elif command -v gradle >/dev/null 2>&1; then gradle test; else ${adaptOrFail('No Maven/Gradle command found')}; fi`,
             description: 'Unit tests',
           }),
           readiness,
@@ -202,20 +225,23 @@ export function deriveEcosystemDefaultStages(
           full({
             id: 'unit-tests',
             command:
-              'if command -v "${BUNDLE_BIN:-bundle}" >/dev/null 2>&1 && [ -f Gemfile ]; then "${BUNDLE_BIN:-bundle}" exec rake test 2>/dev/null || "${BUNDLE_BIN:-bundle}" exec rspec; else echo "No Ruby test command detected; adapt stages.json for this Ruby repo."; fi',
+              `if command -v "\${BUNDLE_BIN:-bundle}" >/dev/null 2>&1 && [ -f Gemfile ]; then "\${BUNDLE_BIN:-bundle}" exec rake test 2>/dev/null || "\${BUNDLE_BIN:-bundle}" exec rspec; else ${adaptOrFail('No Ruby test command detected')}; fi`,
             description: 'Unit tests',
           }),
           readiness,
         ],
       };
     default:
+      // Fails until replaced: a check that runs nothing must never report a pass.
       return {
         order: ['typecheck', 'readiness'],
         stages: [
           quick({
             id: 'typecheck',
-            command: `echo 'No stock smoke for HARNESS_ECOSYSTEM=${ecosystem}; adapt .har/stages.json for this repo.'`,
-            description: 'Placeholder smoke — adapt stages.json',
+            command:
+              `echo "${PLACEHOLDER_STAGE_MARKER}: HAR has no stock check for HARNESS_ECOSYSTEM=${ecosystem}. ` +
+              `Replace the 'typecheck' stage in .har/stages.json with a real check for this repo, or remove it." >&2; exit 1`,
+            description: 'Placeholder — fails until replaced with a real check',
           }),
           readiness,
         ],
@@ -248,9 +274,17 @@ export function ensureEcosystemVerificationStages(repoPath: string): boolean {
   const stages = [...registry.stages];
   let changed = false;
   const skipped = new Set<string>();
+  // A placeholder only stands in for a missing quick check; once the plan has
+  // a real one (e.g. the iOS `build` stage, or a stage the adaptation wrote
+  // after removing the placeholder), it must not come back.
+  const hasQuickCheck = resolveVerificationPlan(registry).steps.some((s) => !isPlaceholderStage(s));
 
   for (const stage of defaults.stages) {
     if (stages.some((s) => s.id === stage.id)) continue;
+    if (isPlaceholderStage(stage) && hasQuickCheck) {
+      skipped.add(stage.id);
+      continue;
+    }
     if (stage.script && !fs.existsSync(path.join(harnessDir, stage.script))) {
       skipped.add(stage.id);
       continue;
