@@ -123,8 +123,8 @@ export interface HealthCheckOptions {
 }
 
 /**
- * launch.sh health-check loop: poll until HTTP 200 or timeout (60s, every 2s).
- * Returns true when healthy; a timeout only warns — same as the script.
+ * Poll until HTTP 200 or timeout (60s, every 2s). Returns false on timeout;
+ * launch treats that as a failed launch.
  */
 export async function waitForHealthCheck(options: HealthCheckOptions): Promise<boolean> {
   const healthPath = options.healthCheckPath ?? '';
@@ -151,9 +151,84 @@ export async function waitForHealthCheck(options: HealthCheckOptions): Promise<b
     await sleep(intervalSeconds);
     elapsed += intervalSeconds;
   }
-  log(`Warning: Health check did not pass within ${timeoutSeconds}s.`);
-  log(`Check logs: ./.har/agent-cli.sh ${agentId} logs`);
+  log(`Health check did not pass within ${timeoutSeconds}s.`);
+  log(`Check logs: har env logs ${agentId}`);
   return false;
+}
+
+// ── Process stability (crash-loop detection) ─────────────────────────────────
+
+export interface Pm2ProcessSample {
+  name: string;
+  status: string;
+  restarts: number;
+}
+
+/** This slot's processes from `pm2 jlist`; undefined when the list cannot be read. */
+export function sampleAgentProcesses(options: Pm2Options): Pm2ProcessSample[] | undefined {
+  const result = pm2(['jlist'], options);
+  if (result.code !== 0) return undefined;
+  const start = result.stdout.indexOf('[');
+  const end = result.stdout.lastIndexOf(']');
+  if (start < 0 || end < start) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(result.stdout.slice(start, end + 1));
+  } catch {
+    return undefined;
+  }
+  if (!Array.isArray(parsed)) return undefined;
+  const prefix = `${pm2SlotPrefix(options.projectName, options.agentId)}-`;
+  const samples: Pm2ProcessSample[] = [];
+  for (const entry of parsed as Array<{ name?: unknown; pm2_env?: { status?: unknown; restart_time?: unknown } }>) {
+    if (typeof entry?.name !== 'string' || !entry.name.startsWith(prefix)) continue;
+    samples.push({
+      name: entry.name,
+      status: typeof entry.pm2_env?.status === 'string' ? entry.pm2_env.status : 'unknown',
+      restarts: typeof entry.pm2_env?.restart_time === 'number' ? entry.pm2_env.restart_time : 0,
+    });
+  }
+  return samples;
+}
+
+export interface ProcessStabilityOptions extends Pm2Options {
+  /** Window between the two samples; a restart inside it means a crash loop. */
+  stabilitySeconds?: number;
+  log?: LogFn;
+  sleep?: SleepFn;
+}
+
+/**
+ * Sample the slot's PM2 processes twice and report every process that is not
+ * online at the end of the window or whose restart count grew during it.
+ * Returns the problems found; empty means stable.
+ */
+export async function checkAgentProcessesStable(options: ProcessStabilityOptions): Promise<string[]> {
+  const { stabilitySeconds = 5, sleep = realSleep } = options;
+  const log = options.log ?? (() => undefined);
+  log(`Checking that PM2 processes stay online for ${stabilitySeconds}s...`);
+  const first = sampleAgentProcesses(options);
+  await sleep(stabilitySeconds);
+  const last = sampleAgentProcesses(options);
+  const prefix = pm2SlotPrefix(options.projectName, options.agentId);
+  if (!last) return ['could not read the PM2 process list (pm2 jlist) to confirm the app is running'];
+  if (last.length === 0) return [`no PM2 processes named ${prefix}-* are running`];
+
+  const problems: string[] = [];
+  for (const proc of last) {
+    const before = first?.find((p) => p.name === proc.name);
+    if (proc.status !== 'online') {
+      problems.push(`${proc.name} is ${proc.status} (${proc.restarts} restarts)`);
+    } else if (before && proc.restarts > before.restarts) {
+      problems.push(
+        `${proc.name} restarted ${proc.restarts - before.restarts} time(s) in ${stabilitySeconds}s (${proc.restarts} restarts total) — crash loop`,
+      );
+    }
+  }
+  if (problems.length === 0) {
+    log(`PM2 processes online: ${last.map((p) => p.name).join(', ')}`);
+  }
+  return problems;
 }
 
 // ── Readiness smoke (agent-slot.sh run_readiness_if_configured) ──────────────

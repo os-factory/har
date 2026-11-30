@@ -106,7 +106,7 @@ environment, leaving `HARNESS_SIMULATOR_NAME` to mean the model everywhere; what
 | `HARNESS_API_BASE_PORT` | API base |
 | `HARNESS_DEBUG_BASE_PORT` | Node debug (inspector) base; default `9200` |
 | `HARNESS_PORT_STEP` | Width of each slot's port lane |
-| `HARNESS_HEALTH_CHECK_PATH` | Endpoint polled after launch |
+| `HARNESS_HEALTH_CHECK_PATH` | Endpoint polled after launch. Launch fails when it does not return 200 within 60s, or when a slot PM2 process is not online or keeps restarting |
 
 Resolved `FE_PORT`, `API_PORT`, `DEBUG_PORT`, and preview URLs belong to the slot
 registry and environment. Consumers should never assume the default remains free.

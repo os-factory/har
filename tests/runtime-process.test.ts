@@ -4,12 +4,14 @@ import * as os from 'os';
 import * as path from 'path';
 import { ExecFn } from '../src/runtime/exec';
 import {
+  checkAgentProcessesStable,
   deleteAgentProcesses,
   generateEcosystemConfig,
   pm2DeleteRegex,
   pm2SlotPrefix,
   renderTemplate,
   runReadinessIfConfigured,
+  sampleAgentProcesses,
   startAgentProcesses,
   tmuxSessionName,
   waitForHealthCheck,
@@ -161,7 +163,7 @@ describe('waitForHealthCheck', () => {
     expect(logs).toEqual(['Waiting for health check at http://localhost:8010/health...', 'Health check passed!']);
   });
 
-  it('warns with the launch.sh lines after the 60s timeout', async () => {
+  it('returns false and points at har env logs after the 60s timeout', async () => {
     const logs: string[] = [];
     let slept = 0;
     const ok = await waitForHealthCheck({
@@ -176,8 +178,8 @@ describe('waitForHealthCheck', () => {
     });
     expect(ok).toBe(false);
     expect(slept).toBe(60);
-    expect(logs[logs.length - 2]).toBe('Warning: Health check did not pass within 60s.');
-    expect(logs[logs.length - 1]).toBe('Check logs: ./.har/agent-cli.sh 3 logs');
+    expect(logs[logs.length - 2]).toBe('Health check did not pass within 60s.');
+    expect(logs[logs.length - 1]).toBe('Check logs: har env logs 3');
   });
 
   it('is a no-op without HARNESS_HEALTH_CHECK_PATH', async () => {
@@ -189,6 +191,78 @@ describe('waitForHealthCheck', () => {
       },
     });
     expect(ok).toBe(true);
+  });
+});
+
+describe('checkAgentProcessesStable', () => {
+  function jlist(procs: Array<{ name: string; status: string; restarts: number }>): string {
+    return JSON.stringify(
+      procs.map((p) => ({ name: p.name, pm2_env: { status: p.status, restart_time: p.restarts } })),
+    );
+  }
+
+  function sequencedExec(outputs: Array<{ stdout: string; code?: number }>) {
+    const calls: string[] = [];
+    const exec: ExecFn = (command, args) => {
+      calls.push([command, ...args].join(' '));
+      const next = outputs.length > 1 ? outputs.shift() : outputs[0];
+      return { stdout: next?.stdout ?? '', code: next?.code ?? 0 };
+    };
+    return { exec, calls };
+  }
+
+  const base = { projectName: 'proj', agentId: 1, pm2Argv: ['pm2'], sleep: async () => undefined };
+
+  it('is stable when every slot process stays online without restarting', async () => {
+    const out = jlist([
+      { name: 'har-proj-agent-1-api', status: 'online', restarts: 0 },
+      { name: 'har-proj-agent-1-web', status: 'online', restarts: 0 },
+      { name: 'har-other-agent-1-api', status: 'errored', restarts: 9 },
+    ]);
+    const { exec, calls } = sequencedExec([{ stdout: out }]);
+    const logs: string[] = [];
+    const problems = await checkAgentProcessesStable({ ...base, exec, log: (m) => logs.push(m) });
+    expect(problems).toEqual([]);
+    expect(calls).toEqual(['pm2 jlist', 'pm2 jlist']);
+    expect(logs[logs.length - 1]).toBe('PM2 processes online: har-proj-agent-1-api, har-proj-agent-1-web');
+  });
+
+  it('flags a crash loop when the restart count grows during the window', async () => {
+    const { exec } = sequencedExec([
+      { stdout: jlist([{ name: 'har-proj-agent-1-api', status: 'online', restarts: 12 }]) },
+      { stdout: jlist([{ name: 'har-proj-agent-1-api', status: 'online', restarts: 15 }]) },
+    ]);
+    const problems = await checkAgentProcessesStable({ ...base, exec, stabilitySeconds: 5 });
+    expect(problems).toEqual([
+      'har-proj-agent-1-api restarted 3 time(s) in 5s (15 restarts total) — crash loop',
+    ]);
+  });
+
+  it('flags processes that are not online at the end of the window', async () => {
+    const { exec } = sequencedExec([
+      { stdout: jlist([{ name: 'har-proj-agent-1-api', status: 'errored', restarts: 15 }]) },
+    ]);
+    expect(await checkAgentProcessesStable({ ...base, exec })).toEqual([
+      'har-proj-agent-1-api is errored (15 restarts)',
+    ]);
+  });
+
+  it('flags a slot with no processes and an unreadable process list', async () => {
+    expect(
+      await checkAgentProcessesStable({ ...base, exec: sequencedExec([{ stdout: '[]' }]).exec }),
+    ).toEqual(['no PM2 processes named har-proj-agent-1-* are running']);
+    expect(
+      await checkAgentProcessesStable({ ...base, exec: sequencedExec([{ stdout: '', code: 1 }]).exec }),
+    ).toEqual(['could not read the PM2 process list (pm2 jlist) to confirm the app is running']);
+  });
+
+  it('tolerates noise around the jlist JSON', () => {
+    const { exec } = sequencedExec([
+      { stdout: `>>>> In-memory PM2 is out-of-date\n${jlist([{ name: 'har-proj-agent-1-api', status: 'online', restarts: 2 }])}\n` },
+    ]);
+    expect(sampleAgentProcesses({ ...base, exec })).toEqual([
+      { name: 'har-proj-agent-1-api', status: 'online', restarts: 2 },
+    ]);
   });
 });
 

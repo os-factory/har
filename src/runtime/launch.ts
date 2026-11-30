@@ -27,6 +27,7 @@ import {
 import { generateAgentEnvFile, appendSessionTelemetry } from './agent-env';
 import { provisionToolchain, toolchainReady, quoteEnvValue } from './provision';
 import {
+  checkAgentProcessesStable,
   generateEcosystemConfig,
   startAgentProcesses,
   tmuxSessionName,
@@ -394,7 +395,7 @@ export async function launchSession(options: LaunchSessionOptions): Promise<Laun
         workDir: session.workDir,
         ecosystemFile,
       });
-      await waitForHealthCheck({
+      const healthy = await waitForHealthCheck({
         apiPort: appPorts.api,
         healthCheckPath: env.HARNESS_HEALTH_CHECK_PATH,
         agentId,
@@ -402,6 +403,23 @@ export async function launchSession(options: LaunchSessionOptions): Promise<Laun
         httpStatus: options.httpStatus,
         sleep: options.sleep,
       });
+      const processProblems = await checkAgentProcessesStable({
+        projectName,
+        agentId,
+        exec,
+        log,
+        sleep: options.sleep,
+      });
+      const failures: string[] = [];
+      if (!healthy) {
+        failures.push(
+          `health check http://localhost:${appPorts.api}${env.HARNESS_HEALTH_CHECK_PATH} did not return 200 within 60s`,
+        );
+      }
+      failures.push(...processProblems);
+      if (failures.length > 0) {
+        throw new Error(`app is not ready: ${failures.join('; ')} (logs: har env logs ${agentId})`);
+      }
     } else if (pm === 'simulator') {
       if (perSlotEnabled(env)) {
         log("Preparing this slot's simulator...");
