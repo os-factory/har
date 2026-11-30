@@ -1,3 +1,9 @@
+## [2.0.0-next.8](https://github.com/os-factory/har/compare/v2.0.0-next.7...v2.0.0-next.8) (2026-11-30)
+
+### Bug Fixes
+
+* evidence 501 no longer stalls an ingest queue; hosted receiver data is sent only under the consent it was queued with ([#548](https://github.com/os-factory/har/issues/548)) ([ec3c554](https://github.com/os-factory/har/commit/ec3c554246a73c9210f8947f9cf9c54e2f9bbb28)), closes [#416](https://github.com/os-factory/har/issues/416)
+
 ## [2.0.0-next.7](https://github.com/os-factory/har/compare/v2.0.0-next.6...v2.0.0-next.7) (2026-11-26)
 
 ### Features
