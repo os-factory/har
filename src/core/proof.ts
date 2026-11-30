@@ -16,7 +16,7 @@ import { resolveVerificationPlan } from '../harness/verification';
 import { canonicalizeControlRepoPath } from './control-repo-path';
 import { gitNotesDestinationEnabled } from './telemetry-destinations';
 import { getHarPackageVersion } from './package-version';
-import { findValidation, setValidationAttestationDigest } from './validations';
+import { findValidation, setValidationAttestationDigest, validationFileStem } from './validations';
 import { findWorkUnit, listValidationBindings } from './work-units';
 
 /**
@@ -454,9 +454,28 @@ export function readPolicyDigest(harnessRoot: string): string | undefined {
 // Attestation files (gitignored, next to the validation record)
 // ---------------------------------------------------------------------------
 
-/** `<checkout>/.har/validations/<tree>.attestation.json` */
-export function attestationFilePath(checkoutDir: string, treeHash: string): string {
-  return path.join(checkoutDir, '.har', 'validations', `${treeHash}${ATTESTATION_SUFFIX}`);
+/** `<checkout>/.har/validations/<tree>[.agent-<id>].attestation.json`, next to its validation record. */
+export function attestationFilePath(checkoutDir: string, treeHash: string, agentId?: number): string {
+  return path.join(checkoutDir, '.har', 'validations', `${validationFileStem(treeHash, agentId)}${ATTESTATION_SUFFIX}`);
+}
+
+/**
+ * The attestation entry of a validation whose digest matches the record: the
+ * slot's own file, or a legacy `<tree>.attestation.json` written before
+ * attestations were stored per slot.
+ */
+export function findValidationAttestation(
+  checkoutDir: string,
+  validation: Pick<ValidationRecord, 'treeHash' | 'agentId' | 'attestationDigest'>,
+): { file: string; entry: FactoryAttestationEntry } | undefined {
+  if (!validation.attestationDigest) return undefined;
+  const candidates = [attestationFilePath(checkoutDir, validation.treeHash, validation.agentId)];
+  if (validation.agentId !== undefined) candidates.push(attestationFilePath(checkoutDir, validation.treeHash));
+  for (const file of candidates) {
+    const entry = readAttestationEntry(file);
+    if (entry && entry.digest === validation.attestationDigest) return { file, entry };
+  }
+  return undefined;
 }
 
 export interface FactoryAttestationEntry {
@@ -494,6 +513,8 @@ export interface AttestValidationInput {
   checkoutDir: string;
   predicate: FactoryRunPredicate;
   treeHash: string;
+  /** Slot of the validation; keeps its attestation apart from other slots' of the same tree. */
+  agentId?: number;
   /** Overrides binary resolution (tests). */
   bin?: string;
   env?: NodeJS.ProcessEnv;
@@ -507,7 +528,7 @@ export function attestFactoryRun(input: AttestValidationInput): FactoryProofOutc
   const bin = input.bin ?? resolveFactoryProofBin(input.env);
   if (!bin) return { status: 'skipped', message: `Factory Commits proof skipped: ${FACTORY_PROOF_UNAVAILABLE_HINT}` };
 
-  const outFile = attestationFilePath(input.checkoutDir, input.treeHash);
+  const outFile = attestationFilePath(input.checkoutDir, input.treeHash, input.agentId);
   try {
     fs.mkdirSync(path.dirname(outFile), { recursive: true });
     fs.rmSync(outFile, { force: true });
@@ -545,7 +566,7 @@ export function attestFactoryRun(input: AttestValidationInput): FactoryProofOutc
 
   if (path.resolve(input.harnessRoot) !== path.resolve(input.checkoutDir)) {
     try {
-      const mirror = attestationFilePath(input.harnessRoot, input.treeHash);
+      const mirror = attestationFilePath(input.harnessRoot, input.treeHash, input.agentId);
       fs.mkdirSync(path.dirname(mirror), { recursive: true });
       fs.copyFileSync(outFile, mirror);
     } catch {
@@ -621,6 +642,7 @@ export function produceValidationProof(input: ProduceValidationProofInput): Prod
       checkoutDir: input.checkoutDir,
       predicate,
       treeHash: input.validation.treeHash,
+      agentId: input.validation.agentId,
       bin,
       env: input.env,
     });
@@ -631,6 +653,7 @@ export function produceValidationProof(input: ProduceValidationProofInput): Prod
       input.harnessRoot,
       input.validation.treeHash,
       outcome.digest,
+      input.validation.agentId,
     );
     // Only a passing full validation gets a note, as on commit (findPassingAttestation).
     const noteable =
@@ -690,11 +713,9 @@ export function findPassingAttestation(
 ): { validation: ValidationRecord; file: string; digest: string } | undefined {
   const validation = findValidation(checkoutDir, treeHash);
   if (!validation || validation.status !== 'pass' || !validation.full) return undefined;
-  if (!validation.attestationDigest) return undefined;
-  const file = attestationFilePath(checkoutDir, treeHash);
-  const entry = readAttestationEntry(file);
-  if (!entry || entry.digest !== validation.attestationDigest) return undefined;
-  return { validation, file, digest: entry.digest };
+  const attestation = findValidationAttestation(checkoutDir, validation);
+  if (!attestation) return undefined;
+  return { validation, file: attestation.file, digest: attestation.entry.digest };
 }
 
 /**

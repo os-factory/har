@@ -108,7 +108,8 @@ default.
 1. `har env verify 1 --full` records the validation as usual. HAR then builds a
    `factory-run` predicate from it (stage ids, statuses, durations, verdict, work
    unit, attempt) and calls `git factory attest`. The attestation is stored next to
-   the validation record, in `.har/validations/<tree>.attestation.json`.
+   the validation record, in `.har/validations/<tree>.agent-<id>.attestation.json`
+   (one file per slot, so two slots that verify the same tree keep separate proofs).
 2. You commit the verified tree. With `notes+trailers`, the `commit-msg` hook adds
    the trailers first.
 3. The `post-commit` hook adds the attestation to the new commit's note in

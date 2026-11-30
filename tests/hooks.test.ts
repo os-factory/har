@@ -101,6 +101,24 @@ describe('checkCommitGate', () => {
     ]);
   });
 
+  it("accepts one slot's pass for a tree even after another slot fails the same tree (#190)", () => {
+    const dir = initRepo({ scope: 'all' });
+    const slot1 = addAgentWorktree(dir, 1);
+    const slot2 = addAgentWorktree(dir, 2);
+    for (const checkout of [slot1, slot2, dir]) {
+      fs.writeFileSync(path.join(checkout, 'a.txt'), 'same change\n');
+    }
+    const passed = recordValidation({ checkoutDir: slot1, harnessRoot: dir, status: 'pass', full: true, agentId: 1 });
+    recordValidation({ checkoutDir: slot2, harnessRoot: dir, status: 'fail', full: true, agentId: 2 });
+    sh(dir, 'git add -A');
+    sh(slot2, 'git add -A');
+
+    const main = checkCommitGate(dir);
+    expect(main.exitCode).toBe(0);
+    expect(main.messages.join('\n')).toContain(passed.validationId.slice(0, 8));
+    expect(checkCommitGate(slot2).exitCode).toBe(1);
+  });
+
   it('formats the pass line with whichever ids the validation has', () => {
     expect(formatVerifiedTreeMessage('810a0e26ffff', { validationId: '8ec3a247aaaa', runId: '93892f28bbbb' })).toBe(
       'har: tree 810a0e26 verified — Factory run 8ec3a247 (proof), verify run 93892f28 ✓',

@@ -21,8 +21,7 @@ import {
 } from './ingest-queue';
 import {
   FACTORY_PROOF_POLICY_ID,
-  attestationFilePath,
-  readAttestationEntry,
+  findValidationAttestation,
   readPolicyDigest,
   verificationTraceId,
 } from './proof';
@@ -394,12 +393,10 @@ export async function publishFactoryRun(
       attemptId: input.attemptId,
     });
     const proofs: DsseEnvelope[] = [];
-    if (input.validation.attestationDigest) {
-      const entry = readAttestationEntry(attestationFilePath(input.checkoutDir, input.validation.treeHash));
-      const envelope = entry && entry.digest === input.validation.attestationDigest
-        ? DsseEnvelopeSchema.safeParse(entry.envelope)
-        : undefined;
-      if (envelope?.success) proofs.push(envelope.data);
+    const attestation = findValidationAttestation(input.checkoutDir, input.validation);
+    if (attestation) {
+      const envelope = DsseEnvelopeSchema.safeParse(attestation.entry.envelope);
+      if (envelope.success) proofs.push(envelope.data);
     }
     let artifactsDir = 'artifacts';
     try {

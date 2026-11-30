@@ -656,7 +656,7 @@ export class RunService {
           sessions = undefined;
         }
       }
-      return updateValidationFactoryRun(input.checkoutDir, input.harnessRoot, input.validation.treeHash, {
+      return updateValidationFactoryRun(input.checkoutDir, input.harnessRoot, input.validation.treeHash, input.validation.agentId, {
         ...(sessions ? { sessions } : {}),
         factoryLine: input.lineStation.factoryLine,
         station: input.lineStation.station,
@@ -820,7 +820,7 @@ export class RunService {
         workDir: session.workDir,
         harnessRoot,
       });
-      validation = findPassingFullValidation({ checkoutDir, harnessRoot });
+      validation = findPassingFullValidation({ checkoutDir, harnessRoot, agentId: options.agentId });
       if (!validation) {
         return {
           code: 1,

@@ -8,6 +8,8 @@ import {
   attestationFilePath,
   buildFactoryRunPredicate,
   FACTORY_PROOF_POLICY_ID,
+  findPassingAttestation,
+  findValidationAttestation,
   produceValidationProof,
   readAttestationEntry,
   readFactoryProofMode,
@@ -17,7 +19,7 @@ import {
   describeFactoryProofBin,
   isSupportedFactoryProofVersion,
 } from '../src/core/proof';
-import { findValidation, recordValidation } from '../src/core/validations';
+import { findSlotValidation, findValidation, recordValidation } from '../src/core/validations';
 import { addDestination, buildGitNotesDestination, removeDestination } from '../src/core/telemetry-destinations';
 import { HarnessStageRegistrySchema, ValidationRecordSchema, VerificationResult } from '../src/harness/schema';
 
@@ -309,6 +311,51 @@ describe('produceValidationProof', () => {
     expect(statement.predicate.workUnit).toEqual({ id: 'v2-factory-proof', source: 'github' });
     // Privacy: no absolute local paths in what gets attested.
     expect(JSON.stringify(statement.predicate)).not.toContain(dir);
+  });
+
+  it('keeps each slot its own attestation when two slots attest the same tree (#190)', () => {
+    const harnessRoot = initHarnessRepo('HAR_FACTORY_PROOF=notes\n');
+    const slot1 = initHarnessRepo('HAR_FACTORY_PROOF=notes\n');
+    const slot2 = initHarnessRepo('HAR_FACTORY_PROOF=notes\n');
+    const log = path.join(tmp('har-proof-log-'), 'calls.jsonl');
+    const attest = (checkoutDir: string, agentId: number) =>
+      produceValidationProof({
+        harnessRoot,
+        checkoutDir,
+        validation: recordValidation({ checkoutDir, harnessRoot, status: 'pass', full: true, agentId }),
+        verification: passing,
+        bin: FAKE_BIN,
+        env: { FAKE_GIT_FACTORY_LOG: log },
+      });
+
+    const first = attest(slot1, 1);
+    const second = attest(slot2, 2);
+    const tree = first.validation.treeHash;
+    expect(second.validation.treeHash).toBe(tree);
+    expect(first.outcome?.digest).not.toBe(second.outcome?.digest);
+
+    expect(readAttestationEntry(attestationFilePath(harnessRoot, tree, 1))?.digest).toBe(first.outcome?.digest);
+    expect(readAttestationEntry(attestationFilePath(harnessRoot, tree, 2))?.digest).toBe(second.outcome?.digest);
+    expect(findSlotValidation(harnessRoot, tree, 1)?.attestationDigest).toBe(first.outcome?.digest);
+    expect(findSlotValidation(harnessRoot, tree, 2)?.attestationDigest).toBe(second.outcome?.digest);
+    expect(findPassingAttestation(harnessRoot, tree)?.digest).toBe(second.outcome?.digest);
+  });
+
+  it('still finds a legacy <tree>.attestation.json for a slot record', () => {
+    const dir = initHarnessRepo('HAR_FACTORY_PROOF=notes\n');
+    const record = recordValidation({ checkoutDir: dir, harnessRoot: dir, status: 'pass', full: true, agentId: 3 });
+    const result = produceValidationProof({
+      harnessRoot: dir,
+      checkoutDir: dir,
+      validation: record,
+      verification: passing,
+      bin: FAKE_BIN,
+      env: { FAKE_GIT_FACTORY_LOG: path.join(tmp('har-proof-log-'), 'calls.jsonl') },
+    });
+    fs.renameSync(attestationFilePath(dir, record.treeHash, 3), attestationFilePath(dir, record.treeHash));
+
+    expect(findValidationAttestation(dir, result.validation)?.file).toBe(attestationFilePath(dir, record.treeHash));
+    expect(findPassingAttestation(dir, record.treeHash)?.digest).toBe(result.outcome?.digest);
   });
 
   it('keeps old records valid: attestationDigest is optional', () => {

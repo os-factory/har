@@ -35,17 +35,44 @@ function getValidationsDir(checkoutDir: string): string {
   return path.join(checkoutDir, '.har', VALIDATIONS_DIR);
 }
 
-function validationPath(checkoutDir: string, treeHash: string): string {
-  return path.join(getValidationsDir(checkoutDir), `${treeHash}.json`);
+/**
+ * File stem of a validation record: `<tree>.agent-<id>` for a slot's verify,
+ * `<tree>` for one without a slot (and for records written before 2.0.0-next.11).
+ * Slots verifying the same tree share the harness-root mirror directory, so the
+ * stem must carry the slot or the last verify overwrites the others (#190).
+ */
+export function validationFileStem(treeHash: string, agentId: number | undefined): string {
+  return agentId === undefined ? treeHash : `${treeHash}.agent-${agentId}`;
+}
+
+const VALIDATION_FILE_RE = /^([0-9a-f]+)(?:\.agent-\d+)?\.json$/;
+
+function validationPath(checkoutDir: string, treeHash: string, agentId: number | undefined): string {
+  return path.join(getValidationsDir(checkoutDir), `${validationFileStem(treeHash, agentId)}.json`);
+}
+
+function readRecordFile(file: string): ValidationRecord | undefined {
+  if (!fs.existsSync(file)) return undefined;
+  try {
+    return ValidationRecordSchema.parse(JSON.parse(fs.readFileSync(file, 'utf8')));
+  } catch {
+    return undefined;
+  }
 }
 
 function writeRecord(checkoutDir: string, record: ValidationRecord): void {
   const dir = getValidationsDir(checkoutDir);
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(
-    validationPath(checkoutDir, record.treeHash),
+    validationPath(checkoutDir, record.treeHash, record.agentId),
     `${JSON.stringify(record, null, 2)}\n`,
   );
+  if (record.agentId === undefined) return;
+  // A legacy `<tree>.json` of this same record now lives under the slot's name.
+  const legacy = validationPath(checkoutDir, record.treeHash, undefined);
+  if (readRecordFile(legacy)?.validationId === record.validationId) {
+    fs.rmSync(legacy, { force: true });
+  }
 }
 
 /**
@@ -80,7 +107,7 @@ export function recordValidation(input: RecordValidationInput): ValidationRecord
   ensureValidationsIgnored(input.harnessRoot);
   const snapshot = computeWorktreeSnapshot(input.checkoutDir);
   const now = new Date().toISOString();
-  const existing = findValidation(input.checkoutDir, snapshot.treeHash);
+  const existing = findSlotValidation(input.checkoutDir, snapshot.treeHash, input.agentId);
 
   const record: ValidationRecord = ValidationRecordSchema.parse({
     validationId: existing?.validationId ?? crypto.randomUUID(),
@@ -119,8 +146,9 @@ export function setValidationAttestationDigest(
   harnessRoot: string,
   treeHash: string,
   attestationDigest: string,
+  agentId: number | undefined,
 ): ValidationRecord | undefined {
-  const record = findValidation(checkoutDir, treeHash);
+  const record = findSlotValidation(checkoutDir, treeHash, agentId);
   if (!record) return undefined;
   const updated: ValidationRecord = ValidationRecordSchema.parse({
     ...record,
@@ -154,9 +182,10 @@ export function updateValidationFactoryRun(
   checkoutDir: string,
   harnessRoot: string,
   treeHash: string,
+  agentId: number | undefined,
   update: FactoryRunUpdate,
 ): ValidationRecord | undefined {
-  const record = findValidation(checkoutDir, treeHash);
+  const record = findSlotValidation(checkoutDir, treeHash, agentId);
   if (!record) return undefined;
   const updated: ValidationRecord = ValidationRecordSchema.parse({
     ...record,
@@ -175,33 +204,75 @@ export function updateValidationFactoryRun(
   return updated;
 }
 
+/**
+ * The record one slot (or, with `agentId` undefined, a slot-less verify) keeps
+ * for `treeHash`. A legacy `<tree>.json` counts as the slot's own only when it
+ * names that slot.
+ */
+export function findSlotValidation(
+  checkoutDir: string,
+  treeHash: string,
+  agentId: number | undefined,
+): ValidationRecord | undefined {
+  const own = readRecordFile(validationPath(checkoutDir, treeHash, agentId));
+  if (own || agentId === undefined) return own;
+  const legacy = readRecordFile(validationPath(checkoutDir, treeHash, undefined));
+  return legacy?.agentId === agentId ? legacy : undefined;
+}
+
+/** Every record for `treeHash` in this checkout, one per slot, newest first. */
+export function listTreeValidations(checkoutDir: string, treeHash: string): ValidationRecord[] {
+  const dir = getValidationsDir(checkoutDir);
+  if (!fs.existsSync(dir)) return [];
+  const records: ValidationRecord[] = [];
+  for (const entry of fs.readdirSync(dir)) {
+    if (VALIDATION_FILE_RE.exec(entry)?.[1] !== treeHash) continue;
+    const record = readRecordFile(path.join(dir, entry));
+    if (record && record.treeHash === treeHash) records.push(record);
+  }
+  return records.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+function isPassingFull(record: ValidationRecord): boolean {
+  return record.status === 'pass' && record.full;
+}
+
+/**
+ * The validation that speaks for `treeHash` whichever slot ran it: the newest
+ * passing full one, else the newest. A pass for a tree satisfies the commit
+ * gate for that tree, so another slot's later fail of it must not hide it.
+ */
 export function findValidation(
   checkoutDir: string,
   treeHash: string,
 ): ValidationRecord | undefined {
-  const file = validationPath(checkoutDir, treeHash);
-  if (!fs.existsSync(file)) return undefined;
-  try {
-    return ValidationRecordSchema.parse(JSON.parse(fs.readFileSync(file, 'utf8')));
-  } catch {
-    return undefined;
-  }
+  const records = listTreeValidations(checkoutDir, treeHash);
+  return records.find(isPassingFull) ?? records[0];
 }
 
 /**
  * Last passing full validation whose tree hash matches the current worktree.
- * Used by `complete` to reuse verify-before-done proof instead of re-running.
+ * Used by `complete` to reuse verify-before-done proof instead of re-running:
+ * the slot's own record first, then any slot's pass of the same tree.
  */
 export function findPassingFullValidation(input: {
   checkoutDir: string;
   harnessRoot?: string;
+  agentId?: number;
 }): ValidationRecord | undefined {
   if (!isCheckoutRoot(input.checkoutDir)) return undefined;
   const { treeHash } = computeWorktreeSnapshot(input.checkoutDir);
-  const record =
-    findValidation(input.checkoutDir, treeHash) ??
-    (input.harnessRoot ? findValidation(input.harnessRoot, treeHash) : undefined);
-  if (record?.status === 'pass' && record.full) return record;
+  const roots = [input.checkoutDir, input.harnessRoot].filter((root): root is string => Boolean(root));
+  if (input.agentId !== undefined) {
+    for (const root of roots) {
+      const own = findSlotValidation(root, treeHash, input.agentId);
+      if (own && isPassingFull(own)) return own;
+    }
+  }
+  for (const root of roots) {
+    const record = listTreeValidations(root, treeHash).find(isPassingFull);
+    if (record) return record;
+  }
   return undefined;
 }
 
