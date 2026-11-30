@@ -1,3 +1,9 @@
+## [2.0.0-next.10](https://github.com/os-factory/har/compare/v2.0.0-next.9...v2.0.0-next.10) (2026-11-30)
+
+### Bug Fixes
+
+* **control:** ingest v2 correctness, and URL filters that update without a server round trip ([#550](https://github.com/os-factory/har/issues/550)) ([6546b77](https://github.com/os-factory/har/commit/6546b77d34568b732e4e1b57a7daa61665bac9ad)), closes [#416](https://github.com/os-factory/har/issues/416)
+
 ## [2.0.0-next.9](https://github.com/os-factory/har/compare/v2.0.0-next.8...v2.0.0-next.9) (2026-11-30)
 
 ### Bug Fixes
