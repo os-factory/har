@@ -1,3 +1,9 @@
+## [1.39.0](https://github.com/os-factory/har/compare/v1.38.0...v1.39.0) (2026-11-30)
+
+### Features
+
+* **lines:** resolve personal lines from the main checkout inside worktree slots ([#536](https://github.com/os-factory/har/issues/536)) ([83dc1f2](https://github.com/os-factory/har/commit/83dc1f283d7b7f0d017827fe3617657af21a3b98)), closes [#533](https://github.com/os-factory/har/issues/533) [#533](https://github.com/os-factory/har/issues/533)
+
 ## [1.38.0](https://github.com/os-factory/har/compare/v1.37.0...v1.38.0) (2026-11-30)
 
 ### Features
