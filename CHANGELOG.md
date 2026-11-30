@@ -1,3 +1,9 @@
+## [1.42.0](https://github.com/os-factory/har/compare/v1.41.0...v1.42.0) (2026-11-30)
+
+### Features
+
+* **lines:** har line require marks team lines as required ([#542](https://github.com/os-factory/har/issues/542)) ([e22a36a](https://github.com/os-factory/har/commit/e22a36af9f9b9e1323da677195ba4a716db1a4c3))
+
 ## [1.41.0](https://github.com/os-factory/har/compare/v1.40.0...v1.41.0) (2026-11-30)
 
 ### Features
