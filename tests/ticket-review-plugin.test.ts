@@ -289,6 +289,17 @@ describe('ticket-review evidence checks', () => {
       expect(check('nope')).toEqual({ ok: false, reason: 'unknown stage: nope (not in .har/stages.json)' });
       expect(check('ticket-review').ok).toBe(false);
     });
+
+    it('also reads run records a worktree wrote to its own .har/runs', () => {
+      const day = path.join(workDir, '.har', 'runs', '2026-01-03');
+      fs.mkdirSync(day, { recursive: true });
+      fs.writeFileSync(
+        path.join(day, '08-00-00_verify_agent-1.json'),
+        JSON.stringify({ stageId: 'verify', status: 'pass', workDir, startedAt: '2026-01-03T08:00:00.000Z', result: { stages: [{ name: 'lint', pass: true }] } }),
+      );
+      const check = review.makeStageChecker({ harnessDir, agentId: '1', workDir, env: {} });
+      expect(check('lint')).toEqual({ ok: true, source: path.join('runs', '2026-01-03', '08-00-00_verify_agent-1.json') });
+    });
   });
 });
 

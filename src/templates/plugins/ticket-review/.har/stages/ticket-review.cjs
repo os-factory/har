@@ -565,27 +565,33 @@ function makeTestChecker(workDir) {
   };
 }
 
-function listRunRecords(harnessDir, agentId) {
-  const runsDir = path.join(harnessDir, 'runs');
-  let days = [];
-  try {
-    days = fs.readdirSync(runsDir).sort().reverse();
-  } catch {
-    return [];
-  }
-  const files = [];
-  for (const day of days.slice(0, 7)) {
-    let names = [];
+/**
+ * This slot's run records, newest first. They normally live in the main
+ * checkout's .har/runs/, but a har command run from inside a worktree without
+ * --repo writes them to the worktree's own .har/runs/ — read both.
+ */
+function listRunRecords(runsDirs, agentId) {
+  const entries = [];
+  for (const runsDir of [...new Set(runsDirs.map((d) => path.resolve(d)))]) {
+    let days = [];
     try {
-      names = fs.readdirSync(path.join(runsDir, day));
+      days = fs.readdirSync(runsDir).sort().reverse().slice(0, 7);
     } catch {
       continue;
     }
-    for (const name of names.sort().reverse()) {
-      if (name.endsWith(`_agent-${agentId}.json`)) files.push(path.join(runsDir, day, name));
+    for (const day of days) {
+      let names = [];
+      try {
+        names = fs.readdirSync(path.join(runsDir, day));
+      } catch {
+        continue;
+      }
+      for (const name of names) {
+        if (name.endsWith(`_agent-${agentId}.json`)) entries.push({ key: `${day}/${name}`, file: path.join(runsDir, day, name), runsDir });
+      }
     }
   }
-  return files;
+  return entries.sort((a, b) => (a.key < b.key ? 1 : -1));
 }
 
 /**
@@ -605,15 +611,16 @@ function makeStageChecker({ harnessDir, agentId, workDir, env }) {
   const since = slot.createdAt || '';
   let records;
   const lastRun = (id) => {
-    records = records || listRunRecords(harnessDir, agentId);
-    for (const file of records) {
+    records = records || listRunRecords([path.join(harnessDir, 'runs'), path.join(workDir, '.har', 'runs')], agentId);
+    for (const { file, runsDir } of records) {
       const rec = readJson(file);
       if (!rec || (rec.workDir && path.resolve(rec.workDir) !== path.resolve(workDir))) continue;
       if (since && rec.startedAt && rec.startedAt < since) continue;
-      if (rec.stageId === id) return { pass: rec.status === 'pass', file };
+      const source = path.join('runs', path.relative(runsDir, file));
+      if (rec.stageId === id) return { pass: rec.status === 'pass', source };
       const steps = rec.result && Array.isArray(rec.result.stages) ? rec.result.stages : [];
       const step = rec.stageId === 'verify' ? steps.find((st) => st.name === id) : undefined;
-      if (step) return { pass: Boolean(step.pass), file };
+      if (step) return { pass: Boolean(step.pass), source };
     }
     return undefined;
   };
@@ -626,8 +633,9 @@ function makeStageChecker({ harnessDir, agentId, workDir, env }) {
     }
     const prev = lastRun(id);
     if (!prev) return { ok: false, reason: `stage ${id} has not run in this session` };
-    const source = path.relative(harnessDir, prev.file);
-    return prev.pass ? { ok: true, source } : { ok: false, reason: `stage ${id} failed in its last run (${source})` };
+    return prev.pass
+      ? { ok: true, source: prev.source }
+      : { ok: false, reason: `stage ${id} failed in its last run (${prev.source})` };
   };
 }
 
