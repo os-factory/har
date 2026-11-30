@@ -13,6 +13,7 @@ import { runLineGate } from '../src/core/lines';
 import { listLineGateRuns, recordLineGateRun } from '../src/core/line-gates';
 import { createRun } from '../src/core/runs';
 import { runStage } from '../src/core/run-service';
+import { writeSlotRegistry } from '../src/core/slot-registry';
 
 const runStageMock = runStage as jest.Mock;
 
@@ -21,6 +22,15 @@ function makeRepo(): string {
   fs.writeFileSync(path.join(repoPath, 'package.json'), '{"name":"t","version":"1.0.0"}\n');
   scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'cli' });
   applyLine(repoPath, 'example-line');
+  // A launched slot 1 (no-worktree mode) for the gate to run in.
+  fs.writeFileSync(path.join(repoPath, '.env.agent.1'), 'AGENT_ID=1\n');
+  writeSlotRegistry(repoPath, {
+    agentId: 1,
+    projectName: 't',
+    mode: 'root',
+    workDir: repoPath,
+    notifyControl: false,
+  });
   return repoPath;
 }
 

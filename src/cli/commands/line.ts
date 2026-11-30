@@ -12,6 +12,7 @@ import {
   runLineGate,
   unrequireLine,
   type LineDescription,
+  type RunLineGateResult,
 } from '../../core/lines';
 import { divider, error, header, info, success, warn } from '../../utils/logging';
 import { LINE_SCOPES, lineScopeAudience, type LineScope } from '../../harness/line-scope';
@@ -144,6 +145,17 @@ function handleLinePromote(argv: { id?: string; repo: string; json: boolean }): 
   }
 }
 
+function gateWhere(result: RunLineGateResult): string {
+  if (result.agentId === undefined) return `Checkout: ${result.workDir} (no slot is launched)`;
+  const why =
+    result.slotSource === 'cwd'
+      ? ' — the slot you are in'
+      : result.slotSource === 'only-slot'
+        ? ' — the only launched slot'
+        : '';
+  return `Slot: agent ${result.agentId}${why}, work dir ${result.workDir}`;
+}
+
 async function handleLineGate(argv: {
   station?: string;
   repo: string;
@@ -173,6 +185,7 @@ async function handleLineGate(argv: {
     }
 
     header(`har line gate ${result.station} (${result.lineId}, ${result.scope})`);
+    info(gateWhere(result));
     if (result.skipped) {
       info(result.skipReason ?? 'Gate skipped.');
       for (const stage of result.stages) {
@@ -502,7 +515,11 @@ export const lineCommand = {
             .positional('station', { type: 'string', describe: 'Station id (e.g. S1)' })
             .option('repo', { type: 'string', default: '.', describe: 'Path to the repository' })
             .option('line', { type: 'string', describe: 'Line id when more than one is installed' })
-            .option('agent', { type: 'number', describe: 'Agent slot to run the stages in' })
+            .option('agent', {
+              type: 'number',
+              describe:
+                "Agent slot whose work dir the stages run in (default: the slot you are in, else the only launched slot; required when several are launched)",
+            })
             .option('force', {
               type: 'boolean',
               default: false,

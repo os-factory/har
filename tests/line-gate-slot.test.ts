@@ -96,11 +96,11 @@ describe('line gate against a slot', () => {
     expect(result.stages[0].reason).toBe('TODO: implement the gate');
   });
 
-  it('says why when the slot was never launched', async () => {
+  it('refuses to run in the main checkout when the slot was never launched', async () => {
     const { repoPath } = makeRepo('har-gate-no-slot', [PROBE, 'exit 1'], false);
 
-    const result = await runLineGate({ repoPath, lineId: 'alpha-line', station: 'S1', agentId: 1 });
-
-    expect(result.stages[0].reason).toContain('WORK_DIR=unset ENV_FILE=unset');
+    await expect(
+      runLineGate({ repoPath, lineId: 'alpha-line', station: 'S1', agentId: 1 }),
+    ).rejects.toThrow('Slot 1 is not launched');
   });
 });

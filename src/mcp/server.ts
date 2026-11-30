@@ -559,13 +559,17 @@ export const HAR_MCP_TOOLS: Tool[] = [
   {
     name: 'har_run_line_gate',
     description:
-      'Run one station\'s cumulative gate: every gate stage tagged at that station or earlier. Runs through the normal stage runner and writes run records; does not call verify and does not widen the verify plan.',
+      'Run one station\'s cumulative gate: every gate stage tagged at that station or earlier. Runs through the normal stage runner and writes run records; does not call verify and does not widen the verify plan. Stages run in a slot\'s work dir, like har_run_verification: the agentId slot, else the slot `repo` points inside, else the only launched slot; with several launched slots agentId is required, and with none the main checkout is used. The result reports agentId, workDir and slotSource.',
     inputSchema: objectJsonSchema(
       {
         repo: repoJsonProperty,
         station: { type: 'string', description: 'Station id whose cumulative gate should run' },
         line: { type: 'string', description: 'Line id when more than one is installed' },
-        agentId: agentIdJsonProperty,
+        agentId: {
+          ...agentIdJsonProperty,
+          description:
+            'Agent slot whose work dir the gate stages run in. Required when more than one slot is launched.',
+        },
         force: {
           type: 'boolean',
           description: 'Run even when the program declares an opt-in env var that is not set',

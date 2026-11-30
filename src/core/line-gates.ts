@@ -30,6 +30,7 @@ export type RecordLineGateRunInput = Pick<
   | 'scope'
   | 'repoPath'
   | 'agentId'
+  | 'workDir'
   | 'branch'
   | 'headSha'
   | 'workUnitId'

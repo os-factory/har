@@ -1,4 +1,5 @@
 import * as crypto from 'crypto';
+import * as fs from 'fs';
 import * as path from 'path';
 import {
   applyLine,
@@ -22,8 +23,16 @@ import {
 import { listBundledLineIds, listLocalLineIds } from '../harness/line-resolve';
 import type { LineScope } from '../harness/line-scope';
 import { readStageRegistry, stageRequiresAgentId } from '../harness/stages';
-import type { LineGateStage, LineProgram, LineRequired, LineStation } from '../harness/schema';
+import type {
+  LineGateStage,
+  LineProgram,
+  LineRequired,
+  LineStation,
+  SlotRegistryEntry,
+} from '../harness/schema';
 import { getCurrentBranch, getHeadSha } from './change-batch';
+import { canonicalizeControlRepoPath } from './control-repo-path';
+import { resolveHarnessRoot } from '../harness/manifest';
 import { recordLineGateRun } from './line-gates';
 import { listSlotRegistryEntries, readSlotRegistry } from './slot-registry';
 import { listRuns } from './runs';
@@ -220,6 +229,104 @@ export interface RunLineGateOptions {
   force?: boolean;
 }
 
+/**
+ * How the gate picked the checkout it runs in: the slot passed as `agentId`,
+ * the slot whose work dir the command was run from, the only launched slot,
+ * or no slot (none is launched) — then the checkout it was pointed at.
+ */
+export type LineGateSlotSource = 'agent' | 'cwd' | 'only-slot' | 'none';
+
+export interface LineGateTarget {
+  /** Harness root of the checkout the gate was pointed at: line program, stages and records. */
+  harnessRoot: string;
+  agentId?: number;
+  /** Where the gate stages run — the slot's work dir, or `harnessRoot` without a slot. */
+  workDir: string;
+  slotSource: LineGateSlotSource;
+  slot?: SlotRegistryEntry;
+}
+
+function isWithin(child: string, parent: string): boolean {
+  const rel = path.relative(parent, child);
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+
+function realPath(p: string): string {
+  try {
+    return fs.realpathSync(p);
+  } catch {
+    return path.resolve(p);
+  }
+}
+
+/** A slot the gate can run in: registered, not completed, and its env file written by launch. */
+function isLaunchedSlot(slot: SlotRegistryEntry): boolean {
+  return (
+    slot.status !== 'completed' &&
+    slot.workDir.length > 0 &&
+    fs.existsSync(path.join(slot.workDir, `.env.agent.${slot.agentId}`))
+  );
+}
+
+/**
+ * Pick the checkout a line gate runs in, the way `har env verify <id>` does:
+ * a slot's stages run in that slot's work dir, never silently in the main
+ * checkout. `repoPath` may be the main checkout or a path inside a slot
+ * worktree; slots are always read from the main checkout's registry.
+ *
+ * Without `agentId`: the slot whose work dir contains `repoPath`, else the
+ * only launched slot, else `repoPath`'s own checkout when no slot is
+ * launched. With more than one launched slot and nothing to tell them apart,
+ * it refuses rather than guess.
+ */
+export function resolveLineGateTarget(repoPath: string, agentId?: number): LineGateTarget {
+  const here = realPath(repoPath);
+  const harnessRoot = resolveHarnessRoot(here);
+  const registryRoot = resolveHarnessRoot(canonicalizeControlRepoPath(here));
+  const readSlot = (id: number) => readSlotRegistry(registryRoot, id) ?? readSlotRegistry(harnessRoot, id);
+  const launched = listSlotRegistryEntries(registryRoot).filter(isLaunchedSlot);
+  const cwdSlot = launched
+    .filter((slot) => isWithin(here, realPath(slot.workDir)))
+    .sort((a, b) => b.workDir.length - a.workDir.length)[0];
+
+  if (agentId !== undefined) {
+    const slot = readSlot(agentId);
+    if (!slot || !isLaunchedSlot(slot)) {
+      throw new Error(
+        `Slot ${agentId} is not launched, so the gate has no work dir to run in. ` +
+          `Launch it first: har env launch ${agentId}`,
+      );
+    }
+    if (cwdSlot && cwdSlot.agentId !== agentId) {
+      throw new Error(
+        `--agent ${agentId} does not match the slot you are in (agent ${cwdSlot.agentId}, ` +
+          `${cwdSlot.workDir}). Run it from the main checkout, or pass --agent ${cwdSlot.agentId}.`,
+      );
+    }
+    return { harnessRoot, agentId, workDir: slot.workDir, slotSource: 'agent', slot };
+  }
+
+  if (cwdSlot) {
+    return { harnessRoot, agentId: cwdSlot.agentId, workDir: cwdSlot.workDir, slotSource: 'cwd', slot: cwdSlot };
+  }
+  if (launched.length === 1) {
+    const [slot] = launched;
+    return { harnessRoot, agentId: slot.agentId, workDir: slot.workDir, slotSource: 'only-slot', slot };
+  }
+  if (launched.length > 1) {
+    const ids = launched.map((slot) => slot.agentId).sort((a, b) => a - b);
+    const listing = launched
+      .sort((a, b) => a.agentId - b.agentId)
+      .map((slot) => `  agent ${slot.agentId}: ${slot.workDir}${slot.branch ? ` (${slot.branch})` : ''}`)
+      .join('\n');
+    throw new Error(
+      `${launched.length} slots are launched (${ids.join(', ')}) — pass --agent <id> to choose ` +
+        `which slot's work dir the gate checks:\n${listing}`,
+    );
+  }
+  return { harnessRoot, workDir: harnessRoot, slotSource: 'none' };
+}
+
 export interface LineGateStageResult {
   stageId: string;
   fromStation: string;
@@ -237,6 +344,11 @@ export interface RunLineGateResult {
   /** `team` or `personal`. */
   scope: LineScope;
   station: string;
+  /** Slot the gate ran in; absent when it ran in the main checkout. */
+  agentId?: number;
+  /** Checkout the gate stages ran in (the slot's work dir when a slot was used). */
+  workDir: string;
+  slotSource: LineGateSlotSource;
   /** Cumulative set actually considered, in station order. */
   stages: LineGateStageResult[];
   pass: boolean;
@@ -285,7 +397,9 @@ function resolveLineId(repoPath: string, lineId?: string): string {
  * never adds these stages to the verify plan.
  */
 export async function runLineGate(options: RunLineGateOptions): Promise<RunLineGateResult> {
-  const repoPath = path.resolve(options.repoPath);
+  const target = resolveLineGateTarget(options.repoPath, options.agentId);
+  const repoPath = target.harnessRoot;
+  const { agentId, workDir, slotSource, slot } = target;
   const lineId = resolveLineId(repoPath, options.lineId);
   const scope = locateInstalledLine(repoPath, lineId);
   const program = scope ? readInstalledLineProgram(repoPath, lineId, scope) : null;
@@ -297,20 +411,20 @@ export async function runLineGate(options: RunLineGateOptions): Promise<RunLineG
   const gateRunId = crypto.randomUUID();
   const startedAt = new Date().toISOString();
   const lineContext = { lineId, stationId: options.station, gateRunId };
+  const where = { ...(agentId !== undefined ? { agentId } : {}), workDir, slotSource };
 
-  const persist = (result: Omit<RunLineGateResult, 'gateRunId'>): RunLineGateResult => {
-    const slot =
-      options.agentId !== undefined ? readSlotRegistry(repoPath, options.agentId) : null;
-    const checkout = slot?.workDir ?? repoPath;
+  type GateOutcome = Omit<RunLineGateResult, 'gateRunId' | 'agentId' | 'workDir' | 'slotSource'>;
+  const persist = (result: GateOutcome): RunLineGateResult => {
     recordLineGateRun({
       gateRunId,
       lineId,
       stationId: options.station,
       scope,
       repoPath,
-      agentId: options.agentId,
-      branch: slot?.branch ?? getCurrentBranch(checkout),
-      headSha: getHeadSha(checkout),
+      agentId,
+      workDir,
+      branch: slot?.branch ?? getCurrentBranch(workDir),
+      headSha: getHeadSha(workDir),
       workUnitId: slot?.workUnitId,
       attemptId: slot?.attemptId,
       stages: result.stages,
@@ -320,7 +434,7 @@ export async function runLineGate(options: RunLineGateOptions): Promise<RunLineG
       startedAt,
       finishedAt: new Date().toISOString(),
     });
-    return { gateRunId, ...result };
+    return { gateRunId, ...where, ...result };
   };
 
   if (program.gate.optInEnv && !options.force && process.env[program.gate.optInEnv] !== '1') {
@@ -344,15 +458,19 @@ export async function runLineGate(options: RunLineGateOptions): Promise<RunLineG
   const registeredIds = new Set(registry.stages.map((s) => s.id));
 
   // Stages that need a slot fail deep inside the runner with a bare "invalid
-  // agent slot id"; say which stages and what to pass instead.
-  if (options.agentId === undefined) {
+  // agent slot id"; say which stages and what to do instead.
+  if (agentId === undefined) {
     const needSlot = required
-      .filter((stage) => registry.stages.find((s) => s.id === stage.id)?.requiresAgentId)
+      .filter((stage) => {
+        const registered = registry.stages.find((s) => s.id === stage.id);
+        return registered !== undefined && stageRequiresAgentId(registered);
+      })
       .map((stage) => stage.id);
     if (needSlot.length > 0) {
       throw new Error(
-        `Gate stage(s) ${needSlot.join(', ')} run in an agent slot — pass --agent <id> ` +
-          `(har line gate ${options.station} --line ${lineId} --agent 1).`,
+        `Gate stage(s) ${needSlot.join(', ')} run in an agent slot and no slot is launched — ` +
+          `launch one, then run the gate in it: har env launch 1 && ` +
+          `har line gate ${options.station} --line ${lineId} --agent 1`,
       );
     }
   }
@@ -377,7 +495,7 @@ export async function runLineGate(options: RunLineGateOptions): Promise<RunLineG
       result = await runStage({
         repoPath,
         stageId: stage.id,
-        agentId: options.agentId,
+        agentId,
         trigger: 'cli',
         line: lineContext,
       });

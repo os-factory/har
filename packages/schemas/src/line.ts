@@ -236,6 +236,8 @@ export const LineGateRunSchema = z
     repoPath: z.string(),
     harnessRoot: z.string().optional(),
     agentId: z.number().int().optional(),
+    /** Checkout the gate stages ran in: the slot's work dir, or the repo checkout without a slot. */
+    workDir: z.string().optional(),
     branch: z.string().optional(),
     headSha: z.string().optional(),
     workUnitId: z.string().optional(),

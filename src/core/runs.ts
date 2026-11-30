@@ -6,7 +6,7 @@ import * as path from 'path';
 import { readHarnessEnv } from '../harness/env';
 import { getHarnessDir, resolveHarnessRoot } from '../harness/manifest';
 import { RunRecord, RunRecordSchema, StageResult } from '../harness/schema';
-import { readSlotRegistry } from './slot-registry';
+import { readSlotRegistry, resolveSlotRegistryContext } from './slot-registry';
 import { snapshotMemo } from './status-snapshot';
 import { markDirty } from './sync-context';
 import { sameGitCheckout } from '../utils/git-checkout';
@@ -94,12 +94,24 @@ function collectRunFiles(runsDir: string): string[] {
   return files;
 }
 
+/** A linked git worktree has a `.git` file, not a directory — checked without spawning git. */
+function inLinkedWorktree(dir: string): boolean {
+  for (let current = path.resolve(dir); ; current = path.dirname(current)) {
+    const dotGit = path.join(current, '.git');
+    if (fs.existsSync(dotGit)) return fs.statSync(dotGit).isFile();
+    if (path.dirname(current) === current) return false;
+  }
+}
+
 export function resolveAgentWorkDir(harnessRoot: string, agentId?: number): string | undefined {
   if (agentId === undefined) return undefined;
 
   // Session registry is the source of truth — worktree paths carry a random
   // per-session suffix and cannot be derived from the agent id alone.
-  const entry = readSlotRegistry(harnessRoot, agentId);
+  // From inside a worktree slot the registry lives in the main checkout.
+  const entry =
+    readSlotRegistry(harnessRoot, agentId) ??
+    (inLinkedWorktree(harnessRoot) ? resolveSlotRegistryContext(harnessRoot, agentId)?.session : undefined);
   if (entry?.workDir && fs.existsSync(entry.workDir)) return entry.workDir;
 
   const env = readHarnessEnv(harnessRoot);

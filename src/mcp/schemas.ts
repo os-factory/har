@@ -428,7 +428,11 @@ export const RunLineGateInputSchema = z.object({
   repo: z.string().default('.'),
   station: z.string().min(1).describe('Station id whose cumulative gate should run'),
   line: z.string().min(1).optional().describe('Line id when more than one is installed'),
-  agentId: z.number().int().optional().describe('Agent slot to run the stages in'),
+  agentId: z
+    .number()
+    .int()
+    .optional()
+    .describe('Agent slot whose work dir the gate stages run in (required when several are launched)'),
   force: z
     .boolean()
     .default(false)
