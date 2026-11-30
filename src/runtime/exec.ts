@@ -112,7 +112,7 @@ export type ExecFn = (
   command: string,
   args: string[],
   options?: { cwd?: string; env?: NodeJS.ProcessEnv; input?: string },
-) => { stdout: string; code: number };
+) => { stdout: string; code: number; /** Set when the command failed: its captured stderr. */ stderr?: string };
 
 export const defaultExec: ExecFn = (command, args, options = {}) => {
   try {
@@ -125,10 +125,17 @@ export const defaultExec: ExecFn = (command, args, options = {}) => {
     });
     return { stdout: stdout ?? '', code: 0 };
   } catch (err: unknown) {
-    const e = err as { stdout?: string; status?: number };
-    return { stdout: e.stdout ?? '', code: e.status ?? 1 };
+    const e = err as { stdout?: string; stderr?: string; status?: number };
+    return { stdout: e.stdout ?? '', stderr: e.stderr ?? '', code: e.status ?? 1 };
   }
 };
+
+/** The last lines a failed command printed (stderr, then stdout), for an error message. */
+export function failureTail(result: { stdout: string; stderr?: string }, lines = 20): string {
+  const text = [result.stderr ?? '', result.stdout].filter((part) => part.trim()).join('\n').trimEnd();
+  if (!text) return '';
+  return text.split('\n').slice(-lines).join('\n');
+}
 
 export type LogFn = (message: string) => void;
 
