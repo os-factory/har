@@ -52,10 +52,14 @@ function queueEntryAccepted(destination: HarDestination | undefined, entry: Inge
   const consent = entry.consent;
   if (!destination || !consent || (!consent.repoPath && !consent.repositoryUrl)) return false;
   try {
-    return destinationAcceptsRepository(destination, {
-      ...(consent.repoPath ? { repoPath: consent.repoPath } : {}),
-      ...(consent.repositoryUrl ? { repositoryUrl: consent.repositoryUrl } : {}),
-    });
+    return destinationAcceptsRepository(
+      destination,
+      {
+        ...(consent.repoPath ? { repoPath: consent.repoPath } : {}),
+        ...(consent.repositoryUrl ? { repositoryUrl: consent.repositoryUrl } : {}),
+      },
+      entry.kind,
+    );
   } catch {
     return false;
   }
@@ -63,7 +67,8 @@ function queueEntryAccepted(destination: HarDestination | undefined, entry: Inge
 
 /**
  * Delete what HAR HQ no longer accepts: queued entries whose repository is not
- * listed above `off` any more, and spooled copies whose repository no longer
+ * listed above `off` any more (evidence: not at `outline` or `full` any more,
+ * per `destinationAcceptsRepository`), and spooled copies whose repository no longer
  * gets traces. Never throws.
  */
 export function pruneHqOutbox(env: NodeJS.ProcessEnv = process.env): HqOutboxPurge {

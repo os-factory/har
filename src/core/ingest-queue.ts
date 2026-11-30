@@ -313,7 +313,8 @@ export interface IngestReceiver {
    */
   consent?: {
     currentIdentity: () => string | undefined;
-    accepts: (target: RepositoryTarget) => boolean;
+    /** Whether it still takes this kind of data for the repository (evidence only at `outline` / `full`). */
+    accepts: (target: RepositoryTarget, kind: IngestQueueKind) => boolean;
   };
 }
 
@@ -564,9 +565,9 @@ export function resolveQueueReceiver(
       headers,
       consent: {
         currentIdentity: () => hqConnectionIdentity(env),
-        accepts: (target) => {
+        accepts: (target, kind) => {
           try {
-            return destinationAcceptsRepository(destination, target);
+            return destinationAcceptsRepository(destination, target, kind);
           } catch {
             return false;
           }
@@ -587,10 +588,13 @@ function consentHolds(receiver: IngestReceiver, entry: IngestQueueEntry): boolea
   const consent = entry.consent;
   if (!consent || consent.identity !== receiver.consent.currentIdentity()) return false;
   if (!consent.repoPath && !consent.repositoryUrl) return false;
-  return receiver.consent.accepts({
-    ...(consent.repoPath ? { repoPath: consent.repoPath } : {}),
-    ...(consent.repositoryUrl ? { repositoryUrl: consent.repositoryUrl } : {}),
-  });
+  return receiver.consent.accepts(
+    {
+      ...(consent.repoPath ? { repoPath: consent.repoPath } : {}),
+      ...(consent.repositoryUrl ? { repositoryUrl: consent.repositoryUrl } : {}),
+    },
+    entry.kind,
+  );
 }
 
 /** Destination names with a queue directory. */
