@@ -10,12 +10,14 @@ import {
 } from '../harness/schema';
 import { getArtifactsDir } from '../harness/stages';
 import { destinationAcceptsRepository } from './destination-scopes';
+import { readGitRemote, sanitizeGitRemoteUrl } from './git-remote';
 import {
   drainIngestQueues,
   enqueueIngest,
   getIngestQueueRoot,
   type DrainResult,
   type EvidenceFileRef,
+  type IngestQueueConsent,
 } from './ingest-queue';
 import {
   FACTORY_PROOF_POLICY_ID,
@@ -26,7 +28,7 @@ import {
 } from './proof';
 import { SEGMENT_ATTR, listSessionContexts, segmentBelongsTo, slotRepositoryUrl, type SegmentOccupancy } from './session-context';
 import { slotArtifactsRoot } from './stage-evidence';
-import { enabledDestinations } from './telemetry-destinations';
+import { enabledDestinations, hqConnectionIdentity } from './telemetry-destinations';
 import { isControlAvailable } from './telemetry-route';
 import { findWorkAttempt, findWorkUnit } from './work-units';
 
@@ -105,6 +107,22 @@ export interface PublishResult {
 }
 
 /**
+ * The binding an entry for a login-keyed receiver (HAR HQ) is queued with:
+ * the current login and the repository. Null when the receiver is not
+ * login-keyed (nothing to bind); undefined when HAR is not logged in, so
+ * nothing is queued for it — data is never held for a login that may come later.
+ */
+function consentFor(
+  destination: HarDestination,
+  env: NodeJS.ProcessEnv,
+  repository: () => Omit<IngestQueueConsent, 'identity'>,
+): IngestQueueConsent | null | undefined {
+  if (destination.auth?.kind !== 'hq-token') return null;
+  const identity = hqConnectionIdentity(env);
+  return identity ? { identity, ...repository() } : undefined;
+}
+
+/**
  * Queue a batch for every receiver that takes it, in order (records, proofs,
  * evidence), without sending. Returns the destinations queued for. Never throws.
  */
@@ -113,25 +131,51 @@ export function queueIngest(batch: IngestPublishBatch, options: PublishOptions =
   try {
     const env = options.env ?? process.env;
     if (!getIngestQueueRoot(env)) return [];
+    let repository: Omit<IngestQueueConsent, 'identity'> | undefined;
+    const repositoryOnce = (): Omit<IngestQueueConsent, 'identity'> => {
+      if (!repository) {
+        const repoPath = options.repoPath ? path.resolve(options.repoPath) : undefined;
+        let repositoryUrl: string | undefined;
+        try {
+          repositoryUrl = repoPath ? sanitizeGitRemoteUrl(readGitRemote(repoPath)) : undefined;
+        } catch {
+          repositoryUrl = undefined;
+        }
+        repository = { ...(repoPath ? { repoPath } : {}), ...(repositoryUrl ? { repositoryUrl } : {}) };
+      }
+      return repository;
+    };
+    /** Enqueue options for a destination, or undefined to skip it (login-keyed, not logged in). */
+    const enqueueOptionsFor = (destination: HarDestination) => {
+      const consent = consentFor(destination, env, repositoryOnce);
+      if (consent === undefined) return undefined;
+      return { env, ...(consent ? { consent } : {}) };
+    };
     const records = validIngestRecords(batch.records ?? []);
     const proofs = (batch.proofs ?? []).filter((envelope) => DsseEnvelopeSchema.safeParse(envelope).success);
     const evidence = batch.evidence?.files ?? [];
     if (records.length > 0) {
       for (const destination of ingestReceiversFor('records', options)) {
+        const enqueueOptions = enqueueOptionsFor(destination);
+        if (!enqueueOptions) continue;
         for (let index = 0; index < records.length; index += INGEST_V2_MAX_RECORDS_PER_BATCH) {
           const chunk = records.slice(index, index + INGEST_V2_MAX_RECORDS_PER_BATCH);
-          if (enqueueIngest(destination.name, 'records', { records: chunk }, { env })) queued.add(destination.name);
+          if (enqueueIngest(destination.name, 'records', { records: chunk }, enqueueOptions)) queued.add(destination.name);
         }
       }
     }
     if (proofs.length > 0) {
       for (const destination of ingestReceiversFor('proofs', options)) {
-        if (enqueueIngest(destination.name, 'proofs', { envelopes: [...proofs] }, { env })) queued.add(destination.name);
+        const enqueueOptions = enqueueOptionsFor(destination);
+        if (!enqueueOptions) continue;
+        if (enqueueIngest(destination.name, 'proofs', { envelopes: [...proofs] }, enqueueOptions)) queued.add(destination.name);
       }
     }
     if (evidence.length > 0 && batch.evidence) {
       for (const destination of ingestReceiversFor('evidence', options)) {
-        if (enqueueIngest(destination.name, 'evidence', { files: [...evidence] }, { env, sources: batch.evidence.sources })) {
+        const enqueueOptions = enqueueOptionsFor(destination);
+        if (!enqueueOptions) continue;
+        if (enqueueIngest(destination.name, 'evidence', { files: [...evidence] }, { ...enqueueOptions, sources: batch.evidence.sources })) {
           queued.add(destination.name);
         }
       }

@@ -1,4 +1,4 @@
-import { randomBytes } from 'crypto';
+import { createHash, randomBytes } from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -28,7 +28,7 @@ import {
 import { getControlApiUrl, isControlEnabled } from './control-config';
 import { buildOtelHookScopes } from './destination-scopes';
 import { kernoApiUrlFor } from './portal-hosts';
-import { getActivePortalConnection } from './portal-targets';
+import { getActivePortalConnection, portalTargetIdentityKey } from './portal-targets';
 
 /**
  * The one destination list (ADR 0005 section 6): every place HAR sends
@@ -238,6 +238,24 @@ export function resolveHqToken(env: NodeJS.ProcessEnv = process.env): string | u
   if (fromEnv) return fromEnv;
   try {
     return getActivePortalConnection()?.token || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Which HAR HQ connection data goes to now, as a stable non-secret key: the
+ * saved connection's portal and org (`<portal>#<org id>`, unchanged by token
+ * refresh), or for a `HAR_PORTAL_TOKEN` override a digest of that key.
+ * Undefined when HAR is not logged in. Queued HAR HQ data is bound to it at
+ * enqueue time and sent only while it is unchanged.
+ */
+export function hqConnectionIdentity(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const fromEnv = env.HAR_PORTAL_TOKEN?.trim();
+  if (fromEnv) return `env:${createHash('sha256').update(fromEnv).digest('hex').slice(0, 32)}`;
+  try {
+    const connection = getActivePortalConnection();
+    return connection?.token ? portalTargetIdentityKey(connection.portalUrl, connection.workspaceId) : undefined;
   } catch {
     return undefined;
   }

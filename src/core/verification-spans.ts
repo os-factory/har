@@ -21,7 +21,7 @@ import { FACTORY_PROOF_POLICY_ID, readPolicyDigest, verificationTraceId } from '
 import { getRun } from './runs';
 import { isTelemetryEnabled } from './telemetry-config';
 import { otelScopesAllow } from './destination-scopes';
-import { missionControlReceives, readTelemetryDestinations } from './telemetry-destinations';
+import { hqConnectionIdentity, missionControlReceives, readTelemetryDestinations } from './telemetry-destinations';
 import { FACTORY_PRODUCER_NAME, factoryCorrelationResource } from './telemetry-env';
 import {
   CONTROL_POST_HEADERS,
@@ -373,7 +373,7 @@ function enabledTraceDestinations(env?: NodeJS.ProcessEnv): TelemetryDestination
 async function sendToDestinations(
   payload: Record<string, unknown>,
   destinations: TelemetryDestination[],
-  options: ExportVerificationTraceOptions & { spool: boolean },
+  options: ExportVerificationTraceOptions & { spool: boolean; repositoryUrl?: string },
 ): Promise<{ result: VerificationSpanExportResult; spooled: number }> {
   const fetchImpl = options.fetchImpl ?? fetch;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
@@ -388,11 +388,17 @@ async function sendToDestinations(
   destinations.forEach((destination, index) => {
     if (outcomes[index].ok) return;
     failed.push(destination.name);
+    // A HAR HQ copy is bound to the current login and the trace's repository; none without a login.
+    const identity = destination.preset === 'hq' ? hqConnectionIdentity(options.env) : undefined;
+    if (destination.preset === 'hq' && !identity) return;
     if (
       options.spool &&
       spoolOtlpPayload({ kind: 'destination', name: destination.name }, copies[index], deniedForDestination(destination), {
         env: options.env,
         lastError: outcomes[index].error,
+        ...(identity
+          ? { consent: { identity, ...(options.repositoryUrl ? { repositoryUrl: options.repositoryUrl } : {}) } }
+          : {}),
       })
     ) {
       spooled += 1;
@@ -423,6 +429,7 @@ export async function exportVerificationTrace(
     const sent = await sendToDestinations(buildVerificationTrace(input), destinations, {
       ...options,
       spool: true,
+      ...(input.repositoryUrl ? { repositoryUrl: input.repositoryUrl } : {}),
     });
     return sent.result;
   } catch {
@@ -522,7 +529,11 @@ export async function deliverVerificationTrace(
     };
     const [control, sent] = await Promise.all([
       toControl(),
-      destinations.length > 0 ? sendToDestinations(payload, destinations, { ...options, spool: true }) : undefined,
+      destinations.length > 0 ? sendToDestinations(payload, destinations, {
+            ...options,
+            spool: true,
+            ...(input.repositoryUrl ? { repositoryUrl: input.repositoryUrl } : {}),
+          }) : undefined,
     ]);
 
     let spooled = sent?.spooled ?? 0;
