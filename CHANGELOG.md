@@ -1,3 +1,9 @@
+## [2.0.0-next.9](https://github.com/os-factory/har/compare/v2.0.0-next.8...v2.0.0-next.9) (2026-11-30)
+
+### Bug Fixes
+
+* hq disconnect stops agent telemetry, no evidence at usage scope, drop the 1.x cloud upload, otel-hook 0.14.1 ([#552](https://github.com/os-factory/har/issues/552)) ([bcf2043](https://github.com/os-factory/har/commit/bcf20436aacce50408d0c9c850a96654ebdb42bf)), closes [#416](https://github.com/os-factory/har/issues/416) [otel-hook#79](https://github.com/os-factory/otel-hook/issues/79) [#540](https://github.com/os-factory/har/issues/540) [#549](https://github.com/os-factory/har/issues/549)
+
 ## [2.0.0-next.8](https://github.com/os-factory/har/compare/v2.0.0-next.7...v2.0.0-next.8) (2026-11-30)
 
 ### Bug Fixes
