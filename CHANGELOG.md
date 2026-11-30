@@ -1,3 +1,9 @@
+## [1.40.0](https://github.com/os-factory/har/compare/v1.39.0...v1.40.0) (2026-11-30)
+
+### Features
+
+* **lines:** har line promote moves a personal line to team scope ([#537](https://github.com/os-factory/har/issues/537)) ([4481306](https://github.com/os-factory/har/commit/4481306225327ffb6bb4c0de42ae6ac812a20ff9)), closes [#536](https://github.com/os-factory/har/issues/536) [#533](https://github.com/os-factory/har/issues/533)
+
 ## [1.39.0](https://github.com/os-factory/har/compare/v1.38.0...v1.39.0) (2026-11-30)
 
 ### Features
