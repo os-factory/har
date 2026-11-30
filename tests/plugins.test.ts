@@ -9,7 +9,7 @@ import {
   primaryStageId,
   readPluginManifest,
 } from '../src/harness/plugins';
-import { readPluginLedger } from '../src/harness/plugin-ledger';
+import { collectPluginSessionNotes, readPluginLedger } from '../src/harness/plugin-ledger';
 import { readProfileManifest } from '../src/harness/profiles';
 import {
   harnessAllocatesAppPorts,
@@ -249,6 +249,22 @@ describe('plugins', () => {
     });
     expect(registry.verificationStages).toEqual(expect.arrayContaining(['ticket-review']));
     expect(findPhantomVerificationStageIds(registry)).toEqual([]);
+
+    // Session notes are copied into the ledger so launch can show them.
+    const entry = readPluginLedger(repoPath)?.plugins.find((p) => p.id === 'ticket-review');
+    expect(entry?.sessionNotes?.length).toBeGreaterThan(0);
+    const notes = collectPluginSessionNotes(repoPath);
+    expect(notes).toEqual([{ pluginId: 'ticket-review', notes: entry?.sessionNotes }]);
+    expect(notes[0].notes.join('\n')).toMatch(/har env run-stage <slot> ticket-review/);
+    expect(notes[0].notes.join('\n')).toMatch(/report\.md into the description/);
+    expect(collectPluginSessionNotes(repoPath, 3)[0].notes.join('\n')).toMatch(/har env run-stage 3 ticket-review/);
+  });
+
+  it('plugins without sessionNotes add nothing to launch', () => {
+    const repoPath = makeTempRepo('har-no-notes');
+    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'cli' });
+    applyPlugin(repoPath, 'semgrep', { skipCi: true });
+    expect(collectPluginSessionNotes(repoPath)).toEqual([]);
   });
 
   it('applies cypress plugin to a scaffolded harness', () => {

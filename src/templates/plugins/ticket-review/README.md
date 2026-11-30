@@ -1,21 +1,26 @@
 # ticket-review plugin
 
-Checks a change against its ticket's acceptance criteria. This gives the coding
-agent a fast feedback loop on scope, not only on build and tests.
+Checks a change against its ticket's acceptance criteria, and gives the agent a
+short table to put in the PR description.
 
 ```bash
 har env add-plugin ticket-review
-har env launch 1 --work-id gh-42 --work-url https://github.com/org/repo/issues/42
-har env run-stage 1 ticket-review   # pull criteria → confirm with the user
-# … implement, then fill .har/artifacts/ticket-review/assessment.json in the work dir
-har env verify 1 --full             # report.json + report.md
+har env launch 1 --work-id ENG-42 --work-url <ticket url>
 ```
 
-- Adds one stage, `ticket-review` (kind `custom`, tier `full`), and lists it in
-  `verificationStages`. It needs no core changes and no ticket-specific MCP tool.
-- Reads GitHub issues with `gh`. For other trackers, use the manual criteria file.
-- Skips and passes when no ticket is bound.
-- Warns by default. `TICKET_REVIEW_STRICT=1` fails verify on gaps.
-- Never opens or edits a PR.
+From then on the agent is reminded at every launch to:
+
+1. run `har env run-stage 1 ticket-review` and take the ticket's criteria, or
+   draft them when the ticket has none;
+2. record a result and evidence per criterion before finishing;
+3. paste `.har/artifacts/ticket-review/report.md` into the PR.
+
+- One stage, `ticket-review` (kind `custom`, tier `full`). No core logic, no
+  ticket-specific MCP tool. HAR never calls a model.
+- GitHub issues are read with `gh`. For other trackers the agent saves the ticket.
+- Skips and passes when no ticket is bound. Warns by default:
+  `TICKET_REVIEW_STRICT=1` fails verify on gaps, and
+  `TICKET_REVIEW_CONFIRM=required` requires the user to confirm drafted criteria.
+- Never opens or edits a PR itself.
 
 Full guide: `.har/stages/TICKET-REVIEW.md`.

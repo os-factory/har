@@ -1,24 +1,21 @@
 #!/usr/bin/env bash
 # Ticket review for an agent slot.
-# Pulls the bound ticket's acceptance criteria, then checks the agent's
-# per-criterion assessment (result + evidence) against the session diff.
-# Outputs JSON to stdout, human-readable progress to stderr.
+# Takes the bound ticket's acceptance criteria (or asks the agent to draft
+# them), checks the agent's per-criterion assessment against the session, and
+# writes a short PR table. HAR never calls a model.
+# Outputs JSON to stdout, human-readable progress and actions to stderr.
 #
-# Usage: ./.har/stages/ticket-review.sh <agent-id> [--refresh]
-#   --refresh  re-pull criteria from the ticket (overwrites criteria.json)
+# Usage: ./.har/stages/ticket-review.sh <agent-id> [--refresh] [--confirm]
+#   (or: har env run-stage <agent-id> ticket-review -- --confirm)
+#   --refresh  re-read the ticket and take its criteria again
+#   --confirm  record that the user approved the agent-drafted criteria
 #
-# Inputs (all optional — with none, the stage skips and passes):
-#   HAR_WORK_URL                 exported by har at launch / work-bind (GitHub issues via gh)
-#   TICKET_REVIEW_CRITERIA_FILE  manual fallback: a markdown or JSON file of criteria
-#   TICKET_REVIEW_STRICT=1       fail verify on unmet / partial / unassessed criteria
+# Config (.har/harness.env, all optional):
+#   TICKET_REVIEW_CONFIRM=ask|none|required  confirmation of drafted criteria (default ask)
+#   TICKET_REVIEW_STRICT=1                   gaps fail verify (default: warn)
+#   TICKET_REVIEW_CRITERIA_FILE=<path>       read the ticket from a file instead
 #
-# Files (per slot, under the work dir; mirrored to the main checkout's
-# .har/artifacts/ticket-review/ for har env artifacts):
-#   .har/artifacts/ticket-review/criteria.json    pulled criteria (edit to correct)
-#   .har/artifacts/ticket-review/assessment.json  filled by the coding agent
-#   .har/artifacts/ticket-review/report.json|md   rendered by this stage
-#
-# See: ./.har/stages/TICKET-REVIEW.md
+# Files: <work dir>/.har/artifacts/ticket-review/ — see ./.har/stages/TICKET-REVIEW.md
 set -euo pipefail
 
 # 1.0 stage surface: the runner exports WORK_DIR, ENV_FILE, AGENT_ID and

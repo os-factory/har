@@ -228,27 +228,34 @@ Platform. Local runs are invisible to compliance platforms by design.
 har env add-plugin ticket-review
 ```
 
-This adds a `ticket-review` custom stage (tier `full`) that checks a change
-against the acceptance criteria of the ticket bound to the slot. It gives the
-coding agent a fast feedback loop on scope, not only on build and tests.
+This adds a `ticket-review` custom stage (tier `full`). It checks a change
+against the acceptance criteria of the ticket bound to the slot and writes a
+short table for the PR description. HAR never calls a model: the coding agent
+already in the session does the judgment, and the stage records and checks it.
 
-1. Bind a ticket at launch (`--work-url`) or later (`har env work-bind`). HAR
-   exports `HAR_WORK_URL`, `HAR_WORK_SOURCE` and `HAR_WORK_TITLE` into the slot env.
-2. `har env run-stage 1 ticket-review` pulls the criteria (GitHub issues via
-   `gh`) into `.har/artifacts/ticket-review/criteria.json` in the work dir. It
-   reads an explicit *Acceptance criteria* section first, then a task list,
-   and otherwise derives criteria from the description and marks them
-   `derived`. Confirm them with the user before writing code.
-3. The agent records a result (`met`, `partial`, `not_met`, `not_verifiable`)
-   and evidence for each criterion in `assessment.json`.
-4. `har env verify 1 --full` writes `report.json` and `report.md`. It flags
-   criteria that are unassessed, have no evidence, or cite files the session
-   did not change.
+1. **Bind a ticket** at launch (`--work-url`) or later (`har env work-bind`).
+   HAR exports `HAR_WORK_URL`, `HAR_WORK_SOURCE` and `HAR_WORK_TITLE` to stages.
+2. **Get the criteria.** `har env launch` reminds the agent to run
+   `har env run-stage <slot> ticket-review` first.
+   - If the ticket has an *Acceptance criteria* section or a task list, the stage
+     takes them as written.
+   - If it has neither, the agent drafts testable criteria from the ticket.
+   - GitHub issues are read with `gh`. For Linear, Jira and other trackers, the
+     agent saves the ticket text with its own connector.
+3. **Confirmation** of agent-drafted criteria is set by `TICKET_REVIEW_CONFIRM`:
+   `ask` (default: show them to the user, don't wait), `none`, or `required`
+   (verify fails until the user confirms). Criteria are locked when first set;
+   later edits, and criteria set after coding started, show in the report.
+4. **Assess.** The agent records a result (`met`, `partial`, `not_met`,
+   `not_verifiable`), a short title and evidence for each criterion. The stage
+   checks the evidence: files changed in the session, tests that exist, stages
+   that passed, and evidence edited after the assessment.
+5. **Report.** `har env verify <slot> --full` writes `report.md`, a table of AC,
+   title, result and the reason for any gap, for the agent to paste into the PR.
+   `report.json` keeps the detail and travels with the other verify evidence.
 
-With no ticket bound, the stage skips and passes. By default gaps are warnings.
-`TICKET_REVIEW_STRICT=1` in `.har/harness.env` makes them fail verify. HAR never
-calls a model, and the plugin never opens or edits a PR. Without tracker access,
-point `TICKET_REVIEW_CRITERIA_FILE` at a Markdown or JSON list of criteria.
+With no ticket bound, the stage skips and passes. Gaps are warnings by default.
+`TICKET_REVIEW_STRICT=1` in `.har/harness.env` makes them fail verify.
 
 ## Your own checks
 
@@ -298,7 +305,10 @@ when ready.
 **1. Author a bundle** — a directory with:
 
 - `template.manifest.json` (required) — `id`, `stages` (or legacy `stage` + `stageId`),
-  `verificationStages`, `files`, `nextSteps`, `docsPath`
+  `verificationStages`, `files`, `nextSteps`, `docsPath`, and optionally
+  `sessionNotes`: short instructions HAR shows the agent at every `har env launch`
+  (CLI output and the MCP launch result), for workflow the agent must follow
+  during the session (`<slot>` becomes the launched slot's id)
 - Stage script(s) under `.har/stages/`
 - Optional: `package.fragment.json`, CI workflow, smoke fixtures, adaptation guide
 

@@ -1138,6 +1138,10 @@ export async function handleLaunch(argv: {
     success(`Session ready — make ALL file edits under: ${result.workDir}`);
     if (result.branch) info(`Branch: ${result.branch}`);
     if (result.worktreeMode) info(describeWorktreeMode(result.worktreeMode));
+    for (const { pluginId, notes } of result.sessionNotes ?? []) {
+      info(`Plugin ${pluginId}:`);
+      for (const note of notes) info(`  - ${note}`);
+    }
   }
   return finishCommand(result.code);
 }
