@@ -1,3 +1,9 @@
+## [1.38.0](https://github.com/os-factory/har/compare/v1.37.0...v1.38.0) (2026-11-30)
+
+### Features
+
+* **stages:** gitignored stage overlay for personal lines ([#533](https://github.com/os-factory/har/issues/533)) ([8a114a5](https://github.com/os-factory/har/commit/8a114a59157554053952bb404f948add56d88c1b)), closes [#515](https://github.com/os-factory/har/issues/515) [#515](https://github.com/os-factory/har/issues/515) [#515](https://github.com/os-factory/har/issues/515) [#515](https://github.com/os-factory/har/issues/515)
+
 ## [1.37.0](https://github.com/os-factory/har/compare/v1.36.0...v1.37.0) (2026-11-26)
 
 ### Features
