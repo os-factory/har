@@ -25,8 +25,10 @@ import { harnessAllocatesAppPorts } from '../harness/capabilities';
 import { getAgentSlotIds, getAgentSlotRange } from '../harness/stages';
 import { readSlotRegistry, isSlotResumable } from './slot-registry';
 import {
+  formatUncommittedHarnessNote,
   formatUntrackedWorktreeWarning,
   listUntrackedAbsentFromWorktree,
+  splitUncommittedHarnessDirs,
 } from './worktree-untracked';
 import { resolveWorktreeMode } from './worktree-mode';
 import { listPm2Processes, pm2Command, type Pm2Process } from '../utils/pm2';
@@ -363,8 +365,11 @@ export function inspectSlotReadiness(
   }
 
   if (resolveWorktreeMode(repoPath, options.worktree).enabled) {
-    const untracked =
-      options.untrackedPaths ?? listUntrackedAbsentFromWorktree(repoPath);
+    const { paths: untracked, harnessDirs } = splitUncommittedHarnessDirs(
+      options.untrackedPaths ?? listUntrackedAbsentFromWorktree(repoPath),
+    );
+    const harnessNote = formatUncommittedHarnessNote(harnessDirs);
+    if (harnessNote) warnings.push(harnessNote);
     const untrackedWarning = formatUntrackedWorktreeWarning(untracked);
     if (untrackedWarning) warnings.push(untrackedWarning);
   }

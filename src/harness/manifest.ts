@@ -4,6 +4,7 @@ import * as path from 'path';
 import { getHarPackageVersion } from '../core/package-version';
 import { HarnessManifest, HarnessManifestSchema } from './schema';
 import { writeFileSafe } from '../utils/file-ops';
+import { mainWorktreePath } from '../utils/git-checkout';
 
 const MANIFEST_VERSION = '1';
 /**
@@ -25,8 +26,26 @@ const CHECKSUM_SKIP = new Set([
   'MIGRATE-PROMPT.md',
 ]);
 
+/**
+ * The checkout whose `.har/` serves `repoPath`. Normally `repoPath` itself.
+ * When `.har/` was never committed, git leaves it out of a new worktree, so a
+ * HAR slot has none: there the harness — config and the records written while
+ * working — is the main checkout's, the same rule `.har/local/` follows
+ * (`personalHarRoot`). A slot of a committed harness has its own manifest and
+ * keeps using it.
+ */
+export function harnessHome(repoPath: string): string {
+  if (fs.existsSync(path.join(repoPath, DEFAULT_HAR_DIR, 'manifest.json'))) return repoPath;
+  const resolved = path.resolve(repoPath);
+  const main = mainWorktreePath(resolved);
+  if (main !== resolved && fs.existsSync(path.join(main, DEFAULT_HAR_DIR, 'manifest.json'))) {
+    return main;
+  }
+  return repoPath;
+}
+
 export function getHarnessDir(repoPath: string): string {
-  return path.join(repoPath, DEFAULT_HAR_DIR);
+  return path.join(harnessHome(repoPath), DEFAULT_HAR_DIR);
 }
 
 export function getManifestPath(repoPath: string): string {
@@ -131,8 +150,9 @@ export function resolveHarnessRoot(inputPath: string): string {
   const { root } = path.parse(current);
 
   for (;;) {
-    const manifestPath = path.join(current, DEFAULT_HAR_DIR, 'manifest.json');
-    if (fs.existsSync(manifestPath)) {
+    // getManifestPath follows harnessHome: a slot of an uncommitted harness
+    // resolves to the slot (its checkout), with `.har/` read from main.
+    if (fs.existsSync(getManifestPath(current))) {
       return current;
     }
     if (current === root) break;

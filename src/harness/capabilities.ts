@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { readManifest, resolveHarnessRoot } from './manifest';
+import { getHarnessDir, readManifest, resolveHarnessRoot } from './manifest';
 import { readHarnessEnv } from './env';
 import { ProfileCapabilities, readProfileCapabilities } from './profiles';
 
@@ -23,7 +23,7 @@ export function harnessUsesPm2(repoPath: string): boolean {
   const capabilities = harnessCapabilities(repoPath);
   if (capabilities) return capabilities.processManager === 'pm2';
   const harnessRoot = resolveHarnessRoot(repoPath);
-  return fs.existsSync(path.join(harnessRoot, '.har', 'ecosystem.agent.template.cjs'));
+  return fs.existsSync(path.join(getHarnessDir(harnessRoot), 'ecosystem.agent.template.cjs'));
 }
 
 /** iOS profile: capability manifest, or the pre-#234 simulator.sh helper file */
@@ -31,7 +31,7 @@ export function harnessUsesSimulator(repoPath: string): boolean {
   const capabilities = harnessCapabilities(repoPath);
   if (capabilities) return capabilities.processManager === 'simulator';
   const harnessRoot = resolveHarnessRoot(repoPath);
-  return fs.existsSync(path.join(harnessRoot, '.har', 'simulator.sh'));
+  return fs.existsSync(path.join(getHarnessDir(harnessRoot), 'simulator.sh'));
 }
 
 /** Whether this harness expects per-slot TCP app ports (PM2 / FE+API base ports). */

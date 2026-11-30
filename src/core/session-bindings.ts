@@ -12,6 +12,7 @@ import {
 } from '../harness/schema';
 import { innermostAgentTool } from './agent-process';
 import { markDirty } from './sync-context';
+import { getHarnessDir } from '../harness/manifest';
 
 /**
  * `launch` / `release` evidence for session → slot attribution (ADR 0003).
@@ -62,7 +63,7 @@ export function sessionBindingKey(binding: SessionSlotBinding): string {
 }
 
 function bindingsDir(harnessRoot: string): string {
-  return path.join(harnessRoot, '.har', SESSION_BINDINGS_DIR);
+  return path.join(getHarnessDir(harnessRoot), SESSION_BINDINGS_DIR);
 }
 
 function bindingPath(harnessRoot: string, binding: SessionSlotBinding): string {
@@ -71,7 +72,7 @@ function bindingPath(harnessRoot: string, binding: SessionSlotBinding): string {
 }
 
 function ensureSessionBindingsIgnored(harnessRoot: string): void {
-  const harDir = path.join(harnessRoot, '.har');
+  const harDir = getHarnessDir(harnessRoot);
   if (!fs.existsSync(harDir)) return;
   const gitignorePath = path.join(harDir, '.gitignore');
   const content = fs.existsSync(gitignorePath) ? fs.readFileSync(gitignorePath, 'utf8') : '';

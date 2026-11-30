@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { z } from 'zod';
 import { writeFileSafe } from '../utils/file-ops';
-import { DEFAULT_HAR_DIR } from './manifest';
+import { getHarnessDir } from './manifest';
 
 export const PluginLedgerEntrySchema = z.object({
   id: z.string().min(1),
@@ -29,7 +29,7 @@ export const PluginLedgerSchema = z.object({
 export type PluginLedger = z.infer<typeof PluginLedgerSchema>;
 
 export function getPluginLedgerPath(repoPath: string): string {
-  return path.join(path.resolve(repoPath), DEFAULT_HAR_DIR, 'plugins.json');
+  return path.join(getHarnessDir(path.resolve(repoPath)), 'plugins.json');
 }
 
 export function readPluginLedger(repoPath: string): PluginLedger | null {

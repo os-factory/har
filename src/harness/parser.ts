@@ -1,8 +1,9 @@
 import * as fs from 'fs';
-import { readManifest } from './manifest';
+import * as path from 'path';
+import { getHarnessDir, readManifest } from './manifest';
 
 export function harnessExists(repoPath: string): boolean {
-  return fs.existsSync(`${repoPath}/.har/stages.json`);
+  return fs.existsSync(path.join(getHarnessDir(repoPath), 'stages.json'));
 }
 
 export { readManifest };

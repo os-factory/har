@@ -29,6 +29,32 @@ export function listUntrackedAbsentFromWorktree(repoPath: string): string[] {
   }
 }
 
+/**
+ * Split out whole uncommitted harness directories (`.har/`, `docs/.har/`):
+ * slots read and write the main checkout's harness, so they are not missing
+ * there. Untracked files inside a committed `.har/` stay in `paths` — those
+ * really are absent from the slot.
+ */
+export function splitUncommittedHarnessDirs(paths: string[]): {
+  paths: string[];
+  harnessDirs: string[];
+} {
+  const isHarnessDir = (p: string) => /(^|\/)\.har\/$/.test(p);
+  return {
+    paths: paths.filter((p) => !isHarnessDir(p)),
+    harnessDirs: paths.filter(isHarnessDir),
+  };
+}
+
+/** Readiness note when the harness itself is uncommitted. */
+export function formatUncommittedHarnessNote(harnessDirs: string[]): string | undefined {
+  if (harnessDirs.length === 0) return undefined;
+  return (
+    `Harness ${harnessDirs.join(', ')} is not committed: worktree slots use the main checkout's copy. ` +
+    'Commit it when you want teammates and CI to share it.'
+  );
+}
+
 /** One readiness warning: count plus a capped example list. */
 export function formatUntrackedWorktreeWarning(
   paths: string[],

@@ -5,7 +5,11 @@ import { resolveTemplateFile } from '../utils/paths';
 export const CLAUDE_GUARD_RELATIVE_PATH = '.har/hooks/claude-worktree-guard.sh';
 const CLAUDE_SETTINGS_RELATIVE_PATH = '.claude/settings.json';
 const GUARD_MATCHER = 'Edit|Write|MultiEdit|NotebookEdit';
-const GUARD_COMMAND = `"$CLAUDE_PROJECT_DIR"/${CLAUDE_GUARD_RELATIVE_PATH}`;
+const GUARD_SCRIPT = `"$CLAUDE_PROJECT_DIR"/${CLAUDE_GUARD_RELATIVE_PATH}`;
+// A session opened inside a worktree slot of an uncommitted harness has no
+// `.har/` (git leaves it out), so the guard script is absent there: skip
+// instead of failing every edit with "No such file".
+export const GUARD_COMMAND = `[ ! -f ${GUARD_SCRIPT} ] || exec ${GUARD_SCRIPT}`;
 
 interface ClaudeHookEntry {
   type: string;

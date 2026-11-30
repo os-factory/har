@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { mainWorktreePath } from '../utils/git-checkout';
-import { DEFAULT_HAR_DIR } from './manifest';
+import { DEFAULT_HAR_DIR, harnessHome } from './manifest';
 
 /**
  * Where a factory line lives.
@@ -39,9 +39,13 @@ export function personalHarRoot(repoPath: string): string {
   return resolved;
 }
 
-/** Root a scope's repo-relative paths resolve against: the repo (team) or {@link personalHarRoot}. */
+/**
+ * Root a scope's repo-relative paths resolve against: {@link personalHarRoot}
+ * for personal, otherwise the checkout that holds the harness — the repo itself,
+ * or the main checkout when `.har/` is uncommitted ({@link harnessHome}).
+ */
 export function scopeRoot(repoPath: string, scope: LineScope): string {
-  return scope === 'personal' ? personalHarRoot(repoPath) : path.resolve(repoPath);
+  return scope === 'personal' ? personalHarRoot(repoPath) : harnessHome(path.resolve(repoPath));
 }
 
 /** True when a `.har/`-relative path is inside the personal area (`local/…`). */
@@ -52,23 +56,25 @@ export function isHarLocalPath(harRelPath: string): boolean {
 /**
  * Absolute path of a `.har/`-relative file (a stage `script`, say). Personal
  * files (`local/…`) resolve under {@link personalHarRoot}, everything else
- * under `repoPath` — so a slot runs its own team scripts and the main
- * checkout's personal ones.
+ * under the harness checkout — so a slot runs its own committed team scripts,
+ * the main checkout's personal ones, and main's team scripts when `.har/` is
+ * uncommitted.
  */
 export function resolveHarPath(repoPath: string, harRelPath: string): string {
-  const root = isHarLocalPath(harRelPath) ? personalHarRoot(repoPath) : path.resolve(repoPath);
+  const root = isHarLocalPath(harRelPath) ? personalHarRoot(repoPath) : scopeRoot(repoPath, 'team');
   return path.join(root, DEFAULT_HAR_DIR, harRelPath);
 }
 
 /**
  * Absolute path of a repo-relative file a line writes or reads
- * (`.har/local/…` → under {@link personalHarRoot}; anything else → `repoPath`).
+ * (`.har/local/…` → under {@link personalHarRoot}; other `.har/…` → the harness
+ * checkout; anything else → `repoPath`).
  */
 export function resolveRepoFilePath(repoPath: string, repoRelPath: string): string {
   const normalized = repoRelPath.replace(/\\/g, '/').replace(/^\.\//, '');
   const harPrefix = `${DEFAULT_HAR_DIR}/`;
-  if (normalized.startsWith(harPrefix) && isHarLocalPath(normalized.slice(harPrefix.length))) {
-    return path.join(personalHarRoot(repoPath), normalized);
+  if (normalized.startsWith(harPrefix)) {
+    return resolveHarPath(repoPath, normalized.slice(harPrefix.length));
   }
   return path.join(path.resolve(repoPath), repoRelPath);
 }

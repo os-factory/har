@@ -28,6 +28,7 @@ jest.mock('../src/core/telemetry-config', () => ({
   readTelemetryPreference: () => ({ enabled: false, signals: {}, portalTrajectory: false }),
 }));
 jest.mock('../src/harness/manifest', () => ({
+  ...jest.requireActual('../src/harness/manifest'),
   readManifest: () => null,
   resolveHarnessRoot: (p: string) => p,
 }));

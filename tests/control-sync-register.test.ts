@@ -4,6 +4,7 @@ jest.mock('../src/core/control-repo-path', () => ({
   listLinkedWorktrees: () => [],
 }));
 jest.mock('../src/harness/manifest', () => ({
+  ...jest.requireActual('../src/harness/manifest'),
   readManifest: () => ({ profile: 'cli' }),
   resolveHarnessRoot: (p: string) => p,
 }));

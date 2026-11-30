@@ -6,6 +6,7 @@ import {
   ValidationCommitBindingSchema,
 } from '../harness/schema';
 import { markDirty } from './sync-context';
+import { getHarnessDir } from '../harness/manifest';
 
 export const COMMIT_BINDINGS_DIR = 'commit-bindings';
 
@@ -21,7 +22,7 @@ export interface RecordCommitBindingInput {
 }
 
 function bindingsDir(harnessRoot: string): string {
-  return path.join(harnessRoot, '.har', COMMIT_BINDINGS_DIR);
+  return path.join(getHarnessDir(harnessRoot), COMMIT_BINDINGS_DIR);
 }
 
 function bindingPath(harnessRoot: string, treeHash: string, commitSha: string): string {
@@ -37,7 +38,7 @@ function writeBinding(file: string, binding: ValidationCommitBinding): void {
 }
 
 export function ensureCommitBindingsIgnored(harnessRoot: string): void {
-  const harDir = path.join(harnessRoot, '.har');
+  const harDir = getHarnessDir(harnessRoot);
   if (!fs.existsSync(harDir)) return;
   const gitignorePath = path.join(harDir, '.gitignore');
   const content = fs.existsSync(gitignorePath) ? fs.readFileSync(gitignorePath, 'utf8') : '';
