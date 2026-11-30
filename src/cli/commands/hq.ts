@@ -25,6 +25,7 @@ import {
   type HqRepositoryCandidate,
   type HqRepositoryChoice,
 } from '../../core/hq-repositories';
+import { purgeHqOutbox } from '../../core/hq-outbox';
 import { hqLoginDefaults } from '../../core/hq-upgrade';
 import { describeHqStatus, disconnectHq, runPortalConnect, type HqStatus } from '../../core/portal-connect';
 import {
@@ -574,6 +575,8 @@ async function handleHqStatus(argv: { json: boolean }): Promise<void> {
 
 async function handleHqDisconnect(argv: { json: boolean }): Promise<void> {
   const removed = disconnectHq();
+  // Nothing queued for this login is sent after it ends.
+  purgeHqOutbox();
   if (!removed) {
     error('Not connected to a HAR HQ org.');
     return finishCommand(1);

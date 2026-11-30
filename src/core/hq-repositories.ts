@@ -15,6 +15,7 @@ import {
   type RepositoryReference,
 } from './destination-scopes';
 import { readGitRemote, sanitizeGitRemoteUrl } from './git-remote';
+import { pruneHqOutbox, purgeHqOutbox } from './hq-outbox';
 import { refreshAgentTelemetryRoute } from './otel-hooks';
 import {
   addDestination,
@@ -66,6 +67,8 @@ function toEntry(choice: HqRepositoryChoice): DestinationRepository {
 
 function writeHq(destination: HarDestination, env: NodeJS.ProcessEnv): void {
   addDestination(destination, { replace: true, env });
+  // What was queued for a repository no longer sent is deleted, not sent later.
+  pruneHqOutbox(env);
   // The hook picks the new scopes up on its next event.
   refreshAgentTelemetryRoute();
 }
@@ -114,6 +117,8 @@ export function alignHqDestinationAfterLogin(
   options: { switchedOrg: boolean; env?: NodeJS.ProcessEnv },
 ): DestinationRepository[] {
   const env = options.env ?? process.env;
+  // Data queued for the previous org never goes to the new one.
+  if (options.switchedOrg) purgeHqOutbox(env);
   const existing = hqDestination(readDestinations(env).destinations);
   if (!existing) return [];
   const baseUrl = defaultHqIngestBaseUrl(env) ?? existing.baseUrl;

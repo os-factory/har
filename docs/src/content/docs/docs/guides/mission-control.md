@@ -440,7 +440,10 @@ repositories chosen for the previous one. The login lives in
 `~/.har/portal-targets.json`, the choice in the `hq` destination of
 `~/.har/destinations/destinations.json`; neither is committed into `.har/`.
 `har hq status` shows both, `har hq disconnect` logs out and keeps the choice for
-the next login. `har control login` still works as a deprecated alias. Mission
+the next login. Anything queued for HAR HQ and not yet sent belongs to the login
+and repository it was queued for: logging out or switching org deletes it,
+`har hq repos remove` deletes that repository's, and nothing is queued while
+logged out. `har control login` still works as a deprecated alias. Mission
 Control is not affected by any of this: it receives what the local level records.
 
 ### A slot's trajectory starts at the prompt

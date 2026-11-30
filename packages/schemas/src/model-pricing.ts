@@ -12,7 +12,7 @@ import { calcPrice } from '@pydantic/genai-prices';
  * can be explained later. Mission Control's tests check it against the
  * installed package.
  */
-export const GENAI_PRICES_VERSION = '0.2.3';
+export const GENAI_PRICES_VERSION = '0.2.5';
 export const GENAI_PRICES_LABEL = `genai-prices@${GENAI_PRICES_VERSION}`;
 
 /** Per-model token and cost fields stored on AgentSessionUsage.modelBreakdown. */
