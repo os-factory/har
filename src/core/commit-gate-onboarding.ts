@@ -54,7 +54,11 @@ export async function handleCommitGateOnboarding(
   let shouldInstall =
     status.preCommitInstalled || status.postCommitInstalled || options.install === 'always' || options.autoYes === true;
   if (!shouldInstall && options.install === 'prompt' && process.stdin.isTTY && process.stdout.isTTY) {
-    shouldInstall = await askYesNo('Install the HAR commit gate for this repository? [Y/n]');
+    shouldInstall = await askYesNo(
+      status.linkedWorktree
+        ? 'Install the HAR commit gate for this worktree only? [Y/n]'
+        : 'Install the HAR commit gate for this repository (all its worktrees)? [Y/n]',
+    );
   }
   if (!shouldInstall) {
     info('Commit gate is not installed; run `har hooks install` when ready.');
@@ -62,8 +66,10 @@ export async function handleCommitGateOnboarding(
   }
 
   try {
-    installHooks({ repoPath: options.repoPath });
-    info('Installed HAR pre-commit and post-commit hooks');
+    const result = installHooks({ repoPath: options.repoPath });
+    info(
+      `Installed HAR pre-commit and post-commit hooks (${result.scope === 'worktree' ? 'this worktree only' : 'all worktrees'})`,
+    );
     return true;
   } catch (err) {
     warn(`Commit gate was not installed: ${err instanceof Error ? err.message : String(err)}`);

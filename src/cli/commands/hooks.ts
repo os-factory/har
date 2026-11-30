@@ -2,7 +2,10 @@ import * as path from 'path';
 import type { Argv } from 'yargs';
 import {
   checkCommitGate,
+  COMMIT_GATE_SCOPES,
+  CommitGateScope,
   getHooksStatus,
+  HooksStatus,
   installHooks,
   recordCommitAssociation,
   recordCommitTrailers,
@@ -25,7 +28,21 @@ function repoOption(y: Argv) {
   return y.option('repo', { type: 'string', default: '.', describe: 'Path to the repository' });
 }
 
-function handleInstall(argv: RepoArgs & { force: boolean; claude: boolean }): void {
+interface ScopeArgs {
+  scope?: CommitGateScope;
+}
+
+function scopeOption<T>(y: Argv<T>, verb: string) {
+  return y.option('scope', {
+    type: 'string',
+    choices: COMMIT_GATE_SCOPES as CommitGateScope[],
+    describe:
+      `${verb} the gate for every worktree of this clone (all-worktrees) or only this checkout (worktree). ` +
+      'Default: worktree in a linked worktree, all-worktrees in the main checkout',
+  });
+}
+
+function handleInstall(argv: RepoArgs & ScopeArgs & { force: boolean; claude: boolean }): void {
   try {
     if (argv.claude) {
       const result = installClaudeGuard(path.resolve(argv.repo));
@@ -36,8 +53,21 @@ function handleInstall(argv: RepoArgs & { force: boolean; claude: boolean }): vo
       info('Commit both files so the guard travels with the repo.');
       return;
     }
-    const result = installHooks({ repoPath: path.resolve(argv.repo), force: argv.force });
-    success(`Commit gate installed in ${result.hooksDir}`);
+    const result = installHooks({ repoPath: path.resolve(argv.repo), force: argv.force, scope: argv.scope });
+    if (result.scope === 'worktree') {
+      success(`Commit gate enabled for this worktree only (hooks in ${result.hooksDir})`);
+      info(
+        'The hooks dir is shared by every worktree of this clone; the gate is a no-op in worktrees that did not opt in.',
+      );
+      info('HAR slots are not gated by this — install from the main checkout (or --scope all-worktrees) to gate them.');
+    } else {
+      success(`Commit gate installed for every worktree of this clone in ${result.hooksDir}`);
+      if (result.linkedWorktree) {
+        warn('This affects the main checkout and every other worktree of this clone, not just this one.');
+      } else {
+        info('Applies to every worktree of this clone, including HAR slots. Use --scope worktree to gate only this checkout.');
+      }
+    }
     info(
       `pre-commit: ${result.preCommit}, post-commit: ${result.postCommit}${result.commitMsg ? `, commit-msg: ${result.commitMsg}` : ''}`,
     );
@@ -55,7 +85,7 @@ function handleInstall(argv: RepoArgs & { force: boolean; claude: boolean }): vo
   }
 }
 
-function handleUninstall(argv: RepoArgs & { claude: boolean }): void {
+function handleUninstall(argv: RepoArgs & ScopeArgs & { claude: boolean }): void {
   try {
     if (argv.claude) {
       const result = uninstallClaudeGuard(path.resolve(argv.repo));
@@ -66,11 +96,22 @@ function handleUninstall(argv: RepoArgs & { claude: boolean }): void {
       }
       return;
     }
-    const result = uninstallHooks(path.resolve(argv.repo));
-    if (result.removed) {
+    const result = uninstallHooks(path.resolve(argv.repo), { scope: argv.scope });
+    if (result.hooksRemoved && result.removed) {
       success(`Commit gate removed from ${result.hooksDir}`);
-    } else {
+    } else if (result.removed) {
+      success(`Commit gate disabled for ${result.scope === 'worktree' ? 'this worktree' : 'every worktree'}`);
+    } else if (result.hooksRemoved) {
       info('No har hooks were installed.');
+    }
+    if (result.remaining.allWorktrees) {
+      warn(
+        'The gate is still enabled for every worktree of this clone. ' +
+          'Run `har hooks uninstall --scope all-worktrees` (or uninstall from the main checkout) to remove it everywhere.',
+      );
+    }
+    if (result.remaining.worktrees.length > 0) {
+      info(`Still enabled in: ${result.remaining.worktrees.join(', ')} (shared hooks kept)`);
     }
     if (result.factoryProof?.setup) {
       (result.factoryProof.setup.status === 'attested' ? info : warn)(result.factoryProof.setup.message);
@@ -89,7 +130,17 @@ function handleStatus(argv: RepoArgs & { json: boolean }): void {
       return;
     }
     info(`Checkout:      ${status.checkout}`);
-    info(`Hooks dir:     ${status.hooksDir}`);
+    info(`Hooks dir:     ${status.hooksDir}${status.linkedWorktree ? ' (shared with the main checkout)' : ''}`);
+    const scopeLabel: Record<HooksStatus['scope'], string> = {
+      'all-worktrees': 'every worktree of this clone',
+      worktree: 'this worktree only',
+      'legacy-all-worktrees': 'every worktree of this clone (pre-2.0 install; reinstall to manage scope)',
+      none: 'not enabled in this checkout',
+    };
+    info(`Scope:         ${scopeLabel[status.scope]}`);
+    if (status.optedInWorktrees.length > 0) {
+      info(`Opted-in worktrees: ${status.optedInWorktrees.join(', ')}`);
+    }
     if (status.configuredHooksPath) {
       warn(`core.hooksPath is set (${status.configuredHooksPath}) — hooks are managed externally`);
     }
@@ -153,9 +204,9 @@ export const hooksCommand = {
     yargs
       .command(
         'install',
-        'Install the pre-commit/post-commit gate into this repo (covers all worktrees)',
+        'Install the pre-commit/post-commit gate (main checkout: all worktrees; linked worktree: that worktree only)',
         (y: Argv) =>
-          repoOption(y)
+          scopeOption(repoOption(y), 'Enable')
             .option('force', {
               type: 'boolean',
               default: false,
@@ -171,9 +222,9 @@ export const hooksCommand = {
       )
       .command(
         'uninstall',
-        'Remove the har commit gate hooks',
+        'Remove the har commit gate (same default scope as install; shared hooks go when no opt-in remains)',
         (y: Argv) =>
-          repoOption(y).option('claude', {
+          scopeOption(repoOption(y), 'Disable').option('claude', {
             type: 'boolean',
             default: false,
             describe: 'Remove the Claude Code worktree guard instead',

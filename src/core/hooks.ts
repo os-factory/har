@@ -32,9 +32,20 @@ const MARKER_END = '# <<< har commit gate <<<';
 // workers are not in, so a pasted gate block would fail every commit.
 const WORKERS = '$(git rev-parse --git-common-dir)/hooks';
 
+/**
+ * The hooks directory is shared by every worktree of a clone, so the managed
+ * blocks only run where the gate was opted in: everywhere (opt-in file in the
+ * git common dir) or in one worktree (opt-in file in that worktree's git dir).
+ */
+const ALL_WORKTREES_OPT_IN = 'har-commit-gate-all';
+const WORKTREE_OPT_IN = 'har-commit-gate';
+const OPTED_IN_TEST =
+  `{ [ -f "$(git rev-parse --git-common-dir)/${ALL_WORKTREES_OPT_IN}" ] || ` +
+  `[ -f "$(git rev-parse --git-dir)/${WORKTREE_OPT_IN}" ]; }`;
+
 const PRE_COMMIT_BLOCK = [
   MARKER_START,
-  'if [ "$HAR_SKIP_GATE" != "1" ]; then',
+  `if [ "$HAR_SKIP_GATE" != "1" ] && ${OPTED_IN_TEST}; then`,
   `  "${WORKERS}/har-pre-commit" || exit 1`,
   'fi',
   MARKER_END,
@@ -42,16 +53,35 @@ const PRE_COMMIT_BLOCK = [
 
 const POST_COMMIT_BLOCK = [
   MARKER_START,
-  `"${WORKERS}/har-post-commit" || true`,
+  `if ${OPTED_IN_TEST}; then`,
+  `  "${WORKERS}/har-post-commit" || true`,
+  'fi',
   MARKER_END,
 ].join('\n');
 
 // Installed only when the repo opted in to HAR_FACTORY_PROOF=notes+trailers.
 const COMMIT_MSG_BLOCK = [
   MARKER_START,
-  `"${WORKERS}/har-commit-msg" "$1" || true`,
+  `if ${OPTED_IN_TEST}; then`,
+  `  "${WORKERS}/har-commit-msg" "$1" || true`,
+  'fi',
   MARKER_END,
 ].join('\n');
+
+// Snippets for hooks managed elsewhere (husky etc.): that config decides where they run.
+const MANAGED_PRE_COMMIT_SNIPPET = [
+  MARKER_START,
+  'if [ "$HAR_SKIP_GATE" != "1" ]; then',
+  `  "${WORKERS}/har-pre-commit" || exit 1`,
+  'fi',
+  MARKER_END,
+].join('\n');
+
+const MANAGED_POST_COMMIT_SNIPPET = [MARKER_START, `"${WORKERS}/har-post-commit" || true`, MARKER_END].join('\n');
+
+/** Where the commit gate applies: every worktree of the clone, or only the installing worktree. */
+export type CommitGateScope = 'all-worktrees' | 'worktree';
+export const COMMIT_GATE_SCOPES: readonly CommitGateScope[] = ['all-worktrees', 'worktree'];
 
 function tryGit(cwd: string, args: string): string | undefined {
   const result = run(`git ${args}`, { cwd });
@@ -88,6 +118,84 @@ function blockCandidates(hooksDir: string, name: string, managed: boolean): stri
 
 function getConfiguredHooksPath(checkoutDir: string): string | undefined {
   return tryGit(checkoutDir, 'config core.hooksPath') || undefined;
+}
+
+interface GitDirs {
+  /** This worktree's private git dir (`.git` in the main checkout, `.git/worktrees/<name>` in a linked one). */
+  gitDir: string;
+  /** The git dir shared by every worktree of the clone. */
+  commonDir: string;
+  linkedWorktree: boolean;
+}
+
+function realpathOr(p: string): string {
+  try {
+    return fs.realpathSync(p);
+  } catch {
+    return path.resolve(p);
+  }
+}
+
+function resolveGitDirs(checkoutDir: string): GitDirs {
+  const gitDir = tryGit(checkoutDir, 'rev-parse --absolute-git-dir');
+  const commonDir = tryGit(checkoutDir, 'rev-parse --git-common-dir');
+  if (!gitDir || !commonDir) throw new Error(`Not a git checkout: ${checkoutDir}`);
+  const resolvedGitDir = realpathOr(gitDir);
+  const resolvedCommonDir = realpathOr(path.resolve(checkoutDir, commonDir));
+  return {
+    gitDir: resolvedGitDir,
+    commonDir: resolvedCommonDir,
+    linkedWorktree: resolvedGitDir !== resolvedCommonDir,
+  };
+}
+
+/** Linked worktrees default to gating only themselves; the main checkout gates every worktree (HAR slots included). */
+function defaultScope(dirs: GitDirs): CommitGateScope {
+  return dirs.linkedWorktree ? 'worktree' : 'all-worktrees';
+}
+
+/** Git dirs of every worktree that opted in individually. */
+function listWorktreeOptIns(commonDir: string): string[] {
+  const out: string[] = [];
+  if (fs.existsSync(path.join(commonDir, WORKTREE_OPT_IN))) out.push(commonDir);
+  const worktreesDir = path.join(commonDir, 'worktrees');
+  if (fs.existsSync(worktreesDir)) {
+    for (const name of fs.readdirSync(worktreesDir).sort()) {
+      const dir = path.join(worktreesDir, name);
+      if (fs.existsSync(path.join(dir, WORKTREE_OPT_IN))) out.push(dir);
+    }
+  }
+  return out;
+}
+
+/** Working-tree path for a worktree git dir (falls back to the git dir itself). */
+function worktreePathForGitDir(gitDir: string, commonDir: string): string {
+  if (gitDir === commonDir) return path.dirname(commonDir);
+  try {
+    return path.dirname(fs.readFileSync(path.join(gitDir, 'gitdir'), 'utf8').trim());
+  } catch {
+    return gitDir;
+  }
+}
+
+function writeOptIn(file: string, description: string): void {
+  fs.writeFileSync(file, `# Managed by \`har hooks\` — ${description}. Remove with \`har hooks uninstall\`.\n`);
+}
+
+function removeFile(file: string): boolean {
+  if (!fs.existsSync(file)) return false;
+  fs.rmSync(file);
+  return true;
+}
+
+/** A block from before worktree scoping runs unconditionally, i.e. it already gates every worktree. */
+function hasLegacyBlock(hooksDir: string): boolean {
+  return ['pre-commit', 'post-commit', 'commit-msg'].some((name) => {
+    const file = path.join(hooksDir, name);
+    if (!fs.existsSync(file)) return false;
+    const content = fs.readFileSync(file, 'utf8');
+    return content.includes(MARKER_START) && !content.includes(ALL_WORKTREES_OPT_IN);
+  });
 }
 
 /** Command line baked into the hook script that re-enters this CLI. */
@@ -166,10 +274,15 @@ export interface InstallHooksOptions {
   force?: boolean;
   /** Override the baked har invocation (used by tests). */
   harInvocation?: string;
+  /** Default: `worktree` in a linked worktree, `all-worktrees` in the main checkout. */
+  scope?: CommitGateScope;
 }
 
 export interface InstallHooksResult {
   hooksDir: string;
+  scope: CommitGateScope;
+  /** True when installed from a linked worktree (its hooks dir is shared with the main checkout). */
+  linkedWorktree: boolean;
   preCommit: 'created' | 'appended' | 'updated';
   postCommit: 'created' | 'appended' | 'updated';
   /** Present only when the repo explicitly opted in to Factory Commits proofs (HAR_FACTORY_PROOF ≥ notes). */
@@ -202,21 +315,31 @@ export function installHooks(options: InstallHooksOptions): InstallHooksResult {
     throw new Error(
       `core.hooksPath is set to "${configuredHooksPath}" (managed hooks, e.g. husky).\n` +
         `The gate workers are installed in .git/hooks; call them from your managed hooks.\n\n` +
-        `Add to your managed pre-commit:\n\n${indent(PRE_COMMIT_BLOCK)}\n\n` +
-        `Add to your managed post-commit:\n\n${indent(POST_COMMIT_BLOCK)}\n\n` +
+        `Add to your managed pre-commit:\n\n${indent(MANAGED_PRE_COMMIT_SNIPPET)}\n\n` +
+        `Add to your managed post-commit:\n\n${indent(MANAGED_POST_COMMIT_SNIPPET)}\n\n` +
         `Or re-run with --force to write into that directory anyway.`,
     );
   }
 
+  const dirs = resolveGitDirs(checkout);
+  const scope = options.scope ?? defaultScope(dirs);
   const hooksDir = resolveHooksDir(checkout);
   fs.mkdirSync(hooksDir, { recursive: true });
+
+  // Rewriting an unconditional block from an older install must not narrow who it gates.
+  if (scope === 'all-worktrees' || hasLegacyBlock(hooksDir)) {
+    writeOptIn(path.join(dirs.commonDir, ALL_WORKTREES_OPT_IN), 'commit gate enabled for every worktree of this clone');
+  }
+  if (scope === 'worktree') {
+    writeOptIn(path.join(dirs.gitDir, WORKTREE_OPT_IN), `commit gate enabled for the worktree at ${checkout}`);
+  }
 
   const preCommit = upsertMarkedBlock(path.join(hooksDir, 'pre-commit'), PRE_COMMIT_BLOCK);
   const postCommit = upsertMarkedBlock(path.join(hooksDir, 'post-commit'), POST_COMMIT_BLOCK);
 
   ensureValidationsIgnored(checkout);
 
-  const result: InstallHooksResult = { hooksDir, preCommit, postCommit };
+  const result: InstallHooksResult = { hooksDir, scope, linkedWorktree: dirs.linkedWorktree, preCommit, postCommit };
   const { mode, explicit } = resolveFactoryProofMode(checkout);
   if (mode === 'notes+trailers') {
     fs.writeFileSync(
@@ -248,17 +371,50 @@ function removeCommitMsgHook(hooksDir: string, workerDir: string): boolean {
   return removed;
 }
 
-export function uninstallHooks(repoPath: string): {
+export interface UninstallHooksOptions {
+  /** Default: `worktree` in a linked worktree, `all-worktrees` in the main checkout. */
+  scope?: CommitGateScope;
+}
+
+export interface UninstallHooksResult {
   hooksDir: string;
+  scope: CommitGateScope;
+  /** Something was removed (an opt-in, a managed block, or a worker script). */
   removed: boolean;
+  /** The shared hook blocks and workers were removed because no opt-in remains. */
+  hooksRemoved: boolean;
+  /** Opt-ins that keep the gate running elsewhere after a worktree-scoped uninstall. */
+  remaining: { allWorktrees: boolean; worktrees: string[] };
   factoryProof?: { mode: FactoryProofMode; setup?: FactoryProofOutcome };
-} {
+}
+
+export function uninstallHooks(repoPath: string, options: UninstallHooksOptions = {}): UninstallHooksResult {
   const checkout = resolveCheckoutRoot(repoPath);
   if (!checkout) throw new Error(`Not a git repository: ${repoPath}`);
 
+  const dirs = resolveGitDirs(checkout);
+  const scope = options.scope ?? defaultScope(dirs);
   const hooksDir = resolveHooksDir(checkout);
   const workerDir = resolveWorkerDir(checkout);
   let removed = false;
+
+  if (scope === 'worktree') {
+    removed = removeFile(path.join(dirs.gitDir, WORKTREE_OPT_IN)) || removed;
+  } else {
+    removed = removeFile(path.join(dirs.commonDir, ALL_WORKTREES_OPT_IN)) || removed;
+    for (const gitDir of listWorktreeOptIns(dirs.commonDir)) {
+      removed = removeFile(path.join(gitDir, WORKTREE_OPT_IN)) || removed;
+    }
+  }
+
+  const allWorktrees =
+    fs.existsSync(path.join(dirs.commonDir, ALL_WORKTREES_OPT_IN)) ||
+    (scope === 'worktree' && hasLegacyBlock(hooksDir));
+  const worktrees = listWorktreeOptIns(dirs.commonDir).map((d) => worktreePathForGitDir(d, dirs.commonDir));
+  if (allWorktrees || worktrees.length > 0) {
+    return { hooksDir, scope, removed, hooksRemoved: false, remaining: { allWorktrees, worktrees } };
+  }
+
   removed = removeMarkedBlock(path.join(hooksDir, 'pre-commit')) || removed;
   removed = removeMarkedBlock(path.join(hooksDir, 'post-commit')) || removed;
   for (const file of ['har-pre-commit', 'har-post-commit']) {
@@ -269,17 +425,35 @@ export function uninstallHooks(repoPath: string): {
     }
   }
   removed = removeCommitMsgHook(hooksDir, workerDir) || removed;
+  const result: UninstallHooksResult = {
+    hooksDir,
+    scope,
+    removed,
+    hooksRemoved: true,
+    remaining: { allWorktrees: false, worktrees: [] },
+  };
   const { mode, explicit } = resolveFactoryProofMode(checkout);
   if (explicit && proofModeIncludesNotes(mode)) {
-    return { hooksDir, removed, factoryProof: { mode, setup: runFactoryProofSetup(checkout, { undo: true }) } };
+    result.factoryProof = { mode, setup: runFactoryProofSetup(checkout, { undo: true }) };
   }
-  return { hooksDir, removed };
+  return result;
 }
 
 export interface HooksStatus {
   checkout: string;
   hooksDir: string;
   configuredHooksPath?: string;
+  /** This checkout is a linked worktree; its hooks dir is shared with the main checkout. */
+  linkedWorktree: boolean;
+  /**
+   * Why the gate runs (or not) in this checkout: opted in for every worktree, for this
+   * worktree only, via an unconditional block (an older install, or a managed-hooks
+   * snippet), or not at all.
+   */
+  scope: CommitGateScope | 'legacy-all-worktrees' | 'none';
+  /** Worktrees opted in individually (paths). */
+  optedInWorktrees: string[];
+  /** pre-commit gate block + worker present and opted in for this checkout. */
   preCommitInstalled: boolean;
   postCommitInstalled: boolean;
   /** Factory trailers commit-msg hook (only installed for HAR_FACTORY_PROOF=notes+trailers). */
@@ -331,19 +505,37 @@ export function getHooksStatus(repoPath: string): HooksStatus {
   const configuredHooksPath = getConfiguredHooksPath(checkout);
   const gate = getCommitGateConfig(checkout);
   const proofMode = resolveFactoryProofMode(checkout);
-  const hasBlock = (name: string) =>
-    blockCandidates(hooksDir, name, Boolean(configuredHooksPath)).some(
-      (file) => fs.existsSync(file) && fs.readFileSync(file, 'utf8').includes(MARKER_START),
-    );
+  const dirs = resolveGitDirs(checkout);
+  const blocks = (name: string) =>
+    blockCandidates(hooksDir, name, Boolean(configuredHooksPath))
+      .filter((file) => fs.existsSync(file))
+      .map((file) => fs.readFileSync(file, 'utf8'))
+      .filter((content) => content.includes(MARKER_START));
+  const hasBlock = (name: string) => blocks(name).length > 0;
+  const hasUnconditionalBlock = ['pre-commit', 'post-commit', 'commit-msg'].some((name) =>
+    blocks(name).some((content) => !content.includes(ALL_WORKTREES_OPT_IN)),
+  );
   const hasWorker = (name: string) => fs.existsSync(path.join(workerDir, name));
+  const scope: HooksStatus['scope'] = fs.existsSync(path.join(dirs.commonDir, ALL_WORKTREES_OPT_IN))
+    ? 'all-worktrees'
+    : fs.existsSync(path.join(dirs.gitDir, WORKTREE_OPT_IN))
+      ? 'worktree'
+      : hasUnconditionalBlock
+        ? 'legacy-all-worktrees'
+        : 'none';
+  const active = scope !== 'none';
+  const installed = (hook: string, worker: string) => active && hasBlock(hook) && hasWorker(worker);
 
   return {
     checkout,
     hooksDir,
     configuredHooksPath,
-    preCommitInstalled: hasBlock('pre-commit') && hasWorker('har-pre-commit'),
-    postCommitInstalled: hasBlock('post-commit') && hasWorker('har-post-commit'),
-    commitMsgInstalled: hasBlock('commit-msg') && hasWorker('har-commit-msg'),
+    linkedWorktree: dirs.linkedWorktree,
+    scope,
+    optedInWorktrees: listWorktreeOptIns(dirs.commonDir).map((d) => worktreePathForGitDir(d, dirs.commonDir)),
+    preCommitInstalled: installed('pre-commit', 'har-pre-commit'),
+    postCommitInstalled: installed('post-commit', 'har-post-commit'),
+    commitMsgInstalled: installed('commit-msg', 'har-commit-msg'),
     factoryProofMode: proofMode.mode,
     factoryProofModeSource: proofMode.explicit ? 'harness.env' : 'default',
     gate,

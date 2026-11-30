@@ -40,12 +40,20 @@ har hooks install
 har hooks status
 ```
 
-HAR installs repository-level pre-commit and post-commit hooks that cover its
-worktrees:
+HAR installs pre-commit and post-commit hooks:
 
 - pre-commit hashes the staged change batch and compares it with successful full
   validation;
 - post-commit associates the new commit SHA with that validation.
+
+Git shares one hooks directory across every worktree of a clone, so the managed
+hook blocks only run where the gate is enabled. Installing from the main checkout
+enables it for every worktree, HAR slots included. Installing from a linked
+worktree enables it for that worktree only; the others run the shared hook as a
+no-op. Pass `--scope all-worktrees` or `--scope worktree` to choose explicitly.
+`har hooks uninstall` uses the same default scope, and removes the shared hook
+blocks once no worktree has the gate enabled. When `core.hooksPath` is set (for
+example by husky), HAR leaves that directory alone unless you pass `--force`.
 
 The gate is intentionally based on content, not timestamps or branch names.
 

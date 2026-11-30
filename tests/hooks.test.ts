@@ -281,6 +281,126 @@ describe('install/uninstall/status', () => {
   });
 });
 
+describe('commit gate scope across worktrees', () => {
+  /** A har stand-in whose `hooks check` always blocks, so a commit shows whether the gate ran. */
+  function fakeHar(): string {
+    const file = path.join(fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'har-fake-')), 'har');
+    fs.writeFileSync(
+      file,
+      '#!/bin/sh\nif [ "$1" = "--version" ]; then exit 0; fi\n' +
+        'if [ "$2" = "check" ]; then echo GATE-RAN >&2; exit 1; fi\nexit 0\n',
+      { mode: 0o755 },
+    );
+    return `"${file}"`;
+  }
+
+  function tryCommit(cwd: string, label: string): string | undefined {
+    fs.writeFileSync(path.join(cwd, 'a.txt'), `${label}\n`);
+    sh(cwd, 'git add -A');
+    try {
+      sh(cwd, `git commit -q -m ${label}`);
+      return undefined;
+    } catch (err) {
+      return String((err as { stderr?: string }).stderr ?? err);
+    }
+  }
+
+  it('installing from a linked worktree gates only that worktree', () => {
+    const dir = initRepo();
+    const wt = addAgentWorktree(dir, 1);
+    const other = addAgentWorktree(dir, 2);
+    const invocation = fakeHar();
+
+    const result = installHooks({ repoPath: wt, harInvocation: invocation });
+    expect(result).toMatchObject({ scope: 'worktree', linkedWorktree: true });
+    expect(result.hooksDir).toBe(path.join(dir, '.git', 'hooks'));
+
+    expect(getHooksStatus(wt)).toMatchObject({ scope: 'worktree', preCommitInstalled: true, optedInWorktrees: [wt] });
+    expect(getHooksStatus(dir)).toMatchObject({ scope: 'none', preCommitInstalled: false });
+    expect(getHooksStatus(other)).toMatchObject({ scope: 'none', preCommitInstalled: false });
+
+    expect(tryCommit(wt, 'gated')).toMatch(/GATE-RAN/);
+    expect(tryCommit(other, 'free')).toBeUndefined();
+    expect(tryCommit(dir, 'main-free')).toBeUndefined();
+
+    const removed = uninstallHooks(wt);
+    expect(removed).toMatchObject({ scope: 'worktree', removed: true, hooksRemoved: true });
+    expect(fs.existsSync(path.join(dir, '.git', 'hooks', 'pre-commit'))).toBe(false);
+    expect(fs.existsSync(path.join(dir, '.git', 'hooks', 'har-pre-commit'))).toBe(false);
+    expect(tryCommit(wt, 'after-uninstall')).toBeUndefined();
+  });
+
+  it('keeps the shared hooks while another worktree is still opted in', () => {
+    const dir = initRepo();
+    const a = addAgentWorktree(dir, 1);
+    const b = addAgentWorktree(dir, 2);
+    installHooks({ repoPath: a, harInvocation: 'har' });
+    installHooks({ repoPath: b, harInvocation: 'har' });
+
+    const removed = uninstallHooks(a);
+    expect(removed).toMatchObject({ removed: true, hooksRemoved: false, remaining: { allWorktrees: false, worktrees: [b] } });
+    expect(getHooksStatus(a).scope).toBe('none');
+    expect(getHooksStatus(b)).toMatchObject({ scope: 'worktree', preCommitInstalled: true });
+  });
+
+  it('installing from the main checkout gates every worktree; uninstall is symmetric', () => {
+    const dir = initRepo();
+    const wt = addAgentWorktree(dir, 1);
+    const invocation = fakeHar();
+
+    expect(installHooks({ repoPath: dir, harInvocation: invocation })).toMatchObject({
+      scope: 'all-worktrees',
+      linkedWorktree: false,
+    });
+    expect(getHooksStatus(wt)).toMatchObject({ scope: 'all-worktrees', preCommitInstalled: true });
+    expect(tryCommit(wt, 'gated')).toMatch(/GATE-RAN/);
+
+    // A worktree-scoped uninstall cannot silently drop a clone-wide gate.
+    expect(uninstallHooks(wt)).toMatchObject({ removed: false, hooksRemoved: false, remaining: { allWorktrees: true } });
+    expect(getHooksStatus(wt).preCommitInstalled).toBe(true);
+
+    expect(uninstallHooks(dir)).toMatchObject({ scope: 'all-worktrees', removed: true, hooksRemoved: true });
+    expect(getHooksStatus(wt)).toMatchObject({ scope: 'none', preCommitInstalled: false });
+    expect(tryCommit(wt, 'free')).toBeUndefined();
+  });
+
+  it('--scope all-worktrees from a linked worktree is explicit and removable from there', () => {
+    const dir = initRepo();
+    const wt = addAgentWorktree(dir, 1);
+    expect(installHooks({ repoPath: wt, scope: 'all-worktrees', harInvocation: 'har' }).scope).toBe('all-worktrees');
+    expect(getHooksStatus(dir).scope).toBe('all-worktrees');
+    expect(uninstallHooks(wt, { scope: 'all-worktrees' })).toMatchObject({ hooksRemoved: true });
+    expect(getHooksStatus(dir).scope).toBe('none');
+  });
+
+  it('treats a pre-2.0 unconditional block as clone-wide and never narrows it on reinstall', () => {
+    const dir = initRepo();
+    const wt = addAgentWorktree(dir, 1);
+    const hooksDir = path.join(dir, '.git', 'hooks');
+    fs.mkdirSync(hooksDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(hooksDir, 'pre-commit'),
+      '#!/bin/sh\n# >>> har commit gate (managed by `har hooks`) >>>\n' +
+        '"$(git rev-parse --git-path hooks)/har-pre-commit" || exit 1\n# <<< har commit gate <<<\n',
+      { mode: 0o755 },
+    );
+    fs.writeFileSync(path.join(hooksDir, 'har-pre-commit'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    expect(getHooksStatus(dir).scope).toBe('legacy-all-worktrees');
+
+    installHooks({ repoPath: wt, harInvocation: 'har' });
+    expect(getHooksStatus(dir).scope).toBe('all-worktrees');
+    expect(getHooksStatus(wt).preCommitInstalled).toBe(true);
+  });
+
+  it('leaves a core.hooksPath directory alone unless forced', () => {
+    const dir = initRepo();
+    const wt = addAgentWorktree(dir, 1);
+    sh(dir, 'git config core.hooksPath .husky');
+    expect(() => installHooks({ repoPath: wt })).toThrow(/core\.hooksPath[\s\S]*har hooks check/);
+    expect(fs.existsSync(path.join(dir, '.git', 'har-commit-gate-all'))).toBe(false);
+  });
+});
+
 describe('end-to-end git commit with installed hooks', () => {
   const cli = path.resolve(__dirname, '..', 'dist', 'index.js');
   const hasBuild = fs.existsSync(cli);

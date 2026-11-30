@@ -459,15 +459,18 @@ Repository policy remains visible and versioned in `.har/stages.json`.
 ## `har hooks`
 
 ```bash
-har hooks install [--repo .] [--force]
-har hooks uninstall [--repo .]
+har hooks install [--repo .] [--scope all-worktrees|worktree] [--force]
+har hooks uninstall [--repo .] [--scope all-worktrees|worktree]
 har hooks status [--repo .] [--json]
 
 har hooks install --claude
 har hooks uninstall --claude
 ```
 
-The default installs the Git commit gate. `--claude` selects the Claude Code
+The default installs the Git commit gate. From the main checkout it applies to
+every worktree of the clone (HAR slots included); from a linked worktree it
+applies to that worktree only. `--scope` overrides the default, and uninstall
+uses the same default. `--claude` selects the Claude Code
 main-checkout edit guard instead. `har hooks check` and `har hooks record-commit`
 are internal hook workers invoked by Git, not day-to-day commands. So is
 `har hooks commit-msg <file>`, which is installed only when `.har/harness.env`
