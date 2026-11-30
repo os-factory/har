@@ -60,6 +60,78 @@
 
 * **control:** read slot status once per sync and skip the usage check when nothing is sent ([#452](https://github.com/os-factory/har/issues/452)) ([fd0784d](https://github.com/os-factory/har/commit/fd0784d32266c6fd2f30f0ab2bd41d66e1b6b8ca))
 
+## [1.42.0](https://github.com/os-factory/har/compare/v1.41.0...v1.42.0) (2026-11-30)
+
+### Features
+
+* **lines:** har line require marks team lines as required ([#542](https://github.com/os-factory/har/issues/542)) ([e22a36a](https://github.com/os-factory/har/commit/e22a36af9f9b9e1323da677195ba4a716db1a4c3))
+
+## [1.41.0](https://github.com/os-factory/har/compare/v1.40.0...v1.41.0) (2026-11-30)
+
+### Features
+
+* **lines:** show line scope everywhere and filter har line list by scope ([#538](https://github.com/os-factory/har/issues/538)) ([02ee7d9](https://github.com/os-factory/har/commit/02ee7d98b17dfba21d16af37d223625cad58a1a2)), closes [#537](https://github.com/os-factory/har/issues/537) [#536](https://github.com/os-factory/har/issues/536) [#533](https://github.com/os-factory/har/issues/533)
+
+## [1.40.0](https://github.com/os-factory/har/compare/v1.39.0...v1.40.0) (2026-11-30)
+
+### Features
+
+* **lines:** har line promote moves a personal line to team scope ([#537](https://github.com/os-factory/har/issues/537)) ([4481306](https://github.com/os-factory/har/commit/4481306225327ffb6bb4c0de42ae6ac812a20ff9)), closes [#536](https://github.com/os-factory/har/issues/536) [#533](https://github.com/os-factory/har/issues/533)
+
+## [1.39.0](https://github.com/os-factory/har/compare/v1.38.0...v1.39.0) (2026-11-30)
+
+### Features
+
+* **lines:** resolve personal lines from the main checkout inside worktree slots ([#536](https://github.com/os-factory/har/issues/536)) ([83dc1f2](https://github.com/os-factory/har/commit/83dc1f283d7b7f0d017827fe3617657af21a3b98)), closes [#533](https://github.com/os-factory/har/issues/533) [#533](https://github.com/os-factory/har/issues/533)
+
+## [1.38.0](https://github.com/os-factory/har/compare/v1.37.0...v1.38.0) (2026-11-30)
+
+### Features
+
+* **stages:** gitignored stage overlay for personal lines ([#533](https://github.com/os-factory/har/issues/533)) ([8a114a5](https://github.com/os-factory/har/commit/8a114a59157554053952bb404f948add56d88c1b)), closes [#515](https://github.com/os-factory/har/issues/515) [#515](https://github.com/os-factory/har/issues/515) [#515](https://github.com/os-factory/har/issues/515) [#515](https://github.com/os-factory/har/issues/515)
+
+## [1.37.0](https://github.com/os-factory/har/compare/v1.36.0...v1.37.0) (2026-11-26)
+
+### Features
+
+* **hq:** connect with a Kerno portal API key ([#524](https://github.com/os-factory/har/issues/524)) ([8628387](https://github.com/os-factory/har/commit/8628387847906847af6ccce321e567d7dcf051a1)), closes [kernoio/becore#2539](https://github.com/kernoio/becore/issues/2539)
+
+## [1.36.0](https://github.com/os-factory/har/compare/v1.35.0...v1.36.0) (2026-11-26)
+
+### Features
+
+* **lines:** record line gate runs and sync factory lines to the portal ([#517](https://github.com/os-factory/har/issues/517)) ([4b6a573](https://github.com/os-factory/har/commit/4b6a573feb57024d7bb3fbf88fffc86bd7f146c5)), closes [#515](https://github.com/os-factory/har/issues/515)
+
+## [1.35.0](https://github.com/os-factory/har/compare/v1.34.0...v1.35.0) (2026-11-26)
+
+### Features
+
+* **lines:** add personal scope for factory lines ([#515](https://github.com/os-factory/har/issues/515)) ([c9fbcaf](https://github.com/os-factory/har/commit/c9fbcafa3e17350de27c36d73422d787f6536319)), closes [#479](https://github.com/os-factory/har/issues/479)
+
+## [1.34.0](https://github.com/os-factory/har/compare/v1.33.0...v1.34.0) (2026-11-25)
+
+### Features
+
+* **verify:** offer installed line gates after har env verify ([#479](https://github.com/os-factory/har/issues/479)) ([5cf936d](https://github.com/os-factory/har/commit/5cf936d29f50a437dfa5151595650221d2c88094))
+
+## [1.33.0](https://github.com/os-factory/har/compare/v1.32.1...v1.33.0) (2026-11-25)
+
+### Features
+
+* stop writing @AGENTS.md into CLAUDE.md ([#518](https://github.com/os-factory/har/issues/518)) ([1ab8ba1](https://github.com/os-factory/har/commit/1ab8ba1d828f4d8bd263305f4f251423db5f8594))
+
+## [1.32.1](https://github.com/os-factory/har/compare/v1.32.0...v1.32.1) (2026-11-25)
+
+### Bug Fixes
+
+* **control:** keep every HQ sync request under the portal's size limit ([#480](https://github.com/os-factory/har/issues/480)) ([1a39dd3](https://github.com/os-factory/har/commit/1a39dd3079326c898aac54227bf12b41764eeba0)), closes [#1](https://github.com/os-factory/har/issues/1)
+
+## [1.32.0](https://github.com/os-factory/har/compare/v1.31.0...v1.32.0) (2026-11-24)
+
+### Features
+
+* **launch:** pin a Node that satisfies the harness engines; doctor reports mismatches ([#476](https://github.com/os-factory/har/issues/476)) ([b7d63af](https://github.com/os-factory/har/commit/b7d63af23f821ff6f95a5a5121258fb65f83e3d8))
+
 ## [1.31.0](https://github.com/os-factory/har/compare/v1.30.5...v1.31.0) (2026-11-23)
 
 ### Features

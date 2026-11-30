@@ -211,7 +211,7 @@ green, the workstations currently in use, and the skills, MCP servers and
 plugins each line declares.
 
 The board reads the repository's own `.har/lines.json` and program — the same
-source `har line status` reads — so the dashboard and the CLI always agree. It
+source `har line describe` reads — so the dashboard and the CLI always agree. It
 is read-only: installing or adapting a line is `har line add` plus the
 adaptation prompt that install writes, and running a gate is
 `har line gate <station>`.
@@ -431,6 +431,8 @@ else is sent: a repository registered later waits until you add it with
 `har hq repos add <path|url> --scope …`. Without a terminal, pass `--repo`,
 `--scope` and `--content`; without them `connect` only logs in and prints the
 command to choose.
+With `--api-key <portal API key>` there is no browser: the key decides the org,
+which suits CI (see the [CLI reference](/docs/reference/cli/#har-hq)).
 
 The CLI holds one org login at a time. Logging in to a different org forgets the
 repositories chosen for the previous one. The login lives in

@@ -23,9 +23,25 @@ const ENV_KEYS = [
 let tmpDir: string;
 // A level in the environment (HAR_TELEMETRY=false, as harness runs set it) outranks the preference file the tests write.
 const savedTelemetry = process.env.HAR_TELEMETRY;
+const realFetch = global.fetch;
+// What the portal's whoami answers per key; a key it does not know gets a 404 (no check).
+let whoami: Record<string, { status: number; body?: unknown }>;
+let whoamiCalls: string[];
 
 beforeEach(() => {
   delete process.env.HAR_TELEMETRY;
+  whoami = {};
+  whoamiCalls = [];
+  (global as unknown as { fetch: unknown }).fetch = jest.fn(async (url: string, init?: RequestInit) => {
+    whoamiCalls.push(String(url));
+    const key = String((init?.headers as Record<string, string>).Authorization).replace('Bearer ', '');
+    const answer = whoami[key] ?? { status: 404 };
+    return {
+      ok: answer.status >= 200 && answer.status < 300,
+      status: answer.status,
+      json: async () => answer.body ?? {},
+    };
+  });
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'har-connect-'));
   process.env.HAR_CREDENTIALS_PATH = path.join(tmpDir, 'credentials.json');
   process.env.HAR_PORTAL_TARGETS_PATH = path.join(tmpDir, 'portal-targets.json');
@@ -38,6 +54,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  global.fetch = realFetch;
   for (const key of ENV_KEYS) delete process.env[key];
   if (savedTelemetry === undefined) delete process.env.HAR_TELEMETRY;
   else process.env.HAR_TELEMETRY = savedTelemetry;
@@ -77,6 +94,74 @@ describe('runPortalConnect', () => {
     const switched = await runPortalConnect({ portalUrl: 'https://app.harhq.com', apiKey: 'token-org-b' });
     expect(switched.replaced?.token).toBe('token-org-a');
     expect(getActivePortalConnection()?.token).toBe('token-org-b');
+  });
+});
+
+describe('runPortalConnect with a key the portal can check', () => {
+  const org = { organizationId: 'org-1', organizationName: 'Acme', keyType: 'api_key' };
+
+  it('asks portal-api who the key belongs to and saves that org, without a refresh token', async () => {
+    whoami['sk-bf-live'] = { status: 200, body: org };
+
+    const { record } = await runPortalConnect({
+      portalUrl: 'https://portal.kerno.io',
+      apiKey: 'sk-bf-live',
+      repoPath: makeRepo('app'),
+    });
+
+    expect(whoamiCalls).toEqual(['https://api.kerno.io/api/har/ingest/whoami']);
+    expect(record).toMatchObject({ workspaceId: 'org-1', workspaceName: 'Acme', token: 'sk-bf-live' });
+    expect(record.refreshToken).toBeUndefined();
+    expect(listAttachedRepos()).toEqual([]);
+  });
+
+  it('treats two keys of the same org as one connection', async () => {
+    whoami['sk-bf-old'] = { status: 200, body: org };
+    whoami['sk-bf-new'] = { status: 200, body: org };
+
+    await runPortalConnect({ portalUrl: 'https://portal.kerno.io', apiKey: 'sk-bf-old' });
+    const again = await runPortalConnect({ portalUrl: 'https://portal.kerno.io', apiKey: 'sk-bf-new' });
+
+    expect(again.replaced).toBeNull();
+    expect(getActivePortalConnection()?.token).toBe('sk-bf-new');
+  });
+
+  it('keeps the connection of a key saved before the portal could say whose it is', async () => {
+    const before = await runPortalConnect({ portalUrl: 'https://portal.kerno.io', apiKey: 'sk-bf-live' });
+    whoami['sk-bf-live'] = { status: 200, body: org };
+
+    const after = await runPortalConnect({ portalUrl: 'https://portal.kerno.io', apiKey: 'sk-bf-live' });
+
+    expect(before.record.workspaceId).toMatch(/^key:/);
+    expect(after.record.workspaceId).toBe('org-1');
+    expect(after.replaced).toBeNull();
+  });
+
+  it('saves nothing when the key is rejected', async () => {
+    whoami['sk-bf-revoked'] = { status: 401 };
+
+    await expect(
+      runPortalConnect({ portalUrl: 'https://portal.kerno.io', apiKey: 'sk-bf-revoked', repoPath: makeRepo('app') }),
+    ).rejects.toThrow(/API key was rejected/);
+
+    expect(getActivePortalConnection()).toBeNull();
+  });
+
+  it('fails instead of saving an unchecked key when portal-api is down', async () => {
+    whoami['sk-bf-live'] = { status: 502 };
+
+    await expect(runPortalConnect({ portalUrl: 'https://portal.kerno.io', apiKey: 'sk-bf-live' })).rejects.toThrow(
+      /Could not check the key/,
+    );
+
+    expect(getActivePortalConnection()).toBeNull();
+  });
+
+  it('does not ask a portal host it does not know', async () => {
+    const { record } = await runPortalConnect({ portalUrl: 'https://har.example.com', apiKey: 'har_ingest_test' });
+
+    expect(whoamiCalls).toEqual([]);
+    expect(record.token).toBe('har_ingest_test');
   });
 });
 

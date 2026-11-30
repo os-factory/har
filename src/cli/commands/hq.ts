@@ -93,7 +93,7 @@ export const hqCommand = {
               })
               .option('api-key', {
                 type: 'string',
-                describe: 'Store this ingest token directly instead of browser login',
+                describe: 'Log in with a portal API key (or an ingest token) instead of browser login; the key decides the org',
               })
               .option('trajectory', {
                 type: 'boolean',

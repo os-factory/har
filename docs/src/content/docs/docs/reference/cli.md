@@ -226,6 +226,26 @@ the verify (merged when the same tree is verified again) and, with `--line` and
 repository URL and branch; never paths). `teardown` and `complete` close the
 attempt's open segments in every session file, whoever runs them.
 
+**Factory lines after verify.** Verify never runs a [line](#har-line) and
+never asks about one. When lines are installed and verify passes, it lists
+them as an optional next step, each with the command that runs every station
+against the slot it just verified:
+
+```
+Optional next step — factory lines installed (not run by verify):
+  alpha-line    Alpha (S1 → S2, next: S2)
+    har line gate S2 --line alpha-line --agent 1
+  example-line  Example factory line (S1 → S2 → S3, all stations green)
+    har line gate S3 --line example-line --agent 1 --force
+What a line checks: har line describe <id>
+```
+
+`--force` appears for lines that declare an opt-in env var. `--json` and MCP
+`har_run_verification` return the same data as `lines` (`lineId`, `title`,
+`stationIds`, `nextStationId`, `allGreen`, `runAll: { station, force, command }`).
+Use `har line describe <id>` (MCP: `har_line_describe`) to decide whether a
+line covers your change.
+
 ### Doctor
 
 ```bash
@@ -292,7 +312,10 @@ har env runs get <uuid> [--json]
 behind `--json` is the source, the text view is rendered on top, and MCP
 `har_get_status` returns the same object. Status is a pure read — it writes no
 run records. `run-stage` executes any stage registered in `.har/stages.json`
-(the CLI twin of MCP `har_run_stage`); `artifacts` is the twin of
+(the CLI twin of MCP `har_run_stage`). On a launched slot it runs a project
+stage the way verify does: from the slot's work dir with `.env.agent.<id>`
+sourced (pinned Node, ports) and `WORK_DIR` / `AGENT_ID` / `ENV_FILE` exported.
+`artifacts` is the twin of
 `har_list_artifacts`.
 
 `cleanup` scans every repo in `~/.har/repos.json` (plus `--repo` when set),
@@ -305,11 +328,14 @@ pin live sessions with `--keep har-portal:4` or a worktree path.
 ```bash
 har line create <id> [--stations S1,S2,S3] [--title <text>]
                      [--description <text>] [--opt-in-env <VAR>]
-                     [--no-gate-stage] [--force]
-har line add <id|./path|@org/pkg|github:org/repo> [--force]
-har line status [id] [--json]
+                     [--no-gate-stage] [--personal] [--force]
+har line add <id|./path|@org/pkg|github:org/repo> [--personal] [--force]
+har line promote <id> [--json]
+har line require <id> [--station <station>] [--json]
+har line unrequire <id> [--json]
+har line list [--scope team|personal] [--json]
+har line describe [id] [--json]
 har line gate <station> [--line <id>] [--agent <slot>] [--force] [--json]
-har line list
 ```
 
 A **factory line** is a program: an ordered set of stations plus a cumulative
@@ -326,6 +352,18 @@ long as it did before. Line gate stages run on demand:
 har line gate S2 --line my-line
 ```
 
+`har line list` is the inventory: each installed line's title, first sentence
+of its description, stations, progress and the command that runs every
+station, plus the lines available to install. `har line describe <id>` shows
+what a line checks and where it stands — description, stations with gate
+progress, each gate stage with its description and last run, registered
+stages, any stage that leaked onto the verify plan, and slots in flight — so
+you (or an agent) can decide whether a line covers your change before running
+it. Without an id it describes every installed line.
+
+After a passing `har env verify`, the installed lines are listed as an
+optional next step (see [Verify and finish](#verify-and-finish)).
+
 `gate.stages[].fromStation` is the ratchet: a stage tagged at a station is
 required at that station **and every later one**, so growing a line can never
 drop an earlier station's checks.
@@ -334,6 +372,57 @@ drop an earlier station's checks.
 (`line.manifest.json`, `line.json`, an off-verify gate stage, README);
 `har line add <id>` installs it. Publishing to git or npm later needs no format
 change.
+
+Lines have a **scope**. A team line (the default) lives in `.har/lines/<id>/`
+and `.har/lines.json`, both committed. Pass `--personal` to `create` or `add`
+to keep a line for your own workflow instead: it lives in `.har/local/lines/<id>/`
+and `.har/local/lines.json`, its stage scripts are copied to
+`.har/local/stages/`, and `.har/local/` is gitignored (`har env maintain` adds
+the rule to older harnesses). `list`, `describe`, `gate` and the line offer
+after `har env verify` read both scopes and tag each line `[team]` or
+`[personal]` (`scope` in `--json`). `har line list --scope personal` (or
+`team`) shows only that scope. `add` and `create` say who will see the line:
+only you, or your team and CI once you commit it. An id may exist in only one
+scope; installing the same id in both is refused, and `har env doctor` reports
+one made by hand.
+
+A personal line's stages go to the gitignored overlay `.har/local/stages.json`,
+never to `.har/stages.json`, so installing one leaves every committed file
+unchanged. HAR reads both files, so `har line gate` and `har env run-stage` run
+overlay stages. The overlay can hold only `stages`, and `har env verify` reads
+the committed file alone, so overlay stages never run on verify. A stage id in
+both files is an error, never an override. Reinstalling a personal line from an
+older HAR (`har line add <id> --personal --force`) moves its stage from
+`.har/stages.json` into the overlay. `har env doctor` warns about any that are
+left.
+
+Git does not copy gitignored files into a new worktree, so a worktree slot has
+no `.har/local/` of its own. Inside a slot, HAR reads and writes the main
+checkout's `.har/local/` instead, just as run records already live in the main
+checkout. A personal line you install once shows up in every slot, and
+installing one from a slot puts it in the main checkout. Its gate still runs in
+the slot: the stage script comes from the main checkout, and it runs with the
+slot's work dir as its working directory.
+
+`har line promote <id>` shares a personal line with the team. It moves the
+line from `.har/local/` into `.har/lines/<id>/`, copies its stage scripts to
+`.har/stages/`, moves its stages from the overlay into `.har/stages.json`, and
+moves its ledger entry into `.har/lines.json`. `verificationStages` is not
+touched. The result is an ordinary diff; the command prints the files to
+commit. It checks everything first and rolls back on a failed write, so a line
+never ends up in both scopes. A line you only scaffolded with
+`har line create --personal` can be promoted too. Promoting runs one way: there
+is no demote, because teammates and CI may already rely on a team line.
+
+`har line require <id> [--station S]` marks a team line as required up to
+station `S` (default: its last station); `har line unrequire <id>` drops it.
+The policy is a `required` block on the line's entry in the committed
+`.har/lines.json` — not in the line program, which is a shared bundle — and
+`har line add --force` keeps it. `har line list` and `describe` show it. Only
+team lines can be required: `har env doctor` fails on a required personal
+line, on a required station the program does not have, and on a gate stage up
+to the required station that is not registered in the committed
+`.har/stages.json`.
 
 Poka-yoke runs both ways: `har env add-plugin` refuses a line bundle, and
 `har line add` refuses a verification-plugin manifest. If a check should gate
@@ -443,6 +532,23 @@ its credentials and keeps the choice. The first 2.0 command on a machine logged 
 1.x logs it out once (see [Upgrading to 2.0](/docs/guides/upgrading-to-2-0/)).
 Credentials stay in `~/.har/` and are never committed into `.har/`. The MCP server
 has a read-only `har_hq_status`; logging in and choosing are human-only.
+
+There are two ways to log in:
+
+- **Browser login** (the default) is for a person at their own machine.
+- **A portal API key** is for CI, a server, or any machine without a browser.
+  Create the key on the portal's API key page; the key decides the org.
+  `har hq connect --api-key <key>` checks the key with the portal, prints the
+  org it writes to, and saves nothing when the key is rejected (or when the
+  portal cannot be reached to check it). The key is the `hq` destination's
+  credential; it is never refreshed, so when it is revoked or expires, create a
+  new one.
+
+Either way, logging in sends nothing by itself: HAR HQ still receives only the
+repositories you choose (`--repo` / `--scope` / `--content`, or
+`har hq repos add`). In CI, `HAR_PORTAL_URL` and `HAR_PORTAL_TOKEN` (the key)
+replace a stored login, and the repository still has to be in the `hq`
+destination's list.
 
 `har control login` remains a deprecated alias for `har hq connect`.
 

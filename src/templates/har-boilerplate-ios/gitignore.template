@@ -2,6 +2,7 @@
 logs/
 runs/
 validations/
+line-gates/
 commit-bindings/
 work-units/
 work-attempts/
@@ -23,3 +24,6 @@ simulators/
 
 # Xcode build artifacts (harness-specific DerivedData)
 build/DerivedData
+
+# Personal factory lines and their stage scripts (har line … --personal)
+local/
