@@ -425,8 +425,9 @@ conflict and can select another port in the slot lane.
 
 HAR HQ is opt-in per repository. `har hq connect` opens browser SSO (or stores
 `--api-key`), then asks which repositories the org receives and at which scope:
-`off`, `usage` (records, verification, tokens and cost), `outline` (plus every step,
-no text) or `full` (plus the text: `none`, `redacted`, `masked` or `raw`). Nothing
+`off`, `usage` (records, verification verdicts, tokens and cost; no stage logs or
+artifacts), `outline` (plus every step, stage logs and artifacts; no agent text) or
+`full` (plus the text: `none`, `redacted`, `masked` or `raw`). Nothing
 else is sent: a repository registered later waits until you add it with
 `har hq repos add <path|url> --scope …`. Without a terminal, pass `--repo`,
 `--scope` and `--content`; without them `connect` only logs in and prints the
@@ -450,5 +451,6 @@ An agent usually reads your prompt in the main checkout and only then runs
 opens with them: it includes the session's main-checkout steps from the last prompt
 before the launch, marked **Before launch · main checkout**. Records are never moved.
 
-`har control sync --cloud` targets HAR Cloud. Hosted coordination is separate from
-the local open-source dashboard and portable `.har/` contract.
+`har control sync` talks to local Mission Control only. To send to a hosted receiver,
+use `har hq connect` or `har telemetry destination add`; the 1.x
+`har control sync --cloud` upload was removed in 2.0.

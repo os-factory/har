@@ -6,11 +6,12 @@ import type { DestinationRepository } from '../harness/schema';
 import { listRegisteredRepos } from './control-registry';
 import { hqDestination } from './hq-repositories';
 import { hqStatusHint } from './hq-upgrade';
-import { detectOtelHookFeatures } from './otel-hooks';
+import { detectOtelHookFeatures, refreshAgentTelemetryRoute } from './otel-hooks';
 import { isPortalApiKey, KERNO_INGEST_PREFIX, kernoApiUrlFor } from './portal-hosts';
 import { loginViaBrowser } from './portal-login';
 import {
   connectPortal,
+  disconnectPortal,
   readPortalConnectionState,
   type ConnectPortalResult,
   type PortalTargetRecord,
@@ -100,7 +101,20 @@ export async function runPortalConnect(input: PortalConnectInput): Promise<Porta
   const connected = input.apiKey
     ? await connectViaApiKey(input.portalUrl, input.apiKey)
     : await connectViaBrowser(input);
+  // A new key (or a different org) must reach the hook's direct.env now, not at the next launch.
+  refreshAgentTelemetryRoute();
   return { record: connected.record, replaced: connected.replaced };
+}
+
+/**
+ * `har hq disconnect`: remove the connection, then re-route agent telemetry so
+ * the hook stops sending to HAR HQ at once — its config drops the `hq`
+ * destination and `direct.env` drops the key. Returns the removed connection.
+ */
+export function disconnectHq(): PortalTargetRecord | null {
+  const removed = disconnectPortal();
+  if (removed) refreshAgentTelemetryRoute();
+  return removed;
 }
 
 async function connectViaBrowser(input: PortalConnectInput): Promise<ConnectPortalResult> {

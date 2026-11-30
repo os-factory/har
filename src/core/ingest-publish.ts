@@ -56,15 +56,15 @@ export interface PublishOptions {
 }
 
 /** Whether a receiver takes data from this repository now. */
-function receiverAccepts(destination: HarDestination, options: PublishOptions): boolean {
+function receiverAccepts(destination: HarDestination, capability: IngestCapability, options: PublishOptions): boolean {
   const env = options.env ?? process.env;
   if (destination.preset === 'mission-control') {
     return env.HAR_CONTROL_DISABLED !== 'true' && isControlAvailable(env);
   }
-  // A scoped receiver (every hosted receiver) takes only the repositories it lists at a scope above `off`;
-  // data that names no repository never goes there.
+  // A scoped receiver (every hosted receiver) takes only the repositories it lists at a scope above `off`,
+  // evidence only at `outline` and `full`; data that names no repository never goes there.
   try {
-    return destinationAcceptsRepository(destination, { repoPath: options.repoPath });
+    return destinationAcceptsRepository(destination, { repoPath: options.repoPath }, capability);
   } catch {
     return false;
   }
@@ -78,7 +78,7 @@ export function ingestReceiversFor(capability: IngestCapability, options: Publis
       destination.enabled &&
       (destination.preset === 'mission-control' || destination.preset === 'hq') &&
       destination[capability] &&
-      receiverAccepts(destination, options),
+      receiverAccepts(destination, capability, options),
   );
 }
 

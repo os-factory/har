@@ -1,5 +1,5 @@
 import * as path from 'path';
-import { readManifest, resolveHarnessRoot } from '../harness/manifest';
+import { readManifest } from '../harness/manifest';
 import { readStageRegistry } from '../harness/stages';
 import {
   AgentSlotStatus,
@@ -14,17 +14,8 @@ import {
   removeRegisteredRepo,
 } from './control-registry';
 import { canonicalizeControlRepoPath } from './control-repo-path';
-import {
-  collectRunsForSync,
-  collectCommitBindingsForSync,
-  collectWorkUnitsForSync,
-  mergeSlotStatuses,
-  resolveSyncSourcePaths,
-} from './sync-sources';
+import { mergeSlotStatuses, resolveSyncSourcePaths } from './sync-sources';
 import { collectEnvironmentStatus } from './slot-status';
-import { listValidations } from './validations';
-import { listValidationBindings } from './work-units';
-import { createRemoteExecutor } from './cloud-executor';
 import { warn } from '../utils/logging';
 import {
   isRetryableStatus,
@@ -51,7 +42,6 @@ export interface ControlSyncOptions {
   repoPath: string;
   apiUrl?: string;
   dryRun?: boolean;
-  cloud?: boolean;
   /** Re-register even if the path was previously unregistered. */
   force?: boolean;
 }
@@ -225,7 +215,6 @@ export async function syncReposWithControl(options: {
   repoPaths: string[];
   apiUrl?: string;
   dryRun?: boolean;
-  cloud?: boolean;
 }): Promise<{
   synced: number;
   failed: number;
@@ -246,7 +235,6 @@ export async function syncReposWithControl(options: {
             repoPath,
             apiUrl,
             dryRun: options.dryRun,
-            cloud: options.cloud,
           }),
         EXPLICIT_SYNC_TIMEOUT_MS,
         'control sync',
@@ -399,39 +387,6 @@ async function syncRepoWithControlOnce(
   const workspacePath = path.resolve(options.repoPath);
   const repoPath = canonicalizeControlRepoPath(options.repoPath);
   const apiUrl = options.apiUrl ?? getControlApiUrl();
-
-  if (options.cloud) {
-    const remote = createRemoteExecutor();
-    if (!remote) {
-      throw new Error('HAR Cloud not configured (set HAR_CLOUD_API_URL and HAR_CLOUD_API_KEY)');
-    }
-    const sourcePaths = resolveSyncSourcePaths(repoPath, workspacePath);
-    const runs = collectRunsForSync(sourcePaths);
-    const status = collectEnvironmentStatusForSync(repoPath, sourcePaths);
-    const cloudWork = collectWorkUnitsForSync(sourcePaths);
-    const harnessRoot = resolveHarnessRoot(repoPath);
-    const response = await syncFetch(`${process.env.HAR_CLOUD_API_URL}/api/sync`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${process.env.HAR_CLOUD_API_KEY}`,
-      },
-      body: JSON.stringify({
-        path: repoPath,
-        runs,
-        slots: status.slots,
-        workUnits: cloudWork.workUnits,
-        attempts: cloudWork.attempts,
-        validations: listValidations(harnessRoot),
-        validationBindings: listValidationBindings(harnessRoot),
-        commitBindings: collectCommitBindingsForSync(sourcePaths),
-      }),
-    });
-    if (!response.ok) {
-      throw new Error(`Cloud sync failed: ${response.status}`);
-    }
-    return { warnings: [] };
-  }
 
   await syncRepoWithLocalControl({ ...options, repoPath, workspacePath, apiUrl });
   return { warnings: [] };

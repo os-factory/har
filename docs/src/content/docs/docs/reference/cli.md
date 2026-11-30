@@ -504,8 +504,8 @@ HAR HQ receives only the repositories you choose, each at its scope:
 | Scope | HAR HQ receives |
 |-------|-----------------|
 | `off` | nothing |
-| `usage` | records, proofs, evidence, and the agent's spans and metrics (tokens, cost) |
-| `outline` | `usage` plus the event records (every step and its timing), no text |
+| `usage` | records, proofs (verification verdicts), and the agent's spans and metrics (tokens, cost); no stage logs or artifacts |
+| `outline` | `usage` plus evidence (stage logs and artifacts) and the event records (every step and its timing), no agent text |
 | `full` | `outline` plus the text, per `--content`: `none` (default), `redacted`, `masked`, `raw` |
 
 `connect` logs in (on a TTY it asks Production, Development or a custom URL, then
@@ -528,7 +528,8 @@ The CLI holds **one HAR HQ org login at a time**. Logging in to a different org
 removes the previous org's credentials and forgets the repositories chosen for it.
 `status` shows the login (org + portal host, never tokens), the chosen repositories
 and the local level, which caps every destination. `disconnect` removes the login and
-its credentials and keeps the choice. The first 2.0 command on a machine logged in by
+its credentials and keeps the choice; agent telemetry stops going to HAR HQ at once
+(the hook's config and key file are rewritten). The first 2.0 command on a machine logged in by
 1.x logs it out once (see [Upgrading to 2.0](/docs/guides/upgrading-to-2-0/)).
 Credentials stay in `~/.har/` and are never committed into `.har/`. The MCP server
 has a read-only `har_hq_status`; logging in and choosing are human-only.
@@ -560,7 +561,7 @@ har control down
 har control register [--repo .] [--api-url <url>] [--dry-run] [--force] [--portal|--no-portal]
 har control unregister [--repo .] [--api-url <url>] [--yes] [--delete-worktrees] [--dry-run] [--json]
 har control reset [--yes] [--no-scrub-local] [--keep-registry] [--api-url <url>] [--dry-run] [--json]
-har control sync [--select] [--api-url <url>] [--dry-run] [--json] [--cloud]
+har control sync [--select] [--api-url <url>] [--dry-run] [--json]
 har control check-usage [--repo <path|id>] [--api-url <url>] [--json] [--limit 20]
 har control watch [--repo .] [--interval 10] [--api-url <url>]
 har control login [--portal <url>] [--api-key <key>] [--repo .]
@@ -572,8 +573,10 @@ har control trajectory [on|off]
 `~/.har/sync-selection.json`; once saved, automatic syncs also touch only those
 repositories. `register` adds its repository to a saved selection.
 `sync` registers each repository with local Mission Control and sends its live slot
-view, Mission Control's two local endpoints outside the ingest contract (or to HAR
-Cloud with `--cloud`); it no longer sends anything to HAR HQ. Runs, work units,
+view, Mission Control's two local endpoints outside the ingest contract; it no longer
+sends anything to HAR HQ. `--cloud` (the 1.x upload to `HAR_CLOUD_API_URL`) was
+removed in 2.0: passing it fails and points at `har hq connect` /
+`har telemetry destination add`. Runs, work units,
 factory runs, commit bindings, usage and the trajectory reach every receiver,
 Mission Control included, as ingest v2 records and otel-hook OTLP. The CLI sends records and telemetry to HAR HQ
 directly for the repositories chosen for it (`har hq repos add`).
