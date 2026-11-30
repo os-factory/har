@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { mainWorktreePath } from '../utils/git-checkout';
 import { DEFAULT_HAR_DIR } from './manifest';
+import { owningCheckout } from './slot-owner';
 
 /**
  * Where a factory line lives.
@@ -27,14 +27,14 @@ const LOCAL_PREFIX = `${HAR_LOCAL_DIR}/`;
 /**
  * The checkout whose `.har/local/` holds personal state (lines, ledger, stage
  * overlay, scripts). Git does not copy gitignored files into a new worktree, so
- * inside a HAR worktree slot this is the main checkout — the same harness path
- * there — and a personal line installed once is visible in every slot. Outside
- * a linked worktree, or when the main checkout has no harness at that path, it
- * is `repoPath` itself.
+ * inside a HAR worktree slot this is the checkout that launched it (see
+ * `owningCheckout`) — the same harness path there — and a personal line
+ * installed once is visible in every slot. Outside a linked worktree, or when
+ * that checkout has no harness at that path, it is `repoPath` itself.
  */
 export function personalHarRoot(repoPath: string): string {
   const resolved = path.resolve(repoPath);
-  const main = mainWorktreePath(resolved);
+  const main = owningCheckout(resolved);
   if (main !== resolved && fs.existsSync(path.join(main, DEFAULT_HAR_DIR))) return main;
   return resolved;
 }

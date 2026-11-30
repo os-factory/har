@@ -43,6 +43,6 @@ export function formatUntrackedWorktreeWarning(
   const them = n === 1 ? 'It is' : 'They are';
   return (
     `${n} untracked ${noun} will not appear in the session worktree: ${listed}. ` +
-    `${them} only in the main checkout — track them, or launch with --no-worktree.`
+    `${them} only in this checkout — track them, or launch with --no-worktree.`
   );
 }

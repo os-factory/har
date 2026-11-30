@@ -4,8 +4,9 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { readHarnessEnv } from '../harness/env';
-import { getHarnessDir, resolveHarnessRoot } from '../harness/manifest';
+import { getHarnessDir, getManifestPath, resolveHarnessRoot } from '../harness/manifest';
 import { RunRecord, RunRecordSchema, StageResult } from '../harness/schema';
+import { findLaunchingCheckout } from '../harness/slot-owner';
 import { readSlotRegistry } from './slot-registry';
 import { snapshotMemo } from './status-snapshot';
 import { markDirty } from './sync-context';
@@ -32,6 +33,21 @@ function readGitPrefix(cwd: string): string {
 
 function getRunsDir(harnessRoot: string): string {
   return path.join(getHarnessDir(harnessRoot), RUNS_DIR);
+}
+
+/**
+ * The harness root whose `.har/runs/` holds run records for `repoPath`: inside
+ * a HAR slot, the checkout that launched it — a slot's `.har/runs/` is
+ * gitignored, so records written there vanish at teardown and never reach the
+ * launching checkout's status — else the harness `repoPath` resolves to.
+ */
+export function resolveRunsHarnessRoot(repoPath: string): string {
+  const launching = findLaunchingCheckout(repoPath);
+  if (launching) {
+    const root = resolveHarnessRoot(launching);
+    if (fs.existsSync(getManifestPath(root))) return root;
+  }
+  return resolveHarnessRoot(repoPath);
 }
 
 function formatLocalDate(d: Date): string {
@@ -142,7 +158,7 @@ export interface CreateRunMeta {
 }
 
 export function createRun(ctx: ExecutionContext, meta: CreateRunMeta): RunRecord {
-  const harnessRoot = resolveHarnessRoot(ctx.repoPath);
+  const harnessRoot = resolveRunsHarnessRoot(ctx.repoPath);
   const runsDir = getRunsDir(harnessRoot);
   const startedAt = new Date().toISOString();
   const runId = crypto.randomUUID();
@@ -178,7 +194,7 @@ export function finishRun(
   runId: string,
   update: { status: RunRecord['status']; result?: StageResult; durationMs?: number },
 ): RunRecord {
-  const harnessRoot = resolveHarnessRoot(repoPath);
+  const harnessRoot = resolveRunsHarnessRoot(repoPath);
   const existing = findRunRecord(harnessRoot, runId);
   if (!existing) {
     throw new Error(`Run not found: ${runId}`);
@@ -212,7 +228,7 @@ function findRunRecord(harnessRoot: string, runId: string): RunRecord | null {
 }
 
 export function getRun(repoPath: string, runId: string): RunRecord | null {
-  return findRunRecord(resolveHarnessRoot(repoPath), runId);
+  return findRunRecord(resolveRunsHarnessRoot(repoPath), runId);
 }
 
 export interface ListRunsFilter {
@@ -221,7 +237,7 @@ export interface ListRunsFilter {
 }
 
 export function listRuns(repoPath: string, filter: ListRunsFilter = {}): RunRecord[] {
-  const runsDir = getRunsDir(resolveHarnessRoot(repoPath));
+  const runsDir = getRunsDir(resolveRunsHarnessRoot(repoPath));
   if (!fs.existsSync(runsDir)) return [];
 
   const runs: RunRecord[] = [];

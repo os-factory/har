@@ -11,6 +11,7 @@ import {
   ValidationRecord,
   VerificationResult,
 } from '../harness/schema';
+import { findLaunchingCheckout } from '../harness/slot-owner';
 import { readStageRegistry } from '../harness/stages';
 import { resolveVerificationPlan } from '../harness/verification';
 import { canonicalizeControlRepoPath } from './control-repo-path';
@@ -80,13 +81,14 @@ export interface FactoryProofModeResolution {
 
 /**
  * The harness root whose `harness.env` sets the mode for `dir`: the same path
- * under the main checkout when `dir` is in a linked worktree (a HAR slot), so
+ * under the checkout that launched the HAR slot `dir` is in (else the main
+ * checkout, when `dir` is in a linked worktree), so
  * hooks, status, verify, notes and trailers all read one setting. Falls back to
  * `dir` when the main checkout has no `.har/` there.
  */
 export function resolveFactoryProofModeRoot(dir: string): string {
   try {
-    const main = canonicalizeControlRepoPath(dir);
+    const main = findLaunchingCheckout(dir) ?? canonicalizeControlRepoPath(dir);
     if (main !== path.resolve(dir) && fs.existsSync(getHarnessDir(main))) return main;
   } catch {
     // not a git checkout: read dir itself

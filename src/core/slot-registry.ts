@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { getHarnessDir, resolveHarnessRoot } from '../harness/manifest';
 import { HarSlotMode, SlotRegistryEntry, SlotRegistryEntrySchema } from '../harness/schema';
+import { findLaunchingCheckout } from '../harness/slot-owner';
 import { canonicalizeControlRepoPath } from './control-repo-path';
 import { notifyControlSync } from './control-notify';
 
@@ -27,7 +28,8 @@ export function isSlotResumable(session: SlotRegistryEntry | undefined): boolean
  * Resolve the harness root that owns a slot's registry entry.
  * Session worktrees carry their own `.har/manifest.json`, so
  * `resolveHarnessRoot(cwd)` may point at the worktree while the slot file
- * lives under the main checkout — mirror teardown's cwd tolerance.
+ * lives under the checkout that launched it — the main checkout, or a linked
+ * worktree of the user's own — mirror teardown's cwd tolerance.
  */
 export function resolveSlotRegistryContext(
   repoPath: string,
@@ -39,7 +41,7 @@ export function resolveSlotRegistryContext(
     return { harnessRoot: localHarnessRoot, session: localSession };
   }
 
-  const mainRepoPath = canonicalizeControlRepoPath(repoPath);
+  const mainRepoPath = findLaunchingCheckout(repoPath) ?? canonicalizeControlRepoPath(repoPath);
   if (mainRepoPath === path.resolve(repoPath)) {
     return undefined;
   }

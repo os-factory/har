@@ -2,6 +2,7 @@ import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import { resolveHarnessRoot } from '../harness/manifest';
+import { findLaunchingCheckout } from '../harness/slot-owner';
 import {
   SlotRegistryEntry,
   WorkAttemptRecord,
@@ -100,15 +101,19 @@ function realpathOr(p: string): string {
 
 function candidateHarnessRoots(repoPath: string): string[] {
   const roots = [resolveHarnessRoot(repoPath)];
-  const main = resolveHarnessRoot(canonicalizeControlRepoPath(repoPath));
-  if (!roots.includes(main)) roots.push(main);
+  for (const checkout of [findLaunchingCheckout(repoPath), canonicalizeControlRepoPath(repoPath)]) {
+    if (!checkout) continue;
+    const root = resolveHarnessRoot(checkout);
+    if (!roots.includes(root)) roots.push(root);
+  }
   return roots;
 }
 
 /**
  * The slot whose work dir (or worktree) contains `cwd`. Looks in the harness
- * that owns `repoPath` and in the main checkout's, since a session worktree
- * carries its own `.har/` while the slot registry lives in the main checkout.
+ * that owns `repoPath`, in the checkout that launched the slot and in the main
+ * checkout's, since a session worktree carries its own `.har/` while the slot
+ * registry lives in the launching checkout.
  */
 export function findSlotForPath(
   repoPath: string,
