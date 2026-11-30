@@ -27,9 +27,8 @@ import {
 } from '../../core/hq-repositories';
 import { purgeHqOutbox } from '../../core/hq-outbox';
 import { hqLoginDefaults } from '../../core/hq-upgrade';
-import { describeHqStatus, runPortalConnect, type HqStatus } from '../../core/portal-connect';
+import { describeHqStatus, disconnectHq, runPortalConnect, type HqStatus } from '../../core/portal-connect';
 import {
-  disconnectPortal,
   displayPortalTargetLabel,
   redactPortalTargetRecord,
 } from '../../core/portal-targets';
@@ -68,7 +67,7 @@ function scopeOptions(y: Argv, repoDescribe: string): Argv {
       type: 'string',
       choices: [...DESTINATION_REPOSITORY_SCOPES],
       describe:
-        'What HAR HQ receives for these repositories: off (nothing), usage (records, verification, tokens, cost), outline (+ every step, no text), full (+ text, see --content)',
+        'What HAR HQ receives for these repositories: off (nothing), usage (records, verification verdicts, tokens, cost; no stage logs or artifacts), outline (+ every step, stage logs and artifacts, no agent text), full (+ agent text, see --content)',
     })
     .option('content', {
       type: 'string',
@@ -575,7 +574,7 @@ async function handleHqStatus(argv: { json: boolean }): Promise<void> {
 }
 
 async function handleHqDisconnect(argv: { json: boolean }): Promise<void> {
-  const removed = disconnectPortal();
+  const removed = disconnectHq();
   // Nothing queued for this login is sent after it ends.
   purgeHqOutbox();
   if (!removed) {

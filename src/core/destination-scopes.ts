@@ -48,8 +48,8 @@ export const CONTENT_MODE_FOR: Readonly<Record<DestinationRepositoryContent, Ote
 /** Onboarding's wording, for prompts and listings. */
 export const SCOPE_LABELS: Readonly<Record<DestinationRepositoryScope, string>> = {
   off: 'Off — send nothing',
-  usage: 'Usage only — records, verification, tokens and cost',
-  outline: 'Outline — plus every step and its timing, no text',
+  usage: 'Usage only — records, verification verdicts, tokens and cost; no stage logs or artifacts',
+  outline: 'Outline — plus every step and its timing, stage logs and artifacts; no agent text',
   full: 'Full trajectory — plus prompts, agent replies and tool output',
 };
 
@@ -183,15 +183,35 @@ export function findRepositoryEntry(
   return entries.find((entry) => sameRepository(entry, reference) || containsPath(entry.path, reference.path));
 }
 
+/** What HAR itself sends a receiver: records, proofs (DSSE envelopes) and evidence (stage logs and artifacts). */
+export type RepositoryDataKind = 'records' | 'proofs' | 'evidence';
+
 /**
- * Whether a scoped destination takes HAR's records, proofs and evidence for
- * this repository: listed at a scope other than `off`. Unscoped destinations
- * take everything; a scoped one takes nothing that names no repository.
+ * Scopes that take each kind of HAR data. Records and proofs go at every scope
+ * above `off`; evidence (stage logs and artifacts) only at `outline` and
+ * `full` — `usage` is records, verification verdicts, tokens and cost.
  */
-export function destinationAcceptsRepository(destination: HarDestination, target: RepositoryTarget): boolean {
+export const SCOPE_DATA: Readonly<Record<DestinationRepositoryScope, readonly RepositoryDataKind[]>> = {
+  off: [],
+  usage: ['records', 'proofs'],
+  outline: ['records', 'proofs', 'evidence'],
+  full: ['records', 'proofs', 'evidence'],
+};
+
+/**
+ * Whether a scoped destination takes this kind of HAR data for this
+ * repository, per {@link SCOPE_DATA}: the one predicate for sending, queueing
+ * and pruning what is queued. Unscoped destinations take everything; a scoped
+ * one takes nothing that names no repository.
+ */
+export function destinationAcceptsRepository(
+  destination: HarDestination,
+  target: RepositoryTarget,
+  kind: RepositoryDataKind = 'records',
+): boolean {
   if (!isScopedDestination(destination)) return true;
   const entry = findRepositoryEntry(destination, target);
-  return entry !== undefined && entry.scope !== 'off';
+  return entry !== undefined && SCOPE_DATA[entry.scope].includes(kind);
 }
 
 /** Whether a scoped destination takes an OTLP signal for a repository URL (unscoped: its own signals decide). */

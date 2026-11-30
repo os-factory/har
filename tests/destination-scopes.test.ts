@@ -178,6 +178,34 @@ describe('records, proofs and evidence', () => {
     expect(destinationAcceptsSignal(destination, 'logs', { repoPath: chosen })).toBe(false);
     expect(destinationAcceptsSignal(destination, 'traces', { repoPath: chosen })).toBe(true);
   });
+
+  it('evidence (stage logs and artifacts) only at outline and full; usage gets records and proofs alone', () => {
+    const repos = Object.fromEntries(
+      (['usage', 'outline', 'full'] as const).map((scope) => [scope, gitRepo(scope, `https://example.test/acme/${scope}.git`)]),
+    ) as Record<'usage' | 'outline' | 'full', string>;
+    const destination = hq([
+      { path: repos.usage, url: 'https://example.test/acme/usage.git', scope: 'usage' },
+      { path: repos.outline, url: 'https://example.test/acme/outline.git', scope: 'outline' },
+      { path: repos.full, url: 'https://example.test/acme/full.git', scope: 'full', content: 'none' },
+    ]);
+    const destinations = [buildMissionControlDestination(), destination];
+    const takes = (capability: 'records' | 'proofs' | 'evidence', repoPath: string) =>
+      ingestReceiversFor(capability, { destinations, repoPath }).some((d) => d.name === 'hq');
+
+    expect(takes('records', repos.usage)).toBe(true);
+    expect(takes('proofs', repos.usage)).toBe(true);
+    expect(takes('evidence', repos.usage)).toBe(false);
+    for (const repoPath of [repos.outline, repos.full]) {
+      expect(takes('records', repoPath)).toBe(true);
+      expect(takes('proofs', repoPath)).toBe(true);
+      expect(takes('evidence', repoPath)).toBe(true);
+    }
+    // The predicate itself (what queue pruning uses): records by default.
+    expect(destinationAcceptsRepository(destination, { repoPath: repos.usage })).toBe(true);
+    expect(destinationAcceptsRepository(destination, { repoPath: repos.usage }, 'evidence')).toBe(false);
+    // An unscoped destination takes every kind.
+    expect(destinationAcceptsRepository(buildMissionControlDestination(), { repoPath: repos.usage }, 'evidence')).toBe(true);
+  });
 });
 
 describe('choosing repositories', () => {

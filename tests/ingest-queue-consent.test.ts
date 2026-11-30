@@ -244,6 +244,52 @@ describe('ingest queue: evidence a receiver cannot store, and HAR HQ consent at 
       expect(hqCalls(receiver.calls)).toHaveLength(0);
     });
 
+    describe('a repository lowered to the usage scope (evidence only at outline and full)', () => {
+      const queueRecordsAndEvidence = async () => {
+        const destinations = [hqFor(tmp)];
+        writeDestinations({ version: 2, destinations });
+        const result = await publishIngest(
+          { ...records(), evidence: { files: [evidence], sources: new Map([[evidence.sha256, evidenceFile]]) } },
+          { destinations, repoPath: tmp, drain: false },
+        );
+        expect(result.queued).toEqual(['hq']);
+        expect(summarizeIngestQueues().find((q) => q.destination === 'hq')?.depth).toBe(2);
+        writeDestinations({ version: 2, destinations: [{ ...hqFor(tmp), repositories: [{ path: tmp, url: REPO_URL, scope: 'usage' }] }] });
+      };
+      const queuedKinds = () => {
+        const dir = path.join(tmp, 'queue', 'hq');
+        return fs
+          .readdirSync(dir)
+          .filter((file) => file.endsWith('.json') && file !== 'state.json')
+          .map((file) => (JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8')) as { kind: string }).kind);
+      };
+
+      it('pruneHqOutbox drops the queued evidence and keeps the records', async () => {
+        await queueRecordsAndEvidence();
+        expect(pruneHqOutbox()).toEqual({ queued: 1, spooled: 0 });
+        expect(queuedKinds()).toEqual(['records']);
+      });
+
+      it('the drain deletes the evidence unsent and still sends the records', async () => {
+        await queueRecordsAndEvidence();
+        const receiver = fakeFetch();
+        const drained = await drainIngestQueues({ fetchImpl: receiver.fetchImpl });
+        expect(drained).toMatchObject({ sent: 1, dead: 1, pending: 0 });
+        const urls = hqCalls(receiver.calls).map((call) => call.url.slice(HQ.length));
+        expect(urls).toEqual(['/v2/records']);
+      });
+
+      it('nothing new is queued as evidence for it', async () => {
+        const destination: HarDestination = { ...hqFor(tmp), repositories: [{ path: tmp, url: REPO_URL, scope: 'usage' }] };
+        writeDestinations({ version: 2, destinations: [destination] });
+        await publishIngest(
+          { ...records(), evidence: { files: [evidence], sources: new Map([[evidence.sha256, evidenceFile]]) } },
+          { destinations: [destination], repoPath: tmp, drain: false },
+        );
+        expect(queuedKinds()).toEqual(['records']);
+      });
+    });
+
     it('does not send an HAR HQ entry queued without a binding (older CLI)', async () => {
       writeDestinations({ version: 2, destinations: [hqFor(tmp)] });
       enqueueIngest('hq', 'records', records());

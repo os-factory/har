@@ -124,11 +124,8 @@ export const controlCommand = {
             .option('api-url', { type: 'string', describe: 'Control API URL' })
             .option('dry-run', { type: 'boolean', default: false })
             .option('json', { type: 'boolean', default: false })
-            .option('cloud', {
-              type: 'boolean',
-              default: false,
-              describe: 'Sync to HAR Cloud instead of local Mission Control',
-            }),
+            // Removed in 2.0; kept hidden only to fail with a pointer instead of a generic unknown-flag error.
+            .option('cloud', { type: 'boolean', hidden: true }),
         handleSync,
       )
       .command(
@@ -506,6 +503,9 @@ async function handleUnregister(argv: {
   }
 }
 
+export const CONTROL_SYNC_CLOUD_REMOVED =
+  'har control sync --cloud was removed in 2.0: send to a hosted receiver with har hq connect or har telemetry destination add.';
+
 async function handleSync(argv: {
   select: boolean;
   apiUrl?: string;
@@ -513,8 +513,12 @@ async function handleSync(argv: {
   json: boolean;
   cloud?: boolean;
 }): Promise<void> {
+  if (argv.cloud) {
+    error(CONTROL_SYNC_CLOUD_REMOVED);
+    return finishCommand(1);
+  }
   const isTTY = Boolean(process.stdin.isTTY && process.stdout.isTTY);
-  if (!argv.cloud && !argv.apiUrl && !argv.dryRun) {
+  if (!argv.apiUrl && !argv.dryRun) {
     const upgrade = await upgradeStaleMissionControl();
     if (upgrade.upgraded && !argv.json) {
       if (upgrade.code === 0) {
@@ -588,7 +592,6 @@ async function handleSync(argv: {
     repoPaths,
     apiUrl: argv.apiUrl,
     dryRun: argv.dryRun,
-    cloud: argv.cloud,
   });
 
   if (argv.json) {

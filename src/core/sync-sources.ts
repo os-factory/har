@@ -1,17 +1,8 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { DEFAULT_HAR_DIR, resolveHarnessRoot } from '../harness/manifest';
-import {
-  AgentSlotStatus,
-  RunRecord,
-  ValidationCommitBinding,
-  WorkAttemptRecord,
-  WorkUnitRecord,
-} from '../harness/schema';
-import { listCommitBindings } from './commit-bindings';
+import { AgentSlotStatus } from '../harness/schema';
 import { listLinkedWorktrees } from './control-repo-path';
-import { listRuns } from './runs';
-import { listWorkAttempts, listWorkUnits } from './work-units';
 
 /**
  * Where one sync reads its on-disk evidence from (#255).
@@ -114,52 +105,4 @@ function preferSlotStatus(a: AgentSlotStatus, b: AgentSlotStatus): AgentSlotStat
   const bRun = b.lastRunAt ?? '';
   if (aRun !== bRun) return aRun >= bRun ? a : b;
   return a;
-}
-
-/** Merge per-source lists, first occurrence of an id winning. */
-function mergeById<T>(groups: T[][], id: (item: T) => string): T[] {
-  const seen = new Map<string, T>();
-  for (const group of groups) {
-    for (const item of group) {
-      const key = id(item);
-      if (!seen.has(key)) seen.set(key, item);
-    }
-  }
-  return [...seen.values()];
-}
-
-/** Runs across every source, newest first (matching listRuns' ordering). */
-export function collectRunsForSync(sourcePaths: string[]): RunRecord[] {
-  return mergeById(
-    sourcePaths.map((source) => listRuns(source)),
-    (run) => run.runId,
-  ).sort((a, b) => b.startedAt.localeCompare(a.startedAt));
-}
-
-/** Work units and attempts across every source, newest first. */
-export function collectWorkUnitsForSync(sourcePaths: string[]): {
-  workUnits: WorkUnitRecord[];
-  attempts: WorkAttemptRecord[];
-} {
-  const roots = sourcePaths.map((source) => resolveHarnessRoot(source));
-  return {
-    workUnits: mergeById(
-      roots.map((root) => listWorkUnits(root)),
-      (unit) => unit.workUnitId,
-    ).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
-    attempts: mergeById(
-      roots.map((root) => listWorkAttempts(root)),
-      (attempt) => attempt.attemptId,
-    ).sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
-  };
-}
-
-/** Commit bindings across every source. */
-export function collectCommitBindingsForSync(
-  sourcePaths: string[],
-): ValidationCommitBinding[] {
-  return mergeById(
-    sourcePaths.map((source) => listCommitBindings(resolveHarnessRoot(source))),
-    (record) => record.bindingId,
-  );
 }
