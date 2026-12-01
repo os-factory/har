@@ -53,7 +53,9 @@ worktree enables it for that worktree only; the others run the shared hook as a
 no-op. Pass `--scope all-worktrees` or `--scope worktree` to choose explicitly.
 `har hooks uninstall` uses the same default scope, and removes the shared hook
 blocks once no worktree has the gate enabled. When `core.hooksPath` is set (for
-example by husky), HAR leaves that directory alone unless you pass `--force`.
+example by husky), HAR leaves that directory alone unless you pass `--force`, and
+prints the blocks to paste into your managed hooks; those run wherever your hooks
+manager runs them.
 
 The gate is intentionally based on content, not timestamps or branch names.
 

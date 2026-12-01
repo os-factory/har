@@ -396,7 +396,7 @@ describe('commit gate scope across worktrees', () => {
     const dir = initRepo();
     const wt = addAgentWorktree(dir, 1);
     sh(dir, 'git config core.hooksPath .husky');
-    expect(() => installHooks({ repoPath: wt })).toThrow(/core\.hooksPath[\s\S]*har hooks check/);
+    expect(() => installHooks({ repoPath: wt })).toThrow(/core\.hooksPath[\s\S]*hooks\/har-pre-commit/);
     expect(fs.existsSync(path.join(dir, '.git', 'har-commit-gate-all'))).toBe(false);
   });
 });
