@@ -10,11 +10,12 @@ import { listSessionWorktrees } from '@/server/repositories';
 import { loadLatestVerifyBySlot } from '@/server/slot-verify';
 import { loadUsageView, type UsageView } from '@/server/session-attribution';
 import { summarizeUsageForBranch } from '@/server/usage';
+import { loadLiveSlotTotals } from '@/server/work-units';
 
 export const dynamic = 'force-dynamic';
 
 export default async function NowPage() {
-  const slots = await listSessionWorktrees();
+  const [slots, live] = await Promise.all([listSessionWorktrees(), loadLiveSlotTotals()]);
   const latestVerify = await loadLatestVerifyBySlot(slots);
   // ADR 0003: slot usage is derived per repository — load each one's view once.
   const views = new Map<string, Promise<UsageView>>();
@@ -77,15 +78,15 @@ export default async function NowPage() {
     }),
   );
 
-  const active = rows.filter((row) => row.active);
   const attention = attentionItems(rows);
   const safeToClean = rows.filter(
     (row) => row.cleanupRecommendation === 'teardown' || row.cleanupRecommendation === 'clear_missing',
   ).length;
   const summary = [
-    { label: 'Active slots', value: active.length },
+    // #557: a slot is active only while a live 2.0 attempt backs it, never because a 1.x row says so.
+    { label: 'Active slots', value: live.slots },
     { label: 'Needs attention', value: attention.length, alert: attention.length > 0 },
-    { label: 'Repositories in use', value: new Set(active.map((row) => row.repoId)).size },
+    { label: 'Repositories in use', value: live.repositories },
     { label: 'Safe to clean', value: safeToClean },
   ];
 

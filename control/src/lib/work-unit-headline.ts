@@ -27,3 +27,30 @@ export function workUnitHeadline(input: {
   const costUsd = costs.length > 0 ? Math.round(costs.reduce((sum, cost) => sum + cost, 0) * 1e6) / 1e6 : null;
   return { attempts: v2Attempts.length, verified, costUsd };
 }
+
+/** Run time and agent cost of a work unit for the Work list. */
+export interface WorkUnitRunTotals {
+  durationMs: number;
+  costUsd: number | null;
+}
+
+/**
+ * Same rule as the headline: the 2.0 attempts' factory runs and usage when the unit has
+ * 2.0 attempts, else the legacy 1.x run records and session usage (#557).
+ */
+export function workUnitRunTotals(input: {
+  legacy: WorkUnitRunTotals;
+  v2Attempts: Array<{
+    factoryRuns: Array<{ startedAt: Date; finishedAt: Date | null }>;
+    usage: { costUsd: number | null };
+  }>;
+}): WorkUnitRunTotals {
+  const { legacy, v2Attempts } = input;
+  if (v2Attempts.length === 0) return legacy;
+  const durationMs = v2Attempts
+    .flatMap((attempt) => attempt.factoryRuns)
+    .reduce((sum, run) => sum + (run.finishedAt ? Math.max(0, run.finishedAt.getTime() - run.startedAt.getTime()) : 0), 0);
+  const costs = v2Attempts.map((attempt) => attempt.usage.costUsd).filter((cost): cost is number => cost != null);
+  const costUsd = costs.length > 0 ? Math.round(costs.reduce((sum, cost) => sum + cost, 0) * 1e6) / 1e6 : null;
+  return { durationMs, costUsd };
+}

@@ -51,7 +51,10 @@ export default async function WorkUnitPage({
   });
 
   const relatedLinks = (unit.relatedLinks as WorkUnitRelatedLink[] | null) ?? [];
-  const liveRecord = records.find((record) => record.attempt.live) ?? null;
+  // #557: a handoff only for the attempt a live slot backs now, never a 1.x slot row left active.
+  const liveRecord = unit.slot
+    ? (records.find((record) => record.attempt.live && record.attempt.attemptId === unit.slot?.attemptId) ?? null)
+    : null;
 
   return (
     <div className="min-w-0 space-y-6 overflow-x-hidden px-4 py-4 md:px-6 md:py-6">
@@ -137,7 +140,7 @@ export default async function WorkUnitPage({
           <CardContent>
             <p className="text-2xl font-bold">{headline.attempts}</p>
             <p className="text-sm text-muted-foreground">
-              {headline.verified} verified{unit.slot ? ` · slot ${unit.slot.slotId} live` : ''}
+              {headline.verified} verified{unit.slot ? ` · slot ${unit.slot.slotLabel} live` : ''}
             </p>
           </CardContent>
         </Card>
