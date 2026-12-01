@@ -6,10 +6,12 @@
  * Plain CommonJS, no dependencies: it runs on any Node >= 18 without an install
  * step, and exports its pure helpers for tests.
  *
- * HAR never calls a model. Rules read criteria a ticket states explicitly; when
- * it states none, the coding agent already in the session drafts them. The agent
- * also judges each criterion; this stage records that, checks the evidence, and
- * renders the report.
+ * HAR never calls a model, and does not parse tickets. The coding agent already
+ * in the session reads the ticket: it copies the criteria the ticket states
+ * (under any heading, in any form) word for word, or drafts them when the ticket
+ * states none. The stage checks that criteria marked as from the ticket really
+ * are in it, records the agent's assessment, checks the evidence, and renders
+ * the report.
  *
  * Files, per slot, under <work dir>/.har/<artifactsDir>/ticket-review/:
  *   ticket.md       the ticket text (written by the stage, or by the agent for
@@ -46,133 +48,41 @@ const RESULT_LABELS = {
   unverified: '⚠️ Met, unverified',
 };
 
-// ── Extraction (rules only) ───────────────────────────────────────────────────
-
-const HEADING_RE = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
-const LIST_ITEM_RE = /^(\s*)(?:[-*+]|\d+[.)])\s+(?:\[( |x|X)\]\s+)?(.*)$/;
-const TASK_ITEM_RE = /^(\s*)[-*+]\s+\[( |x|X)\]\s+(.*)$/;
-const AC_TITLE_RE = /^(?:acceptance\s+criteria|definition\s+of\s+done|AC)\s*:?\s*$/i;
-const AC_SECTION_RE = /acceptance\s+criteria|definition\s+of\s+done|^AC$/i;
-
-/** Drop the parts of a ticket body that are not requirements. */
-function cleanBody(markdown) {
-  const lines = String(markdown || '').replace(/\r\n?/g, '\n').split('\n');
-  const out = [];
-  let inFence = false;
-  let inCollapsible = false;
-  let inComment = false;
-  lines.forEach((raw, i) => {
-    const trimmed = raw.trim();
-    const blank = () => out.push({ text: '', line: i + 1 });
-    if (inComment) {
-      if (trimmed.includes('-->')) inComment = false;
-      return blank();
-    }
-    if (trimmed.startsWith('<!--')) {
-      if (!trimmed.includes('-->')) inComment = true;
-      return blank();
-    }
-    if (/^(```|~~~)/.test(trimmed)) {
-      inFence = !inFence;
-      return blank();
-    }
-    // Collapsible sections ("+++ Agent notes" … "+++", Linear also uses ">>>").
-    if (/^(\+\+\+|>>>)/.test(trimmed)) {
-      inCollapsible = !inCollapsible;
-      return blank();
-    }
-    if (inFence || inCollapsible) return blank();
-    // Struck-through lines are scope removed from the ticket.
-    if (/^(?:[-*+]\s+|\d+[.)]\s+|#+\s+)?~~.*~~\s*$/.test(trimmed)) return blank();
-    out.push({ text: raw, line: i + 1 });
-  });
-  return out;
-}
+// ── Ticket quotes ─────────────────────────────────────────────────────────────
 
 function normalizeText(text) {
   return text.replace(/\s+/g, ' ').replace(/^\*\*(.*)\*\*$/, '$1').trim();
 }
 
-/** A heading, a bold-only line, or a bare "Acceptance criteria:" line. */
-function sectionTitle(text) {
-  const trimmed = text.trim();
-  const heading = HEADING_RE.exec(trimmed);
-  if (heading) return { level: heading[1].length, title: heading[2].trim() };
-  const bold = /^\*\*(.+?)\*\*:?\s*$/.exec(trimmed);
-  if (bold) return { level: 7, title: bold[1].trim() };
-  if (AC_TITLE_RE.test(trimmed)) return { level: 7, title: trimmed.replace(/:$/, '') };
-  return undefined;
-}
-
-/** List items, with nested items and wrapped lines folded into their top-level parent. */
-function collectListItems(lines, matcher) {
-  const items = [];
-  let baseIndent;
-  let current;
-  for (const { text, line } of lines) {
-    if (!text.trim()) {
-      current = undefined;
-      continue;
-    }
-    const m = matcher.exec(text);
-    if (m) {
-      const indent = m[1].length;
-      if (baseIndent === undefined || indent < baseIndent) baseIndent = indent;
-      if (indent > baseIndent && current) {
-        current.text = `${current.text}; ${normalizeText(m[3])}`;
-        continue;
-      }
-      current = { text: normalizeText(m[3]), line, checked: m[2] ? m[2].toLowerCase() === 'x' : undefined };
-      items.push(current);
-      continue;
-    }
-    if (current && /^\s+\S/.test(text)) current.text = `${current.text} ${normalizeText(text)}`;
-    else current = undefined;
-  }
-  return items.filter((item) => item.text.length > 0);
-}
-
-function findCriteriaSection(lines) {
-  for (let i = 0; i < lines.length; i += 1) {
-    const opened = sectionTitle(lines[i].text);
-    if (!opened || !AC_SECTION_RE.test(opened.title)) continue;
-    const body = [];
-    for (let j = i + 1; j < lines.length; j += 1) {
-      const next = sectionTitle(lines[j].text);
-      if (next && next.level <= opened.level) break;
-      body.push(lines[j]);
-    }
-    return { title: opened.title, lines: body };
-  }
-  return undefined;
+/** Text reduced for a "does the ticket say this?" check: no markdown, bullets, quotes style, case or spacing. */
+function comparable(text) {
+  return String(text || '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?/gm, ' ')
+    .replace(/^\s*#{1,6}\s+/gm, ' ')
+    .replace(/[*_`~>]/g, '')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
 }
 
 /**
- * Criteria the ticket states explicitly: an "Acceptance criteria" section,
- * else a task list. Returns mode 'none' when the ticket states none — the
- * agent drafts them then; rules do not guess.
+ * Ids of criteria marked "source": "ticket" whose text is not in the ticket.
+ * The agent copies stated criteria word for word, so anything else it wrote
+ * counts as drafted by the agent. Without the ticket text nothing is checked.
  */
-function extractCriteria(markdown) {
-  const lines = cleanBody(markdown);
-  const build = (items, kind, section) =>
-    items.map((item, index) => ({
-      id: `AC-${index + 1}`,
-      text: item.text,
-      source: 'ticket',
-      ...(item.checked !== undefined ? { checkedInTicket: item.checked } : {}),
-      origin: { kind, ...(section ? { section } : {}), line: item.line },
-    }));
-
-  const section = findCriteriaSection(lines);
-  if (section) {
-    const items = collectListItems(section.lines, LIST_ITEM_RE);
-    if (items.length > 0) {
-      return { mode: 'ticket-section', criteria: build(items, 'section', section.title) };
-    }
-  }
-  const tasks = collectListItems(lines, TASK_ITEM_RE);
-  if (tasks.length > 0) return { mode: 'ticket-task-list', criteria: build(tasks, 'task-list') };
-  return { mode: 'none', criteria: [] };
+function quotesNotInTicket(criteria, ticketBody) {
+  if (typeof ticketBody !== 'string') return [];
+  const ticket = comparable(ticketBody);
+  return criteria
+    .filter((c) => c.source === 'ticket')
+    .filter((c) => {
+      const quote = comparable(c.text).replace(/[.;:,!]+$/, '');
+      return quote.length > 0 && !ticket.includes(quote);
+    })
+    .map((c) => c.id);
 }
 
 // ── Criteria lifecycle ────────────────────────────────────────────────────────
@@ -389,6 +299,7 @@ function buildReport(input) {
   if (input.state && input.state !== 'ready') problems.push(input.state);
   if (input.changedAfterLock) problems.push('criteria-changed-after-lock');
   if (input.ticketChanged) problems.push('ticket-changed');
+  const notInTicket = input.notInTicket || [];
   const failStrict = Boolean(input.strict) && (blocking.length > 0 || problems.length > 0);
   const failConfirm = confirm === 'required' && unconfirmed.length > 0;
 
@@ -397,13 +308,13 @@ function buildReport(input) {
     generatedAt: input.now || new Date().toISOString(),
     ticket: input.ticket,
     state: input.state || 'ready',
-    extraction: input.extraction,
     lock: input.lock || null,
     changedAfterLock: Boolean(input.changedAfterLock),
     ticketChanged: Boolean(input.ticketChanged),
     confirm,
     confirmedAt: input.confirmedAt || null,
     unconfirmed,
+    notInTicket,
     base: input.base,
     head: input.head,
     changedFiles: [...changed],
@@ -460,6 +371,9 @@ function renderMarkdown(report) {
     notes.push(`${report.unconfirmed.join(', ')} drafted by the agent from the ticket, not confirmed by a person.`);
   } else if (report.criteria.some((r) => r.source === 'agent')) {
     notes.push('Criteria drafted by the agent from the ticket and confirmed.');
+  }
+  if (report.notInTicket && report.notInTicket.length > 0) {
+    notes.push(`${report.notInTicket.join(', ')} marked as from the ticket, but not found in it, so counted as drafted by the agent.`);
   }
   if (report.changedAfterLock) notes.push('The criteria were edited after they were first locked.');
   if (report.lock && report.lock.codeChangedBeforeLock) notes.push('The criteria were set after coding had started.');
@@ -654,7 +568,10 @@ function readTicket({ env, workDir, outDir, exec }) {
   if (env.TICKET_REVIEW_CRITERIA_FILE) {
     const file = path.resolve(workDir, env.TICKET_REVIEW_CRITERIA_FILE);
     if (!fs.existsSync(file)) throw new Error(`TICKET_REVIEW_CRITERIA_FILE not found: ${file}`);
-    return { source: 'manual', url: `file:${file}`, title: path.basename(file), body: fs.readFileSync(file, 'utf8'), file };
+    const body = fs.readFileSync(file, 'utf8');
+    fs.mkdirSync(outDir, { recursive: true });
+    fs.writeFileSync(ticketFile, `# ${path.basename(file)}\n\n${body}\n`);
+    return { source: 'manual', url: `file:${file}`, title: path.basename(file), body, file };
   }
   const url = env.HAR_WORK_URL || '';
   if (!url) return undefined;
@@ -738,21 +655,22 @@ function run(argv, env = process.env, deps = {}) {
   let doc = readJson(files.criteria);
   const sameTicket = doc && doc.ticket && doc.ticket.url === ticket.url;
   if (!doc || !sameTicket || (flags.refresh && !ticket.unreadable)) {
-    const extracted = extractCriteria(ticket.body);
+    // The agent writes the criteria (copied from the ticket, or drafted).
     doc = {
-      version: 2,
+      version: 3,
       ticket: { source: ticket.source, url: ticket.url, title: ticket.title, hash: ticketHash },
-      extraction: extracted.mode === 'none' ? 'agent' : extracted.mode,
-      criteria: extracted.criteria,
+      criteria: [],
       confirmedAt: null,
       lock: null,
     };
-    if (extracted.mode !== 'none') {
-      log(`Took ${extracted.criteria.length} criteria from the ticket (${extracted.mode}) → ${rel(files.criteria)}`);
-    }
   }
   doc.criteria = normalizeCriteria(doc.criteria);
   const ticketChanged = Boolean(doc.ticket.hash && doc.ticket.hash !== ticketHash);
+  // A criterion claimed as from the ticket but not in it counts as drafted by the agent.
+  const notInTicket = ticket.unreadable ? [] : quotesNotInTicket(doc.criteria, ticket.body);
+  const criteria = doc.criteria.map((c) =>
+    notInTicket.includes(c.id) ? { ...c, source: 'agent', claimedSource: 'ticket' } : c,
+  );
 
   const base = resolveBase(workDir, harnessDir, agentId);
   const changed = changedFiles(workDir, base);
@@ -771,11 +689,12 @@ function run(argv, env = process.env, deps = {}) {
   let lockInfo = { lockedNow: false, changedAfterLock: false };
   let state = 'ready';
   if (doc.criteria.length === 0) {
-    state = 'needs-draft';
+    state = 'needs-criteria';
     actions.push(
-      `The ticket states no acceptance criteria. Read ${rel(files.ticket)} and write 3–8 testable criteria to ${rel(files.criteria)} ` +
-        '("criteria": [{ "id": "AC-1", "title": "<few words>", "text": "<testable statement>", "source": "agent" }]), ' +
-        `before you write code. Then run: ${runStage}`,
+      `Before you write code, read ${rel(files.ticket)} and write its acceptance criteria to ${rel(files.criteria)} ` +
+        '("criteria": [{ "id": "AC-1", "title": "<few words>", "text": "<criterion>", "source": "ticket" | "agent" }]). ' +
+        'If the ticket states criteria, under any heading or as a list, copy each one word for word with "source": "ticket". ' +
+        `If it states none, draft 3–8 testable criteria with "source": "agent". Then run: ${runStage}`,
     );
   } else {
     const codeChanged = changed.some((f) => !LOCKFILES.has(path.basename(f)));
@@ -784,9 +703,15 @@ function run(argv, env = process.env, deps = {}) {
   }
   writeJson(files.criteria, doc);
 
-  const unconfirmed = unconfirmedDrafts(doc);
+  const unconfirmed = unconfirmedDrafts({ ...doc, criteria });
   if (state === 'ready' && (lockInfo.lockedNow || flags.refresh)) {
-    for (const c of doc.criteria) log(`  ${c.id}${c.source === 'agent' ? ' (agent)' : ''}: ${c.text}`);
+    for (const c of criteria) log(`  ${c.id} (${c.source}): ${c.text}`);
+  }
+  if (notInTicket.length > 0) {
+    log(`⚠ ${notInTicket.join(', ')} marked "source": "ticket" but not found in the ticket; counted as drafted by the agent.`);
+    actions.push(
+      `Copy ${notInTicket.join(', ')} word for word from ${rel(files.ticket)}, or set "source": "agent" in ${rel(files.criteria)}.`,
+    );
   }
   if (unconfirmed.length > 0 && confirmMode !== 'none') {
     actions.push(
@@ -798,14 +723,14 @@ function run(argv, env = process.env, deps = {}) {
 
   // 3. The assessment.
   if (state === 'ready' && !fs.existsSync(files.assessment)) {
-    writeJson(files.assessment, skeletonAssessment(doc.criteria));
+    writeJson(files.assessment, skeletonAssessment(criteria));
     log(`Created ${rel(files.assessment)}.`);
   }
   const assessment = readJson(files.assessment);
   const assessedAt = mtime(files.assessment);
 
   const report = buildReport({
-    criteria: doc.criteria,
+    criteria,
     assessment,
     changedFiles: changed,
     fileExists: (p) => fs.existsSync(path.join(workDir, p)),
@@ -815,13 +740,13 @@ function run(argv, env = process.env, deps = {}) {
     strict,
     confirm: confirmMode,
     unconfirmed,
+    notInTicket,
     state,
     changedAfterLock: lockInfo.changedAfterLock,
     ticketChanged,
     lock: doc.lock,
     confirmedAt: doc.confirmedAt,
     ticket: doc.ticket,
-    extraction: doc.extraction,
     base,
     head,
     now,
@@ -886,7 +811,7 @@ if (require.main === module) {
 
 module.exports = {
   RESULTS,
-  extractCriteria,
+  quotesNotInTicket,
   criteriaHash,
   applyLock,
   normalizeCriteria,

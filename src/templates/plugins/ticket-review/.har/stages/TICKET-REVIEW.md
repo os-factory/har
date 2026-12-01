@@ -12,10 +12,12 @@ change. The stage records that, checks it, and writes a short table for the PR.
 
 1. **Right after launch**, run `har env run-stage <slot> ticket-review` and do
    what its `→` lines say:
-   - If the ticket lists acceptance criteria (an *Acceptance criteria* section
-     or a task list), the stage takes them as written.
-   - If it lists none, **draft 3–8 testable criteria** from `ticket.md` into
-     `criteria.json`, **before you write code**, then run the stage again.
+   - **Before you write code**, read `ticket.md` and write the criteria to
+     `criteria.json`, then run the stage again:
+     - If the ticket states criteria, under any heading or as a list, copy
+       each one **word for word** with `"source": "ticket"`.
+     - If it states none, **draft 3–8 testable criteria** with
+       `"source": "agent"`.
    - If the ticket is in Linear, Jira or another tracker, fetch it with your
      tracker tool and save it to `ticket.md` (`# <title>`, then the
      description), then run the stage again.
@@ -60,13 +62,16 @@ All in `<work dir>/.har/artifacts/ticket-review/` (gitignored, one set per slot)
 | File | Written by | Purpose |
 |------|------------|---------|
 | `ticket.md` | stage (GitHub, manual file) or agent (other trackers) | The ticket text |
-| `criteria.json` | stage, or agent when drafting | Criteria, their source (`ticket`, `agent`, `human`), the lock, confirmation |
+| `criteria.json` | agent (criteria), stage (lock, confirmation) | Criteria, their source (`ticket`, `agent`, `human`), the lock, confirmation |
 | `assessment.json` | agent | Result, title, evidence and notes per criterion |
 | `report.json` | stage | Everything, with warnings and checks; sent with the verify evidence |
 | `report.md` | stage | The short PR table |
 
 ## What the stage checks
 
+- A criterion marked `"source": "ticket"` must appear in `ticket.md` (markdown,
+  bullets, spacing and a final period are ignored). If it doesn't, it counts as
+  drafted by the agent: it needs confirmation, and the report says so.
 - Every criterion has a result. A missing one shows as **Not assessed**.
 - `met` / `partial` cite evidence; anything but `met` has notes.
 - Evidence is confirmed:
@@ -87,7 +92,8 @@ All in `<work dir>/.har/artifacts/ticket-review/` (gitignored, one set per slot)
   criteria, and criteria set after coding started, are shown in the report.
   `--confirm` keeps the original lock time.
 - **Ticket changes**: if the ticket text changes, the stage says so. Run with
-  `--refresh` to take the criteria again (this resets the lock and confirmation).
+  `--refresh` to write the criteria again (this clears them, and resets the
+  lock and confirmation).
 
 ## Settings (`.har/harness.env`)
 

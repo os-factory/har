@@ -7,7 +7,7 @@
   "stage": {
     "id": "ticket-review",
     "kind": "custom",
-    "description": "Ticket review — takes the bound ticket's acceptance criteria (or has the agent draft them), checks the agent's per-criterion assessment against the session, and writes a short PR table",
+    "description": "Ticket review — has the agent copy the bound ticket's acceptance criteria (or draft them), checks the agent's per-criterion assessment against the session, and writes a short PR table",
     "script": "stages/ticket-review.sh",
     "requiresAgentId": true,
     "artifacts": [
@@ -46,7 +46,7 @@
   ],
   "docsPath": ".har/stages/TICKET-REVIEW.md",
   "sessionNotes": [
-    "ticket-review: right after launch, run `har env run-stage <slot> ticket-review` and do what it asks — it takes the ticket's acceptance criteria, or asks you to draft them before you write code.",
+    "ticket-review: right after launch, run `har env run-stage <slot> ticket-review` and do what it asks before you write code — copy the ticket's acceptance criteria word for word, or draft them if it has none.",
     "Before you finish, record result, title and evidence for each criterion in .har/artifacts/ticket-review/assessment.json (in the work dir). `har env verify <slot> --full` checks it; a passing verify hides the stage's warnings, so read .har/artifacts/ticket-review/report.md afterwards.",
     "When you open the PR, paste .har/artifacts/ticket-review/report.md into the description. Details: .har/stages/TICKET-REVIEW.md"
   ]
