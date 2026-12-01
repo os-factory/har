@@ -237,9 +237,11 @@ already in the session does the judgment, and the stage records and checks it.
    HAR exports `HAR_WORK_URL`, `HAR_WORK_SOURCE` and `HAR_WORK_TITLE` to stages.
 2. **Get the criteria.** `har env launch` reminds the agent to run
    `har env run-stage <slot> ticket-review` first.
-   - If the ticket has an *Acceptance criteria* section or a task list, the stage
-     takes them as written.
-   - If it has neither, the agent drafts testable criteria from the ticket.
+   - The agent reads the ticket. If it states criteria, under any heading or
+     as a list, the agent copies them word for word. If not, it drafts
+     testable criteria.
+   - The stage checks that criteria marked as from the ticket are in it.
+     Anything else counts as drafted by the agent.
    - GitHub issues are read with `gh`. For Linear, Jira and other trackers, the
      agent saves the ticket text with its own connector.
 3. **Confirmation** of agent-drafted criteria is set by `TICKET_REVIEW_CONFIRM`:

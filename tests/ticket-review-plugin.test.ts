@@ -11,14 +11,6 @@ const review = require('../src/templates/plugins/ticket-review/.har/stages/ticke
 const fixture = (name: string) =>
   fs.readFileSync(path.join(__dirname, 'fixtures', 'ticket-review', name), 'utf8');
 
-interface Criterion {
-  id: string;
-  text: string;
-  source: string;
-  checkedInTicket?: boolean;
-  origin: { kind: string; section?: string; line: number };
-}
-
 interface Row {
   id: string;
   title: string;
@@ -28,56 +20,32 @@ interface Row {
   warnings: string[];
 }
 
-describe('ticket-review extraction (rules only)', () => {
-  it('reads an explicit Acceptance criteria section first', () => {
-    const { mode, criteria } = review.extractCriteria(fixture('explicit-section.md')) as {
-      mode: string;
-      criteria: Criterion[];
-    };
-    expect(mode).toBe('ticket-section');
-    expect(criteria.map((c) => c.text)).toEqual([
-      "Clicking **Export** downloads a CSV of the user's records.; Columns match the table view",
-      'The export respects the active filters.',
-      'Large exports (>10k rows) stream instead of buffering in memory.',
-    ]);
-    expect(criteria.map((c) => c.id)).toEqual(['AC-1', 'AC-2', 'AC-3']);
-    expect(criteria.every((c) => c.source === 'ticket')).toBe(true);
-    expect(criteria[0].origin).toMatchObject({ kind: 'section', section: 'Acceptance criteria' });
-    expect(criteria[0].checkedInTicket).toBe(false);
-    expect(criteria[1].checkedInTicket).toBe(true);
+describe('ticket-review quote check', () => {
+  const ticket = fixture('explicit-section.md');
+
+  it('accepts criteria copied from the ticket, ignoring markdown, bullets, wrapping and a final period', () => {
+    const criteria = [
+      { id: 'AC-1', text: "Clicking Export downloads a CSV of the user's records", source: 'ticket' },
+      { id: 'AC-2', text: 'Large exports (>10k rows) stream instead of buffering in memory.', source: 'ticket' },
+      { id: 'AC-3', text: 'The export respects the active filters.', source: 'ticket' },
+    ];
+    expect(review.quotesNotInTicket(criteria, ticket)).toEqual([]);
   });
 
-  it('falls back to a task list, ignoring code fences and comments', () => {
-    const { mode, criteria } = review.extractCriteria(fixture('task-list.md'));
-    expect(mode).toBe('ticket-task-list');
-    expect(criteria.map((c: Criterion) => c.text)).toEqual([
-      'GET /health returns 200 with {"status":"ok"}',
-      'The endpoint does not require auth',
-    ]);
+  it('works under any heading, not only "Acceptance criteria"', () => {
+    const body = '## What happens\n\n* It breaks.\n\n## Done when\n\n* A synced run with `line` stores all three fields.\n';
+    const criteria = [{ id: 'AC-1', text: 'A synced run with line stores all three fields.', source: 'ticket' }];
+    expect(review.quotesNotInTicket(criteria, body)).toEqual([]);
   });
 
-  it('does not guess when the ticket states no criteria', () => {
-    expect(review.extractCriteria(fixture('no-criteria.md'))).toEqual({ mode: 'none', criteria: [] });
-    expect(review.extractCriteria('')).toEqual({ mode: 'none', criteria: [] });
-  });
-
-  it('accepts a bare "Acceptance criteria" line and skips +++ / >>> collapsibles (#534 shape)', () => {
-    const body = [
-      '  Acceptance criteria',
-      '',
-      '  - [ ] installs the plugin',
-      '  - [ ] skips cleanly with no ticket',
-      '',
-      '  +++ Agent notes',
-      '  - [ ] ignored',
-      '  +++',
-      '>>> Linear notes',
-      '- [ ] also ignored',
-      '>>>',
-    ].join('\n');
-    const { mode, criteria } = review.extractCriteria(body);
-    expect(mode).toBe('ticket-section');
-    expect(criteria.map((c: Criterion) => c.text)).toEqual(['installs the plugin', 'skips cleanly with no ticket']);
+  it('returns criteria marked as from the ticket that it does not contain, and ignores drafted ones', () => {
+    const criteria = [
+      { id: 'AC-1', text: 'The export respects the active filters.', source: 'ticket' },
+      { id: 'AC-2', text: 'Exports are fast', source: 'ticket' },
+      { id: 'AC-3', text: 'Exports are logged', source: 'agent' },
+    ];
+    expect(review.quotesNotInTicket(criteria, ticket)).toEqual(['AC-2']);
+    expect(review.quotesNotInTicket(criteria, undefined)).toEqual([]);
   });
 });
 
@@ -312,6 +280,18 @@ describe('ticket-review stage run', () => {
   let stderr: jest.SpyInstance;
 
   const GH_URL = 'https://github.com/o/r/issues/7';
+  const HEALTH_TICKET = [
+    'We need a health endpoint for the load balancer.',
+    '',
+    '## Done when',
+    '',
+    '- GET /health returns 200 with {"status":"ok"}',
+    '- The endpoint does not require auth',
+  ].join('\n');
+  const HEALTH_CRITERIA = [
+    { id: 'AC-1', title: 'Health returns ok', text: 'GET /health returns 200 with {"status":"ok"}', source: 'ticket' },
+    { id: 'AC-2', title: 'No auth', text: 'The endpoint does not require auth', source: 'ticket' },
+  ];
   const exec = () => {
     if (ghFails) throw new Error('gh: not logged in');
     return JSON.stringify({ title: 'Paginate members', body: ghBody, url: GH_URL });
@@ -320,6 +300,18 @@ describe('ticket-review stage run', () => {
     review.run(args, { AGENT_ID: '1', WORK_DIR: workDir, HAR_HARNESS_DIR: harnessDir, ...extra }, { exec });
   const out = (name: string) => path.join(workDir, '.har', 'artifacts', 'ticket-review', name);
   const readOut = (name: string) => JSON.parse(fs.readFileSync(out(name), 'utf8'));
+  /** What the agent does: write the criteria into criteria.json. */
+  const writeCriteria = (criteria: object[]) => {
+    const doc = readOut('criteria.json');
+    doc.criteria = criteria;
+    fs.writeFileSync(out('criteria.json'), JSON.stringify(doc));
+  };
+  /** First run asks for criteria, the agent copies them from the ticket, second run locks them. */
+  const start = (env: Record<string, string> = { HAR_WORK_URL: GH_URL }) => {
+    run([], env);
+    writeCriteria(HEALTH_CRITERIA);
+    return run([], env);
+  };
 
   beforeEach(() => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), 'har-ticket-review-'));
@@ -336,7 +328,7 @@ describe('ticket-review stage run', () => {
     const baseCommit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: workDir, encoding: 'utf8' }).trim();
     fs.writeFileSync(path.join(harnessDir, 'slots', 'agent-1.json'), JSON.stringify({ baseCommit }));
     fs.writeFileSync(path.join(harnessDir, 'stages.json'), JSON.stringify({ stages: [{ id: 'unit-tests' }] }));
-    ghBody = fixture('task-list.md');
+    ghBody = HEALTH_TICKET;
     ghFails = false;
     stderr = jest.spyOn(process.stderr, 'write').mockImplementation(() => true);
   });
@@ -353,36 +345,55 @@ describe('ticket-review stage run', () => {
     expect(fs.existsSync(out(''))).toBe(false);
   });
 
-  it('takes ticket criteria, locks them, and writes the report only in the work dir', () => {
-    const result = run([], { HAR_WORK_URL: GH_URL });
-    expect(result.status).toBe('pass');
-    const doc = readOut('criteria.json');
-    expect(doc.extraction).toBe('ticket-task-list');
-    expect(doc.criteria.map((c: Criterion) => c.source)).toEqual(['ticket', 'ticket']);
-    expect(doc.lock).toMatchObject({ codeChangedBeforeLock: false });
-    expect(result.data.unconfirmed).toEqual([]);
+  it('saves the ticket and asks the agent for its criteria before coding', () => {
+    const first = run([], { HAR_WORK_URL: GH_URL });
+    expect(first.status).toBe('pass');
+    expect(first.data.state).toBe('needs-criteria');
     expect(fs.readFileSync(out('ticket.md'), 'utf8')).toContain('# Paginate members');
+    expect(readOut('criteria.json').criteria).toEqual([]);
+    const ask = first.data.actions[0];
+    expect(ask).toMatch(/^Before you write code, read .*ticket\.md/);
+    expect(ask).toMatch(/under any heading .* word for word with "source": "ticket"/);
+    expect(ask).toMatch(/draft 3–8 testable criteria with "source": "agent"/);
+    expect(run([], { HAR_WORK_URL: GH_URL, TICKET_REVIEW_STRICT: '1' }).status).toBe('fail');
+  });
+
+  it('locks criteria copied from the ticket, with no confirmation needed, in the work dir only', () => {
+    const result = start();
+    expect(result.status).toBe('pass');
+    expect(result.data.state).toBe('ready');
+    expect(result.data.unconfirmed).toEqual([]);
+    const doc = readOut('criteria.json');
+    expect(doc.lock).toMatchObject({ codeChangedBeforeLock: false });
     expect(Object.keys(readOut('assessment.json').criteria)).toEqual(['AC-1', 'AC-2']);
     expect(fs.readFileSync(out('report.md'), 'utf8')).toContain('## Ticket review: 0/2 met');
     expect(fs.existsSync(path.join(harnessDir, 'artifacts'))).toBe(false);
     expect(result.data.actions.at(-1)).toMatch(/paste .*report\.md into its description/);
   });
 
-  it('asks the agent to draft criteria when the ticket has none, then to confirm them', () => {
-    ghBody = fixture('no-criteria.md');
-    const first = run([], { HAR_WORK_URL: GH_URL });
-    expect(first.status).toBe('pass');
-    expect(first.data.state).toBe('needs-draft');
-    expect(first.data.actions[0]).toMatch(/write 3–8 testable criteria to .*criteria\.json/);
-    expect(run([], { HAR_WORK_URL: GH_URL, TICKET_REVIEW_STRICT: '1' }).status).toBe('fail');
+  it('counts a criterion claimed as from the ticket but not in it as drafted by the agent', () => {
+    run([], { HAR_WORK_URL: GH_URL });
+    writeCriteria([HEALTH_CRITERIA[0], { ...HEALTH_CRITERIA[1], text: 'Anyone can call the endpoint' }]);
+    const result = run([], { HAR_WORK_URL: GH_URL, TICKET_REVIEW_CONFIRM: 'required' });
+    expect(result.status).toBe('fail');
+    expect(result.data.unconfirmed).toEqual(['AC-2']);
+    expect(result.data.actions.join('\n')).toMatch(/Copy AC-2 word for word from .*ticket\.md, or set "source": "agent"/);
+    const report = readOut('report.json');
+    expect(report.notInTicket).toEqual(['AC-2']);
+    expect(report.criteria[1].source).toBe('agent');
+    expect(readOut('criteria.json').criteria[1].source).toBe('ticket'); // the agent's file is left as written
+    expect(fs.readFileSync(out('report.md'), 'utf8')).toContain(
+      '_AC-2 marked as from the ticket, but not found in it, so counted as drafted by the agent._',
+    );
+  });
 
-    // The agent drafts.
-    const doc = readOut('criteria.json');
-    doc.criteria = [
+  it('has the agent draft criteria when the ticket has none, then asks the user to confirm them', () => {
+    ghBody = fixture('no-criteria.md');
+    expect(run([], { HAR_WORK_URL: GH_URL }).data.state).toBe('needs-criteria');
+    writeCriteria([
       { id: 'AC-1', title: 'Paginated list', text: 'Members list is paginated', source: 'agent' },
       { id: 'AC-2', title: 'Sort kept', text: 'Sort order is kept across pages', source: 'agent' },
-    ];
-    fs.writeFileSync(out('criteria.json'), JSON.stringify(doc));
+    ]);
 
     const drafted = run([], { HAR_WORK_URL: GH_URL });
     expect(drafted.data.state).toBe('ready');
@@ -401,18 +412,16 @@ describe('ticket-review stage run', () => {
 
   it('does not count lockfiles from an install as coding started', () => {
     fs.writeFileSync(path.join(workDir, 'package-lock.json'), '{}\n');
-    run([], { HAR_WORK_URL: GH_URL });
+    start();
     expect(readOut('criteria.json').lock.codeChangedBeforeLock).toBe(false);
   });
 
   it('flags criteria edited after the lock, and criteria set after coding started', () => {
     fs.writeFileSync(path.join(workDir, 'feature.ts'), 'export {};\n'); // coding already started
-    run([], { HAR_WORK_URL: GH_URL });
+    start();
     expect(readOut('criteria.json').lock.codeChangedBeforeLock).toBe(true);
 
-    const doc = readOut('criteria.json');
-    doc.criteria[1].text = 'The endpoint requires auth';
-    fs.writeFileSync(out('criteria.json'), JSON.stringify(doc));
+    writeCriteria([HEALTH_CRITERIA[0], { ...HEALTH_CRITERIA[1], text: 'The endpoint requires auth', source: 'agent' }]);
     const result = run([], { HAR_WORK_URL: GH_URL });
     expect(result.data.problems).toContain('criteria-changed-after-lock');
     const md = fs.readFileSync(out('report.md'), 'utf8');
@@ -420,18 +429,20 @@ describe('ticket-review stage run', () => {
     expect(md).toContain('_The criteria were set after coding had started._');
   });
 
-  it('notices a changed ticket and retakes the criteria on --refresh', () => {
-    run([], { HAR_WORK_URL: GH_URL });
-    ghBody = '- [ ] A brand new requirement';
+  it('notices a changed ticket and asks for the criteria again on --refresh', () => {
+    start();
+    ghBody = '## Done when\n\n- A brand new requirement';
     const changed = run([], { HAR_WORK_URL: GH_URL });
     expect(changed.data.problems).toContain('ticket-changed');
     expect(changed.data.actions.join('\n')).toMatch(/-- --refresh/);
-    run(['--refresh'], { HAR_WORK_URL: GH_URL });
-    expect(readOut('criteria.json').criteria.map((c: Criterion) => c.text)).toEqual(['A brand new requirement']);
+    expect(changed.data.actions.join('\n')).toMatch(/Copy AC-1, AC-2 word for word/); // no longer in the ticket
+    const refreshed = run(['--refresh'], { HAR_WORK_URL: GH_URL });
+    expect(refreshed.data.state).toBe('needs-criteria');
+    expect(readOut('criteria.json').criteria).toEqual([]);
   });
 
   it('keeps reviewing with stored criteria when gh fails later', () => {
-    run([], { HAR_WORK_URL: GH_URL });
+    start();
     ghFails = true;
     const result = run([], { HAR_WORK_URL: GH_URL });
     expect(result.data.state).toBe('ready');
@@ -447,15 +458,19 @@ describe('ticket-review stage run', () => {
     expect(first.data.actions[0]).toMatch(/Fetch https:\/\/linear\.app\/acme\/issue\/BE-1\/x with your tracker tool/);
 
     fs.writeFileSync(out('ticket.md'), `# Export CSV\n\n${fixture('explicit-section.md')}`);
-    const second = run([], env);
-    expect(second.data.state).toBe('ready');
-    const doc = readOut('criteria.json');
-    expect(doc.ticket).toMatchObject({ source: 'linear', title: 'Export CSV' });
-    expect(doc.criteria).toHaveLength(3);
+    expect(run([], env).data.state).toBe('needs-criteria');
+    expect(readOut('criteria.json').ticket).toMatchObject({ source: 'linear', title: 'Export CSV' });
+    writeCriteria([
+      { id: 'AC-1', text: "Clicking Export downloads a CSV of the user's records.", source: 'ticket' },
+      { id: 'AC-2', text: 'The export respects the active filters.', source: 'ticket' },
+    ]);
+    const ready = run([], env);
+    expect(ready.data.state).toBe('ready');
+    expect(ready.data.unconfirmed).toEqual([]);
   });
 
   it('checks the assessment and warns when evidence changed after it', () => {
-    run([], { HAR_WORK_URL: GH_URL });
+    start();
     fs.mkdirSync(path.join(workDir, 'src'));
     fs.writeFileSync(path.join(workDir, 'src', 'health.ts'), 'export const ok = 1;\n');
     fs.writeFileSync(

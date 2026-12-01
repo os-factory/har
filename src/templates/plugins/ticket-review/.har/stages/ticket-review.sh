@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Ticket review for an agent slot.
-# Takes the bound ticket's acceptance criteria (or asks the agent to draft
-# them), checks the agent's per-criterion assessment against the session, and
+# Saves the bound ticket and has the agent copy its acceptance criteria (or
+# draft them), checks the agent's per-criterion assessment against the session, and
 # writes a short PR table. HAR never calls a model.
 # Outputs JSON to stdout, human-readable progress and actions to stderr.
 #
