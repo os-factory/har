@@ -32,6 +32,7 @@
 // `reason: "timeout"`. Signals sent to the runner are forwarded to the group.
 
 import { spawn } from 'node:child_process';
+import { constants as osConstants } from 'node:os';
 import { lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve, join, relative, sep } from 'node:path';
 
@@ -219,7 +220,17 @@ function runStep(cmd, options, timeoutMs) {
     child.stdout.on('data', (chunk) => tail.write(chunk));
     child.stderr.on('data', (chunk) => tail.write(chunk));
     child.on('error', (err) => tail.write(Buffer.from(`${err.message}\n`)));
-    child.on('close', (code) => settle(timedOut ? TIMEOUT_EXIT_CODE : (code ?? 1)));
+    child.on('close', (code, signal) => {
+      if (timedOut) return settle(TIMEOUT_EXIT_CODE);
+      if (code !== null) return settle(code);
+      // Killed by a signal: fail with 128 + its number, as a shell reports it, and say so.
+      if (signal) {
+        const status = 128 + (osConstants.signals[signal] ?? 0);
+        tail.write(Buffer.from(`\n[har] killed by ${signal} (exit ${status})\n`));
+        return settle(status);
+      }
+      settle(1);
+    });
     const pgid = child.pid;
     if (pgid === undefined) return;
     for (const signal of FORWARDED_SIGNALS) {

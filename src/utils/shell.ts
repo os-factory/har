@@ -1,4 +1,5 @@
 import { execSync, spawn, SpawnOptions } from 'child_process';
+import { constants as osConstants } from 'os';
 
 export interface ShellResult {
   stdout: string;
@@ -72,6 +73,19 @@ export const DEFAULT_KILL_GRACE_MS = 5000;
 /** Exit code reported for a command that was killed for running too long (as GNU timeout). */
 export const TIMEOUT_EXIT_CODE = 124;
 
+/**
+ * Exit code for a process killed by `signal`, as a shell reports it:
+ * 128 + the signal number (SIGKILL → 137, SIGTERM → 143).
+ */
+export function signalExitCode(signal: NodeJS.Signals): number {
+  return 128 + (osConstants.signals[signal] ?? 0);
+}
+
+/** Line added to stderr when a process died of a signal, so the record says why. */
+export function signalNote(signal: NodeJS.Signals): string {
+  return `[har] killed by ${signal} (exit ${signalExitCode(signal)})\n`;
+}
+
 const FORWARDED_SIGNALS: NodeJS.Signals[] = ['SIGINT', 'SIGTERM', 'SIGHUP'];
 
 /** Signal a whole process group; false when it no longer exists. */
@@ -138,7 +152,18 @@ function spawnCaptured(cmd: string, cmdArgs: string[], options: RunScriptOptions
       stderr += `${err.message}\n`;
       settle(127);
     });
-    proc.on('close', (code) => settle(timedOut ? TIMEOUT_EXIT_CODE : (code ?? 0)));
+    proc.on('close', (code, signal) => {
+      if (timedOut) return settle(TIMEOUT_EXIT_CODE);
+      if (code !== null) return settle(code);
+      // Killed by a signal (OOM killer, an external kill, a crash): a failure, never a pass.
+      if (signal) {
+        const note = signalNote(signal);
+        stderr += note;
+        if (stream) process.stderr.write(note);
+        return settle(signalExitCode(signal));
+      }
+      settle(1);
+    });
 
     if (!bounded || proc.pid === undefined) return;
     const pgid = proc.pid;
