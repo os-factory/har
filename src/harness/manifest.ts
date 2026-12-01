@@ -2,7 +2,13 @@ import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import { getHarPackageVersion } from '../core/package-version';
-import { HarnessManifest, HarnessManifestSchema } from './schema';
+import {
+  HarnessManifest,
+  HarnessManifestSchema,
+  SlotRegistryEntry,
+  SlotRegistryEntrySchema,
+} from './schema';
+import { mainWorktreePath } from '../utils/git-checkout';
 import { writeFileSafe } from '../utils/file-ops';
 
 const MANIFEST_VERSION = '1';
@@ -127,7 +133,32 @@ export function updateManifest(
   };
 }
 
+/**
+ * The harness root that owns `inputPath`'s **state and evidence** — run
+ * records, slot registry, work units, line gates, validation mirrors.
+ *
+ * A HAR session worktree carries a full copy of the committed `.har/`, so the
+ * nearest `.har/manifest.json` above a path inside it is the worktree's own.
+ * Its state does not live there: launch writes the slot registry in the main
+ * checkout, and status, complete and the commit gate read it from there. So a
+ * path inside a worktree that HAR created for a slot resolves to the same
+ * harness path in the main checkout (#558, #331) — `<worktree>/control/.har`
+ * maps to `<main>/control/.har`. The code under test still runs in the
+ * worktree: callers take the slot's `workDir` from the registry.
+ *
+ * Everything else resolves where it is: the main checkout, a repo without
+ * worktrees, an in-place (`--no-worktree`) slot, and a worktree HAR did not
+ * create (#253), which keeps its own state. Use
+ * {@link resolveCheckoutHarnessRoot} for the checkout's own `.har/` (files to
+ * commit on the session branch).
+ */
 export function resolveHarnessRoot(inputPath: string): string {
+  const checkoutRoot = resolveCheckoutHarnessRoot(inputPath);
+  return findSessionWorktreeOwner(checkoutRoot)?.harnessRoot ?? checkoutRoot;
+}
+
+/** Nearest directory at or above `inputPath` holding `.har/manifest.json` (`inputPath` when none). */
+export function resolveCheckoutHarnessRoot(inputPath: string): string {
   let current = path.resolve(inputPath);
   const { root } = path.parse(current);
 
@@ -141,4 +172,67 @@ export function resolveHarnessRoot(inputPath: string): string {
   }
 
   return path.resolve(inputPath);
+}
+
+/** The main checkout's harness that owns a HAR session worktree, and the slot it belongs to. */
+export interface SessionWorktreeOwner {
+  /** Same harness path in the main checkout — where the slot's state lives. */
+  harnessRoot: string;
+  agentId: number;
+}
+
+function realpathOrResolved(p: string): string {
+  try {
+    return fs.realpathSync(p);
+  } catch {
+    return path.resolve(p);
+  }
+}
+
+function isInsideDir(child: string, parent: string): boolean {
+  const rel = path.relative(parent, child);
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+
+/**
+ * When `inputPath` is inside a worktree HAR created for a slot (a `worktree`
+ * mode entry in the main checkout's slot registry), that main-checkout harness
+ * and the slot id; undefined otherwise. Filesystem only — no `git` process —
+ * and a no-op outside linked worktrees, so it is cheap on every resolve.
+ */
+export function findSessionWorktreeOwner(inputPath: string): SessionWorktreeOwner | undefined {
+  const local = path.resolve(inputPath);
+  const main = mainWorktreePath(local);
+  if (main === local) return undefined;
+  if (!fs.existsSync(getManifestPath(main))) return undefined;
+
+  const slotsDir = path.join(getHarnessDir(main), 'slots');
+  let files: string[];
+  try {
+    files = fs.readdirSync(slotsDir).filter((name) => /^agent-\d+\.json$/.test(name));
+  } catch {
+    return undefined;
+  }
+
+  const target = realpathOrResolved(local);
+  for (const file of files) {
+    let entry: SlotRegistryEntry;
+    try {
+      const parsed = SlotRegistryEntrySchema.safeParse(
+        JSON.parse(fs.readFileSync(path.join(slotsDir, file), 'utf8')),
+      );
+      if (!parsed.success) continue;
+      entry = parsed.data;
+    } catch {
+      continue;
+    }
+    // Only worktrees HAR created; an externally-owned one keeps its own state (#253).
+    if (entry.mode !== 'worktree') continue;
+    for (const dir of [entry.worktreePath, entry.workDir]) {
+      if (dir && isInsideDir(target, realpathOrResolved(dir))) {
+        return { harnessRoot: main, agentId: entry.agentId };
+      }
+    }
+  }
+  return undefined;
 }

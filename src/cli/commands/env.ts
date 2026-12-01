@@ -36,7 +36,7 @@ import { listRuns, getRun } from '../../core/runs';
 import { runAgentOp } from '../../runtime';
 import { addWorkUnitLinks, parseWorkLinkSpec } from '../../core/work-units';
 import { bindWorkUnit } from '../../core/work-bind';
-import { resolveHarnessRoot } from '../../harness/manifest';
+import { resolveCheckoutHarnessRoot, resolveHarnessRoot } from '../../harness/manifest';
 import { adoptHarness, ejectHarness } from '../../harness/eject';
 import { formatDoctorReport, runDoctor, summarizeDoctorReport } from '../../harness/doctor';
 import { collectTelemetryHealth, withTelemetryHealth } from '../../core/telemetry-health';
@@ -64,6 +64,7 @@ import {
   LAUNCH_EPILOG,
   LAUNCH_RESUME_DESCRIBE,
 } from '../help-text';
+import { noteSessionWorktreeRedirect } from '../session-worktree-note';
 
 // Operation × surface matrix (CLI ↔ MCP) is documented in AGENTS.md — keep it
 // current when adding or removing a subcommand here or a tool in mcp/server.ts.
@@ -88,6 +89,7 @@ export const envCommand = {
   describe: 'Manage agent environments (launch → verify → complete)',
   builder: (yargs: Argv) =>
     yargs
+      .middleware(noteSessionWorktreeRedirect)
       .command(
         'init',
         'Mechanical scaffold of .har/ (fixtures / --force). Humans use har onboard.',
@@ -1424,7 +1426,8 @@ async function confirm(question: string): Promise<boolean> {
 }
 
 export async function handleEject(argv: { repo: string; yes: boolean }): Promise<void> {
-  const repoPath = resolveHarnessRoot(path.resolve(argv.repo));
+  // The checkout's own .har/: ejecting from a slot worktree changes files on the session branch.
+  const repoPath = resolveCheckoutHarnessRoot(path.resolve(argv.repo));
 
   header('har env eject');
   warn('This vendors the complete HAR runtime into .har/runtime/ — from then on');
@@ -1459,7 +1462,8 @@ export async function handleEject(argv: { repo: string; yes: boolean }): Promise
 }
 
 export async function handleAdopt(argv: { repo: string }): Promise<void> {
-  const repoPath = resolveHarnessRoot(path.resolve(argv.repo));
+  // The checkout's own .har/: ejecting from a slot worktree changes files on the session branch.
+  const repoPath = resolveCheckoutHarnessRoot(path.resolve(argv.repo));
   try {
     const result = adoptHarness(repoPath);
     success('Returned to the packaged runtime — .har/runtime/ removed, eject flag cleared.');
