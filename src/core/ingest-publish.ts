@@ -1,15 +1,27 @@
+import * as crypto from 'crypto';
 import * as path from 'path';
+import { readLineLedger } from '../harness/line-ledger';
+import { listLocalLineIds } from '../harness/line-resolve';
+import { readInstalledLineProgram } from '../harness/lines';
 import {
   DsseEnvelopeSchema,
+  INGEST_V2_MAX_FACTORY_LINES,
   INGEST_V2_MAX_RECORDS_PER_BATCH,
+  IngestV2ExtensionRecordSchema,
   IngestV2RecordSchema,
   type DsseEnvelope,
   type HarDestination,
+  type IngestV2ExtensionRecord,
   type IngestV2Record,
+  type LineGateRun,
   type ValidationRecord,
 } from '../harness/schema';
 import { getArtifactsDir } from '../harness/stages';
-import { destinationAcceptsRepository } from './destination-scopes';
+import {
+  destinationAcceptsRepository,
+  destinationRepositoryScope,
+  type RepositoryTarget,
+} from './destination-scopes';
 import { readGitRemote, sanitizeGitRemoteUrl } from './git-remote';
 import {
   drainIngestQueues,
@@ -94,8 +106,46 @@ export function validIngestRecords(records: readonly unknown[]): IngestV2Record[
   return out;
 }
 
+/** Keep the extension records (`FactoryLines`, `LineGateRun`) that parse with their schemas. */
+export function validIngestExtensionRecords(records: readonly unknown[]): IngestV2ExtensionRecord[] {
+  const out: IngestV2ExtensionRecord[] = [];
+  for (const record of records) {
+    const parsed = IngestV2ExtensionRecordSchema.safeParse(record);
+    if (parsed.success) out.push(parsed.data);
+  }
+  return out;
+}
+
+/**
+ * A record as one destination gets it, per its scope for the repository:
+ * a `FactoryRun` is stamped with that scope (`evidenceScope`), so the receiver
+ * knows whether the stage logs were kept back on purpose; a `LineGateRun`
+ * loses its stages' failure output (`reason`) where the scope takes no stage
+ * logs. Unscoped destinations get records as they are.
+ */
+function recordForDestination<T extends IngestV2Record | IngestV2ExtensionRecord>(
+  record: T,
+  destination: HarDestination,
+  target: RepositoryTarget,
+): T {
+  if (record.type === 'FactoryRun') {
+    const scope = destinationRepositoryScope(destination, target);
+    return scope ? { ...record, evidenceScope: scope } : record;
+  }
+  if (record.type === 'LineGateRun' && !destinationAcceptsRepository(destination, target, 'evidence')) {
+    return { ...record, stages: record.stages.map(({ reason: _reason, ...stage }) => stage) };
+  }
+  return record;
+}
+
 export interface IngestPublishBatch {
   records?: readonly unknown[];
+  /**
+   * Extension records: queued apart from the contract records, for HAR HQ only,
+   * and sent once it lists their type in `capabilities.extensionRecordTypes`
+   * (kept queued until then, up to the queue's maximum age).
+   */
+  extensionRecords?: readonly unknown[];
   proofs?: readonly DsseEnvelope[];
   evidence?: { files: readonly EvidenceFileRef[]; sources: ReadonlyMap<string, string> };
 }
@@ -152,14 +202,39 @@ export function queueIngest(batch: IngestPublishBatch, options: PublishOptions =
       return { env, ...(consent ? { consent } : {}) };
     };
     const records = validIngestRecords(batch.records ?? []);
+    const extensionRecords = validIngestExtensionRecords(batch.extensionRecords ?? []);
+    const target: RepositoryTarget = options.repoPath ? { repoPath: path.resolve(options.repoPath) } : {};
+    const forDestination = <T extends IngestV2Record | IngestV2ExtensionRecord>(
+      list: readonly T[],
+      destination: HarDestination,
+    ): T[] => {
+      try {
+        return list.map((record) => recordForDestination(record, destination, target));
+      } catch {
+        return [...list];
+      }
+    };
     const proofs = (batch.proofs ?? []).filter((envelope) => DsseEnvelopeSchema.safeParse(envelope).success);
     const evidence = batch.evidence?.files ?? [];
     if (records.length > 0) {
       for (const destination of ingestReceiversFor('records', options)) {
         const enqueueOptions = enqueueOptionsFor(destination);
         if (!enqueueOptions) continue;
-        for (let index = 0; index < records.length; index += INGEST_V2_MAX_RECORDS_PER_BATCH) {
-          const chunk = records.slice(index, index + INGEST_V2_MAX_RECORDS_PER_BATCH);
+        const adapted = forDestination(records, destination);
+        for (let index = 0; index < adapted.length; index += INGEST_V2_MAX_RECORDS_PER_BATCH) {
+          const chunk = adapted.slice(index, index + INGEST_V2_MAX_RECORDS_PER_BATCH);
+          if (enqueueIngest(destination.name, 'records', { records: chunk }, enqueueOptions)) queued.add(destination.name);
+        }
+      }
+    }
+    if (extensionRecords.length > 0) {
+      // HAR HQ only: Mission Control takes none. HQ keeps them queued until it lists their type.
+      for (const destination of ingestReceiversFor('records', options).filter((entry) => entry.preset === 'hq')) {
+        const enqueueOptions = enqueueOptionsFor(destination);
+        if (!enqueueOptions) continue;
+        const adapted = forDestination(extensionRecords, destination);
+        for (let index = 0; index < adapted.length; index += INGEST_V2_MAX_RECORDS_PER_BATCH) {
+          const chunk = adapted.slice(index, index + INGEST_V2_MAX_RECORDS_PER_BATCH);
           if (enqueueIngest(destination.name, 'records', { records: chunk }, enqueueOptions)) queued.add(destination.name);
         }
       }
@@ -382,7 +457,10 @@ export async function publishFactoryRun(
     /** Slot work dir holding `.har/<artifactsDir>/` (default: the checkout). */
     workDir?: string;
     attemptId?: string;
-    /** Upload the evidence (ADR 0005 §4: after a passing full verify). Default true. */
+    /**
+     * Upload the evidence (ADR 0005 §4: after a full verify, passing or failing; each
+     * destination still gets it only at a scope that takes evidence). Default true.
+     */
     evidence?: boolean;
   },
   options: PublishOptions = {},
@@ -457,4 +535,134 @@ export async function publishCommitBinding(
     },
     { repoPath: input.harnessRoot, ...options },
   );
+}
+
+// ---------------------------------------------------------------------------
+// Factory lines (extension records)
+// ---------------------------------------------------------------------------
+
+/** The repository's credential-free `origin` URL, or undefined (no remote: nothing to key lines by). */
+function originUrl(repoPath: string): string | undefined {
+  try {
+    return sanitizeGitRemoteUrl(readGitRemote(repoPath)) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A path on this machine, which never leaves it. */
+function isLocalPath(value: string): boolean {
+  return /^(?:\/|~|\.{1,2}(?:[\\/]|$)|[A-Za-z]:[\\/]|file:)/.test(value);
+}
+
+/** An install spec as it may leave the machine: no local path, no credentials in a URL. */
+function shareableSpec(source: string | undefined, spec: string | undefined): string | null {
+  if (!spec || source === 'path' || isLocalPath(spec)) return null;
+  return spec.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/@\s]*@/i, '$1');
+}
+
+/**
+ * `FactoryLines`: every installed team line with its program, read from the
+ * main checkout. The list is always complete — a line missing from it is
+ * removed — so personal lines (gitignored, different on every machine) are
+ * never in it. Undefined when the repository has no remote.
+ */
+export function buildFactoryLinesRecord(repoPath: string): unknown {
+  const repositoryUrl = originUrl(repoPath);
+  if (!repositoryUrl) return undefined;
+  const ledger = readLineLedger(repoPath, 'team');
+  const ids = new Set([...(ledger?.lines.map((line) => line.id) ?? []), ...listLocalLineIds(repoPath, 'team')]);
+  const lines: unknown[] = [];
+  for (const id of [...ids].sort()) {
+    const program = readInstalledLineProgram(repoPath, id, 'team');
+    if (!program) continue;
+    const entry = ledger?.lines.find((line) => line.id === id);
+    const programPath = entry?.programPath && !isLocalPath(entry.programPath) && !entry.programPath.split(/[\\/]/).includes('..')
+      ? entry.programPath
+      : null;
+    lines.push({
+      id,
+      title: program.title,
+      source: entry?.source ?? null,
+      spec: shareableSpec(entry?.source, entry?.spec),
+      version: nullable(entry?.version),
+      installedAt: entry?.installedAt && !Number.isNaN(Date.parse(entry.installedAt)) ? new Date(entry.installedAt).toISOString() : null,
+      programPath,
+      stageIds: entry?.stageIds ?? [],
+      programHash: crypto.createHash('sha256').update(JSON.stringify(program)).digest('hex'),
+      program,
+    });
+  }
+  return { type: 'FactoryLines', repositoryUrl, lines: lines.slice(0, INGEST_V2_MAX_FACTORY_LINES) };
+}
+
+const GATE_REASON_MAX = 4096;
+
+/**
+ * `LineGateRun` from a gate record (`.har/line-gates/…`), with the repository
+ * URL in place of every local path. Undefined for a personal line's gate,
+ * which stays local, or a repository without a remote.
+ */
+export function buildLineGateRunRecord(gate: LineGateRun, repositoryUrl: string | undefined): unknown {
+  if (!repositoryUrl || gate.scope === 'personal') return undefined;
+  const headSha = gate.headSha && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(gate.headSha) ? gate.headSha : null;
+  return {
+    type: 'LineGateRun',
+    gateRunId: gate.gateRunId,
+    repositoryUrl,
+    lineId: gate.lineId,
+    stationId: gate.stationId,
+    agentId: gate.agentId ?? null,
+    branch: nullable(gate.branch)?.slice(0, 256) ?? null,
+    headSha,
+    workUnitId: nullable(gate.workUnitId),
+    attemptId: nullable(gate.attemptId),
+    stages: gate.stages.map((stage) => ({
+      stageId: stage.stageId,
+      fromStation: stage.fromStation,
+      status: stage.status,
+      runId: stage.runId ?? null,
+      durationMs: stage.durationMs === undefined ? null : Math.round(stage.durationMs),
+      reason: nullable(stage.reason)?.slice(-GATE_REASON_MAX) ?? null,
+    })),
+    pass: gate.pass,
+    skipped: gate.skipped,
+    skipReason: nullable(gate.skipReason)?.slice(0, GATE_REASON_MAX) ?? null,
+    startedAt: gate.startedAt,
+    finishedAt: gate.finishedAt,
+  };
+}
+
+/**
+ * `har line create|add|promote`, `har hq connect`, `har hq repos add`: queue the
+ * repository's full team line list for HAR HQ when it takes records for it
+ * (sent once HQ lists `FactoryLines`, kept queued until then); the command's
+ * final drain sends it. Never throws.
+ */
+export function queueFactoryLines(repoPath: string, options: PublishOptions = {}): string[] {
+  try {
+    if (!getIngestQueueRoot(options.env)) return [];
+    const record = buildFactoryLinesRecord(repoPath);
+    if (!record) return [];
+    return queueIngest({ extensionRecords: [record] }, { repoPath, ...options });
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * `har line gate`: the gate run of a team line, with the full line list ahead
+ * of it so a receiver that has not seen the line yet gets it. Never throws.
+ */
+export async function publishLineGateRun(gate: LineGateRun, options: PublishOptions = {}): Promise<PublishResult> {
+  try {
+    if (!getIngestQueueRoot(options.env) || gate.scope === 'personal') return { queued: [] };
+    const repoPath = gate.harnessRoot ?? gate.repoPath;
+    const record = buildLineGateRunRecord(gate, originUrl(repoPath));
+    if (!record) return { queued: [] };
+    const lines = buildFactoryLinesRecord(repoPath);
+    return await publishIngest({ extensionRecords: [...(lines ? [lines] : []), record] }, { repoPath, ...options });
+  } catch {
+    return { queued: [] };
+  }
 }

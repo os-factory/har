@@ -146,8 +146,11 @@ here. The generated list of every change is in the
   evidence to Mission Control and HAR HQ directly (ingest v2), each through its own
   retry queue in `~/.har/queue/<destination>/`. Every `har` command drains what is
   due; `har telemetry flush` sends everything now. Stage evidence (each stage's log
-  and the files it wrote under `.har/artifacts/`) is sent only after a passing full
-  verify.
+  and the files it wrote under `.har/artifacts/`) is sent after a full verify,
+  passing or failing, where the repository's scope takes it (`outline`, `full`).
+  Factory lines and `har line gate` runs of team lines go to HAR HQ once it
+  lists them in its capabilities; until then they wait in the queue (up to 14
+  days).
 - **Work identity from the session context.** HAR writes which work unit, attempt
   and slot each agent session is working on to `~/.har/sessions`, as time segments,
   and otel-hook stamps the segment in force on every span, log record and metric

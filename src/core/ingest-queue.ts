@@ -9,8 +9,10 @@ import {
   IngestV2EvidenceMissingResponseSchema,
   ingestUrl,
   ingestV2EvidencePath,
+  isIngestV2ExtensionRecordType,
   type HarDestination,
   type IngestV2Capabilities,
+  type IngestV2ExtensionRecordsBody,
   type IngestV2ProofsBody,
   type IngestV2RecordsBody,
 } from '../harness/schema';
@@ -44,6 +46,14 @@ import {
  * receiver is not queued or sent. `404`/`405` still mean "no ingest v2 yet" and
  * are retried.
  *
+ * Extension records (`FactoryLines`, `LineGateRun`) are queued in their own
+ * `records` entries, for HAR HQ only, and sent only once its capabilities list
+ * them (`extensionRecordTypes`, checked at most hourly and remembered in
+ * `state.json`). Until then they stay queued, up to the maximum age, so what
+ * was recorded before HAR HQ took them reaches it once it does; they never hold
+ * up what is queued after them. Any other receiver that does not list them has
+ * them dropped unsent.
+ *
  * Entries for a receiver keyed by the HAR HQ login carry a `consent` binding:
  * the connection identity and repository at enqueue time. They are sent only
  * while that login is still the current one and the repository is still
@@ -60,6 +70,8 @@ import {
 export const INGEST_QUEUE_DIR_ENV = 'HAR_INGEST_QUEUE_DIR';
 /** How long a receiver that refused evidence (501, `capabilities.evidence: false`) is not sent evidence. */
 export const EVIDENCE_REFUSED_TTL_MS = 60 * 60_000;
+/** How long a receiver's `extensionRecordTypes` answer is trusted before it is asked again. */
+export const CAPABILITIES_TTL_MS = 60 * 60_000;
 /** Entries older than this are moved to `dead/` without another attempt. */
 export const INGEST_QUEUE_MAX_AGE_MS = 14 * 24 * 60 * 60_000;
 /** Evidence bytes kept per destination; new evidence is refused beyond it. */
@@ -86,7 +98,7 @@ export interface EvidenceQueueBody {
   files: EvidenceFileRef[];
 }
 
-export type IngestQueueBody = IngestV2RecordsBody | IngestV2ProofsBody | EvidenceQueueBody;
+export type IngestQueueBody = IngestV2RecordsBody | IngestV2ExtensionRecordsBody | IngestV2ProofsBody | EvidenceQueueBody;
 
 /**
  * Who an entry for a login-keyed receiver (HAR HQ) was queued for: the
@@ -120,7 +132,14 @@ export interface IngestQueueState {
   lastErrorAt?: number;
   lastError?: string;
   /** Last `GET v2/capabilities` (doctor). */
-  capabilities?: { checkedAt: number; ok: boolean; detail: string; evidence?: boolean };
+  capabilities?: {
+    checkedAt: number;
+    ok: boolean;
+    detail: string;
+    evidence?: boolean;
+    /** The receiver's `extensionRecordTypes` (empty: it listed none). Absent: not known. */
+    extensionRecordTypes?: string[];
+  };
   /** The receiver answered 501 on an evidence endpoint: it stores no evidence. */
   evidenceRefused?: { at: number; detail: string };
 }
@@ -129,6 +148,35 @@ export interface IngestQueueState {
 export function receiverRefusesEvidence(state: IngestQueueState, now: number): boolean {
   if (state.evidenceRefused && now - state.evidenceRefused.at < EVIDENCE_REFUSED_TTL_MS) return true;
   return state.capabilities?.evidence === false && now - state.capabilities.checkedAt < EVIDENCE_REFUSED_TTL_MS;
+}
+
+/** The extension record types a queued `records` entry holds (none for contract records). */
+export function extensionRecordTypesOf(kind: IngestQueueKind, body: IngestQueueBody): string[] {
+  if (kind !== 'records') return [];
+  const records = (body as { records?: unknown }).records;
+  if (!Array.isArray(records)) return [];
+  const types = new Set<string>();
+  for (const record of records) {
+    const type = (record as { type?: unknown } | null)?.type;
+    if (isIngestV2ExtensionRecordType(type)) types.add(type);
+  }
+  return [...types];
+}
+
+/**
+ * Whether the receiver takes every one of these extension record types, from
+ * its last capability check: undefined when that check is missing, failed, or
+ * older than {@link CAPABILITIES_TTL_MS}.
+ */
+export function receiverTakesExtensionTypes(
+  state: IngestQueueState,
+  types: readonly string[],
+  now: number,
+): boolean | undefined {
+  const capabilities = state.capabilities;
+  if (!capabilities?.ok || !capabilities.extensionRecordTypes) return undefined;
+  if (now - capabilities.checkedAt >= CAPABILITIES_TTL_MS) return undefined;
+  return types.every((type) => capabilities.extensionRecordTypes!.includes(type));
 }
 
 /**
@@ -316,6 +364,11 @@ export interface IngestReceiver {
     /** Whether it still takes this kind of data for the repository (evidence only at `outline` / `full`). */
     accepts: (target: RepositoryTarget, kind: IngestQueueKind) => boolean;
   };
+  /**
+   * HAR HQ: extension records it does not list yet are kept queued (up to the
+   * maximum age) until it does. Any other receiver has them dropped unsent.
+   */
+  holdsExtensionRecords?: boolean;
 }
 
 type SendOutcome =
@@ -518,6 +571,16 @@ export interface DrainResult {
   dead: number;
   /** Entries still queued after the drain. */
   pending: number;
+  /**
+   * Extension records the receiver does not take (it does not list their type):
+   * dropped unsent. Not a rejection.
+   */
+  skipped: number;
+  /**
+   * Extension records kept queued for HAR HQ until it lists their type, by
+   * destination. Still queued, but not counted in `pending`.
+   */
+  held: Record<string, number>;
 }
 
 export interface DrainOptions {
@@ -558,11 +621,13 @@ export function resolveQueueReceiver(
   if (!baseUrl) return 'withdrawn';
   const headers = resolveDestinationHeaders(destination, env);
   if (!headers) return { error: 'no ingest key (set HAR_PORTAL_TOKEN or run har hq connect)' };
+  const holds = destination.preset === 'hq' ? { holdsExtensionRecords: true } : {};
   if (destination.auth?.kind === 'hq-token') {
     return {
       name,
       baseUrl,
       headers,
+      ...holds,
       consent: {
         currentIdentity: () => hqConnectionIdentity(env),
         accepts: (target, kind) => {
@@ -575,7 +640,7 @@ export function resolveQueueReceiver(
       },
     };
   }
-  return { name, baseUrl, headers };
+  return { name, baseUrl, headers, ...holds };
 }
 
 /**
@@ -620,7 +685,7 @@ export function listIngestQueues(env: NodeJS.ProcessEnv = process.env): string[]
  * a login-keyed receiver no longer has consent for are deleted unsent. Never throws.
  */
 export async function drainIngestQueues(options: DrainOptions = {}): Promise<DrainResult> {
-  const result: DrainResult = { sent: 0, retried: 0, dead: 0, pending: 0 };
+  const result: DrainResult = { sent: 0, retried: 0, dead: 0, pending: 0, skipped: 0, held: {} };
   try {
     const root = getIngestQueueRoot(options.env);
     if (!root) return result;
@@ -704,7 +769,35 @@ export async function drainIngestQueues(options: DrainOptions = {}): Promise<Dra
             result.pending += 1;
             continue;
           }
-          const outcome = await sendEntry(fetchImpl, receiver, dir, entry, deadline);
+          const extensionTypes = extensionRecordTypesOf(entry.kind, entry.body);
+          let outcome: SendOutcome | undefined;
+          if (extensionTypes.length > 0) {
+            let takes = receiverTakesExtensionTypes(readIngestQueueState(root, name), extensionTypes, now());
+            if (takes === undefined) {
+              const check = await checkReceiverCapabilities(receiver, {
+                fetchImpl,
+                env,
+                now,
+                timeoutMs: Math.min(DEFAULT_SEND_TIMEOUT_MS, Math.max(1, deadline - now())),
+              });
+              takes = check.capabilities
+                ? extensionTypes.every((type) => check.capabilities!.extensionRecordTypes?.includes(type) ?? false)
+                : undefined;
+              if (takes === undefined) outcome = { result: 'retry', error: `capabilities: ${check.detail}` };
+            }
+            if (takes === false && receiver.holdsExtensionRecords) {
+              // HAR HQ before it takes them: kept for when it does (up to the maximum age), never in the way.
+              result.held[name] = (result.held[name] ?? 0) + 1;
+              continue;
+            }
+            if (takes === false) {
+              // A receiver whose contract they are not part of: dropped, never sent.
+              fs.rmSync(file, { force: true });
+              result.skipped += 1;
+              continue;
+            }
+          }
+          outcome ??= await sendEntry(fetchImpl, receiver, dir, entry, deadline);
           updateState(root, name, { lastAttemptAt: now() });
           if (outcome.result === 'ok') {
             fs.rmSync(file, { force: true });
@@ -904,7 +997,7 @@ export async function checkReceiverCapabilities(
           v2: true,
           status: reply.status,
           capabilities: parsed,
-          detail: `ingest v2 (records: ${parsed.recordTypes.length}, proofs: ${parsed.proofs ? 'yes' : 'no'}, evidence: ${parsed.evidence ? 'yes' : 'no'}, signals: ${parsed.signals.join(', ') || 'none'})`,
+          detail: `ingest v2 (records: ${parsed.recordTypes.length}, proofs: ${parsed.proofs ? 'yes' : 'no'}, evidence: ${parsed.evidence ? 'yes' : 'no'}, signals: ${parsed.signals.join(', ') || 'none'}${parsed.extensionRecordTypes?.length ? `, extensions: ${parsed.extensionRecordTypes.join(', ')}` : ''})`,
         }
       : {
           destination: receiver.name,
@@ -921,7 +1014,12 @@ export async function checkReceiverCapabilities(
         checkedAt: (options.now ?? Date.now)(),
         ok: check.ok,
         detail: check.detail,
-        ...(check.capabilities ? { evidence: check.capabilities.evidence } : {}),
+        ...(check.capabilities
+          ? {
+              evidence: check.capabilities.evidence,
+              extensionRecordTypes: check.capabilities.extensionRecordTypes ?? [],
+            }
+          : {}),
       },
       // A receiver that now says it stores evidence gets it again right away.
       ...(check.capabilities?.evidence ? { evidenceRefused: undefined } : {}),
