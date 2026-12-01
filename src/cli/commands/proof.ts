@@ -4,6 +4,7 @@ import { z } from 'zod';
 import {
   FACTORY_PROOF_LEVELS,
   FactoryProofQueryResult,
+  runFactoryProofCarry,
   runFactoryProofQuery,
 } from '../../core/proof';
 import { error, info, warn } from '../../utils/logging';
@@ -14,6 +15,16 @@ const ProofArgsSchema = z.object({
   json: z.boolean().default(false),
   minLevel: z.enum(FACTORY_PROOF_LEVELS).optional(),
   allowedSigners: z.string().optional(),
+  acceptCarried: z.boolean().default(false),
+});
+
+const ProofCarryArgsSchema = z.object({
+  repo: z.string().default('.'),
+  original: z.string().min(1),
+  rebased: z.string().optional(),
+  base: z.string().min(1),
+  oldBase: z.string().optional(),
+  json: z.boolean().default(false),
 });
 
 interface ProblemShape {
@@ -40,7 +51,8 @@ function summarizeVerify(result: unknown): void {
   for (const entry of commits) {
     const commit = asRecord(entry) ?? {};
     const problems = Array.isArray(commit.problems) ? (commit.problems as ProblemShape[]) : [];
-    info(`${short(commit.commit)}  level ${String(commit.level ?? 'none')}${problems.length ? `  (${problems.length} problem${problems.length === 1 ? '' : 's'})` : ''}`);
+    const carried = typeof commit.carriedFrom === 'string' ? ` (carried from ${short(commit.carriedFrom)})` : '';
+    info(`${short(commit.commit)}  level ${String(commit.level ?? 'none')}${carried}${problems.length ? `  (${problems.length} problem${problems.length === 1 ? '' : 's'})` : ''}`);
     for (const problem of problems) {
       warn(`  ${problem.code ?? 'PROBLEM'}: ${problem.message ?? ''}`);
     }
@@ -68,11 +80,20 @@ function summarizeShow(result: unknown): void {
   }
 }
 
-function report(command: 'show' | 'verify', json: boolean, result: FactoryProofQueryResult): void {
+function summarizeCarry(result: unknown): void {
+  const carried = asRecord(result) ?? {};
+  info(`Carried the proof of ${short(carried.original)} onto ${short(carried.commit)} (change ${short(carried.patchId)})`);
+  if (typeof carried.noteWritten === 'string') info(`Note written on ${short(carried.noteWritten)} (local; carried proofs count only where verify accepts them)`);
+}
+
+type ProofCommand = 'show' | 'verify' | 'carry';
+
+function report(command: ProofCommand, json: boolean, result: FactoryProofQueryResult): void {
   if (json && result.available && result.stdout) {
     process.stdout.write(result.stdout.endsWith('\n') ? result.stdout : `${result.stdout}\n`);
   } else if (result.result !== null) {
     if (command === 'verify') summarizeVerify(result.result);
+    else if (command === 'carry') summarizeCarry(result.result);
     else summarizeShow(result.result);
   }
   if (result.code !== 0 && result.stderr.trim()) {
@@ -88,8 +109,22 @@ function handle(command: 'show' | 'verify', raw: unknown): void {
     rev: argv.rev,
     minLevel: argv.minLevel,
     allowedSigners: argv.allowedSigners,
+    acceptCarried: argv.acceptCarried,
   });
   report(command, argv.json, result);
+  process.exitCode = result.code;
+}
+
+function handleCarry(raw: unknown): void {
+  const argv = ProofCarryArgsSchema.parse(raw);
+  const result = runFactoryProofCarry({
+    repoPath: path.resolve(argv.repo),
+    original: argv.original,
+    rebased: argv.rebased,
+    base: argv.base,
+    oldBase: argv.oldBase,
+  });
+  report('carry', argv.json, result);
   process.exitCode = result.code;
 }
 
@@ -101,7 +136,7 @@ function common(y: Argv) {
 
 export const proofCommand = {
   command: 'proof <subcommand>',
-  describe: 'Factory Commits proofs: show or verify them (wraps the git-factory executable)',
+  describe: 'Factory Commits proofs: show, verify or carry them (wraps the git-factory executable)',
   builder: (yargs: Argv) =>
     yargs
       .command(
@@ -117,8 +152,20 @@ export const proofCommand = {
           common(y)
             .positional('rev', { type: 'string', describe: 'Commit or range A..B (default HEAD)' })
             .option('min-level', { type: 'string', choices: [...FACTORY_PROOF_LEVELS], describe: 'Minimum level for every commit (default L1, ranges too)' })
-            .option('allowed-signers', { type: 'string', describe: 'ssh allowed_signers file for L2' }),
+            .option('allowed-signers', { type: 'string', describe: 'ssh allowed_signers file for L2' })
+            .option('accept-carried', { type: 'boolean', default: false, describe: 'Accept proofs carried across a patch-identical rebase (reported as L1, carried from <commit>; needs git-factory 0.3.0+)' }),
         (argv) => handle('verify', argv),
+      )
+      .command(
+        'carry <original> [rebased]',
+        'Carry the proof of <original> onto its patch-identical rebase (default HEAD); writes a local note',
+        (y: Argv) =>
+          common(y)
+            .positional('original', { type: 'string', describe: 'Commit that holds the passing proof' })
+            .positional('rebased', { type: 'string', describe: 'Rebased commit (default HEAD)' })
+            .option('base', { type: 'string', demandOption: true, describe: 'Branch or commit the rebased commit is based on (e.g. origin/main)' })
+            .option('old-base', { type: 'string', describe: 'Branch or commit the original was based on (default: --base)' }),
+        (argv) => handleCarry(argv),
       )
       .demandCommand(1, 'Specify a subcommand. Try: har proof verify'),
   handler: () => {},

@@ -477,16 +477,25 @@ are internal hook workers invoked by Git, not day-to-day commands. So is
 
 ```bash
 har proof show [rev] [--repo .] [--json]
-har proof verify [rev|A..B] [--min-level L0|L1|L2|L3] [--allowed-signers <file>] [--repo .] [--json]
+har proof verify [rev|A..B] [--min-level L0|L1|L2|L3] [--allowed-signers <file>] [--accept-carried] [--repo .] [--json]
+har proof carry <original> [rebased] --base <rev> [--old-base <rev>] [--repo .] [--json]
 ```
 
-Read-only wrappers around the `git-factory` executable (`HAR_FACTORY_PROOF_BIN`,
+`show` and `verify` are read-only wrappers around the `git-factory` executable (`HAR_FACTORY_PROOF_BIN`,
 else `PATH`) for [Factory Commits](https://github.com/os-factory/factory-commits)
 proofs. `--json` passes `git factory`'s JSON through. Otherwise HAR prints the
 level and problems for each commit. `--min-level` defaults to L1, for a range
 too. Exit codes come from `git factory`: `0` ok,
 `1` verification failed (a commit below `--min-level`, or problems), `2` usage or environment error (including a missing
 `git-factory`). See [Record Factory Commits proofs](/docs/guides/factory-commits/).
+
+`--accept-carried` also accepts proofs carried across a rebase: level L1, printed as
+`(carried from <commit>)`. `carry` carries the passing proof of `<original>` onto its
+patch-identical rebase (default `HEAD`) and writes it to the local note. `--base` is
+the branch the rebased commit is based on. `--old-base` is the one the original was
+based on (default: `--base`). `carry` exits `2` when it refuses. Both need
+`git-factory` 0.3.0 or newer. See
+[Rebases and stacked pull requests](/docs/guides/factory-commits/#rebases-and-stacked-pull-requests).
 
 ## `har hq`
 

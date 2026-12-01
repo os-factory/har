@@ -3,7 +3,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { execSync, spawnSync } from 'child_process';
 import { installHooks, uninstallHooks } from '../src/core/hooks';
-import { produceValidationProof, runFactoryProofQuery, verificationTraceId } from '../src/core/proof';
+import { produceValidationProof, runFactoryProofCarry, runFactoryProofQuery, verificationTraceId } from '../src/core/proof';
 import { recordValidation } from '../src/core/validations';
 import { handleMcpToolCall } from '../src/mcp/server';
 
@@ -70,6 +70,83 @@ describe('runFactoryProofQuery', () => {
   });
 });
 
+/** A git-factory wrapper reporting factory-proof 0.3.0 (carried proofs). Its own path, so the version cache can't mix it up with FAKE_BIN. */
+function carryBin(): string {
+  const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'har-proof-carry-bin-'));
+  const bin = path.join(dir, 'git-factory');
+  fs.writeFileSync(bin, `#!/bin/sh\nFAKE_GIT_FACTORY_VERSION=0.3.0 exec "${process.execPath}" "${FAKE_BIN}" "$@"\n`, { mode: 0o755 });
+  return bin;
+}
+
+describe('carried proofs (factory-proof >= 0.3.0)', () => {
+  it('passes --accept-carried to verify and returns carriedFrom', () => {
+    const dir = initRepo();
+    const log = path.join(dir, 'calls.jsonl');
+    const verify = runFactoryProofQuery({
+      repoPath: dir,
+      command: 'verify',
+      acceptCarried: true,
+      bin: carryBin(),
+      env: { FAKE_GIT_FACTORY_LOG: log },
+    });
+    expect(verify.code).toBe(0);
+    expect(verify.result).toMatchObject({ commits: [{ level: 'L1', carriedFrom: 'o'.repeat(40) }] });
+    expect(callArgv(log)).toEqual([['verify', '--min-level', 'L1', '--accept-carried', '--json']]);
+  });
+
+  it('passes carry through with HEAD by default and --old-base when given', () => {
+    const dir = initRepo();
+    const log = path.join(dir, 'calls.jsonl');
+    const env = { FAKE_GIT_FACTORY_LOG: log };
+    const bin = carryBin();
+    const carried = runFactoryProofCarry({ repoPath: dir, original: 'old-head', base: 'origin/main', bin, env });
+    expect(carried.code).toBe(0);
+    expect(carried.result).toMatchObject({ original: 'o'.repeat(40), noteWritten: 'r'.repeat(40) });
+    runFactoryProofCarry({ repoPath: dir, original: 'old', rebased: 'new', base: 'lower', oldBase: 'lower-old', bin, env });
+    expect(callArgv(log)).toEqual([
+      ['carry', 'old-head', 'HEAD', '--base', 'origin/main', '--json'],
+      ['carry', 'old', 'new', '--base', 'lower', '--old-base', 'lower-old', '--json'],
+    ]);
+  });
+
+  it('passes a refusal through as exit 2 with git-factory stderr', () => {
+    const dir = initRepo();
+    const refused = runFactoryProofCarry({
+      repoPath: dir,
+      original: 'old',
+      base: 'main',
+      bin: carryBin(),
+      env: { FAKE_GIT_FACTORY_CARRY_REFUSE: '1' },
+    });
+    expect(refused).toMatchObject({ available: true, code: 2, result: null });
+    expect(refused.stderr).toContain('refusing to carry');
+  });
+
+  it('refuses with one line when git-factory is older than 0.3.0, without calling it', () => {
+    const dir = initRepo();
+    const log = path.join(dir, 'calls.jsonl');
+    const env = { FAKE_GIT_FACTORY_LOG: log };
+    const carry = runFactoryProofCarry({ repoPath: dir, original: 'old', base: 'main', bin: FAKE_BIN, env });
+    const verify = runFactoryProofQuery({ repoPath: dir, command: 'verify', acceptCarried: true, bin: FAKE_BIN, env });
+    for (const result of [carry, verify]) {
+      expect(result.code).toBe(2);
+      expect(result.stderr).toBe(
+        'carried proofs need git-factory 0.3.0 or newer (found 0.2.0) — npm i -g @osfactory/factory-proof@latest',
+      );
+    }
+    expect(fs.existsSync(log)).toBe(false);
+    // Plain verify keeps working with 0.2.0.
+    expect(runFactoryProofQuery({ repoPath: dir, command: 'verify', bin: FAKE_BIN }).code).toBe(0);
+  });
+
+  it('rejects option-like revisions', () => {
+    const dir = initRepo();
+    const bin = carryBin();
+    expect(runFactoryProofCarry({ repoPath: dir, original: '--exec=x', base: 'main', bin }).code).toBe(2);
+    expect(runFactoryProofCarry({ repoPath: dir, original: 'old', base: '-x', bin }).code).toBe(2);
+  });
+});
+
 describe('MCP har_proof_show / har_proof_verify', () => {
   let saved: string | undefined;
   beforeEach(() => {
@@ -93,6 +170,19 @@ describe('MCP har_proof_show / har_proof_verify', () => {
 
     const show = await handleMcpToolCall('har_proof_show', { repo: dir, rev: 'HEAD' });
     expect(JSON.parse(show.content[0].text).result).toMatchObject({ note: null });
+  });
+
+  it('har_proof_verify passes acceptCarried; har_proof_carry writes through git factory carry', async () => {
+    process.env.HAR_FACTORY_PROOF_BIN = carryBin();
+    const dir = initRepo();
+    const verify = await handleMcpToolCall('har_proof_verify', { repo: dir, acceptCarried: true });
+    expect(JSON.parse(verify.content[0].text).result).toMatchObject({ commits: [{ carriedFrom: 'o'.repeat(40) }] });
+
+    const carried = await handleMcpToolCall('har_proof_carry', { repo: dir, original: 'old', base: 'origin/main' });
+    expect(carried.isError).toBeUndefined();
+    expect(JSON.parse(carried.content[0].text)).toMatchObject({ code: 0, result: { patchId: 'p'.repeat(40) } });
+
+    await expect(handleMcpToolCall('har_proof_carry', { repo: dir, original: '-x', base: 'main' })).rejects.toThrow();
   });
 
   it('flags a missing binary as a tool error', async () => {
@@ -126,6 +216,21 @@ describe('har proof (built CLI)', () => {
     });
     expect(failed.status).toBe(1);
     expect(failed.stdout + failed.stderr).toContain('level L1');
+  });
+
+  maybeIt('prints carriedFrom in the verify summary and summarizes carry', () => {
+    const dir = initRepo();
+    const bin = carryBin();
+    const verify = har(dir, ['proof', 'verify', '--accept-carried', '--repo', dir], { HAR_FACTORY_PROOF_BIN: bin });
+    expect(verify.status).toBe(0);
+    expect(verify.stdout + verify.stderr).toContain(`level L1 (carried from ${'o'.repeat(12)})`);
+
+    const carry = har(dir, ['proof', 'carry', 'old', '--base', 'origin/main', '--repo', dir], { HAR_FACTORY_PROOF_BIN: bin });
+    expect(carry.status).toBe(0);
+    expect(carry.stdout + carry.stderr).toContain(`Carried the proof of ${'o'.repeat(12)} onto ${'r'.repeat(12)}`);
+
+    const missingBase = har(dir, ['proof', 'carry', 'old', '--repo', dir], { HAR_FACTORY_PROOF_BIN: bin });
+    expect(missingBase.status).not.toBe(0);
   });
 
   maybeIt('exits 2 with a hint when git-factory is unavailable', () => {

@@ -16,6 +16,8 @@ import {
   resolveFactoryProofBin,
   describeFactoryProofBin,
   isSupportedFactoryProofVersion,
+  isFactoryProofVersionAtLeast,
+  FACTORY_PROOF_CARRY_MIN_VERSION,
 } from '../src/core/proof';
 import { findValidation, recordValidation } from '../src/core/validations';
 import { addDestination, buildGitNotesDestination, removeDestination } from '../src/core/telemetry-destinations';
@@ -241,6 +243,8 @@ describe('readFactoryProofMode / resolveFactoryProofBin', () => {
     expect(isSupportedFactoryProofVersion('1.0.0')).toBe(true);
     expect(isSupportedFactoryProofVersion('0.1.9')).toBe(false);
     expect(isSupportedFactoryProofVersion(null)).toBe(false);
+    expect(isFactoryProofVersionAtLeast('0.3.0', FACTORY_PROOF_CARRY_MIN_VERSION)).toBe(true);
+    expect(isFactoryProofVersionAtLeast('0.2.9', FACTORY_PROOF_CARRY_MIN_VERSION)).toBe(false);
   });
 });
 

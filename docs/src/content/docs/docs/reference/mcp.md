@@ -63,7 +63,8 @@ Stage kinds are `setup`, `launch`, `verify`, `test`, `inspect`, `reset`,
 | `har_list_runs` | optional `stageId`, `limit` | Persisted run records |
 | `har_get_run` | `runId` | One normalized run record |
 | `har_proof_show` | optional `rev` | Read-only: `git factory show --json` output (note and trailers) with its exit `code`; `isError` when `git-factory` is unavailable |
-| `har_proof_verify` | optional `rev` (or `A..B`), `minLevel`, `allowedSigners` | Read-only: `git factory verify --json` output (level and problems for each commit) with its exit `code` |
+| `har_proof_verify` | optional `rev` (or `A..B`), `minLevel`, `allowedSigners`, `acceptCarried` | Read-only: `git factory verify --json` output (level and problems for each commit, `carriedFrom` for a carried proof) with its exit `code` |
+| `har_proof_carry` | `original`, `base`, optional `rebased` (default HEAD), `oldBase` | Writes a local note: `git factory carry --json` output with its exit `code`; `isError` when it refuses (the change differs, no passing proof) or `git-factory` is older than 0.3.0 |
 
 ## Factory lines
 
