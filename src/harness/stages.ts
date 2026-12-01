@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import {
+  DEFAULT_STAGE_TIMEOUT_MS,
   HAR_AGENT_SLOT_MIN,
   HarnessAgentSlotsSchema,
   HarnessStage,
@@ -338,6 +339,21 @@ export function applyAgentSlotMax(repoPath: string, max: number): void {
     agentSlots: slots,
   });
   syncAgentSlotsToHarnessEnv(repoPath);
+}
+
+/**
+ * The time limit for one run of `stage`, in ms: its own `timeoutMs`, else
+ * harness.env HARNESS_STAGE_TIMEOUT_MS (a positive integer), else
+ * DEFAULT_STAGE_TIMEOUT_MS. The packaged verify runner applies the same order.
+ */
+export function resolveStageTimeoutMs(
+  stage: Pick<HarnessStage, 'timeoutMs'>,
+  harnessEnv: Record<string, string | undefined>,
+): number {
+  if (stage.timeoutMs !== undefined) return stage.timeoutMs;
+  const raw = harnessEnv.HARNESS_STAGE_TIMEOUT_MS;
+  if (raw !== undefined && /^\d+$/.test(raw) && Number(raw) > 0) return Number(raw);
+  return DEFAULT_STAGE_TIMEOUT_MS;
 }
 
 export function stageRequiresAgentId(stage: HarnessStage): boolean {

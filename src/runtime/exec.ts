@@ -1,6 +1,7 @@
 import { spawn, execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
+import { signalExitCode, signalNote } from '../utils/shell';
 
 // Two exec seams coexist here for now: SystemOps (async, streaming — used by
 // provision/node-pm) and ExecFn (sync — used by infra/process/xcode-sim).
@@ -60,7 +61,13 @@ function spawnResult(
     proc.stdout?.on('data', (c: Buffer) => (stdout += c.toString()));
     proc.stderr?.on('data', (c: Buffer) => (stderr += c.toString()));
     proc.on('error', (err) => resolve({ code: 127, stdout, stderr: stderr || String(err) }));
-    proc.on('close', (code) => resolve({ code: code ?? 1, stdout, stderr }));
+    proc.on('close', (code, signal) => {
+      if (code === null && signal) {
+        resolve({ code: signalExitCode(signal), stdout, stderr: stderr + signalNote(signal) });
+        return;
+      }
+      resolve({ code: code ?? 1, stdout, stderr });
+    });
   });
 }
 

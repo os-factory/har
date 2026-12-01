@@ -6,11 +6,13 @@ import { resolveHarPath } from '../harness/line-scope';
 import {
   getArtifactsDir,
   resolveStage,
+  resolveStageTimeoutMs,
   stageRequiresAgentId,
 } from '../harness/stages';
 import { HarnessStage, StageResult } from '../harness/schema';
 import { validateAgentId } from '../utils/validation';
 import {
+  formatTimeout,
   quoteShellArg,
   runScriptCapture,
   runShellCommand,
@@ -113,6 +115,9 @@ interface StageExecutionPlan {
   env: NodeJS.ProcessEnv;
 }
 
+/** Plan plus the stage's time limit — every project stage runs bounded (#556). */
+type BoundedExecutionPlan = StageExecutionPlan & { timeoutMs: number };
+
 function substituteAgentId(value: string, agentId?: number): string {
   if (agentId === undefined) return value;
   return value.replace(/\{agentId\}/g, String(agentId));
@@ -203,9 +208,21 @@ function buildExecutionPlan(
   repoPath: string,
   stage: HarnessStage,
   options: StageRunOptions,
+): BoundedExecutionPlan {
+  const harnessEnv = readHarnessEnv(resolveRepoPath(repoPath));
+  return {
+    ...buildUnboundedPlan(repoPath, stage, options, harnessEnv),
+    timeoutMs: resolveStageTimeoutMs(stage, harnessEnv),
+  };
+}
+
+function buildUnboundedPlan(
+  repoPath: string,
+  stage: HarnessStage,
+  options: StageRunOptions,
+  harnessEnv: Record<string, string>,
 ): StageExecutionPlan {
   const resolvedRepo = resolveRepoPath(repoPath);
-  const harnessEnv = readHarnessEnv(resolvedRepo);
   const mergedEnv: NodeJS.ProcessEnv = {
     ...process.env,
     ...harnessEnv,
@@ -258,7 +275,7 @@ function buildExecutionPlan(
 }
 
 async function executePlan(
-  plan: StageExecutionPlan,
+  plan: BoundedExecutionPlan,
   options: { capture: boolean; streamStdout?: boolean },
 ): Promise<ShellResult> {
   const spawnOptions = {
@@ -266,6 +283,7 @@ async function executePlan(
     env: plan.env,
     stream: !options.capture,
     streamStdout: options.streamStdout,
+    timeoutMs: plan.timeoutMs,
   };
 
   if (plan.mode === 'shell' && plan.shellCommand) {
@@ -523,7 +541,7 @@ export class LocalScriptExecutor implements StageExecutor {
         ? computePreviewUrls(repoPath, options.agentId)
         : undefined;
 
-    return buildStageResult({
+    const stageResult = buildStageResult({
       stageId: stage.id,
       kind: stage.kind,
       agentId: options.agentId,
@@ -534,6 +552,14 @@ export class LocalScriptExecutor implements StageExecutor {
       verification,
       previewUrls,
     });
+    if (!result.timedOut) return stageResult;
+    // A stage that ran past its limit failed, whatever it printed.
+    return {
+      ...stageResult,
+      status: 'fail',
+      reason: 'timeout',
+      error: `Stage "${stage.id}" timed out after ${formatTimeout(plan.timeoutMs)} and was killed (timeoutMs in .har/stages.json, or HARNESS_STAGE_TIMEOUT_MS)`,
+    };
   }
 
   listArtifacts(ctx: ExecutionContext, filter?: { stageId?: string }): ArtifactEntry[] {
