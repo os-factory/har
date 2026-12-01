@@ -1,3 +1,9 @@
+## [2.0.0-next.11](https://github.com/os-factory/har/compare/v2.0.0-next.10...v2.0.0-next.11) (2026-12-01)
+
+### Bug Fixes
+
+* issues found in the 2.0.0 acceptance run ([#555](https://github.com/os-factory/har/issues/555)) ([945dc98](https://github.com/os-factory/har/commit/945dc986768d1e515d91dbd85a58dc7f32f05c39))
+
 ## [2.0.0-next.10](https://github.com/os-factory/har/compare/v2.0.0-next.9...v2.0.0-next.10) (2026-11-30)
 
 ### Bug Fixes
