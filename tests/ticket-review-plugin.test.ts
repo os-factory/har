@@ -358,7 +358,7 @@ describe('ticket-review stage run', () => {
     expect(run([], { HAR_WORK_URL: GH_URL, TICKET_REVIEW_STRICT: '1' }).status).toBe('fail');
   });
 
-  it('locks criteria copied from the ticket, with no confirmation needed, in the work dir only', () => {
+  it('locks criteria copied from the ticket, with no confirmation needed', () => {
     const result = start();
     expect(result.status).toBe('pass');
     expect(result.data.state).toBe('ready');
@@ -367,8 +367,27 @@ describe('ticket-review stage run', () => {
     expect(doc.lock).toMatchObject({ codeChangedBeforeLock: false });
     expect(Object.keys(readOut('assessment.json').criteria)).toEqual(['AC-1', 'AC-2']);
     expect(fs.readFileSync(out('report.md'), 'utf8')).toContain('## Ticket review: 0/2 met');
-    expect(fs.existsSync(path.join(harnessDir, 'artifacts'))).toBe(false);
     expect(result.data.actions.at(-1)).toMatch(/paste .*report\.md into its description/);
+  });
+
+  it('keeps a copy of its files in the main checkout, per work id, that outlives the slot', () => {
+    const env = { HAR_WORK_URL: GH_URL, HAR_WORK_UNIT_ID: 'BE-7' };
+    const first = run([], env);
+    const kept = path.join(harnessDir, 'artifacts', 'ticket-review', 'BE-7');
+    expect(first.data.kept).toBe(kept);
+    expect(fs.readdirSync(kept).sort()).toEqual(['criteria.json', 'report.json', 'report.md', 'ticket.md']);
+
+    writeCriteria(HEALTH_CRITERIA);
+    run([], env);
+    fs.writeFileSync(out('assessment.json'), JSON.stringify({ criteria: { 'AC-1': { result: 'met', evidence: ['README.md'] } } }));
+    run([], env);
+    fs.rmSync(path.join(workDir, '.har'), { recursive: true, force: true }); // teardown
+    expect(JSON.parse(fs.readFileSync(path.join(kept, 'assessment.json'), 'utf8')).criteria['AC-1'].result).toBe('met');
+    expect(fs.readFileSync(path.join(kept, 'report.md'), 'utf8')).toContain('## Ticket review:');
+
+    // Without a work id the ticket URL names the folder; in the main checkout itself nothing is copied.
+    expect(run([], { HAR_WORK_URL: GH_URL }).data.kept).toMatch(/ticket-review[\\/]ticket-[0-9a-f]{12}$/);
+    expect(run([], { HAR_WORK_URL: GH_URL, HAR_HARNESS_DIR: path.join(workDir, '.har') }).data.kept).toBeUndefined();
   });
 
   it('counts a criterion claimed as from the ticket but not in it as drafted by the agent', () => {

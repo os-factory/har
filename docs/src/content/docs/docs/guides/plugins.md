@@ -255,6 +255,8 @@ already in the session does the judgment, and the stage records and checks it.
 5. **Report.** `har env verify <slot> --full` writes `report.md`, a table of AC,
    title, result and the reason for any gap, for the agent to paste into the PR.
    `report.json` keeps the detail and travels with the other verify evidence.
+   A copy of the stage's files stays in the main checkout, under
+   `.har/artifacts/ticket-review/<work id>/`, after the slot is torn down.
 
 With no ticket bound, the stage skips and passes. Gaps are warnings by default.
 `TICKET_REVIEW_STRICT=1` in `.har/harness.env` makes them fail verify.
