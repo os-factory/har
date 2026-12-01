@@ -13,7 +13,8 @@ import {
   HarnessStageSchema,
 } from './schema';
 import { parseHarnessEnvInt, readHarnessEnv } from './env';
-import { getHarnessDir } from './manifest';
+import { getHarnessDir, getManifestPath, resolveHarnessRoot } from './manifest';
+import { findLaunchingCheckout } from './slot-owner';
 import { ensureHarLocalIgnored, HAR_LOCAL_DIR, personalHarRoot } from './line-scope';
 
 export { HAR_AGENT_SLOT_MIN };
@@ -38,6 +39,32 @@ const AGENT_REQUIRED_KINDS = new Set<HarnessStageKind>([
 export interface StageLookup {
   id?: string;
   kind?: HarnessStageKind;
+}
+
+/**
+ * No slot limits usually means no harness at all. Inside a session worktree
+ * whose launching checkout never committed `.har/`, say so — git left the
+ * harness out of the worktree — instead of pointing at config that is absent.
+ */
+function missingSlotLimitsError(repoPath: string): Error {
+  if (!fs.existsSync(getManifestPath(resolveHarnessRoot(repoPath)))) {
+    const launching = findLaunchingCheckout(repoPath);
+    if (launching && fs.existsSync(getManifestPath(resolveHarnessRoot(launching)))) {
+      const from = resolveHarnessRoot(launching);
+      return new Error(
+        `This session worktree has no .har/: it was launched from ${from}, where .har/ is not committed, ` +
+          'so git left it out of the worktree.\n' +
+          `  Run har there instead:  har env verify <id> --repo ${from}\n` +
+          `  Or commit .har/ in ${from}, then teardown and relaunch the slot.`,
+      );
+    }
+    return new Error(
+      `No HAR harness found for ${path.resolve(repoPath)} (no .har/manifest.json). Run \`har onboard\` to set one up.`,
+    );
+  }
+  return new Error(
+    'Configure agent slot limits in .har/stages.json (agentSlots) or .har/harness.env (HARNESS_AGENT_SLOT_MIN/MAX)',
+  );
 }
 
 export function getStageRegistryPath(repoPath: string): string {
@@ -88,9 +115,7 @@ export function synthesizeStageRegistry(repoPath: string): HarnessStageRegistry 
   const harnessEnv = readHarnessEnv(repoPath);
   const agentSlots = readAgentSlotsFromHarnessEnv(harnessEnv);
   if (!agentSlots) {
-    throw new Error(
-      'Configure agent slot limits in .har/stages.json (agentSlots) or .har/harness.env (HARNESS_AGENT_SLOT_MIN/MAX)',
-    );
+    throw missingSlotLimitsError(repoPath);
   }
 
   return {
@@ -261,9 +286,7 @@ export function getAgentSlotRange(repoPath: string): { min: number; max: number 
     return fromEnv;
   }
 
-  throw new Error(
-    'Configure agent slot limits in .har/stages.json (agentSlots) or .har/harness.env (HARNESS_AGENT_SLOT_MIN/MAX)',
-  );
+  throw missingSlotLimitsError(repoPath);
 }
 
 export function getAgentSlotIds(repoPath: string): number[] {
