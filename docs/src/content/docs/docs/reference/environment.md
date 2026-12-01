@@ -134,6 +134,7 @@ fallback.)
 | Variable | Meaning |
 | --- | --- |
 | `HARNESS_READINESS_CMD` | Optional usability smoke beyond a process health check |
+| `HARNESS_STAGE_TIMEOUT_MS` | Time limit for a stage that sets no `timeoutMs`, in milliseconds (default 30 minutes) — see [Stage time limit](/docs/guides/stages/#stage-time-limit) |
 | `HAR_SKIP_GATE` | Explicit commit-gate bypass; recorded and not for agent completion |
 | `HAR_SKIP_WT_GUARD` | Explicit Claude worktree-guard bypass |
 

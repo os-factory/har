@@ -24,6 +24,12 @@
 // followed by the last K bytes; the header counts toward the cap, so the whole
 // file is at most 1048576 bytes. The cut never starts inside a UTF-8 sequence
 // (up to 3 continuation bytes after the cut are dropped too, and counted in N).
+//
+// Time limit (#556): each stage runs at most its `timeoutMs`, else
+// HARNESS_STAGE_TIMEOUT_MS from the environment, else 30 minutes. A stage runs
+// as the leader of its own process group; past the limit the whole group gets
+// SIGTERM, then SIGKILL after a grace period, and the step fails with
+// `reason: "timeout"`. Signals sent to the runner are forwarded to the group.
 
 import { spawn } from 'node:child_process';
 import { lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -157,21 +163,94 @@ function formatStageLog(tail, total, limit) {
   }
 }
 
-function runStep(cmd, options) {
+/** Same value as DEFAULT_STAGE_TIMEOUT_MS in @har/schemas (a test keeps them equal). */
+const DEFAULT_STAGE_TIMEOUT_MS = 30 * 60 * 1000;
+/** SIGTERM first, SIGKILL this long after. */
+const KILL_GRACE_MS = 5000;
+const TIMEOUT_EXIT_CODE = 124;
+const FORWARDED_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+
+function stageTimeoutMs(stage) {
+  if (Number.isInteger(stage.timeoutMs) && stage.timeoutMs > 0) return stage.timeoutMs;
+  const raw = process.env.HARNESS_STAGE_TIMEOUT_MS;
+  if (raw && /^\d+$/.test(raw) && Number(raw) > 0) return Number(raw);
+  return DEFAULT_STAGE_TIMEOUT_MS;
+}
+
+function formatTimeout(ms) {
+  if (ms < 1000) return `${ms}ms`;
+  const total = Math.round(ms / 1000);
+  const minutes = Math.floor(total / 60);
+  const seconds = total % 60;
+  if (minutes === 0) return `${seconds}s`;
+  return seconds === 0 ? `${minutes}m` : `${minutes}m ${seconds}s`;
+}
+
+function signalGroup(pgid, signal) {
+  try {
+    process.kill(-pgid, signal);
+  } catch {
+    // the group is gone
+  }
+}
+
+function runStep(cmd, options, timeoutMs) {
   return new Promise((done) => {
     const tail = new TailBuffer(STAGE_LOG_LIMIT);
     let child;
     try {
-      child = spawn('bash', ['-c', cmd], { ...options, stdio: ['ignore', 'pipe', 'pipe'] });
+      child = spawn('bash', ['-c', cmd], { ...options, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
     } catch (err) {
       tail.write(Buffer.from(`${err.message}\n`));
-      done({ status: 1, tail });
+      done({ status: 1, tail, timedOut: false });
       return;
     }
+    let timedOut = false;
+    let settled = false;
+    const timers = [];
+    const forwarders = [];
+    const settle = (status) => {
+      if (settled) return;
+      settled = true;
+      for (const timer of timers) clearTimeout(timer);
+      for (const [signal, handler] of forwarders) process.off(signal, handler);
+      done({ status, tail, timedOut });
+    };
     child.stdout.on('data', (chunk) => tail.write(chunk));
     child.stderr.on('data', (chunk) => tail.write(chunk));
     child.on('error', (err) => tail.write(Buffer.from(`${err.message}\n`)));
-    child.on('close', (code) => done({ status: code ?? 1, tail }));
+    child.on('close', (code) => settle(timedOut ? TIMEOUT_EXIT_CODE : (code ?? 1)));
+    const pgid = child.pid;
+    if (pgid === undefined) return;
+    for (const signal of FORWARDED_SIGNALS) {
+      const handler = () => {
+        signalGroup(pgid, signal);
+        for (const [s, h] of forwarders) process.off(s, h);
+        process.kill(process.pid, signal);
+      };
+      forwarders.push([signal, handler]);
+      process.on(signal, handler);
+    }
+    timers.push(
+      setTimeout(() => {
+        timedOut = true;
+        tail.write(Buffer.from(`\n[har] timed out after ${formatTimeout(timeoutMs)} — killing the process tree\n`));
+        signalGroup(pgid, 'SIGTERM');
+        timers.push(
+          setTimeout(() => {
+            signalGroup(pgid, 'SIGKILL');
+            // A descendant that left the group can hold the pipes open: stop waiting.
+            timers.push(
+              setTimeout(() => {
+                child.stdout.destroy();
+                child.stderr.destroy();
+                settle(TIMEOUT_EXIT_CODE);
+              }, 1000),
+            );
+          }, KILL_GRACE_MS),
+        );
+      }, timeoutMs),
+    );
   });
 }
 
@@ -255,14 +334,19 @@ for (const stage of plan) {
   process.stderr.write(`  → ${`${stage.id}...`.padEnd(40)}`);
   const before = snapshotArtifacts();
   const start = Date.now();
-  const child = await runStep(cmd, {
-    cwd: stage.cwd ? resolve(workDir, stage.cwd) : workDir,
-    env: { ...stageBaseEnv, ...(stage.env ?? {}), HAR_AGENT_ID: String(agentId) },
-  });
+  const timeoutMs = stageTimeoutMs(stage);
+  const child = await runStep(
+    cmd,
+    {
+      cwd: stage.cwd ? resolve(workDir, stage.cwd) : workDir,
+      env: { ...stageBaseEnv, ...(stage.env ?? {}), HAR_AGENT_ID: String(agentId) },
+    },
+    timeoutMs,
+  );
   const ms = Date.now() - start;
   const kept = child.tail.bytes();
   const output = kept.toString('utf8').trim();
-  const pass = child.status === 0;
+  const pass = child.status === 0 && !child.timedOut;
 
   if (stageLogDir) {
     const log = stageLogFileName(stage.id);
@@ -280,7 +364,7 @@ for (const stage of plan) {
     process.stderr.write(`✓ (${ms}ms)\n`);
     results.push({ name: stage.id, pass: true, ms });
   } else {
-    process.stderr.write(`✗ (${ms}ms)\n`);
+    process.stderr.write(child.timedOut ? `✗ timed out after ${formatTimeout(timeoutMs)} (${ms}ms)\n` : `✗ (${ms}ms)\n`);
     for (const line of tailLines(output, STDERR_TAIL_LINES)) {
       process.stderr.write(`    ${line}\n`);
     }
@@ -289,6 +373,7 @@ for (const stage of plan) {
       pass: false,
       ms,
       output: tailLines(output, RECORD_TAIL_LINES).join('\n'),
+      ...(child.timedOut ? { reason: 'timeout' } : {}),
     });
     overallPass = false;
     if (!full) break;

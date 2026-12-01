@@ -69,6 +69,9 @@ export const HarnessEnvSchema = z.object({
   HARNESS_AGENT_SLOT_MIN: intString.optional(),
   HARNESS_AGENT_SLOT_MAX: intString.optional(),
 
+  // Default stage time limit in ms (a stage's own timeoutMs wins; unset: 30 min)
+  HARNESS_STAGE_TIMEOUT_MS: intString.pipe(z.number().int().positive('must be a positive integer')).optional(),
+
   // Lifecycle hooks (#238): what a failing post-* hook does ('warn' default)
   HARNESS_HOOK_POST_FAILURE: z.enum(['warn', 'fail']).optional(),
 

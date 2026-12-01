@@ -252,6 +252,7 @@ const REASON_TAIL_LINES = 5;
  * the end of its stderr, where scripts print errors.
  */
 function failureReason(result: StageResult): string | undefined {
+  if (result.reason === 'timeout' && result.error) return result.error;
   const reported = (result as { output?: unknown }).output;
   const pick = (stream: string) =>
     result.logs.filter((log) => log.stream === stream && log.content?.trim()).pop()?.content;

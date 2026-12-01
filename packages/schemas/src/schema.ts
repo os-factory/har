@@ -119,6 +119,18 @@ export const HarnessArtifactSchema = z
 
 export type HarnessArtifact = z.infer<typeof HarnessArtifactSchema>;
 
+/**
+ * How long a stage may run when neither the stage (`timeoutMs`) nor harness.env
+ * (`HARNESS_STAGE_TIMEOUT_MS`) sets a limit: 30 minutes. Real verify stages run
+ * for seconds to a few minutes (a full AFFiNE verify ~2 min, big Jest suites
+ * several minutes), so this only ever stops a stage that hung. The packaged
+ * verify runner (templates/runtime/verify-runner.mjs) carries the same value.
+ */
+export const DEFAULT_STAGE_TIMEOUT_MS = 30 * 60 * 1000;
+
+/** Positive whole milliseconds — the stage time limit. */
+export const StageTimeoutMsSchema = z.number().int().positive();
+
 const HarnessStageIdSchema = z
   .string()
   .min(1)
@@ -144,6 +156,13 @@ export const HarnessStageSchema = z
      * in verificationStages.
      */
     tier: z.enum(['quick', 'full']).optional(),
+    /**
+     * Time limit for one run of this stage, in milliseconds. Past it HAR kills
+     * the stage's whole process tree and records the stage as failed with
+     * reason `timeout`. Absent: HARNESS_STAGE_TIMEOUT_MS, else
+     * DEFAULT_STAGE_TIMEOUT_MS.
+     */
+    timeoutMs: StageTimeoutMsSchema.optional(),
   })
   .passthrough();
 
@@ -239,11 +258,18 @@ export const HarnessStageOverlaySchema = z
 
 export type HarnessStageOverlay = z.infer<typeof HarnessStageOverlaySchema>;
 
+/** Why a stage failed when it is not just its exit code. */
+export const STAGE_FAILURE_REASONS = ['timeout'] as const;
+export const StageFailureReasonSchema = z.enum(STAGE_FAILURE_REASONS);
+export type StageFailureReason = z.infer<typeof StageFailureReasonSchema>;
+
 export const HarnessVerificationStepSchema = z.object({
   name: z.string(),
   pass: z.boolean(),
   ms: z.number().optional(),
   output: z.string().optional(),
+  /** Set when the step did not fail on its own exit code (e.g. it timed out). */
+  reason: StageFailureReasonSchema.optional(),
 });
 
 export type HarnessVerificationStep = z.infer<typeof HarnessVerificationStepSchema>;
@@ -305,6 +331,8 @@ export const HarnessStageRunResultSchema = z
     artifacts: z.array(HarnessArtifactSchema).default([]),
     urls: z.array(HarnessStageUrlSchema).default([]),
     error: z.string().optional(),
+    /** Set when the stage did not fail on its own exit code (e.g. it timed out). */
+    reason: StageFailureReasonSchema.optional(),
     data: z.unknown().optional(),
   })
   .passthrough();
