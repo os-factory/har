@@ -89,7 +89,7 @@ Run records are stored under the **main checkout** `.har/runs/YYYY-MM-DD/HH-mm-s
 The commit gate is therefore satisfiable from either surface. Prefer MCP or
 `har env …` for structured output and tracker binding.
 
-If your IDE workspace is a worktree, pass `--repo /path/to/main/checkout` to `har env` commands (MCP config already points at the main checkout).
+From inside a slot worktree HAR created, `har env` commands resolve runs and slot state to the main checkout on their own (#558). A worktree HAR did not create keeps its own `.har/` state; pass `--repo /path/to/main/checkout` there if you want the main checkout's.
 
 ## Upgrading HAR
 
