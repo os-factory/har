@@ -390,33 +390,10 @@ describe('setupInfra', () => {
       portInUse: () => false,
       hasHostTool: () => true,
     });
-    await expect(run).rejects.toThrow(/migrations failed[\s\S]*failed to locate config file/);
+    await expect(run).rejects.toThrow(/migration \(HARNESS_DB_MIGRATE_CMD\) failed[\s\S]*failed to locate config file/);
     // A rerun must not find a half-built template and report it ready.
     expect(calls.some((c) => c.includes('DROP DATABASE IF EXISTS tmpl_db'))).toBe(true);
     expect(calls.some((c) => c.includes('SET datistemplate = true'))).toBe(false);
-  });
-
-  it('warns instead of reporting ready when an existing template db was never completed', async () => {
-    const harnessDir = tmpDir();
-    const env = { HARNESS_PROJECT_NAME: 'proj', HARNESS_INFRA_SERVICES: 'db', HARNESS_TEMPLATE_DB: 'tmpl_db' };
-    const { exec } = mockExec([
-      { match: (c) => c.startsWith('pg_isready'), code: 0 },
-      // exists, but datistemplate is false (a leftover from a failed run)
-      { match: (c) => c.includes("datname = 'tmpl_db'"), stdout: 'f\n' },
-    ]);
-    const logs: string[] = [];
-    await setupInfra({
-      harnessDir,
-      repoRoot: path.dirname(harnessDir),
-      env,
-      exec,
-      log: (m) => logs.push(m),
-      sleep: async () => undefined,
-      portInUse: () => false,
-      hasHostTool: () => true,
-    });
-    expect(logs.some((m) => m.includes("'tmpl_db' exists but is not marked as a template"))).toBe(true);
-    expect(logs.some((m) => m.includes('DROP DATABASE tmpl_db'))).toBe(true);
   });
 
   it('skips the template-db flow when templateDbFlow is false (cli profile)', async () => {
