@@ -326,6 +326,12 @@ async function attemptUsageRows(attemptId: string, segments: Array<{ agentTool: 
   return [...stamped, ...bySegment].filter((row) => (seen.has(row.id) ? false : (seen.add(row.id), true)));
 }
 
+/** An attempt's usage alone, without the rest of its view (the Work list, #557). */
+export async function attemptUsageOf(attemptId: string): Promise<UsageView> {
+  const segments = await prisma.sessionSegment.findMany({ where: { attemptId, kind: 'segment' } });
+  return summarizeUsage(await attemptUsageRows(attemptId, segments), null);
+}
+
 export interface TrajectoryEventView {
   at: string;
   eventType: string;

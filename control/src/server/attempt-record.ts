@@ -7,6 +7,7 @@ import { changeBatchView, VERIFIED_RUN } from '@/server/change-batches';
 import { factoryProofsOf } from '@/server/factory-runs';
 import { attachProofs, buildTimelineRows, type TimelineRow } from '@/lib/slot-timeline';
 import { attemptIdFromOccupancyKey } from '@/server/occupancy';
+import { isLegacyAttempt } from '@/lib/work-unit-live';
 import {
   commitBindingsFor,
   firstPrompts,
@@ -261,7 +262,10 @@ export async function getAttemptRecord(repositoryId: string, occupancyKey: strin
       baseCommit: attempt?.baseCommit ?? slot?.baseCommit ?? null,
       worktreePath: attempt?.worktreePath ?? attempt?.workDir ?? slot?.worktreePath ?? slot?.workDir ?? null,
       startedAt: startedAt?.toISOString() ?? null,
-      live: Boolean(slot?.active && slot.occupancyKey === occupancyKey),
+      // #557: a slot row still marked active never revives an ended or 1.x attempt.
+      live: Boolean(
+        slot?.active && slot.occupancyKey === occupancyKey && !(attempt && (attempt.endedAt || isLegacyAttempt(attempt))),
+      ),
     },
     workUnit: unit
       ? {
