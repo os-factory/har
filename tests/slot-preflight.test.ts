@@ -13,6 +13,8 @@ const tmpDirs: string[] = [];
 const TEST_PORT_OFFSET = (process.pid % 400) * 10;
 const TEST_FE_BASE = 40_000 + TEST_PORT_OFFSET;
 const TEST_API_BASE = 50_000 + TEST_PORT_OFFSET;
+// Below the Linux ephemeral range (32768+), so outgoing connections cannot take it.
+const TEST_DEBUG_BASE = 28_000 + TEST_PORT_OFFSET;
 
 function makeHarness(
   options: {
@@ -20,6 +22,7 @@ function makeHarness(
     infraDb?: boolean;
     feBase?: number;
     apiBase?: number;
+    debugBase?: number;
     useWorktree?: boolean;
   } = {},
 ): string {
@@ -33,6 +36,8 @@ function makeHarness(
     'export HARNESS_PROJECT_NAME=test-project',
     `export HARNESS_FE_BASE_PORT=${feBase}`,
     `export HARNESS_API_BASE_PORT=${apiBase}`,
+    // Off the default 9200 lane: a live slot 1 on this machine holds 9210.
+    `export HARNESS_DEBUG_BASE_PORT=${options.debugBase ?? TEST_DEBUG_BASE}`,
     'export HARNESS_PORT_STEP=10',
     'export HARNESS_AGENT_SLOT_MIN=1',
     'export HARNESS_AGENT_SLOT_MAX=3',
@@ -230,6 +235,15 @@ describe('allocateAppPorts', () => {
   });
 });
 
+describe('allocateAppPorts debug lane', () => {
+  it('honors HARNESS_DEBUG_BASE_PORT like the frontend and API bases', () => {
+    const repo = makeHarness({ pm2: true, feBase: 47100, apiBase: 48100, debugBase: 49100 });
+    const ports = allocateAppPorts(repo, 2);
+    expect('error' in ports).toBe(false);
+    if (!('error' in ports)) expect(ports.debug).toBe(49100 + 20);
+  });
+});
+
 describe('isPortInUse', () => {
   it('returns false for a high ephemeral port unlikely to be bound', () => {
     expect(isPortInUse(59999)).toBe(false);
@@ -372,6 +386,6 @@ describe('runLaunchPreflight', () => {
     });
     expect(forced.ports?.frontend).toBe(TEST_FE_BASE + 10);
     expect(forced.ports?.api).toBe(TEST_API_BASE + 10);
-    expect(forced.ports?.debug).toBe(9210);
+    expect(forced.ports?.debug).toBe(TEST_DEBUG_BASE + 10);
   });
 });

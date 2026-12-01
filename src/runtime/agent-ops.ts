@@ -65,9 +65,11 @@ export async function runAgentOp(options: AgentOpOptions): Promise<{ code: numbe
 
     case 'logs': {
       const service = args[0];
+      // --nostream: print the recent lines and exit. Without it pm2 follows forever, which
+      // hangs every agent (CLI and MCP har_get_logs alike); humans can follow with pm2 logs.
       const pm2Args = service
-        ? ['logs', `${prefix}-${service}`, '--lines', '100']
-        : ['logs', '--name', prefix, '--lines', '100'];
+        ? ['logs', `${prefix}-${service}`, '--lines', '100', '--nostream']
+        : ['logs', '--name', prefix, '--lines', '100', '--nostream'];
       return { code: spawn(pm2Cmd, [...pm2Prefix, ...pm2Args], pgEnv) };
     }
 

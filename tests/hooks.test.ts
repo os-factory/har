@@ -245,6 +245,40 @@ describe('install/uninstall/status', () => {
     const forced = installHooks({ repoPath: dir, force: true, harInvocation: 'har' });
     expect(forced.hooksDir).toBe(path.join(dir, '.husky'));
   });
+
+  it('under husky, the printed snippets reach workers that exist, and status sees them', () => {
+    const dir = initRepo();
+    // husky v9: core.hooksPath points at .husky/_, the user's hooks live in .husky/<name>.
+    fs.mkdirSync(path.join(dir, '.husky', '_'), { recursive: true });
+    sh(dir, 'git config core.hooksPath .husky/_');
+
+    let message = '';
+    try {
+      installHooks({ repoPath: dir, harInvocation: 'har' });
+    } catch (err) {
+      message = (err as Error).message;
+    }
+    expect(message).toMatch(/core\.hooksPath/);
+    expect(message).toContain('$(git rev-parse --git-common-dir)/hooks/har-pre-commit');
+    expect(message).toContain('$(git rev-parse --git-common-dir)/hooks/har-post-commit');
+
+    // The snippet's target resolves, from the checkout, to a worker HAR wrote.
+    const worker = sh(dir, 'printf %s "$(git rev-parse --git-common-dir)/hooks/har-pre-commit"');
+    expect(fs.existsSync(path.resolve(dir, worker))).toBe(true);
+    expect(fs.existsSync(path.join(dir, '.git', 'hooks', 'har-post-commit'))).toBe(true);
+
+    // Paste the blocks into husky's own hooks, as the message says.
+    const block = (name: string) => {
+      const start = message.indexOf('# >>> har commit gate', message.indexOf(`${name}:`));
+      const end = message.indexOf('# <<< har commit gate <<<', start) + '# <<< har commit gate <<<'.length;
+      return message.slice(start, end).replace(/^ {2}/gm, '');
+    };
+    fs.writeFileSync(path.join(dir, '.husky', 'pre-commit'), `${block('pre-commit')}\n`);
+    fs.writeFileSync(path.join(dir, '.husky', 'post-commit'), `${block('post-commit')}\n`);
+    const status = getHooksStatus(dir);
+    expect(status.preCommitInstalled).toBe(true);
+    expect(status.postCommitInstalled).toBe(true);
+  });
 });
 
 describe('end-to-end git commit with installed hooks', () => {

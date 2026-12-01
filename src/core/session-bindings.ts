@@ -11,6 +11,7 @@ import {
   type SlotRegistryEntry,
 } from '../harness/schema';
 import { innermostAgentTool } from './agent-process';
+import { ensureHarnessSubdirIgnored } from './gitignore';
 import { markDirty } from './sync-context';
 
 /**
@@ -70,22 +71,12 @@ function bindingPath(harnessRoot: string, binding: SessionSlotBinding): string {
   return path.join(bindingsDir(harnessRoot), `${digest}.json`);
 }
 
-function ensureSessionBindingsIgnored(harnessRoot: string): void {
-  const harDir = path.join(harnessRoot, '.har');
-  if (!fs.existsSync(harDir)) return;
-  const gitignorePath = path.join(harDir, '.gitignore');
-  const content = fs.existsSync(gitignorePath) ? fs.readFileSync(gitignorePath, 'utf8') : '';
-  if (content.split('\n').some((line) => line.trim() === `${SESSION_BINDINGS_DIR}/`)) return;
-  const suffix = content.length === 0 || content.endsWith('\n') ? '' : '\n';
-  fs.writeFileSync(gitignorePath, `${content}${suffix}${SESSION_BINDINGS_DIR}/\n`);
-}
-
 export function recordSessionBinding(
   harnessRoot: string,
   input: SessionSlotBinding,
 ): SessionSlotBinding {
   const binding = SessionSlotBindingSchema.parse(input);
-  ensureSessionBindingsIgnored(harnessRoot);
+  ensureHarnessSubdirIgnored(harnessRoot, SESSION_BINDINGS_DIR);
   const file = bindingPath(harnessRoot, binding);
   if (!fs.existsSync(file)) {
     fs.mkdirSync(path.dirname(file), { recursive: true });

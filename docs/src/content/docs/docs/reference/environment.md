@@ -104,6 +104,7 @@ environment, leaving `HARNESS_SIMULATOR_NAME` to mean the model everywhere; what
 | --- | --- |
 | `HARNESS_FE_BASE_PORT` | Frontend base; slot default is base plus id × step |
 | `HARNESS_API_BASE_PORT` | API base |
+| `HARNESS_DEBUG_BASE_PORT` | Node debug (inspector) base; default `9200` |
 | `HARNESS_PORT_STEP` | Width of each slot's port lane |
 | `HARNESS_HEALTH_CHECK_PATH` | Endpoint polled after launch |
 

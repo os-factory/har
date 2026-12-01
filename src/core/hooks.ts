@@ -26,24 +26,30 @@ import {
 const MARKER_START = '# >>> har commit gate (managed by `har hooks`) >>>';
 const MARKER_END = '# <<< har commit gate <<<';
 
+// The har-* workers always live in the repository's own hooks directory
+// (<git-common-dir>/hooks), which a managed core.hooksPath (husky) never
+// replaces. `--git-path hooks` follows core.hooksPath to a directory the
+// workers are not in, so a pasted gate block would fail every commit.
+const WORKERS = '$(git rev-parse --git-common-dir)/hooks';
+
 const PRE_COMMIT_BLOCK = [
   MARKER_START,
   'if [ "$HAR_SKIP_GATE" != "1" ]; then',
-  '  "$(git rev-parse --git-path hooks)/har-pre-commit" || exit 1',
+  `  "${WORKERS}/har-pre-commit" || exit 1`,
   'fi',
   MARKER_END,
 ].join('\n');
 
 const POST_COMMIT_BLOCK = [
   MARKER_START,
-  '"$(git rev-parse --git-path hooks)/har-post-commit" || true',
+  `"${WORKERS}/har-post-commit" || true`,
   MARKER_END,
 ].join('\n');
 
 // Installed only when the repo opted in to HAR_FACTORY_PROOF=notes+trailers.
 const COMMIT_MSG_BLOCK = [
   MARKER_START,
-  '"$(git rev-parse --git-path hooks)/har-commit-msg" "$1" || true',
+  `"${WORKERS}/har-commit-msg" "$1" || true`,
   MARKER_END,
 ].join('\n');
 
@@ -60,6 +66,24 @@ export function resolveHooksDir(checkoutDir: string): string {
   const hooksPath = tryGit(checkoutDir, 'rev-parse --git-path hooks');
   if (!hooksPath) throw new Error(`Not a git checkout: ${checkoutDir}`);
   return path.resolve(checkoutDir, hooksPath);
+}
+
+/** Where the har-* worker scripts live: the repository's own hooks dir, whatever core.hooksPath says. */
+export function resolveWorkerDir(checkoutDir: string): string {
+  const commonDir = tryGit(checkoutDir, 'rev-parse --git-common-dir');
+  if (!commonDir) throw new Error(`Not a git checkout: ${checkoutDir}`);
+  return path.resolve(checkoutDir, commonDir, 'hooks');
+}
+
+/**
+ * Files that may hold the gate block for a hook: the hooks dir itself and, with a managed
+ * core.hooksPath, its parent too (husky v9 points core.hooksPath at .husky/_ and keeps the
+ * user's hooks in .husky/<name>).
+ */
+function blockCandidates(hooksDir: string, name: string, managed: boolean): string[] {
+  const files = [path.join(hooksDir, name)];
+  if (managed) files.push(path.join(path.dirname(hooksDir), name));
+  return files;
 }
 
 function getConfiguredHooksPath(checkoutDir: string): string | undefined {
@@ -157,30 +181,35 @@ export function installHooks(options: InstallHooksOptions): InstallHooksResult {
   const checkout = resolveCheckoutRoot(options.repoPath);
   if (!checkout) throw new Error(`Not a git repository: ${options.repoPath}`);
 
+  // Workers first: the blocks below, or the snippets a managed hooks setup pastes, call them.
+  const workerDir = resolveWorkerDir(checkout);
+  fs.mkdirSync(workerDir, { recursive: true });
+  const invocation = options.harInvocation ?? defaultHarInvocation();
+  fs.writeFileSync(
+    path.join(workerDir, 'har-pre-commit'),
+    buildHookScript(invocation, 'check', 'har: binary not found; skipping commit gate (reinstall with har hooks install)'),
+    { mode: 0o755 },
+  );
+  fs.writeFileSync(
+    path.join(workerDir, 'har-post-commit'),
+    buildHookScript(invocation, 'record-commit', 'har: binary not found; skipping commit association'),
+    { mode: 0o755 },
+  );
+
   const configuredHooksPath = getConfiguredHooksPath(checkout);
   if (configuredHooksPath && !options.force) {
+    const indent = (block: string) => `  ${block.split('\n').join('\n  ')}`;
     throw new Error(
       `core.hooksPath is set to "${configuredHooksPath}" (managed hooks, e.g. husky).\n` +
-        `Add this to your managed pre-commit hook instead:\n\n` +
-        `  ${PRE_COMMIT_BLOCK.split('\n').join('\n  ')}\n\n` +
+        `The gate workers are installed in .git/hooks; call them from your managed hooks.\n\n` +
+        `Add to your managed pre-commit:\n\n${indent(PRE_COMMIT_BLOCK)}\n\n` +
+        `Add to your managed post-commit:\n\n${indent(POST_COMMIT_BLOCK)}\n\n` +
         `Or re-run with --force to write into that directory anyway.`,
     );
   }
 
   const hooksDir = resolveHooksDir(checkout);
   fs.mkdirSync(hooksDir, { recursive: true });
-
-  const invocation = options.harInvocation ?? defaultHarInvocation();
-  fs.writeFileSync(
-    path.join(hooksDir, 'har-pre-commit'),
-    buildHookScript(invocation, 'check', 'har: binary not found; skipping commit gate (reinstall with har hooks install)'),
-    { mode: 0o755 },
-  );
-  fs.writeFileSync(
-    path.join(hooksDir, 'har-post-commit'),
-    buildHookScript(invocation, 'record-commit', 'har: binary not found; skipping commit association'),
-    { mode: 0o755 },
-  );
 
   const preCommit = upsertMarkedBlock(path.join(hooksDir, 'pre-commit'), PRE_COMMIT_BLOCK);
   const postCommit = upsertMarkedBlock(path.join(hooksDir, 'post-commit'), POST_COMMIT_BLOCK);
@@ -191,13 +220,13 @@ export function installHooks(options: InstallHooksOptions): InstallHooksResult {
   const { mode, explicit } = resolveFactoryProofMode(checkout);
   if (mode === 'notes+trailers') {
     fs.writeFileSync(
-      path.join(hooksDir, 'har-commit-msg'),
+      path.join(workerDir, 'har-commit-msg'),
       buildHookScript(invocation, 'commit-msg "$1"', 'har: binary not found; skipping factory trailers'),
       { mode: 0o755 },
     );
     result.commitMsg = upsertMarkedBlock(path.join(hooksDir, 'commit-msg'), COMMIT_MSG_BLOCK);
   } else {
-    removeCommitMsgHook(hooksDir);
+    removeCommitMsgHook(hooksDir, workerDir);
   }
   // Fetch refspecs and notes rewrite config only on an explicit opt-in: the
   // 2.0 default (local notes) leaves git config untouched.
@@ -209,9 +238,9 @@ export function installHooks(options: InstallHooksOptions): InstallHooksResult {
 }
 
 /** Remove the managed commit-msg block and worker; false when neither was there. */
-function removeCommitMsgHook(hooksDir: string): boolean {
+function removeCommitMsgHook(hooksDir: string, workerDir: string): boolean {
   let removed = removeMarkedBlock(path.join(hooksDir, 'commit-msg'));
-  const worker = path.join(hooksDir, 'har-commit-msg');
+  const worker = path.join(workerDir, 'har-commit-msg');
   if (fs.existsSync(worker)) {
     fs.rmSync(worker);
     removed = true;
@@ -228,17 +257,18 @@ export function uninstallHooks(repoPath: string): {
   if (!checkout) throw new Error(`Not a git repository: ${repoPath}`);
 
   const hooksDir = resolveHooksDir(checkout);
+  const workerDir = resolveWorkerDir(checkout);
   let removed = false;
   removed = removeMarkedBlock(path.join(hooksDir, 'pre-commit')) || removed;
   removed = removeMarkedBlock(path.join(hooksDir, 'post-commit')) || removed;
   for (const file of ['har-pre-commit', 'har-post-commit']) {
-    const full = path.join(hooksDir, file);
+    const full = path.join(workerDir, file);
     if (fs.existsSync(full)) {
       fs.rmSync(full);
       removed = true;
     }
   }
-  removed = removeCommitMsgHook(hooksDir) || removed;
+  removed = removeCommitMsgHook(hooksDir, workerDir) || removed;
   const { mode, explicit } = resolveFactoryProofMode(checkout);
   if (explicit && proofModeIncludesNotes(mode)) {
     return { hooksDir, removed, factoryProof: { mode, setup: runFactoryProofSetup(checkout, { undo: true }) } };
@@ -297,20 +327,23 @@ export function getHooksStatus(repoPath: string): HooksStatus {
   if (!checkout) throw new Error(`Not a git repository: ${repoPath}`);
 
   const hooksDir = resolveHooksDir(checkout);
+  const workerDir = resolveWorkerDir(checkout);
+  const configuredHooksPath = getConfiguredHooksPath(checkout);
   const gate = getCommitGateConfig(checkout);
   const proofMode = resolveFactoryProofMode(checkout);
-  const hasBlock = (name: string) => {
-    const file = path.join(hooksDir, name);
-    return fs.existsSync(file) && fs.readFileSync(file, 'utf8').includes(MARKER_START);
-  };
+  const hasBlock = (name: string) =>
+    blockCandidates(hooksDir, name, Boolean(configuredHooksPath)).some(
+      (file) => fs.existsSync(file) && fs.readFileSync(file, 'utf8').includes(MARKER_START),
+    );
+  const hasWorker = (name: string) => fs.existsSync(path.join(workerDir, name));
 
   return {
     checkout,
     hooksDir,
-    configuredHooksPath: getConfiguredHooksPath(checkout),
-    preCommitInstalled: hasBlock('pre-commit') && fs.existsSync(path.join(hooksDir, 'har-pre-commit')),
-    postCommitInstalled: hasBlock('post-commit') && fs.existsSync(path.join(hooksDir, 'har-post-commit')),
-    commitMsgInstalled: hasBlock('commit-msg') && fs.existsSync(path.join(hooksDir, 'har-commit-msg')),
+    configuredHooksPath,
+    preCommitInstalled: hasBlock('pre-commit') && hasWorker('har-pre-commit'),
+    postCommitInstalled: hasBlock('post-commit') && hasWorker('har-post-commit'),
+    commitMsgInstalled: hasBlock('commit-msg') && hasWorker('har-commit-msg'),
     factoryProofMode: proofMode.mode,
     factoryProofModeSource: proofMode.explicit ? 'harness.env' : 'default',
     gate,

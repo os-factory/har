@@ -7,6 +7,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { WorkUnitAttempts } from '@/components/work-unit-attempts';
 import { WorkUnitFactoryRuns } from '@/components/work-unit-factory-runs';
 import { gitRemoteBrowseUrl } from '@/lib/git-remote-url';
+import { workUnitHeadline } from '@/lib/work-unit-headline';
 import { getAttemptRecord, type AttemptRecord } from '@/server/attempt-record';
 import { occupancyKeyForAttempt } from '@/server/occupancy';
 import { getFactoryWorkUnitById } from '@/server/work-units';
@@ -40,7 +41,14 @@ export default async function WorkUnitPage({
     ).then((list) => list.filter((record): record is AttemptRecord => record != null)),
     workUnitViewOf(unit),
   ]);
-  const verified = records.filter((record) => record.verification?.latestRun?.status === 'pass').length;
+  const headline = workUnitHeadline({
+    legacy: {
+      attempts: unit.attempts.length,
+      verified: records.filter((record) => record.verification?.latestRun?.status === 'pass').length,
+      costUsd: unit.usage.costUsd == null ? null : Number(unit.usage.costUsd),
+    },
+    v2Attempts: view.attempts,
+  });
 
   const relatedLinks = (unit.relatedLinks as WorkUnitRelatedLink[] | null) ?? [];
   const liveRecord = records.find((record) => record.attempt.live) ?? null;
@@ -127,9 +135,9 @@ export default async function WorkUnitPage({
             <CardTitle className="text-base">Attempts</CardTitle>
           </CardHeader>
           <CardContent>
-            <p className="text-2xl font-bold">{unit.attempts.length}</p>
+            <p className="text-2xl font-bold">{headline.attempts}</p>
             <p className="text-sm text-muted-foreground">
-              {verified} verified{unit.slot ? ` · slot ${unit.slot.slotId} live` : ''}
+              {headline.verified} verified{unit.slot ? ` · slot ${unit.slot.slotId} live` : ''}
             </p>
           </CardContent>
         </Card>
@@ -139,7 +147,7 @@ export default async function WorkUnitPage({
             <CardTitle className="text-base">Agent cost</CardTitle>
           </CardHeader>
           <CardContent className="text-2xl font-bold">
-            ${Number(unit.usage.costUsd ?? 0).toFixed(4)}
+            {headline.costUsd == null ? '—' : `$${headline.costUsd.toFixed(4)}`}
           </CardContent>
         </Card>
       </div>

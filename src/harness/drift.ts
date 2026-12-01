@@ -270,7 +270,9 @@ export function compareHarnessToTemplate(repoPath: string): HarnessDriftResult {
       if (!fs.statSync(full).isFile()) continue;
       if (
         file === 'manifest.json' ||
+        // Installed-bundle ledgers: HAR-managed, never template files.
         file === 'plugins.json' ||
+        file === 'lines.json' ||
         file.startsWith('ADAPT-PROMPT') ||
         file.startsWith('MIGRATE-PROMPT')
       ) {

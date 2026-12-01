@@ -175,7 +175,7 @@ Document and configure ports in `.har/harness.env` and `.har/README.md`. Use the
 |-------|-------|------|-------------|
 | Frontend | Per slot | `HARNESS_FE_BASE_PORT + (AGENT_ID × HARNESS_PORT_STEP)` | Scan `STEP` increments within the slot lane |
 | API | Per slot | `HARNESS_API_BASE_PORT + (AGENT_ID × STEP)` | Same scan policy |
-| Node debug | Per slot | `9200 + (AGENT_ID × STEP)` | Same scan policy |
+| Node debug | Per slot | `HARNESS_DEBUG_BASE_PORT` (default 9200) `+ (AGENT_ID × STEP)` | Same scan policy |
 
 **Shared infra ports** (one per machine, all profiles when the service is in `HARNESS_INFRA_SERVICES`):
 

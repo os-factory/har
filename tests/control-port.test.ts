@@ -85,7 +85,7 @@ describe('inspectControlUpReadiness', () => {
 describe('inspectSlotReadiness control conflicts', () => {
   const tmpDirs: string[] = [];
 
-  function makePm2Harness(feBase = 59700): string {
+  function makePm2Harness(feBase = 29700): string {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'har-preflight-pm2-'));
     tmpDirs.push(dir);
     const harDir = path.join(dir, '.har');
@@ -116,7 +116,7 @@ describe('inspectSlotReadiness control conflicts', () => {
 
   it('blocks when har control up occupies the allocated port', () => {
     const repo = makePm2Harness();
-    const defaultPort = 59710;
+    const defaultPort = 29710;
     const readiness = inspectSlotReadiness(repo, 1, {
       pm2Processes: [],
       dockerContainers: [{ name: 'control-app-1', ports: `0.0.0.0:${defaultPort}->${defaultPort}/tcp` }],
@@ -130,7 +130,7 @@ describe('inspectSlotReadiness control conflicts', () => {
 
   it('warns when har control up holds default but alternate port is allocated', async () => {
     const repo = makePm2Harness();
-    const defaultPort = 59710;
+    const defaultPort = 29710;
     const server = net.createServer();
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject);
