@@ -67,6 +67,10 @@ All in `<work dir>/.har/artifacts/ticket-review/` (gitignored, one set per slot)
 | `report.json` | stage | Everything, with warnings and checks; sent with the verify evidence |
 | `report.md` | stage | The short PR table |
 
+Each run also copies these files to the main checkout, under
+`.har/artifacts/ticket-review/<work id>/`, because teardown deletes the slot's
+work dir. That copy is not committed (`.har/artifacts/` is ignored).
+
 ## What the stage checks
 
 - A criterion marked `"source": "ticket"` must appear in `ticket.md` (markdown,

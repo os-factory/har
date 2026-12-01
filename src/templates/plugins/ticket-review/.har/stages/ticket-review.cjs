@@ -20,6 +20,10 @@
  *   assessment.json the agent's result + evidence per criterion
  *   report.json     everything, for the agent and the evidence pipeline
  *   report.md       a short table for the PR description
+ *
+ * A copy of these files is kept in the main checkout, under
+ * <harness>/<artifactsDir>/ticket-review/<work id>/, because teardown deletes
+ * the slot's work dir.
  */
 'use strict';
 
@@ -598,7 +602,8 @@ function run(argv, env = process.env, deps = {}) {
   const workDir = env.WORK_DIR || process.cwd();
   const harnessDir = env.HAR_HARNESS_DIR || path.join(process.cwd(), '.har');
   const registry = readJson(path.join(harnessDir, 'stages.json')) || {};
-  const outDir = path.join(workDir, '.har', registry.artifactsDir || 'artifacts', STAGE_ID);
+  const artifactsDir = registry.artifactsDir || 'artifacts';
+  const outDir = path.join(workDir, '.har', artifactsDir, STAGE_ID);
   const rel = (file) => path.relative(workDir, file);
   const files = {
     ticket: path.join(outDir, 'ticket.md'),
@@ -647,6 +652,7 @@ function run(argv, env = process.env, deps = {}) {
     );
     const empty = buildReport({ criteria: [], ticket: { source: ticket.source, url: ticket.url }, state: 'needs-ticket', strict, confirm: confirmMode, now });
     writeReport(files, empty);
+    keepCopy({ files, outDir, harnessDir, artifactsDir, workUnitId: env.HAR_WORK_UNIT_ID, ticketUrl: ticket.url });
     return finish({ state: 'needs-ticket', ticket: rel(files.ticket) }, empty.status);
   }
   const ticketHash = ticket.unreadable ? ticket.hash : sha256(ticket.body);
@@ -771,6 +777,7 @@ function run(argv, env = process.env, deps = {}) {
     log(strict ? '✗ TICKET_REVIEW_STRICT=1: gaps fail verify.' : '✗ TICKET_REVIEW_CONFIRM=required: the drafted criteria are not confirmed.');
   }
 
+  const kept = keepCopy({ files, outDir, harnessDir, artifactsDir, workUnitId: env.HAR_WORK_UNIT_ID, ticketUrl: doc.ticket.url });
   result.artifacts = [
     { path: rel(outDir), kind: 'directory' },
     { path: rel(files.reportMd), kind: 'report' },
@@ -788,6 +795,7 @@ function run(argv, env = process.env, deps = {}) {
       criteria: rel(files.criteria),
       assessment: rel(files.assessment),
       report: rel(files.reportMd),
+      ...(kept ? { kept } : {}),
     },
     report.status,
   );
@@ -796,6 +804,28 @@ function run(argv, env = process.env, deps = {}) {
 function writeReport(files, report) {
   writeJson(files.reportJson, report);
   fs.writeFileSync(files.reportMd, renderMarkdown(report));
+}
+
+/**
+ * Copy the stage's files to the main checkout, one folder per work id, so they
+ * outlive the slot (teardown deletes the work dir). Returns the folder, or
+ * undefined when the work dir is the main checkout or nothing could be copied.
+ */
+function keepCopy({ files, outDir, harnessDir, artifactsDir, workUnitId, ticketUrl }) {
+  const key = String(workUnitId || '').replace(/[^\w.-]+/g, '-').replace(/^[.-]+/, '') || (ticketUrl ? `ticket-${sha256(ticketUrl).slice(0, 12)}` : '');
+  if (!key) return undefined;
+  const dest = path.join(harnessDir, artifactsDir, STAGE_ID, key);
+  if (path.resolve(dest) === path.resolve(outDir) || path.resolve(dest).startsWith(`${path.resolve(outDir)}${path.sep}`)) return undefined;
+  try {
+    fs.mkdirSync(dest, { recursive: true });
+    for (const file of Object.values(files)) {
+      if (fs.existsSync(file)) fs.copyFileSync(file, path.join(dest, path.basename(file)));
+    }
+    return dest;
+  } catch (error) {
+    log(`⚠ could not keep a copy in ${dest}: ${error.message}`);
+    return undefined;
+  }
 }
 
 if (require.main === module) {
