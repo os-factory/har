@@ -384,6 +384,14 @@ Stack capabilities (PM2, Simulator, app ports) are detected from marker files vi
 
 Jest picks up `tests/**/*.test.ts`. Add unit tests alongside fixtures as the suite grows. Mission Control uses Vitest and Playwright under `control/`.
 
+The suite runs in a hermetic environment set up by `tests/jest-global-setup.ts` (see `tests/hermetic-env.ts`), so results don't depend on whose machine runs it:
+
+- `HOME` is a temporary directory: no `~/.gitconfig`, shell dotfiles, `~/.har` preferences or `~/worktrees` slots leak in.
+- git uses a test-only global config (fixed identity, `main` default branch, no commit signing, no system config), and inherited `GIT_*` variables are cleared.
+- Personal `HAR_*` / `HARNESS_*` settings, a `har env verify` slot surface, `npm_config_*`, locale, time zone and colour settings are reset. Test opt-ins (`HAR_*E2E*`, `HAR_TEST_*`) are kept.
+
+Fixture repos therefore need no per-test `-c commit.gpgsign=false` or `user.name` flags. If a test needs a machine setting, set it explicitly in that test.
+
 ## Pull requests
 
 Before opening a PR:

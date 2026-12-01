@@ -79,9 +79,9 @@ describe('line gate against a slot', () => {
     const result = await runLineGate({ repoPath, lineId: 'alpha-line', station: 'S1', agentId: 1 });
 
     expect(result.pass).toBe(false);
-    expect(result.stages[0].reason).toBe(
-      `noise\nWORK_DIR=${workDir} ENV_FILE=${path.join(workDir!, '.env.agent.1')} SLOT_VAR=from slot env`,
-    );
+    // Stages run under `bash -lc`, so login-shell startup output may come before the stage's own.
+    const expected = `noise\nWORK_DIR=${workDir} ENV_FILE=${path.join(workDir!, '.env.agent.1')} SLOT_VAR=from slot env`;
+    expect((result.stages[0].reason ?? '').slice(-expected.length)).toBe(expected);
   });
 
   it('prefers the output field of the stage JSON result as the reason', async () => {

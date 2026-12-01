@@ -4,6 +4,8 @@ module.exports = {
   testEnvironment: 'node',
   roots: ['<rootDir>/tests'],
   testMatch: ['**/*.test.ts'],
+  globalSetup: '<rootDir>/tests/jest-global-setup.ts',
+  globalTeardown: '<rootDir>/tests/jest-global-teardown.ts',
   setupFilesAfterEnv: ['<rootDir>/tests/jest-setup.ts'],
   moduleNameMapper: {
     '^chalk$': '<rootDir>/tests/__mocks__/chalk.ts',
