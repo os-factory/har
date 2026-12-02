@@ -8,7 +8,6 @@ import { runLaunchPreflight } from '../core/slot-preflight';
 import { loadInfraState } from '../core/slot-ports';
 import { writeSlotRegistry } from '../core/slot-registry';
 import { detectInPlaceSlotMode, resolveWorktreeRoot } from '../core/worktree-ownership';
-import { carryUncommittedHarness, summarizeCarriedPaths } from '../core/worktree-untracked';
 import { defaultExec, ExecFn, LogFn, SleepFn, realSystemOps, SystemOps } from './exec';
 import {
   cloneAgentDatabase,
@@ -191,7 +190,6 @@ export async function launchSession(options: LaunchSessionOptions): Promise<Laun
   // ── Session (fresh worktree, or resume state from the registry) ─────────────
   let session: ResumedSession;
   let relPrefix = '';
-  let carriedHarness: string[] = [];
   if (resume) {
     const resolution = resolveResumeSession(repoRoot, agentId);
     if (!resolution.ok) {
@@ -226,13 +224,6 @@ export async function launchSession(options: LaunchSessionOptions): Promise<Laun
         baseCommit: created.baseCommit,
       });
       relPrefix = created.relPrefix;
-      carriedHarness = carryUncommittedHarness(repoRoot, created.worktreeDir);
-      if (carriedHarness.length > 0) {
-        log(
-          `The harness is not committed at HEAD: carried ${carriedHarness.length} uncommitted file(s) into the ` +
-            `session worktree (${summarizeCarriedPaths(carriedHarness, relPrefix).join(', ')}).`,
-        );
-      }
     } else {
       const head = exec('git', ['-C', repoRoot, 'rev-parse', '--abbrev-ref', 'HEAD']);
       baseBranch = head.code === 0 ? head.stdout.trim() : 'detached';
@@ -499,16 +490,6 @@ export async function launchSession(options: LaunchSessionOptions): Promise<Laun
     }
     log(`  Verify:    har env verify ${agentId}`);
     log(`  Teardown:  har env teardown ${agentId}   (keeps the branch)`);
-    if (carriedHarness.length > 0) {
-      const entries = summarizeCarriedPaths(carriedHarness, relPrefix);
-      log('');
-      log(`  Harness:   not committed yet — copied into the work dir: ${entries.join(', ')}`);
-      log('             Fix the harness there, run har env verify --full, then commit it in the work dir');
-      log('             (git add -A) so the proof covers the committed tree.');
-      log('             The main checkout keeps its uncommitted copy; git will not merge over it. Before');
-      log('             merging the session branch into the main checkout, from its top level run:');
-      log(`               git stash push --include-untracked -- ${entries.join(' ')}`);
-    }
 
     return {
       code: 0,

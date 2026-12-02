@@ -187,11 +187,7 @@ running are attributed through the slot record.
 
 A worktree only materializes what is in `HEAD`. Preflight and launch warn when
 untracked (not gitignored) paths will be missing from the session worktree —
-the count plus a few examples. Track them, or launch with `--no-worktree`. One
-exception: while HEAD tracks no `.har/` (a freshly initialised repository), launch
-copies the uncommitted harness and the other files init wrote into the session
-worktree, says so, and leaves them out of the warning — see
-[First session](/docs/getting-started/quick-start/#first-session-commit-the-harness). The
+the count plus a few examples. Track them, or launch with `--no-worktree`. The
 check is skipped when worktrees are off (see [`har worktree`](#har-worktree)) and
 for a `--no-worktree` launch. The same warning appears in `har env status --json`, MCP launch
 `stderr`, and `har env launch`.

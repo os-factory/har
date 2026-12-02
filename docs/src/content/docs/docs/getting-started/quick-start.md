@@ -38,9 +38,8 @@ The default profile targets web applications. Use `--profile cli` for libraries
 and command-line tools or `--profile ios` for an Xcode project.
 
 Adapt the scaffold with your coding agent using the printed prompt (also saved to
-`.har/ADAPT-PROMPT.md`). Review `.har/`, `AGENTS.md`, and any generated agent
-workflows, but do not commit them yet: the first session verifies the harness and
-commits it (see [First session: commit the harness](#first-session-commit-the-harness)).
+`.har/ADAPT-PROMPT.md`). Review and commit `.har/`, `AGENTS.md`, and any generated
+agent workflows.
 
 User-level defaults (Cursor rules, agent skills, commit gate) live in
 `~/.har/preferences.json` (`har preferences configure`). Explicit flags still win.
@@ -97,37 +96,6 @@ the runtime and worktree, and keeps the session branch for a pull request. Pass
 
 If you only need cleanup, use `har env teardown 1`. It also keeps the branch unless
 you explicitly pass `--delete-branch`.
-
-## First session: commit the harness
-
-A session worktree only has what HEAD has, and right after onboarding HEAD has no
-`.har/`. So when HEAD tracks no harness, `har env launch` copies the uncommitted
-one into the session worktree: `.har/` and the other files init wrote (`AGENTS.md`,
-`CLAUDE.md`, skills, the Cursor rule, `.gitignore`), when they are untracked or
-changed. Launch lists what it copied, and preflight says it will.
-
-```bash
-har env launch 1
-har env verify 1 --full          # fix failures in the work dir, not the main checkout
-cd <work dir> && git add -A && git commit -m "chore: add har agent harness"
-```
-
-The commit is the tree verify covered, so the commit gate passes and any
-[Factory Commits proof](/docs/guides/factory-commits/) is for the committed tree.
-
-The main checkout keeps its uncommitted copy, and git refuses to merge over
-untracked files, even identical ones. Before you merge the session branch into the
-main checkout, or pull it after its pull request merges, stash that copy from the
-main checkout's top level, using the paths launch printed:
-
-```bash
-git stash push --include-untracked -- .claude/ .gitignore .har/ AGENTS.md
-git merge <session branch>       # or git pull
-git stash drop
-```
-
-Gitignored harness state (`.har/runs/`, `.har/slots/`) is not stashed, so the slot
-keeps working.
 
 ## Without a global CLI
 

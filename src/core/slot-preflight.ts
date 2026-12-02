@@ -26,9 +26,7 @@ import { getAgentSlotIds, getAgentSlotRange } from '../harness/stages';
 import { readSlotRegistry, isSlotResumable } from './slot-registry';
 import {
   formatUntrackedWorktreeWarning,
-  listUncommittedHarness,
   listUntrackedAbsentFromWorktree,
-  summarizeCarriedPaths,
 } from './worktree-untracked';
 import { resolveWorktreeMode } from './worktree-mode';
 import { listPm2Processes, pm2Command, type Pm2Process } from '../utils/pm2';
@@ -369,14 +367,6 @@ export function inspectSlotReadiness(
       options.untrackedPaths ?? listUntrackedAbsentFromWorktree(repoPath);
     const untrackedWarning = formatUntrackedWorktreeWarning(untracked);
     if (untrackedWarning) warnings.push(untrackedWarning);
-    const uncommitted = listUncommittedHarness(repoPath);
-    if (uncommitted) {
-      warnings.push(
-        `The harness is not committed at HEAD: launch copies its ${uncommitted.paths.length} uncommitted file(s) ` +
-          `(${summarizeCarriedPaths(uncommitted.paths, uncommitted.prefix).join(', ')}) into the session worktree. ` +
-          'Verify and commit them there.',
-      );
-    }
   }
 
   const canLaunch = blockers.length === 0;
