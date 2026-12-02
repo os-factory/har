@@ -40,6 +40,7 @@ import {
   stageKindJsonProperty,
 } from './schema-tools';
 import { slimVerificationResult } from '../core/results';
+import { reportError } from '../core/error-reporting';
 import { validateAgentId } from '../utils/validation';
 import {
   AddWorkUnitLinkInputSchema,
@@ -804,6 +805,7 @@ export async function runHarMcpServer(defaultRepo = '.'): Promise<void> {
     try {
       return await handleMcpToolCall(request.params.name, args, defaultRepo);
     } catch (err: unknown) {
+      await reportError(err, { tool: request.params.name });
       const message = err instanceof Error ? err.message : String(err);
       return {
         content: [{ type: 'text', text: JSON.stringify({ error: message }) }],

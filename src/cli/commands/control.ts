@@ -46,7 +46,7 @@ import {
   readTelemetryPreference,
   writePortalTrajectoryPreference,
 } from '../../core/telemetry-config';
-import { finishCommand } from '../finish-command';
+import { finishCommand, finishWithError } from '../finish-command';
 
 export const controlCommand = {
   command: 'control <subcommand>',
@@ -305,8 +305,7 @@ async function handleRegister(argv: {
       }
     }
   } catch (err: unknown) {
-    error((err as Error).message);
-    return finishCommand(1);
+    return finishWithError(err);
   }
 }
 
@@ -392,8 +391,7 @@ async function handleReset(argv: {
       );
       return finishCommand(1);
     }
-    error((err as Error).message);
-    return finishCommand(1);
+    return finishWithError(err);
   }
 }
 
@@ -476,8 +474,7 @@ async function handleUnregister(argv: {
       );
       return finishCommand(1);
     }
-    error((err as Error).message);
-    return finishCommand(1);
+    return finishWithError(err);
   }
 }
 

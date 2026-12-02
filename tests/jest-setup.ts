@@ -9,6 +9,11 @@ import { AGENT_SESSION_ENV } from '../packages/schemas/src/session-attribution';
  */
 const harHome = fs.mkdtempSync(path.join(os.tmpdir(), 'har-jest-home-'));
 process.env.HAR_CONTROL_REGISTRY_PATH = path.join(harHome, 'repos.json');
+// Never report test failures to Sentry, and never touch the real ~/.har/error-reporting.json.
+// HAR_ERROR_REPORTING=0 also covers spawned `dist/` CLIs built locally with a DSN.
+delete process.env.HAR_SENTRY_DSN;
+process.env.HAR_ERROR_REPORTING = '0';
+process.env.HAR_ERROR_REPORTING_CONFIG_PATH = path.join(harHome, 'error-reporting.json');
 
 afterAll(() => {
   fs.rmSync(harHome, { recursive: true, force: true });

@@ -1,6 +1,6 @@
 import * as path from 'path';
 import type { Argv } from 'yargs';
-import { finishCommand } from '../finish-command';
+import { finishCommand, finishWithError } from '../finish-command';
 import {
   addLine,
   createLineBundle,
@@ -58,8 +58,7 @@ function handleLineCreate(argv: {
     console.error(`  Docs: .har/lines/${result.lineId}/README.md`);
     console.error('');
   } catch (err: unknown) {
-    error((err as Error).message);
-    return finishCommand(1);
+    return finishWithError(err);
   }
 }
 
@@ -93,8 +92,7 @@ function handleLineAdd(argv: {
     }
     console.error('');
   } catch (err: unknown) {
-    error((err as Error).message);
-    return finishCommand(1);
+    return finishWithError(err);
   }
 }
 
@@ -168,8 +166,7 @@ function handleLineStatus(argv: { id?: string; repo: string; json: boolean }): P
       renderStatus(status);
     }
   } catch (err: unknown) {
-    error((err as Error).message);
-    return finishCommand(1);
+    return finishWithError(err);
   }
 }
 
@@ -224,8 +221,7 @@ async function handleLineGate(argv: {
     }
     return finishCommand(result.pass ? 0 : 1);
   } catch (err: unknown) {
-    error((err as Error).message);
-    return finishCommand(1);
+    return finishWithError(err);
   }
 }
 

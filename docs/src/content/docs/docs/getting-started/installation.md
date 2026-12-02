@@ -34,6 +34,11 @@ when missing. Disable with `har telemetry off`, or keep usage without prompt tex
 via `har telemetry on --no-prompts`. For a guided first-run in a repository
 (including telemetry and Mission Control choices), use `har onboard`.
 
+Separately, the published package sends **anonymous crash reports** (error, stack trace,
+HAR command and versions; no arguments or file contents) to the HAR maintainers. Opt out
+with `har error-reporting off` or `DO_NOT_TRACK=1`; builds from source send nothing unless
+built with their own `HAR_SENTRY_DSN`. See [`har error-reporting`](/docs/reference/cli/#har-error-reporting).
+
 ## Install from source
 
 ```bash

@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { parseBooleanEnv as parseEnvOverride } from '../utils/env';
 
 export interface TelemetrySignals {
   metrics: boolean;
@@ -36,14 +37,6 @@ function getPreferencePath(): string {
     return path.resolve(process.env.HAR_TELEMETRY_CONFIG_PATH);
   }
   return path.join(os.homedir(), '.har', 'telemetry.json');
-}
-
-function parseEnvOverride(raw: string | undefined): boolean | undefined {
-  if (raw === undefined || raw === '') return undefined;
-  const normalized = raw.trim().toLowerCase();
-  if (['0', 'false', 'off', 'no', 'disabled'].includes(normalized)) return false;
-  if (['1', 'true', 'on', 'yes', 'enabled'].includes(normalized)) return true;
-  return undefined;
 }
 
 function normalizeSignals(
