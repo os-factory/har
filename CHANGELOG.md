@@ -1,3 +1,18 @@
+## [2.0.0-next.12](https://github.com/os-factory/har/compare/v2.0.0-next.11...v2.0.0-next.12) (2026-12-02)
+
+### Features
+
+* **proof:** carry proofs across patch-identical rebases ([#577](https://github.com/os-factory/har/issues/577)) ([bd532b0](https://github.com/os-factory/har/commit/bd532b07179839db9018e2be706604c7e8570740)), closes [#575](https://github.com/os-factory/har/issues/575) [#576](https://github.com/os-factory/har/issues/576)
+* **proof:** install git factory under ~/.har ([#579](https://github.com/os-factory/har/issues/579)) ([bede841](https://github.com/os-factory/har/commit/bede841ee160d9e8f2f161dfbf29ea1af6c04b6c))
+* stages time out, and a stage killed by a signal fails instead of passing ([#568](https://github.com/os-factory/har/issues/568)) ([4d0c926](https://github.com/os-factory/har/commit/4d0c926f9cde7edc0566c9419a1d011a851f7b96))
+
+### Bug Fixes
+
+* a slot's runs and validations land in the main checkout, whatever the cwd ([#569](https://github.com/os-factory/har/issues/569)) ([66b99df](https://github.com/os-factory/har/commit/66b99df5b8211ca5a2d2c90c86cd737ceb4e54ff)), closes [#253](https://github.com/os-factory/har/issues/253) [#331](https://github.com/os-factory/har/issues/331)
+* **control:** a work unit is active only while a live slot backs it ([#570](https://github.com/os-factory/har/issues/570)) ([3bf9c7b](https://github.com/os-factory/har/commit/3bf9c7bd71b680164ac2838a8a6f95906b689897)), closes [#555](https://github.com/os-factory/har/issues/555)
+* **ingest:** send factory lines, line gate runs and failed runs' evidence to HAR HQ ([#573](https://github.com/os-factory/har/issues/573)) ([628cb57](https://github.com/os-factory/har/commit/628cb5705ecc9e77e1da15cf0023e14a3fba2c59))
+* **telemetry:** install otel-hook 0.14.2 ([#578](https://github.com/os-factory/har/issues/578)) ([c794e4d](https://github.com/os-factory/har/commit/c794e4de455d7e3968e39d39517548ee72061ead)), closes [os-factory/otel-hook#81](https://github.com/os-factory/otel-hook/issues/81)
+
 ## [2.0.0-next.11](https://github.com/os-factory/har/compare/v2.0.0-next.10...v2.0.0-next.11) (2026-12-01)
 
 ### Bug Fixes
