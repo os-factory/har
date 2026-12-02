@@ -37,8 +37,8 @@ import {
 } from '../src/core/otel-hooks';
 
 describe('otel-hook package pin', () => {
-  it('installs the release that routes unstamped events by session repository (0.14.1)', () => {
-    expect(OTEL_HOOKS_PACKAGE).toBe('@osfactory/otel-hook@0.14.1');
+  it('installs the release that starts a Claude Code turn at its prompt (0.14.2)', () => {
+    expect(OTEL_HOOKS_PACKAGE).toBe('@osfactory/otel-hook@0.14.2');
   });
 
   it('is the release Mission Control depends on, or the one right after it while that is unpublished', () => {

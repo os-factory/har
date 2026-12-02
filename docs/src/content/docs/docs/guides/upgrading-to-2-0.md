@@ -84,7 +84,7 @@ command that needs it.
   `~/.claude/settings.json`. It removes only the keys it recorded writing, and only
   while they still hold the value it wrote: a key you set or changed yourself is
   left alone.
-- **otel-hook is upgraded.** HAR installs `@osfactory/otel-hook@0.14.1` in place of
+- **otel-hook is upgraded.** HAR installs `@osfactory/otel-hook@0.14.2` in place of
   an older copy on the next launch or `har telemetry on`, and registers the Claude
   Code hook with `--claude-transcript-usage --logs --metrics` and the Codex hook
   with `--codex-rollout-usage`.
@@ -140,7 +140,7 @@ here. The generated list of every change is in the
   what it accepts. otel-hook gets one `exporter.destinations[]` entry per destination,
   with the keys in a `0600` file. Without Mission Control the list simply has no
   enabled `mission-control` entry. A prerelease `telemetry.json` is migrated on first
-  read. See [otel-hook 0.14.1 installed, 0.12.0 required](#otel-hook-0141-installed-0120-required).
+  read. See [otel-hook 0.14.2 installed, 0.12.0 required](#otel-hook-0142-installed-0120-required).
 - **Records go straight to every receiver.** The CLI sends work units, attempts,
   session segments, factory runs, stage results, commit bindings, proofs and stage
   evidence to Mission Control and HAR HQ directly (ingest v2), each through its own
@@ -368,14 +368,16 @@ outside any segment (before launch, after complete) carries none.
 
 ### Agent hooks (`@osfactory/otel-hook`)
 
-HAR 2.0 installs `@osfactory/otel-hook@0.14.1`. HAR replaces an older installed copy
+HAR 2.0 installs `@osfactory/otel-hook@0.14.2`. HAR replaces an older installed copy
 on the next `har env launch` or `har telemetry on`.
 
-#### otel-hook 0.14.1 installed, 0.12.0 required
+#### otel-hook 0.14.2 installed, 0.12.0 required
 
 HAR 2.0 needs otel-hook 0.12.0 or later, and 0.14.0 or later to send agent telemetry
-to HAR HQ. It installs 0.14.1, which also routes events that name no repository by
-their session's repository, so HAR HQ keeps a session's start and first prompt.
+to HAR HQ. It installs 0.14.2. 0.14.1 routes events that name no repository by
+their session's repository, so HAR HQ keeps a session's start and first prompt;
+0.14.2 starts a Claude Code turn's generation span at its prompt rather than at
+`Stop`, so the turn's duration is right and it counts toward the run it started in.
 
 - **Work identity comes from the session context (0.12.0).** HAR sets
   `sessionContext.dir` in the hook config to `~/.har/sessions` (or
