@@ -91,6 +91,14 @@ describe('chunkBySerializedSize', () => {
     }
   });
 
+  it('starts a new batch once the row cap is reached', () => {
+    const items = [{ a: 1 }, { b: 2 }, { c: 3 }];
+    expect(chunkBySerializedSize(items, 10_000, 2)).toEqual([
+      [items[0], items[1]],
+      [items[2]],
+    ]);
+  });
+
   it('isolates a single item larger than the cap into its own batch', () => {
     const items = [{ small: 1 }, { big: 'z'.repeat(500) }, { small: 2 }];
     const batches = chunkBySerializedSize(items, 100);

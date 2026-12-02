@@ -35,7 +35,7 @@ export async function POST(
 ) {
   const { id } = await params;
   try {
-    return NextResponse.json(await syncUsageObservations(id, await request.json()));
+    return NextResponse.json(await syncUsageObservations(id, await request.json(), request.signal));
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : String(error);
     return NextResponse.json({ error: message }, { status: 400 });

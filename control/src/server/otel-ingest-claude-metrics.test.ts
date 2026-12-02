@@ -29,6 +29,8 @@ vi.mock('@/lib/db', () => ({
         async ({ where }: { where: { id: string } }) =>
           spans.find((s) => s.id === where.id) ?? null,
       ),
+      // Indexed sessionKey lookup misses; the $queryRaw fallback below matches.
+      findFirst: vi.fn(async () => null),
     },
     agentSlot: {
       findMany: vi.fn(async () => []),

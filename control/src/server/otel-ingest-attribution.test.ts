@@ -55,6 +55,7 @@ vi.mock('@/lib/db', () => ({
       },
     },
     usageObservation: { findFirst: async () => null },
+    agentSessionSpan: { findFirst: async () => null },
     workAttempt: { findMany: async () => [], findFirst: async () => null },
     // The span lookup by provider session: its values are the session id
     // (thrice), then the bound `at` of a latest-span query.

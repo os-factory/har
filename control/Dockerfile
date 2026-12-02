@@ -41,7 +41,7 @@ ENV NODE_ENV=production
 ENV PORT=3847
 # Self-contained SQLite database — lives on a persistent volume so no external
 # database (and no docker-compose) is required to run Mission Control.
-ENV DATABASE_URL=file:/data/har_control.db
+ENV DATABASE_URL="file:/data/har_control.db?connection_limit=1"
 COPY --from=builder /app/control/public ./public
 COPY --from=builder /app/control/.next/standalone ./
 COPY --from=builder /app/control/.next/static ./.next/static
@@ -89,5 +89,7 @@ RUN set -eux; \
 RUN mkdir -p /data
 VOLUME ["/data"]
 EXPOSE 3847
-# `prisma db push` creates the SQLite schema on first boot (idempotent after).
-CMD ["sh", "-c", "npx prisma db push --skip-generate && node server.js"]
+# WAL before the schema push so the index build does not block readers. `db push`
+# creates the SQLite schema on first boot (idempotent after). The app also sets
+# WAL on connect, for launches that skip this command.
+CMD ["sh", "-c", "echo 'PRAGMA journal_mode=WAL;' | npx prisma db execute --stdin || true; npx prisma db push --skip-generate && node server.js"]

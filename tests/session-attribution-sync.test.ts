@@ -4,6 +4,7 @@ import type { AddressInfo } from 'net';
 import * as os from 'os';
 import * as path from 'path';
 import { syncSessionAttributionWithControl } from '../src/core/control-sync';
+import { unsentObservations } from '../src/core/observation-ledger';
 import {
   collectSessionAttribution,
   parseRemoteSessionBindings,
@@ -55,6 +56,8 @@ afterEach(() => {
   fs.rmSync(tmp, { recursive: true, force: true });
   delete process.env.HAR_CLAUDE_PROJECTS_DIR;
   delete process.env.HAR_CODEX_SESSIONS_DIR;
+  delete process.env.HAR_SYNC_OBSERVATION_BATCH_ROWS;
+  delete process.env.HAR_OBSERVATION_LEDGER_PATH;
   jest.restoreAllMocks();
 });
 
@@ -229,10 +232,12 @@ describe('syncSessionAttributionWithControl', () => {
   let apiUrl: string;
   let requests: Array<{ method: string; url: string; body: unknown }>;
   let supported: boolean;
+  let failObservationPostsAfter: number;
 
   beforeEach(async () => {
     requests = [];
     supported = true;
+    failObservationPostsAfter = Number.POSITIVE_INFINITY;
     server = http.createServer((req, res) => {
       let raw = '';
       req.on('data', (chunk) => (raw += chunk));
@@ -244,6 +249,11 @@ describe('syncSessionAttributionWithControl', () => {
         });
         if (!supported) {
           res.writeHead(404).end('Not found');
+          return;
+        }
+        const observationPosts = requests.filter((r) => r.url.includes('usage-observations')).length;
+        if (req.method === 'POST' && observationPosts > failObservationPostsAfter) {
+          res.writeHead(500).end('busy');
           return;
         }
         res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -313,6 +323,31 @@ describe('syncSessionAttributionWithControl', () => {
     expect(requests.map((r) => `${r.method} ${r.url}`)).toContain(
       'POST /api/repos/repo-1/usage-observations',
     );
+  });
+
+  it('keeps an accepted observation batch when a later batch fails', async () => {
+    process.env.HAR_SYNC_OBSERVATION_BATCH_ROWS = '1';
+    process.env.HAR_OBSERVATION_LEDGER_PATH = path.join(tmp, 'ledger.json');
+    failObservationPostsAfter = 1;
+    recordSessionBinding(repo, {
+      agentTool: 'claude_code',
+      sessionId: 'launcher',
+      kind: 'launch',
+      slotId: 2,
+      at: '2026-11-12T10:00:30.000Z',
+    });
+    claudeTranscript(repo, 'launcher', ['req-a', 'req-b']);
+
+    const accepted = await syncSessionAttributionWithControl(apiUrl, 'repo-1', [repo], slots(), true);
+
+    expect(accepted).toBe(true);
+    const harvested = collectSessionAttribution({
+      sourcePaths: [repo],
+      slots: slots(),
+      harvest: true,
+    }).observations;
+    expect(harvested.map((row) => row.observationKey)).toEqual(['req-a', 'req-b']);
+    expect(unsentObservations(apiUrl, 'repo-1', harvested).map((row) => row.observationKey)).toEqual(['req-b']);
   });
 
   it('sends nothing when there is no binding and harvesting is off', async () => {

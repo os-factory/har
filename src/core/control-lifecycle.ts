@@ -13,7 +13,12 @@ import { syncAllKnownReposWithControl, waitForControlApi } from './control-sync'
 export const CONTROL_CONTAINER_NAME = 'har-control';
 export const CONTROL_DATA_VOLUME = 'har_control_data';
 const CONTROL_CONTAINER_PORT = 3847;
-const CONTROL_DATA_DB_URL = 'file:/data/har_control.db';
+/**
+ * One pooled connection. SQLite allows a single writer; a pool of them waits
+ * on each other and the wait surfaces as a lock timeout. `db.ts` appends the
+ * same parameter when an older `docker run -e` still passes the bare file URL.
+ */
+const CONTROL_DATA_DB_URL = 'file:/data/har_control.db?connection_limit=1';
 
 export function resolveControlDir(): string {
   // dist/index.js → package root/control (npm install or source checkout)

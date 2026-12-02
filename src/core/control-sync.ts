@@ -72,6 +72,7 @@ import { buildSessionKey } from './telemetry-env';
 import { fetchPersistedPortalTelemetry } from './control-persisted-usage';
 import {
   chunkBySerializedSize,
+  maxObservationBatchRows,
   maxSyncBatchBytes,
   maxSyncBatchRows,
   packSyncBodies,
@@ -1413,7 +1414,7 @@ export async function syncSessionAttributionWithControl(
     // when empty: an older Mission Control answers 404, which is how the caller
     // knows to fall back to per-slot totals.
     const unsent = unsentObservations(apiUrl, repoId, observations);
-    const batches = chunkBySerializedSize(unsent, maxSyncBatchBytes());
+    const batches = chunkBySerializedSize(unsent, maxSyncBatchBytes(), maxObservationBatchRows());
     const accepted: typeof observations = [];
     try {
       for (const batch of batches.length > 0 ? batches : [[]]) {

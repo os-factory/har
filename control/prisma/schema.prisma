@@ -126,6 +126,8 @@ model SessionSlotBinding {
   @@unique([repositoryId, agentTool, sessionId, subagentId, kind, slotId, at])
   @@index([repositoryId, agentTool, sessionId, at])
   @@index([repositoryId, slotId, at])
+  /// Place lookup is by session across repositories, not inside one.
+  @@index([agentTool, sessionId, at])
 }
 
 /// One billable unit of LLM usage as reported (ADR 0003). Never merged into another;
@@ -231,6 +233,8 @@ model AgentSessionSpan {
   @@unique([repositoryId, traceId, spanId])
   @@index([repositoryId, agentId, startTime])
   @@index([repositoryId, createdAt, id])
+  /// Provider-session place lookup. Attribute-only matches stay a fallback scan.
+  @@index([sessionKey, startTime])
 }
 
 model AgentTrajectoryRecord {

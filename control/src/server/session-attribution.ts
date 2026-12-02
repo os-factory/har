@@ -213,7 +213,107 @@ function toBigInt(value: number | undefined): bigint {
 
 export { mergeRepeatedObservation };
 
-const STORED_OBSERVATION = { id: true, producer: true, source: true, costUsd: true } as const;
+const STORED_OBSERVATION = {
+  id: true,
+  producer: true,
+  source: true,
+  costUsd: true,
+  model: true,
+  granularity: true,
+  subagentId: true,
+  observedAt: true,
+  tokensInput: true,
+  tokensOutput: true,
+  tokensCacheRead: true,
+  tokensCacheCreation: true,
+} as const;
+
+type StoredObservation = {
+  id: string;
+  producer: string;
+  source: string;
+  costUsd: Prisma.Decimal | number | null;
+  model: string | null;
+  granularity: string;
+  subagentId: string;
+  observedAt: Date;
+  tokensInput: bigint | number;
+  tokensOutput: bigint | number;
+  tokensCacheRead: bigint | number;
+  tokensCacheCreation: bigint | number;
+};
+
+function observationIdentity(observation: Pick<ObservationInput, 'agentTool' | 'sessionId' | 'observationKey'>): string {
+  return `${observation.agentTool}\0${observation.sessionId}\0${observation.observationKey}`;
+}
+
+function sameCost(stored: Prisma.Decimal | number | null, incoming: number | null): boolean {
+  if (stored == null || incoming == null) return stored == null && incoming == null;
+  return Number(stored) === incoming;
+}
+
+function sameToken(stored: bigint | number, incoming: bigint): boolean {
+  return BigInt(stored) === incoming;
+}
+
+/** A repeat whose stored row already matches: skip the write. */
+function observationUnchanged(
+  existing: StoredObservation,
+  data: {
+    producer: string;
+    source: string;
+    model: string | null;
+    granularity: string;
+    subagentId: string;
+    observedAt: Date;
+    tokensInput: bigint;
+    tokensOutput: bigint;
+    tokensCacheRead: bigint;
+    tokensCacheCreation: bigint;
+  },
+  costUsd: number | null,
+): boolean {
+  return (
+    existing.producer === data.producer &&
+    existing.source === data.source &&
+    existing.model === data.model &&
+    existing.granularity === data.granularity &&
+    existing.subagentId === data.subagentId &&
+    existing.observedAt.getTime() === data.observedAt.getTime() &&
+    sameToken(existing.tokensInput, data.tokensInput) &&
+    sameToken(existing.tokensOutput, data.tokensOutput) &&
+    sameToken(existing.tokensCacheRead, data.tokensCacheRead) &&
+    sameToken(existing.tokensCacheCreation, data.tokensCacheCreation) &&
+    sameCost(existing.costUsd, costUsd)
+  );
+}
+
+const PREFETCH_CHUNK = 400;
+
+async function prefetchObservations(
+  repositoryId: string,
+  observations: ObservationInput[],
+): Promise<Map<string, StoredObservation>> {
+  const found = new Map<string, StoredObservation>();
+  if (observations.length === 0) return found;
+  const sessions = new Map<string, { agentTool: string; sessionId: string }>();
+  for (const row of observations) {
+    sessions.set(`${row.agentTool}\0${row.sessionId}`, { agentTool: row.agentTool, sessionId: row.sessionId });
+  }
+  const keys = [...new Set(observations.map((row) => row.observationKey))];
+  for (let offset = 0; offset < keys.length; offset += PREFETCH_CHUNK) {
+    const rows = await prisma.usageObservation.findMany({
+      where: {
+        repositoryId,
+        OR: [...sessions.values()],
+        observationKey: { in: keys.slice(offset, offset + PREFETCH_CHUNK) },
+      },
+      select: { ...STORED_OBSERVATION, agentTool: true, sessionId: true, observationKey: true },
+    });
+    for (const row of rows) found.set(observationIdentity(row), row);
+  }
+  return found;
+}
 
 /**
  * One request = one place = one repository (FE-2058): the copy another
@@ -245,10 +345,14 @@ async function storedElsewhere(repositoryId: string, observation: ObservationInp
 export async function recordObservations(
   repositoryId: string,
   observations: ObservationInput[],
-  { placed = true }: { placed?: boolean } = {},
+  { placed = true, signal }: { placed?: boolean; signal?: AbortSignal } = {},
 ): Promise<{ synced: number; created: number }> {
+  const known = await prefetchObservations(repositoryId, observations);
   let created = 0;
+  let processed = 0;
   for (const observation of observations) {
+    if (signal?.aborted) break;
+    processed += 1;
     const incomingCost =
       observation.costUsd == null || !Number.isFinite(observation.costUsd) ? null : observation.costUsd;
     const data = {
@@ -276,28 +380,42 @@ export async function recordObservations(
         observationKey: observation.observationKey,
       },
     };
-    if (observation.runningTotal) {
-      Object.assign(data, tokenColumns(await runningTotalUnit(observation, observation.runningTotal)));
+    const identity = observationIdentity(observation);
+    let existing = known.get(identity) ?? null;
+    if (!existing) {
+      existing =
+        ((await prisma.usageObservation.findUnique({ where, select: STORED_OBSERVATION })) as StoredObservation | null) ??
+        (await storedElsewhere(repositoryId, observation, placed));
+      if (existing) known.set(identity, existing);
     }
-    const existing =
-      (await prisma.usageObservation.findUnique({ where, select: STORED_OBSERVATION })) ??
-      (await storedElsewhere(repositoryId, observation, placed));
     if (existing) {
       const merge = mergeRepeatedObservation(
         { ...existing, costUsd: existing.costUsd == null ? null : Number(existing.costUsd) },
         { producer: observation.producer, source: observation.source, costUsd: incomingCost },
       );
       if (merge) {
+        if (merge.replace && observation.runningTotal) {
+          Object.assign(data, tokenColumns(await runningTotalUnit(observation, observation.runningTotal)));
+        }
         const costUsd = merge.costUsd == null ? null : new Prisma.Decimal(merge.costUsd);
-        await prisma.usageObservation.update({
-          where: { id: existing.id },
-          data: merge.replace ? { ...data, costUsd } : { costUsd },
-        });
+        // A running total's own tokens can match while the reported total
+        // changed; that total is what the next unit's delta is taken from.
+        const unchanged =
+          merge.replace && !observation.runningTotal && observationUnchanged(existing, data, merge.costUsd);
+        if (!unchanged) {
+          await prisma.usageObservation.update({
+            where: { id: existing.id },
+            data: merge.replace ? { ...data, costUsd } : { costUsd },
+          });
+        }
       }
       continue;
     }
+    if (observation.runningTotal) {
+      Object.assign(data, tokenColumns(await runningTotalUnit(observation, observation.runningTotal)));
+    }
     try {
-      await prisma.usageObservation.create({
+      const createdRow = await prisma.usageObservation.create({
         data: {
           repositoryId,
           agentTool: observation.agentTool,
@@ -305,14 +423,16 @@ export async function recordObservations(
           observationKey: observation.observationKey,
           ...data,
         },
+        select: STORED_OBSERVATION,
       });
+      known.set(identity, createdRow as StoredObservation);
       created += 1;
     } catch (error) {
       if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')) throw error;
     }
     await refreshNextRunningTotalUnit(observation);
   }
-  return { synced: observations.length, created };
+  return { synced: signal?.aborted ? processed : observations.length, created };
 }
 
 function tokenColumns(totals: TokenTotals) {
@@ -443,15 +563,69 @@ export function observationInputFromContract(observation: UsageObservation): Obs
  * span repositories, and each one harvesting it posts all of its requests —
  * and with no place known then, where it is already held, else in this one.
  */
-export async function syncUsageObservations(repositoryId: string, input: unknown) {
-  const { observations } = SyncUsageObservationsInputSchema.parse(input);
-  let created = 0;
-  for (const contract of observations) {
-    const observation = observationInputFromContract(contract);
-    const place = await repositoryOfPlaceAt(contract, observation.observedAt);
-    created += (await recordObservations(place ?? repositoryId, [observation], { placed: place !== null })).created;
+/**
+ * Latest binding at or before `at`, loaded once per session. A session with
+ * no covering binding falls through to the span lookup (`repositoryOfPlaceAt`).
+ */
+async function repositoryForHarvestedObservation(
+  timelines: Map<string, Array<{ at: number; repositoryId: string }>>,
+  contract: UsageObservation,
+  observation: ObservationInput,
+  fallbackRepositoryId: string,
+): Promise<{ repositoryId: string; placed: boolean }> {
+  const key = `${observation.agentTool}\0${observation.sessionId}`;
+  let timeline = timelines.get(key);
+  if (!timeline) {
+    const rows = await prisma.sessionSlotBinding.findMany({
+      where: { agentTool: observation.agentTool, sessionId: observation.sessionId },
+      orderBy: [{ at: 'asc' }, { createdAt: 'asc' }],
+      select: { at: true, repositoryId: true },
+    });
+    timeline = rows.map((row) => ({ at: row.at.getTime(), repositoryId: row.repositoryId }));
+    timelines.set(key, timeline);
   }
-  return { synced: observations.length, created };
+  const at = observation.observedAt.getTime();
+  let placedId: string | null = null;
+  for (const row of timeline) {
+    if (row.at <= at) placedId = row.repositoryId;
+    else break;
+  }
+  if (placedId) return { repositoryId: placedId, placed: true };
+  const place = await repositoryOfPlaceAt(contract, observation.observedAt);
+  return place ? { repositoryId: place, placed: true } : { repositoryId: fallbackRepositoryId, placed: false };
+}
+
+export async function syncUsageObservations(repositoryId: string, input: unknown, signal?: AbortSignal) {
+  const { observations } = SyncUsageObservationsInputSchema.parse(input);
+  const timelines = new Map<string, Array<{ at: number; repositoryId: string }>>();
+  let created = 0;
+  let processed = 0;
+  let pending: { repositoryId: string; placed: boolean; observations: ObservationInput[] } | null = null;
+
+  const flush = async () => {
+    if (!pending || pending.observations.length === 0) return;
+    created += (
+      await recordObservations(pending.repositoryId, pending.observations, {
+        placed: pending.placed,
+        signal,
+      })
+    ).created;
+    pending = null;
+  };
+
+  for (const contract of observations) {
+    if (signal?.aborted) break;
+    processed += 1;
+    const observation = observationInputFromContract(contract);
+    const place = await repositoryForHarvestedObservation(timelines, contract, observation, repositoryId);
+    if (pending && (pending.repositoryId !== place.repositoryId || pending.placed !== place.placed)) {
+      await flush();
+    }
+    if (!pending) pending = { repositoryId: place.repositoryId, placed: place.placed, observations: [] };
+    pending.observations.push(observation);
+  }
+  if (!signal?.aborted) await flush();
+  return { synced: signal?.aborted ? processed : observations.length, created };
 }
 
 export interface UsageObservationFilter {

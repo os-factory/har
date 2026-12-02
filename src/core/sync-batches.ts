@@ -8,14 +8,18 @@ export function maxSyncBatchBytes(): number {
   return Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_MAX_BATCH_BYTES;
 }
 
-export function chunkBySerializedSize<T>(items: T[], maxBytes: number): T[][] {
+export function chunkBySerializedSize<T>(
+  items: T[],
+  maxBytes: number,
+  maxRows = Number.POSITIVE_INFINITY,
+): T[][] {
   const batches: T[][] = [];
   let current: T[] = [];
   let currentBytes = 0;
 
   for (const item of items) {
     const itemBytes = Buffer.byteLength(JSON.stringify(item), 'utf8');
-    if (current.length > 0 && currentBytes + itemBytes > maxBytes) {
+    if (current.length > 0 && (current.length >= maxRows || currentBytes + itemBytes > maxBytes)) {
       batches.push(current);
       current = [];
       currentBytes = 0;
@@ -35,6 +39,19 @@ const DEFAULT_MAX_BATCH_ROWS = 10_000;
 export function maxSyncBatchRows(): number {
   const raw = Number(process.env.HAR_SYNC_MAX_BATCH_ROWS);
   return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : DEFAULT_MAX_BATCH_ROWS;
+}
+
+/**
+ * Usage observations are applied one row at a time in SQLite. A multi-megabyte
+ * batch holds the only writer long enough for the sync deadline to abort it,
+ * and an aborted batch is never marked sent, so the next sync posts it again.
+ * Small batches finish, get marked sent, and a timeout retries only the tail.
+ */
+const DEFAULT_OBSERVATION_BATCH_ROWS = 50;
+
+export function maxObservationBatchRows(): number {
+  const raw = Number(process.env.HAR_SYNC_OBSERVATION_BATCH_ROWS);
+  return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : DEFAULT_OBSERVATION_BATCH_ROWS;
 }
 
 /** Rows that must land in the same request (one provider session's usage, or

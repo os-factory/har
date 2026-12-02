@@ -91,7 +91,7 @@ set +e
 SMOKE_RUN_OUTPUT=$(docker run -d \
   --name "$CONTAINER_NAME" \
   -p "${SMOKE_PORT}:3847" \
-  -e DATABASE_URL="file:/data/har_control.db" \
+  -e DATABASE_URL="file:/data/har_control.db?connection_limit=1" \
   "$IMAGE_TAG" 2>&1)
 SMOKE_RUN_EXIT=$?
 set -e
