@@ -21,6 +21,8 @@ process.env.HAR_DESTINATIONS_DIR = path.join(harHome, 'destinations');
 process.env.HAR_SESSIONS_DIR = path.join(harHome, 'sessions');
 // Nor rewrite the developer's real otel-hook config when a destination changes.
 process.env.HAR_OTEL_HOOKS_HOME = path.join(harHome, 'otel-hooks');
+// Nor run (or install) the git-factory HAR manages in the developer's ~/.har.
+process.env.HAR_FACTORY_PROOF_HOME = path.join(harHome, 'factory-proof');
 
 afterAll(() => {
   fs.rmSync(harHome, { recursive: true, force: true });
@@ -31,6 +33,7 @@ afterAll(() => {
   delete process.env.HAR_DESTINATIONS_DIR;
   delete process.env.HAR_SESSIONS_DIR;
   delete process.env.HAR_OTEL_HOOKS_HOME;
+  delete process.env.HAR_FACTORY_PROOF_HOME;
 });
 
 // Tests run inside coding agents: never let the developer's own agent session

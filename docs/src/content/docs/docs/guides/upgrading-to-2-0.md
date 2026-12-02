@@ -88,6 +88,11 @@ command that needs it.
   an older copy on the next launch or `har telemetry on`, and registers the Claude
   Code hook with `--claude-transcript-usage --logs --metrics` and the Codex hook
   with `--codex-rollout-usage`.
+- **HAR installs `git factory`.** In a repository that writes Factory Commits proofs
+  (`HAR_FACTORY_PROOF` set, or a `git-factory` already installed), `har env launch` and
+  `har hooks install` put `@osfactory/factory-proof@0.3.0` in `~/.har/factory-proof`
+  and use it ahead of `PATH`. A global install is no longer needed;
+  `HAR_FACTORY_PROOF_BIN` still wins.
 - **Verify runs the packaged stage runner.** A repository set up by 1.x has a copy
   of the stage runner committed in `.har/lib/verify-runner.mjs`; 2.0 no longer runs
   it (it captures no stage logs), and runs the one in the package instead, unless

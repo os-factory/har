@@ -131,7 +131,7 @@ describe('carried proofs (factory-proof >= 0.3.0)', () => {
     for (const result of [carry, verify]) {
       expect(result.code).toBe(2);
       expect(result.stderr).toBe(
-        'carried proofs need git-factory 0.3.0 or newer (found 0.2.0) — npm i -g @osfactory/factory-proof@latest',
+        'carried proofs need git-factory 0.3.0 or newer (found 0.2.0) — run `har hooks install` to install @osfactory/factory-proof@0.3.0, or set HAR_FACTORY_PROOF_BIN',
       );
     }
     expect(fs.existsSync(log)).toBe(false);

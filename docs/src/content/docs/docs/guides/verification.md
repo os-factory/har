@@ -112,8 +112,9 @@ Proofs never block verify or a commit. When `git-factory` fails, or is missing
 under an explicit mode, HAR prints one line and carries on. Predicates never contain absolute paths,
 prompts, or work-unit titles or URLs.
 
-HAR needs factory-proof 0.2.0 or newer (`npm install -g @osfactory/factory-proof`)
-and treats an older `git-factory` as missing; `har hooks status` shows what it found.
+HAR installs factory-proof 0.3.0 in `~/.har/factory-proof` on `har env launch` and
+`har hooks install`, needs 0.2.0 or newer, and treats an older `git-factory` as
+missing; `har hooks status` shows what it found.
 Every HAR proof has `environment.trust: self-reported`, in CI too: the agent runs as
 the developer, so a proof records what this checkout reports, not an independent
 attestation. See [Trust](/docs/guides/factory-commits/#trust-proofs-are-self-reported).

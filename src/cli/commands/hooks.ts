@@ -15,7 +15,13 @@ import {
   uninstallClaudeGuard,
 } from '../../core/claude-hooks';
 import { error, info, success, warn } from '../../utils/logging';
-import { describeFactoryProofBin, FACTORY_PROOF_MIN_VERSION, FACTORY_PROOF_UNAVAILABLE_HINT } from '../../core/proof';
+import {
+  describeEnsureFactoryProof,
+  describeFactoryProofBin,
+  ensureFactoryProof,
+  FACTORY_PROOF_MIN_VERSION,
+  FACTORY_PROOF_UNAVAILABLE_HINT,
+} from '../../core/proof';
 
 interface RepoArgs {
   repo: string;
@@ -35,6 +41,12 @@ function handleInstall(argv: RepoArgs & { force: boolean; claude: boolean }): vo
       info('File edits in the MAIN checkout are now blocked with a pointer to /har-wt.');
       info('Commit both files so the guard travels with the repo.');
       return;
+    }
+    if (process.env.NODE_ENV !== 'test') {
+      // Before the hooks: the proof setup below runs the git-factory HAR installs.
+      const factoryProof = ensureFactoryProof(path.resolve(argv.repo));
+      const line = describeEnsureFactoryProof(factoryProof);
+      if (line) (factoryProof.status === 'failed' ? warn : info)(line);
     }
     const result = installHooks({ repoPath: path.resolve(argv.repo), force: argv.force });
     success(`Commit gate installed in ${result.hooksDir}`);
