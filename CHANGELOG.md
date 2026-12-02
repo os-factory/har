@@ -1,3 +1,9 @@
+## [2.0.0-next.15](https://github.com/os-factory/har/compare/v2.0.0-next.14...v2.0.0-next.15) (2026-12-02)
+
+### Bug Fixes
+
+* **verify:** one factory run per verify so a failed run is kept ([#604](https://github.com/os-factory/har/issues/604)) ([57d3fb5](https://github.com/os-factory/har/commit/57d3fb5b1656b53eadae70c2971cc3eea5b1994f)), closes [#595](https://github.com/os-factory/har/issues/595)
+
 ## [2.0.0-next.14](https://github.com/os-factory/har/compare/v2.0.0-next.13...v2.0.0-next.14) (2026-12-02)
 
 ### Bug Fixes
