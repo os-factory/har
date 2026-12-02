@@ -1,3 +1,13 @@
+## [2.0.0-next.13](https://github.com/os-factory/har/compare/v2.0.0-next.12...v2.0.0-next.13) (2026-12-02)
+
+### Bug Fixes
+
+* **hooks:** wire husky-managed hooks and verify an uncommitted harness ([#596](https://github.com/os-factory/har/issues/596)) ([912afec](https://github.com/os-factory/har/commit/912afec6406ee79d8c4cf37cb0b99e4852fe97e6))
+
+### Reverts
+
+* **launch:** stop copying an uncommitted harness into the session worktree ([#599](https://github.com/os-factory/har/issues/599)) ([8b7c757](https://github.com/os-factory/har/commit/8b7c757f349b30ba0a8e061ffd2447fb6bce3826)), closes [#551](https://github.com/os-factory/har/issues/551) [#598](https://github.com/os-factory/har/issues/598) [#596](https://github.com/os-factory/har/issues/596)
+
 ## [2.0.0-next.12](https://github.com/os-factory/har/compare/v2.0.0-next.11...v2.0.0-next.12) (2026-12-02)
 
 ### Features
