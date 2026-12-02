@@ -623,7 +623,7 @@ export class RunService {
    * What a verify adds to its factory run (the validation record): stage logs
    * moved to `.har/<artifactsDir>/<factory-run-id>/` and hashed with the
    * stage's artifacts (ADR 0005 §4), the stage results, the session refs
-   * (ADR 0004 §4, merged across verifies of the same tree), the run window and
+   * (ADR 0004 §4, carried over from earlier runs of the same tree), the run window and
    * the factory line and station. Never throws; undefined when nothing was written.
    */
   private recordFactoryRun(input: {

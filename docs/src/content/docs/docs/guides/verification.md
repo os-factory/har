@@ -24,6 +24,14 @@ include a truncated excerpt.
 HAR records CLI and MCP verification as run JSON and records the exact Git tree state
 for full verification. A later source edit invalidates that validation.
 
+Every `har env verify` is a new **factory run**: its own run id, its own stage logs
+in `.har/artifacts/<factory-run-id>/` and its own verification trace, even when the
+tree was verified before. A failed verify followed by a passing one of the same tree
+(for example after a [factory line](/docs/guides/factory-lines/) gate) is two runs,
+and both reach Mission Control and every other receiver. The validation record of a
+tree points at its **latest** run: that is the verify the commit gate checks, and
+the run a commit of that tree binds to, in its proof and trailers.
+
 ## Install the commit gate
 
 Init and maintain now offer to install the gate according to the user's onboarding

@@ -462,7 +462,7 @@ relaunch the slot to get the new variable.
   turn and one per subagent run.
 - **Launch, teardown and run-stage records at the receivers.** HAR still writes
   every run to `.har/runs/` locally. Receivers get the slot's work unit, attempt and
-  session segments, and one factory run per verified tree with its stage results;
+  session segments, and one factory run per verify with its stage results;
   the separate run records of a launch or a teardown no longer leave the machine.
 - **Changed files on a verify.** A v2 factory run carries no changed-file list, so
   Mission Control shows none for verifies recorded after the upgrade. Factory runs

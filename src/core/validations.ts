@@ -70,6 +70,13 @@ export interface RecordValidationInput {
  * Snapshot the checkout's working tree and persist a validation record keyed
  * by its tree hash. Written to the checkout (where the pre-commit hook looks)
  * and mirrored to the harness root (central copy for Mission Control sync).
+ *
+ * Every call is a new factory run: `validationId` is minted fresh even when the
+ * tree was verified before, so an earlier verify of the same tree (a failure
+ * followed by a pass, say) stays its own run, with its own stage-log directory,
+ * trace and records at the receivers. The record keyed by the tree points at
+ * the latest run, which is what the commit gate, the commit binding and the
+ * proof read.
  */
 export function recordValidation(input: RecordValidationInput): ValidationRecord {
   if (!isCheckoutRoot(input.checkoutDir)) {
@@ -83,7 +90,8 @@ export function recordValidation(input: RecordValidationInput): ValidationRecord
   const existing = findValidation(input.checkoutDir, snapshot.treeHash);
 
   const record: ValidationRecord = ValidationRecordSchema.parse({
-    validationId: existing?.validationId ?? crypto.randomUUID(),
+    // One factory run per verify (never reused for the same tree).
+    validationId: crypto.randomUUID(),
     treeHash: snapshot.treeHash,
     headSha: snapshot.headSha,
     branch: snapshot.branch,
@@ -94,11 +102,12 @@ export function recordValidation(input: RecordValidationInput): ValidationRecord
     full: input.full,
     runId: input.runId,
     changedFiles: snapshot.changedFiles,
-    createdAt: existing?.createdAt ?? now,
+    createdAt: now,
     updatedAt: now,
     commitSha: existing?.commitSha,
     committedAt: existing?.committedAt,
-    // Session refs accumulate across verifies of the same tree (ADR 0004 §4).
+    // Session refs accumulate across verifies of the same tree (ADR 0004 §4):
+    // the latest run lists every session that worked on this tree.
     ...(existing?.sessions ? { sessions: existing.sessions } : {}),
   });
 

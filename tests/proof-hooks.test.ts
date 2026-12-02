@@ -16,7 +16,9 @@ import {
   resolveFactoryProofMode,
   verificationTraceId,
 } from '../src/core/proof';
-import { recordValidation } from '../src/core/validations';
+import { listCommitBindings } from '../src/core/commit-bindings';
+import { findPassingAttestation, readAttestationEntry } from '../src/core/proof';
+import { findValidation, recordValidation } from '../src/core/validations';
 import { addDestination, buildGitNotesDestination, removeDestination } from '../src/core/telemetry-destinations';
 import { bindValidationToAttempt, upsertWorkUnit } from '../src/core/work-units';
 import { VerificationResult } from '../src/harness/schema';
@@ -336,6 +338,94 @@ describe('commit-msg factory trailers', () => {
     const file = messageFile();
     expect(recordCommitTrailers(dir, file)?.status).toBe('failed');
     expect(fs.readFileSync(file, 'utf8')).toBe('feat: change\n');
+  });
+});
+
+describe('one factory run per verify', () => {
+  const FAILING: VerificationResult = {
+    status: 'fail',
+    agent_id: 1,
+    stages: [{ name: 'unit-tests', pass: false, ms: 1 }],
+  };
+  function verify(dir: string, verification: VerificationResult) {
+    const record = recordValidation({ checkoutDir: dir, harnessRoot: dir, status: verification.status, full: true });
+    return produceValidationProof({ harnessRoot: dir, checkoutDir: dir, validation: record, verification }).validation;
+  }
+  function messageFile(): string {
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'har-msg-')), 'COMMIT_EDITMSG');
+    fs.writeFileSync(file, 'feat: change\n');
+    return file;
+  }
+  function predicateRunId(dir: string, tree: string): string {
+    const entry = readAttestationEntry(path.join(dir, '.har', 'validations', `${tree}.attestation.json`))!;
+    const payload = (entry.envelope as { payload: string }).payload;
+    return JSON.parse(Buffer.from(payload, 'base64').toString('utf8')).predicate.run.id;
+  }
+
+  it('fail then pass of one tree: two runs, and the commit binds the passing one', async () => {
+    const dir = initRepo('HAR_FACTORY_PROOF=notes+trailers\n');
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'changed\n');
+    const failed = verify(dir, FAILING);
+    const passed = verify(dir, PASSING);
+
+    expect(passed.treeHash).toBe(failed.treeHash);
+    expect(passed.validationId).not.toBe(failed.validationId);
+    expect(findValidation(dir, passed.treeHash)).toMatchObject({ validationId: passed.validationId, status: 'pass' });
+    expect(predicateRunId(dir, passed.treeHash)).toBe(passed.validationId);
+
+    sh(dir, 'git add -A');
+    const file = messageFile();
+    expect(recordCommitTrailers(dir, file)?.status).toBe('attested');
+    const message = fs.readFileSync(file, 'utf8');
+    expect(message).toContain(`Factory-Run: ${passed.validationId}; trace=${verificationTraceId(passed.validationId)}`);
+    expect(message).toContain(`Factory-Attestation: ${passed.attestationDigest}`);
+    expect(message).not.toContain(failed.validationId);
+
+    sh(dir, 'git commit -q -m change');
+    const result = await recordCommitAssociation(dir);
+    expect(result.attached).toBe(true);
+    const head = sh(dir, 'git rev-parse HEAD');
+    expect(listCommitBindings(dir)).toEqual([
+      expect.objectContaining({ commitSha: head, validationId: passed.validationId }),
+    ]);
+    const note = JSON.parse(sh(dir, 'git notes --ref refs/notes/factory show HEAD'));
+    expect(note.attestations.map((a: { digest: string }) => a.digest)).toEqual([passed.attestationDigest]);
+  });
+
+  it('a tree re-verified after its commit still resolves its proof and work unit', async () => {
+    const dir = initRepo('HAR_FACTORY_PROOF=notes+trailers\n');
+    // Ignore the commit bindings up front, so recording one does not change the tree.
+    fs.appendFileSync(path.join(dir, '.har', '.gitignore'), 'commit-bindings/\n');
+    sh(dir, 'git add -A');
+    sh(dir, 'git commit -q -m ignore-bindings');
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'changed\n');
+    const first = verify(dir, PASSING);
+    upsertWorkUnit(dir, { workUnitId: 'FE-1', source: 'linear', title: 'Secret title' });
+    bindValidationToAttempt(dir, {
+      workUnitId: 'FE-1',
+      attemptId: '00000000-0000-4000-8000-000000000001',
+      validation: first,
+    });
+    sh(dir, 'git add -A');
+    sh(dir, 'git commit -q -m change');
+    await recordCommitAssociation(dir);
+    const head = sh(dir, 'git rev-parse HEAD');
+
+    // Verified again with no work unit bound (e.g. from another checkout): a new run.
+    const second = verify(dir, PASSING);
+    expect(second.validationId).not.toBe(first.validationId);
+    expect(second.commitSha).toBe(head);
+    expect(findPassingAttestation(dir, second.treeHash)?.validation.validationId).toBe(second.validationId);
+    // HEAD's note already holds a passing proof of this tree: it is left alone.
+    const note = JSON.parse(sh(dir, 'git notes --ref refs/notes/factory show HEAD'));
+    expect(note.attestations.map((a: { digest: string }) => a.digest)).toEqual([first.attestationDigest]);
+
+    // An amend of the same tree names the latest run and still finds the work unit by tree.
+    const file = messageFile();
+    expect(recordCommitTrailers(dir, file)?.status).toBe('attested');
+    const message = fs.readFileSync(file, 'utf8');
+    expect(message).toContain('Work-Unit: linear:FE-1');
+    expect(message).toContain(`Factory-Run: ${second.validationId}; trace=${verificationTraceId(second.validationId)}`);
   });
 });
 

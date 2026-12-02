@@ -199,7 +199,10 @@ export const IngestV2FactoryRunRecordSchema = z.object({
   traceId: TraceIdSchema,
   startedAt: IngestV2TimestampSchema,
   finishedAt: IngestV2TimestampSchema,
-  /** Merged, never replaced, when the same tree is verified again. */
+  /**
+   * Every verify is its own factory run; a run of a tree verified before also
+   * lists the sessions of that tree's earlier runs.
+   */
   sessions: z.array(IngestV2FactoryRunSessionRefSchema).default([]),
   /** Stage ids in run order; each has a `StageResult` record. */
   stages: z.array(IngestV2IdSchema),
