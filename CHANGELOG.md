@@ -1,3 +1,9 @@
+## [2.0.0-next.14](https://github.com/os-factory/har/compare/v2.0.0-next.13...v2.0.0-next.14) (2026-12-02)
+
+### Bug Fixes
+
+* **status:** show only the current session's last verify ([#603](https://github.com/os-factory/har/issues/603)) ([4612beb](https://github.com/os-factory/har/commit/4612bebbd220ede59db9cf04a8154f9de66d0838)), closes [#601](https://github.com/os-factory/har/issues/601)
+
 ## [2.0.0-next.13](https://github.com/os-factory/har/compare/v2.0.0-next.12...v2.0.0-next.13) (2026-12-02)
 
 ### Bug Fixes
