@@ -32,9 +32,11 @@ const MARKER_END = '# <<< har commit gate <<<';
 // workers are not in, so a pasted gate block would fail every commit.
 const WORKERS = '$(git rev-parse --git-common-dir)/hooks';
 
+// Every block runs its worker only when it exists, so a block in a tracked
+// hooks file (husky's .husky/<name>) is a no-op in a clone without HAR.
 const PRE_COMMIT_BLOCK = [
   MARKER_START,
-  'if [ "$HAR_SKIP_GATE" != "1" ]; then',
+  `if [ "$HAR_SKIP_GATE" != "1" ] && [ -x "${WORKERS}/har-pre-commit" ]; then`,
   `  "${WORKERS}/har-pre-commit" || exit 1`,
   'fi',
   MARKER_END,
@@ -42,16 +44,28 @@ const PRE_COMMIT_BLOCK = [
 
 const POST_COMMIT_BLOCK = [
   MARKER_START,
-  `"${WORKERS}/har-post-commit" || true`,
+  `if [ -x "${WORKERS}/har-post-commit" ]; then`,
+  `  "${WORKERS}/har-post-commit" || true`,
+  'fi',
   MARKER_END,
 ].join('\n');
 
 // Installed only when the repo opted in to HAR_FACTORY_PROOF=notes+trailers.
 const COMMIT_MSG_BLOCK = [
   MARKER_START,
-  `"${WORKERS}/har-commit-msg" "$1" || true`,
+  `if [ -x "${WORKERS}/har-commit-msg" ]; then`,
+  `  "${WORKERS}/har-commit-msg" "$1" || true`,
+  'fi',
   MARKER_END,
 ].join('\n');
+
+export type GateHook = 'pre-commit' | 'post-commit' | 'commit-msg';
+
+const GATE_BLOCKS: Record<GateHook, string> = {
+  'pre-commit': PRE_COMMIT_BLOCK,
+  'post-commit': POST_COMMIT_BLOCK,
+  'commit-msg': COMMIT_MSG_BLOCK,
+};
 
 function tryGit(cwd: string, args: string): string | undefined {
   const result = run(`git ${args}`, { cwd });
@@ -76,13 +90,31 @@ export function resolveWorkerDir(checkoutDir: string): string {
 }
 
 /**
- * Files that may hold the gate block for a hook: the hooks dir itself and, with a managed
- * core.hooksPath, its parent too (husky v9 points core.hooksPath at .husky/_ and keeps the
- * user's hooks in .husky/<name>).
+ * The tracked husky directory that holds the user's hooks: husky v9 points core.hooksPath at
+ * `.husky/_` (generated shims that call `.husky/<name>`), husky v4–8 at `.husky` itself. A
+ * relative core.hooksPath resolves against each worktree's root, like git does. Without a
+ * core.hooksPath, a `.husky/` directory at the checkout root counts (husky not installed yet).
  */
-function blockCandidates(hooksDir: string, name: string, managed: boolean): string[] {
+export function resolveHuskyDir(checkoutDir: string, configuredHooksPath?: string): string | undefined {
+  if (configuredHooksPath) {
+    const resolved = path.resolve(checkoutDir, configuredHooksPath);
+    if (path.basename(resolved) === '_' && path.basename(path.dirname(resolved)) === '.husky') {
+      return path.dirname(resolved);
+    }
+    if (path.basename(resolved) === '.husky') return resolved;
+    return undefined;
+  }
+  const candidate = path.join(checkoutDir, '.husky');
+  return fs.existsSync(candidate) && fs.statSync(candidate).isDirectory() ? candidate : undefined;
+}
+
+/**
+ * Files that may hold the gate block git actually runs for a hook: the hooks dir itself and,
+ * under a husky core.hooksPath, husky's tracked hook file.
+ */
+function blockCandidates(hooksDir: string, name: string, huskyDir: string | undefined): string[] {
   const files = [path.join(hooksDir, name)];
-  if (managed) files.push(path.join(path.dirname(hooksDir), name));
+  if (huskyDir && huskyDir !== hooksDir) files.push(path.join(huskyDir, name));
   return files;
 }
 
@@ -118,11 +150,22 @@ exit 0
 `;
 }
 
-function upsertMarkedBlock(filePath: string, block: string): 'created' | 'appended' | 'updated' {
+/**
+ * Add or refresh the block in a hook file. `keepMode` leaves an existing file's mode alone: a
+ * tracked hook (husky's `.husky/<name>`) keeps its git mode, and husky runs it with `sh`.
+ */
+function upsertMarkedBlock(
+  filePath: string,
+  block: string,
+  options: { keepMode?: boolean } = {},
+): 'created' | 'appended' | 'updated' {
   if (!fs.existsSync(filePath)) {
     fs.writeFileSync(filePath, `#!/bin/sh\n${block}\n`, { mode: 0o755 });
     return 'created';
   }
+  const chmod = () => {
+    if (!options.keepMode) fs.chmodSync(filePath, 0o755);
+  };
 
   const content = fs.readFileSync(filePath, 'utf8');
   if (content.includes(MARKER_START)) {
@@ -130,13 +173,13 @@ function upsertMarkedBlock(filePath: string, block: string): 'created' | 'append
       `${escapeRegExp(MARKER_START)}[\\s\\S]*?${escapeRegExp(MARKER_END)}`,
     );
     fs.writeFileSync(filePath, content.replace(pattern, block));
-    fs.chmodSync(filePath, 0o755);
+    chmod();
     return 'updated';
   }
 
   const suffix = content.endsWith('\n') ? '' : '\n';
   fs.writeFileSync(filePath, `${content}${suffix}\n${block}\n`);
-  fs.chmodSync(filePath, 0o755);
+  chmod();
   return 'appended';
 }
 
@@ -148,7 +191,8 @@ function removeMarkedBlock(filePath: string): boolean {
   const pattern = new RegExp(
     `\\n?${escapeRegExp(MARKER_START)}[\\s\\S]*?${escapeRegExp(MARKER_END)}\\n?`,
   );
-  const stripped = content.replace(pattern, '\n');
+  // Appending added a blank line before the block: drop it, so a tracked file returns to what it was.
+  const stripped = content.replace(pattern, '\n').replace(/\n+$/, '\n');
   if (stripped.replace(/^#!\/bin\/sh\n?/, '').trim() === '') {
     fs.rmSync(filePath);
   } else {
@@ -164,24 +208,63 @@ function escapeRegExp(value: string): string {
 export interface InstallHooksOptions {
   repoPath: string;
   force?: boolean;
+  /** Add the gate blocks to husky's tracked hooks (`.husky/<name>`) instead of git's hooks dir. */
+  managed?: boolean;
   /** Override the baked har invocation (used by tests). */
   harInvocation?: string;
 }
 
+type BlockOutcome = 'created' | 'appended' | 'updated';
+
+/**
+ * How the gate reaches git:
+ * - `hooks-dir`: blocks in the hooks dir git runs (`.git/hooks`, or a core.hooksPath with --force);
+ * - `managed`: blocks in husky's tracked hooks, which every worktree and clone shares;
+ * - `manual`: core.hooksPath points at a managed dir HAR did not write to — nothing is wired.
+ */
+export type HookWiring = 'hooks-dir' | 'managed' | 'manual';
+
 export interface InstallHooksResult {
+  checkout: string;
+  /** Where the blocks were written (`hooks-dir`, `managed`), or the dir git runs hooks from (`manual`). */
   hooksDir: string;
-  preCommit: 'created' | 'appended' | 'updated';
-  postCommit: 'created' | 'appended' | 'updated';
+  /** Where the har-* workers live: `<git-common-dir>/hooks`. */
+  workerDir: string;
+  wiring: HookWiring;
+  configuredHooksPath?: string;
+  /** husky's tracked hooks dir, when one was found (the target of `--managed`). */
+  huskyDir?: string;
+  preCommit?: BlockOutcome;
+  postCommit?: BlockOutcome;
   /** Present only when the repo explicitly opted in to Factory Commits proofs (HAR_FACTORY_PROOF ≥ notes). */
-  commitMsg?: 'created' | 'appended' | 'updated';
+  commitMsg?: BlockOutcome;
+  /** `manual` only: every hook the gate needs, with the block to add to it. */
+  manualHooks?: Array<{ hook: GateHook; block: string }>;
   factoryProof?: { mode: FactoryProofMode; setup?: FactoryProofOutcome };
+}
+
+/** The hooks a gate needs: commit-msg only for HAR_FACTORY_PROOF=notes+trailers. */
+function gateHooks(trailers: boolean): GateHook[] {
+  return trailers ? ['pre-commit', 'post-commit', 'commit-msg'] : ['pre-commit', 'post-commit'];
 }
 
 export function installHooks(options: InstallHooksOptions): InstallHooksResult {
   const checkout = resolveCheckoutRoot(options.repoPath);
   if (!checkout) throw new Error(`Not a git repository: ${options.repoPath}`);
 
-  // Workers first: the blocks below, or the snippets a managed hooks setup pastes, call them.
+  const configuredHooksPath = getConfiguredHooksPath(checkout);
+  const huskyDir = resolveHuskyDir(checkout, configuredHooksPath);
+  if (options.managed && !huskyDir) {
+    throw new Error(
+      configuredHooksPath
+        ? `--managed adds the gate to husky's hooks, but core.hooksPath "${configuredHooksPath}" ` +
+            'is not a husky directory. Run `har hooks install` for the blocks to add to your hooks, ' +
+            'or --force to write into that directory.'
+        : '--managed adds the gate to husky\'s hooks, but this checkout has no .husky/ directory.',
+    );
+  }
+
+  // Workers first: the blocks below, or the ones a managed hooks setup holds, call them.
   const workerDir = resolveWorkerDir(checkout);
   fs.mkdirSync(workerDir, { recursive: true });
   const invocation = options.harInvocation ?? defaultHarInvocation();
@@ -195,41 +278,59 @@ export function installHooks(options: InstallHooksOptions): InstallHooksResult {
     buildHookScript(invocation, 'record-commit', 'har: binary not found; skipping commit association'),
     { mode: 0o755 },
   );
-
-  const configuredHooksPath = getConfiguredHooksPath(checkout);
-  if (configuredHooksPath && !options.force) {
-    const indent = (block: string) => `  ${block.split('\n').join('\n  ')}`;
-    throw new Error(
-      `core.hooksPath is set to "${configuredHooksPath}" (managed hooks, e.g. husky).\n` +
-        `The gate workers are installed in .git/hooks; call them from your managed hooks.\n\n` +
-        `Add to your managed pre-commit:\n\n${indent(PRE_COMMIT_BLOCK)}\n\n` +
-        `Add to your managed post-commit:\n\n${indent(POST_COMMIT_BLOCK)}\n\n` +
-        `Or re-run with --force to write into that directory anyway.`,
-    );
-  }
-
-  const hooksDir = resolveHooksDir(checkout);
-  fs.mkdirSync(hooksDir, { recursive: true });
-
-  const preCommit = upsertMarkedBlock(path.join(hooksDir, 'pre-commit'), PRE_COMMIT_BLOCK);
-  const postCommit = upsertMarkedBlock(path.join(hooksDir, 'post-commit'), POST_COMMIT_BLOCK);
-
-  ensureValidationsIgnored(checkout);
-
-  const result: InstallHooksResult = { hooksDir, preCommit, postCommit };
   const { mode, explicit } = resolveFactoryProofMode(checkout);
-  if (mode === 'notes+trailers') {
+  const trailers = mode === 'notes+trailers';
+  const commitMsgWorker = path.join(workerDir, 'har-commit-msg');
+  if (trailers) {
     fs.writeFileSync(
-      path.join(workerDir, 'har-commit-msg'),
+      commitMsgWorker,
       buildHookScript(invocation, 'commit-msg "$1"', 'har: binary not found; skipping factory trailers'),
       { mode: 0o755 },
     );
-    result.commitMsg = upsertMarkedBlock(path.join(hooksDir, 'commit-msg'), COMMIT_MSG_BLOCK);
-  } else {
-    removeCommitMsgHook(hooksDir, workerDir);
+  } else if (fs.existsSync(commitMsgWorker)) {
+    fs.rmSync(commitMsgWorker);
   }
+
+  ensureValidationsIgnored(checkout);
+
+  const gitHooksDir = resolveHooksDir(checkout);
+  let wiring: HookWiring;
+  let targetDir: string | undefined;
+  if (options.managed && huskyDir) {
+    wiring = 'managed';
+    targetDir = huskyDir;
+  } else if (!configuredHooksPath || options.force) {
+    wiring = 'hooks-dir';
+    targetDir = gitHooksDir;
+  } else {
+    wiring = 'manual';
+  }
+
+  const result: InstallHooksResult = {
+    checkout,
+    hooksDir: targetDir ?? gitHooksDir,
+    workerDir,
+    wiring,
+    ...(configuredHooksPath ? { configuredHooksPath } : {}),
+    ...(huskyDir ? { huskyDir } : {}),
+  };
+  if (targetDir) {
+    fs.mkdirSync(targetDir, { recursive: true });
+    const keepMode = wiring === 'managed';
+    result.preCommit = upsertMarkedBlock(path.join(targetDir, 'pre-commit'), PRE_COMMIT_BLOCK, { keepMode });
+    result.postCommit = upsertMarkedBlock(path.join(targetDir, 'post-commit'), POST_COMMIT_BLOCK, { keepMode });
+    if (trailers) {
+      result.commitMsg = upsertMarkedBlock(path.join(targetDir, 'commit-msg'), COMMIT_MSG_BLOCK, { keepMode });
+    }
+    else removeMarkedBlock(path.join(targetDir, 'commit-msg'));
+  } else {
+    result.manualHooks = gateHooks(trailers).map((hook) => ({ hook, block: GATE_BLOCKS[hook] }));
+  }
+
   // Fetch refspecs and notes rewrite config only on an explicit opt-in: the
-  // 2.0 default (local notes) leaves git config untouched.
+  // 2.0 default (local notes) leaves git config untouched. It does not depend
+  // on how the hooks are wired: a managed hooks dir must not leave proofs
+  // half-configured.
   if (explicit && proofModeIncludesNotes(mode)) {
     result.factoryProof = { mode, setup: runFactoryProofSetup(checkout) };
   }
@@ -237,20 +338,12 @@ export function installHooks(options: InstallHooksOptions): InstallHooksResult {
   return result;
 }
 
-/** Remove the managed commit-msg block and worker; false when neither was there. */
-function removeCommitMsgHook(hooksDir: string, workerDir: string): boolean {
-  let removed = removeMarkedBlock(path.join(hooksDir, 'commit-msg'));
-  const worker = path.join(workerDir, 'har-commit-msg');
-  if (fs.existsSync(worker)) {
-    fs.rmSync(worker);
-    removed = true;
-  }
-  return removed;
-}
-
 export function uninstallHooks(repoPath: string): {
+  checkout: string;
   hooksDir: string;
   removed: boolean;
+  /** Tracked hook files (husky) the HAR block was removed from — a change to commit. */
+  managedFiles?: string[];
   factoryProof?: { mode: FactoryProofMode; setup?: FactoryProofOutcome };
 } {
   const checkout = resolveCheckoutRoot(repoPath);
@@ -258,32 +351,45 @@ export function uninstallHooks(repoPath: string): {
 
   const hooksDir = resolveHooksDir(checkout);
   const workerDir = resolveWorkerDir(checkout);
+  const huskyDir = resolveHuskyDir(checkout, getConfiguredHooksPath(checkout)) ?? resolveHuskyDir(checkout, undefined);
   let removed = false;
-  removed = removeMarkedBlock(path.join(hooksDir, 'pre-commit')) || removed;
-  removed = removeMarkedBlock(path.join(hooksDir, 'post-commit')) || removed;
-  for (const file of ['har-pre-commit', 'har-post-commit']) {
+  const managedFiles: string[] = [];
+  for (const hook of gateHooks(true)) {
+    removed = removeMarkedBlock(path.join(hooksDir, hook)) || removed;
+    if (huskyDir && huskyDir !== hooksDir && removeMarkedBlock(path.join(huskyDir, hook))) {
+      managedFiles.push(path.join(huskyDir, hook));
+      removed = true;
+    }
+  }
+  for (const file of ['har-pre-commit', 'har-post-commit', 'har-commit-msg']) {
     const full = path.join(workerDir, file);
     if (fs.existsSync(full)) {
       fs.rmSync(full);
       removed = true;
     }
   }
-  removed = removeCommitMsgHook(hooksDir, workerDir) || removed;
+  const outcome = { checkout, hooksDir, removed, ...(managedFiles.length > 0 ? { managedFiles } : {}) };
   const { mode, explicit } = resolveFactoryProofMode(checkout);
   if (explicit && proofModeIncludesNotes(mode)) {
-    return { hooksDir, removed, factoryProof: { mode, setup: runFactoryProofSetup(checkout, { undo: true }) } };
+    return { ...outcome, factoryProof: { mode, setup: runFactoryProofSetup(checkout, { undo: true }) } };
   }
-  return { hooksDir, removed };
+  return outcome;
 }
 
 export interface HooksStatus {
   checkout: string;
   hooksDir: string;
   configuredHooksPath?: string;
+  /** husky's tracked hooks dir, when one was found. */
+  huskyDir?: string;
+  /** Where git runs the gate from: its hooks dir, husky's tracked hooks, or nowhere yet. */
+  wiring: 'hooks-dir' | 'managed' | 'none';
   preCommitInstalled: boolean;
   postCommitInstalled: boolean;
   /** Factory trailers commit-msg hook (only installed for HAR_FACTORY_PROOF=notes+trailers). */
   commitMsgInstalled: boolean;
+  /** The file git runs that holds each installed hook's block. */
+  hookFiles: Partial<Record<GateHook, string>>;
   factoryProofMode: FactoryProofMode;
   /** Where the mode comes from: `HAR_FACTORY_PROOF` in harness.env, or the 2.0 default. */
   factoryProofModeSource: 'harness.env' | 'default';
@@ -329,21 +435,40 @@ export function getHooksStatus(repoPath: string): HooksStatus {
   const hooksDir = resolveHooksDir(checkout);
   const workerDir = resolveWorkerDir(checkout);
   const configuredHooksPath = getConfiguredHooksPath(checkout);
+  // Only husky's hooks under a husky core.hooksPath are ones git runs.
+  const huskyDir = configuredHooksPath ? resolveHuskyDir(checkout, configuredHooksPath) : undefined;
+  const anyHuskyDir = huskyDir ?? resolveHuskyDir(checkout);
   const gate = getCommitGateConfig(checkout);
   const proofMode = resolveFactoryProofMode(checkout);
-  const hasBlock = (name: string) =>
-    blockCandidates(hooksDir, name, Boolean(configuredHooksPath)).some(
+  const blockFile = (name: GateHook) =>
+    blockCandidates(hooksDir, name, huskyDir).find(
       (file) => fs.existsSync(file) && fs.readFileSync(file, 'utf8').includes(MARKER_START),
     );
-  const hasWorker = (name: string) => fs.existsSync(path.join(workerDir, name));
+  const hasWorker = (name: GateHook) => fs.existsSync(path.join(workerDir, `har-${name}`));
+
+  const hookFiles: Partial<Record<GateHook, string>> = {};
+  for (const hook of gateHooks(true)) {
+    const file = blockFile(hook);
+    if (file && hasWorker(hook)) hookFiles[hook] = file;
+  }
+  const installed = Object.values(hookFiles);
+  const wiring =
+    installed.length === 0
+      ? 'none'
+      : huskyDir && huskyDir !== hooksDir && installed.some((file) => path.dirname(file) === huskyDir)
+        ? 'managed'
+        : 'hooks-dir';
 
   return {
     checkout,
     hooksDir,
     configuredHooksPath,
-    preCommitInstalled: hasBlock('pre-commit') && hasWorker('har-pre-commit'),
-    postCommitInstalled: hasBlock('post-commit') && hasWorker('har-post-commit'),
-    commitMsgInstalled: hasBlock('commit-msg') && hasWorker('har-commit-msg'),
+    ...(anyHuskyDir ? { huskyDir: anyHuskyDir } : {}),
+    wiring,
+    preCommitInstalled: Boolean(hookFiles['pre-commit']),
+    postCommitInstalled: Boolean(hookFiles['post-commit']),
+    commitMsgInstalled: Boolean(hookFiles['commit-msg']),
+    hookFiles,
     factoryProofMode: proofMode.mode,
     factoryProofModeSource: proofMode.explicit ? 'harness.env' : 'default',
     gate,

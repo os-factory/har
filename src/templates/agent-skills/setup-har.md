@@ -67,22 +67,42 @@ Convert the repository's real check commands (test, lint, typecheck, whatever CI
 
 ## 7. Prove the harness works
 
+Finish the adaptation (including `har env maintain --finalize`) before this step,
+and do not commit the harness yet. A session worktree is created from HEAD, which
+has no `.har/`, so `har env launch` copies the uncommitted harness into it: `.har/`
+and the other files init wrote (`AGENTS.md`, `CLAUDE.md`, skills, Cursor rule,
+`.gitignore`).
+The launch output lists what it copied.
+
 ```bash
 har env launch 1
-har env verify 1
+har env verify 1 --full
 ```
 
-Fix the harness scripts until both pass. Then tear down or keep the slot as the user prefers (`har env teardown 1` keeps the branch).
+Fix failures in the work dir launch printed — that copy is the one you commit —
+and re-run verify until it passes.
 
 ## 8. Commit
 
-After the user confirms, commit the harness:
+After the user confirms, commit the harness **in the session work dir**, so the
+commit is exactly the tree verify covered (the commit gate and any Factory
+Commits proof refer to that tree):
 
 ```bash
-git add .har/ AGENTS.md .claude/ .cursor/ 2>/dev/null || git add .har/ AGENTS.md
+cd <work dir>
+git add -A
 git commit -m "chore: add har agent harness"
 ```
 
+The main checkout keeps its uncommitted copy, and git will not merge over
+untracked files. Before the session branch is merged into the main checkout (or
+pulled there after its pull request merges), stash that copy in the main checkout
+with the command launch printed — `git stash push --include-untracked -- .har/ AGENTS.md …`
+— and drop the stash once the merge is in. Then `har env complete 1` keeps the
+branch for a pull request.
+
 Init applies the user's `har preferences` commit-gate policy. Confirm with
-`har hooks status`; recommend `har hooks install --claude` separately when the
-Claude Code main-checkout worktree guard is useful.
+`har hooks status`. When it reports `core.hooksPath` (husky) with no HAR block,
+the gate is not active: with the user's approval, run `har hooks install --managed`
+and commit the `.husky/` changes it makes. Recommend `har hooks install --claude`
+separately when the Claude Code main-checkout worktree guard is useful.

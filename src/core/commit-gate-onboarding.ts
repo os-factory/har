@@ -62,7 +62,17 @@ export async function handleCommitGateOnboarding(
   }
 
   try {
-    installHooks({ repoPath: options.repoPath });
+    const result = installHooks({ repoPath: options.repoPath });
+    if (result.wiring === 'manual') {
+      warn(
+        `Commit gate workers installed, but core.hooksPath is set to "${result.configuredHooksPath}" ` +
+          '(managed hooks): the gate is not active until those hooks call them. ' +
+          (result.huskyDir
+            ? 'Run `har hooks install --managed` to add the HAR block to husky\'s hooks.'
+            : 'Run `har hooks install` for the blocks to add.'),
+      );
+      return false;
+    }
     info('Installed HAR pre-commit and post-commit hooks');
     return true;
   } catch (err) {

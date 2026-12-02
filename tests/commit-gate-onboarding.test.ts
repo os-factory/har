@@ -51,4 +51,19 @@ describe('commit gate onboarding', () => {
     expect(getHooksStatus(dir).preCommitInstalled).toBe(true);
     expect(getHooksStatus(dir).postCommitInstalled).toBe(true);
   });
+
+  it('reports a gate that core.hooksPath keeps from running as not installed, without failing', async () => {
+    const dir = initRepo();
+    git(dir, ['config', 'core.hooksPath', '.husky/_']);
+    const installed = await handleCommitGateOnboarding({
+      repoPath: dir,
+      install: 'always',
+      mode: 'block',
+      scope: 'worktrees',
+    });
+
+    expect(installed).toBe(false);
+    expect(getHooksStatus(dir)).toMatchObject({ wiring: 'none', preCommitInstalled: false });
+    expect(fs.existsSync(path.join(dir, '.git', 'hooks', 'har-pre-commit'))).toBe(true);
+  });
 });

@@ -49,6 +49,41 @@ worktrees:
 
 The gate is intentionally based on content, not timestamps or branch names.
 
+### Husky and other managed hooks (`core.hooksPath`)
+
+When `core.hooksPath` is set, git runs hooks only from that directory, not
+`.git/hooks`. Husky sets it: v9 to `.husky/_`, a relative path that each worktree
+resolves against its own root and that `husky` generates on install, so it may not
+exist yet. HAR does not write into such a directory unless you ask it to.
+
+`har hooks install` always installs the workers (`har-pre-commit`, `har-post-commit`
+and, for `notes+trailers`, `har-commit-msg`) in `<git-common-dir>/hooks`, which every
+worktree shares, and always runs the Factory Commits proof setup. Under a managed
+`core.hooksPath` it then reports which hooks are **not active** and prints the block
+for each one; it does not fail.
+
+With husky, let HAR add the blocks to husky's tracked hooks:
+
+```bash
+har hooks install --managed      # appends a HAR block to .husky/pre-commit, post-commit (and commit-msg)
+git add .husky && git commit -m "chore: run the har commit gate from husky"
+```
+
+Each block calls `"$(git rev-parse --git-common-dir)/hooks/har-<hook>"` only when
+that worker exists, so the same tracked files work in every worktree and do nothing
+in a clone without HAR. Re-running is idempotent; `har hooks uninstall` removes the
+blocks (commit that change too). `har hooks status` names the file each hook runs
+from, and says when `core.hooksPath` keeps the gate from running.
+
+For another hook manager, add the printed blocks to its pre-commit, post-commit
+and, with `notes+trailers`, commit-msg hooks. `--force` writes into the
+`core.hooksPath` directory itself, which a manager like husky regenerates.
+
+The workers re-enter the `har` that installed them and fall back to `har` on
+`PATH`, then `node_modules/.bin/har`, when that one is gone (for example after a
+Node version manager moves it). If none is found they skip with a notice and
+never block the commit.
+
 ## Configure policy
 
 In `.har/stages.json`:
