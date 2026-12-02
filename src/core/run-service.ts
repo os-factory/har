@@ -563,9 +563,11 @@ export class RunService {
           proof = produced.outcome;
           proofNote = produced.note;
         }
-        // ADR 0005 §§2-4: FactoryRun + StageResults, the proof, then (after a passing
-        // full verify) the evidence — copied into each destination's queue now,
-        // since teardown deletes the slot's work dir. Bounded and fail-open.
+        // ADR 0005 §§2-4: FactoryRun + StageResults, the proof, then (after a full
+        // verify, passing or failing: a failed run's logs are the ones a reader needs)
+        // the evidence — copied into each destination's queue now, since teardown
+        // deletes the slot's work dir. Only destinations whose scope for the
+        // repository takes evidence (`outline`, `full`) get it. Bounded and fail-open.
         await publishFactoryRun(
           {
             harnessRoot,
@@ -573,7 +575,7 @@ export class RunService {
             validation,
             workDir: session?.workDir,
             attemptId: session?.attemptId,
-            evidence: (options.full ?? false) && validation.status === 'pass',
+            evidence: options.full ?? false,
           },
         );
       } catch {

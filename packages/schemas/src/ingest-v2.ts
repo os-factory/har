@@ -6,7 +6,7 @@ import {
   SessionContextAgentToolSchema,
   SessionContextSessionIdSchema,
 } from './session-context';
-import { OTLP_SIGNALS } from './telemetry-destinations';
+import { DESTINATION_REPOSITORY_SCOPES, OTLP_SIGNALS } from './telemetry-destinations';
 
 /**
  * Ingest contract v2 (ADR 0005): what the HAR CLI sends to every receiver
@@ -52,6 +52,17 @@ export const INGEST_V2_RECORD_TYPES = [
   'EvidenceBlob',
 ] as const;
 export type IngestV2RecordType = (typeof INGEST_V2_RECORD_TYPES)[number];
+
+/**
+ * Record types a receiver may take beyond the contract's own, listed in
+ * `capabilities.extensionRecordTypes` (never in `recordTypes`, which is the
+ * contract's fixed list). The CLI sends one only to a receiver that lists it,
+ * never in the same batch as contract records, so a receiver without them is
+ * never sent a body it cannot parse. They are queued for HAR HQ only, and kept
+ * queued until it lists them.
+ */
+export const INGEST_V2_EXTENSION_RECORD_TYPES = ['FactoryLines', 'LineGateRun'] as const;
+export type IngestV2ExtensionRecordType = (typeof INGEST_V2_EXTENSION_RECORD_TYPES)[number];
 
 /** OTLP signals a receiver may accept (`otel/v1/<signal>`). */
 export const INGEST_V2_SIGNALS = OTLP_SIGNALS;
@@ -192,6 +203,13 @@ export const IngestV2FactoryRunRecordSchema = z.object({
   sessions: z.array(IngestV2FactoryRunSessionRefSchema).default([]),
   /** Stage ids in run order; each has a `StageResult` record. */
   stages: z.array(IngestV2IdSchema),
+  /**
+   * The destination's sync scope for the repository when the run was queued:
+   * evidence (stage logs and artifacts) is sent only at `outline` and `full`,
+   * so a receiver can tell a log kept back by scope from one that never
+   * arrived. Absent for a destination without per-repository scopes.
+   */
+  evidenceScope: z.enum(DESTINATION_REPOSITORY_SCOPES).nullable().optional(),
 });
 
 /** A file of evidence, listed by digest (`predicate.stages[].artifacts[]`). */
@@ -277,6 +295,112 @@ export const IngestV2RecordSchema = z.discriminatedUnion('type', [
 ]);
 export type IngestV2Record = z.infer<typeof IngestV2RecordSchema>;
 export type IngestV2RecordOf<T extends IngestV2RecordType> = Extract<IngestV2Record, { type: T }>;
+
+// ---------------------------------------------------------------------------
+// Extension records (POST v2/records, only to a receiver that lists them)
+// ---------------------------------------------------------------------------
+
+/** Largest line list a `FactoryLines` record carries. */
+export const INGEST_V2_MAX_FACTORY_LINES = 1_000;
+
+/** A repository URL that is required (the record is kept per repository). */
+const RequiredRepositoryUrlSchema = RepositoryUrlSchema.unwrap();
+
+/** One installed team line: its ledger entry and its program (`.har/lines/<id>/line.json`) as installed. */
+export const IngestV2FactoryLineSchema = z.object({
+  id: IngestV2IdSchema,
+  title: z.string().min(1).max(512),
+  /** Install channel (`bundled`, `local`, `path`, `npm`, `git`). */
+  source: OptionalText(1024),
+  /** What was installed; never a local path. */
+  spec: OptionalText(1024),
+  version: OptionalText(256),
+  installedAt: IngestV2TimestampSchema.nullable().optional(),
+  /** Relative to the repository. */
+  programPath: z
+    .string()
+    .min(1)
+    .max(1024)
+    .refine((value) => !/^(?:\/|~|[A-Za-z]:[\\/]|file:)/.test(value) && !value.split(/[\\/]/).includes('..'), {
+      message: 'programPath must be relative to the repository',
+    })
+    .nullable()
+    .optional(),
+  stageIds: z.array(IngestV2IdSchema).default([]),
+  /** sha256 of the program JSON, so a receiver can tell when it changed. */
+  programHash: Sha256HexSchema,
+  program: z.record(z.string(), z.unknown()),
+});
+
+/**
+ * Key: `repositoryUrl`. The repository's full list of installed team lines: a
+ * line the receiver holds for the repository and that is missing here was
+ * removed. Personal lines are never sent.
+ */
+export const IngestV2FactoryLinesRecordSchema = z.object({
+  type: z.literal('FactoryLines'),
+  repositoryUrl: RequiredRepositoryUrlSchema,
+  lines: z.array(IngestV2FactoryLineSchema).max(INGEST_V2_MAX_FACTORY_LINES),
+});
+
+/** One stage a gate considered, in station order. */
+export const IngestV2LineGateRunStageSchema = z.object({
+  stageId: IngestV2IdSchema,
+  fromStation: IngestV2IdSchema,
+  status: z.string().min(1).max(64),
+  /** The stage's run record; absent when the stage was skipped. */
+  runId: IngestV2IdSchema.nullable().optional(),
+  durationMs: z.number().int().nonnegative().nullable().optional(),
+  /** Why it did not pass: the tail of its output. Sent only where the scope takes stage logs. */
+  reason: OptionalText(4096),
+});
+
+/** Key: `gateRunId`. One `har line gate <station>` run of a team line. */
+export const IngestV2LineGateRunRecordSchema = z.object({
+  type: z.literal('LineGateRun'),
+  gateRunId: IngestV2IdSchema,
+  repositoryUrl: RequiredRepositoryUrlSchema,
+  lineId: IngestV2IdSchema,
+  stationId: IngestV2IdSchema,
+  agentId: z.number().int().nonnegative().nullable().optional(),
+  branch: OptionalText(256),
+  headSha: GitObjectIdSchema.nullable().optional(),
+  workUnitId: IngestV2IdSchema.nullable().optional(),
+  attemptId: IngestV2IdSchema.nullable().optional(),
+  stages: z.array(IngestV2LineGateRunStageSchema).default([]),
+  pass: z.boolean(),
+  skipped: z.boolean(),
+  skipReason: OptionalText(4096),
+  startedAt: IngestV2TimestampSchema,
+  finishedAt: IngestV2TimestampSchema,
+});
+
+export const IngestV2ExtensionRecordSchema = z.discriminatedUnion('type', [
+  IngestV2FactoryLinesRecordSchema,
+  IngestV2LineGateRunRecordSchema,
+]);
+export type IngestV2ExtensionRecord = z.infer<typeof IngestV2ExtensionRecordSchema>;
+
+/** Body of `POST v2/records` holding extension records only. */
+export const IngestV2ExtensionRecordsBodySchema = z.object({
+  records: z.array(IngestV2ExtensionRecordSchema).min(1).max(INGEST_V2_MAX_RECORDS_PER_BATCH),
+});
+export type IngestV2ExtensionRecordsBody = z.infer<typeof IngestV2ExtensionRecordsBodySchema>;
+
+/** An extension record's natural key (see {@link ingestV2RecordKey}). */
+export function ingestV2ExtensionRecordKey(record: IngestV2ExtensionRecord): string {
+  switch (record.type) {
+    case 'FactoryLines':
+      return JSON.stringify([record.repositoryUrl]);
+    case 'LineGateRun':
+      return JSON.stringify([record.gateRunId]);
+  }
+}
+
+/** Whether a record type is an extension type. */
+export function isIngestV2ExtensionRecordType(type: unknown): type is IngestV2ExtensionRecordType {
+  return typeof type === 'string' && (INGEST_V2_EXTENSION_RECORD_TYPES as readonly string[]).includes(type);
+}
 
 /** Body of `POST v2/records`. */
 export const IngestV2RecordsBodySchema = z.object({
@@ -388,5 +512,10 @@ export const IngestV2CapabilitiesSchema = z.looseObject({
   evidence: z.boolean(),
   /** Largest evidence file accepted, in bytes; absent when there is no limit. */
   maxEvidenceBytes: z.number().int().positive().optional(),
+  /**
+   * Record types taken beyond the contract's ({@link INGEST_V2_EXTENSION_RECORD_TYPES});
+   * absent: none. Strings, not an enum, so a type this CLI does not know never fails the check.
+   */
+  extensionRecordTypes: z.array(z.string()).optional(),
 });
 export type IngestV2Capabilities = z.infer<typeof IngestV2CapabilitiesSchema>;

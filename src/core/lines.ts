@@ -24,6 +24,7 @@ import type { LineScope } from '../harness/line-scope';
 import { readStageRegistry, stageRequiresAgentId } from '../harness/stages';
 import type { LineGateStage, LineProgram, LineRequired, LineStation } from '../harness/schema';
 import { getCurrentBranch, getHeadSha } from './change-batch';
+import { publishLineGateRun, queueFactoryLines } from './ingest-publish';
 import { recordLineGateRun } from './line-gates';
 import { listSlotRegistryEntries, readSlotRegistry } from './slot-registry';
 import { listRuns } from './runs';
@@ -298,11 +299,13 @@ export async function runLineGate(options: RunLineGateOptions): Promise<RunLineG
   const startedAt = new Date().toISOString();
   const lineContext = { lineId, stationId: options.station, gateRunId };
 
-  const persist = (result: Omit<RunLineGateResult, 'gateRunId'>): RunLineGateResult => {
+  // Recorded under .har/line-gates/, then sent to every receiver that takes line gate runs
+  // (a team line's only; bounded and fail-open, like a verify's factory run).
+  const persist = async (result: Omit<RunLineGateResult, 'gateRunId'>): Promise<RunLineGateResult> => {
     const slot =
       options.agentId !== undefined ? readSlotRegistry(repoPath, options.agentId) : null;
     const checkout = slot?.workDir ?? repoPath;
-    recordLineGateRun({
+    const record = recordLineGateRun({
       gateRunId,
       lineId,
       stationId: options.station,
@@ -320,11 +323,12 @@ export async function runLineGate(options: RunLineGateOptions): Promise<RunLineG
       startedAt,
       finishedAt: new Date().toISOString(),
     });
+    await publishLineGateRun(record);
     return { gateRunId, ...result };
   };
 
   if (program.gate.optInEnv && !options.force && process.env[program.gate.optInEnv] !== '1') {
-    return persist({
+    return await persist({
       lineId,
       scope,
       station: options.station,
@@ -384,7 +388,7 @@ export async function runLineGate(options: RunLineGateOptions): Promise<RunLineG
     } catch (err) {
       // The run record is already finished as `error`; keep the gate record too.
       results.push({ stageId: stage.id, fromStation: stage.fromStation, status: 'error' });
-      persist({ lineId, scope, station: options.station, stages: results, pass: false, skipped: false });
+      await persist({ lineId, scope, station: options.station, stages: results, pass: false, skipped: false });
       throw err;
     }
     const runId = (result.data as { runId?: unknown } | undefined)?.runId;
@@ -401,7 +405,7 @@ export async function runLineGate(options: RunLineGateOptions): Promise<RunLineG
     }
   }
 
-  return persist({ lineId, scope, station: options.station, stages: results, pass, skipped: false });
+  return await persist({ lineId, scope, station: options.station, stages: results, pass, skipped: false });
 }
 
 /** Scaffold a project-owned line at `.har/lines/<id>/`. */
@@ -411,6 +415,7 @@ export function createLineBundle(
 ): CreateLineResult {
   const result = createLine(repoPath, options);
   markDirty(repoPath);
+  if (result.scope === 'team') queueFactoryLines(repoPath);
   return result;
 }
 
@@ -422,6 +427,8 @@ export function addLine(
 ): ApplyLineResult {
   const result = applyLine(repoPath, spec, options);
   markDirty(repoPath);
+  // The team's full line list changed (installed, or reinstalled with --force): HAR HQ gets it.
+  if (result.scope === 'team') queueFactoryLines(repoPath);
   return result;
 }
 
@@ -431,7 +438,9 @@ export function addLine(
  * only — there is no demote.
  */
 export function promoteLine(repoPath: string, lineId: string): PromoteLineResult {
-  return promoteLineInRepo(repoPath, lineId);
+  const result = promoteLineInRepo(repoPath, lineId);
+  queueFactoryLines(repoPath);
+  return result;
 }
 
 export type { PromoteLineResult };

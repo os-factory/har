@@ -183,6 +183,18 @@ export function findRepositoryEntry(
   return entries.find((entry) => sameRepository(entry, reference) || containsPath(entry.path, reference.path));
 }
 
+/**
+ * The scope a scoped destination has for a repository (`off` when it does not
+ * list it); undefined for an unscoped destination, which has no scope.
+ */
+export function destinationRepositoryScope(
+  destination: HarDestination,
+  target: RepositoryTarget,
+): DestinationRepositoryScope | undefined {
+  if (!isScopedDestination(destination)) return undefined;
+  return findRepositoryEntry(destination, target)?.scope ?? 'off';
+}
+
 /** What HAR itself sends a receiver: records, proofs (DSSE envelopes) and evidence (stage logs and artifacts). */
 export type RepositoryDataKind = 'records' | 'proofs' | 'evidence';
 

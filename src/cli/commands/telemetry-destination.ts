@@ -318,7 +318,8 @@ async function handleTest(argv: { name: string; json: boolean }): Promise<void> 
 /**
  * `har telemetry flush` (and `destination flush`): send everything queued for
  * every destination now — records, proofs and evidence, and verification
- * traces. Non-interactive; exit 1 while something is still queued.
+ * traces. Non-interactive; exit 1 while something is still queued, except line
+ * records held until HAR HQ takes them.
  */
 export async function handleTelemetryFlush(argv: { json: boolean; budgetMs?: number }): Promise<void> {
   const before = summarizeIngestQueues();
@@ -326,7 +327,12 @@ export async function handleTelemetryFlush(argv: { json: boolean; budgetMs?: num
   const ingest = await drainIngestQueues({ budgetMs: argv.budgetMs ?? 60_000, destinations: listIngestQueues() });
   const traces = await flushVerificationTraceSpool({ budgetMs: 30_000, maxSends: 1_000 });
   const after = summarizeIngestQueues();
-  const left = after.some((queue) => queue.depth > 0) || (traces?.pending ?? 0) > 0 || (traces?.retried ?? 0) > 0;
+  const heldFor = (destination: string): number => ingest.held[destination] ?? 0;
+  const held = Object.values(ingest.held).reduce((sum, count) => sum + count, 0);
+  const left =
+    after.some((queue) => queue.depth > heldFor(queue.destination)) ||
+    (traces?.pending ?? 0) > 0 ||
+    (traces?.retried ?? 0) > 0;
   if (argv.json) {
     process.stdout.write(`${JSON.stringify({ ingest, traces: traces ?? null, tracesQueued, queues: after }, null, 2)}\n`);
     if (left) process.exitCode = 1;
@@ -334,12 +340,27 @@ export async function handleTelemetryFlush(argv: { json: boolean; budgetMs?: num
   }
   header('har telemetry flush');
   const queuedBefore = before.reduce((sum, queue) => sum + queue.depth, 0);
-  info(
-    `Records, proofs, evidence: ${queuedBefore} queued, ${ingest.sent} sent, ${ingest.retried} to retry, ${ingest.dead} rejected or withdrawn, ${ingest.pending} left`,
-  );
+  const parts = [
+    `${queuedBefore} queued`,
+    `${ingest.sent} sent`,
+    `${ingest.retried} to retry`,
+    `${ingest.dead} rejected, withdrawn or expired`,
+    ...(ingest.skipped > 0 ? [`${ingest.skipped} not taken by the receiver`] : []),
+    ...(held > 0 ? [`${held} held for HAR HQ`] : []),
+    `${ingest.pending} left`,
+  ];
+  info(`Records, proofs, evidence: ${parts.join(', ')}`);
   for (const queue of after) {
-    if (queue.depth === 0) continue;
-    warn(`  ${queue.destination}: ${queue.depth} still queued${queue.lastError ? ` (${queue.lastError})` : ''}`);
+    const waiting = Math.min(heldFor(queue.destination), queue.depth);
+    const still = queue.depth - waiting;
+    if (still > 0) {
+      warn(`  ${queue.destination}: ${still} still queued${queue.lastError ? ` (${queue.lastError})` : ''}`);
+    }
+    if (waiting > 0) {
+      info(
+        `  ${queue.destination}: ${waiting} held until HAR HQ takes line records (sent once it does, kept 14 days)`,
+      );
+    }
   }
   if (traces) {
     info(

@@ -16,6 +16,7 @@ import {
 } from './destination-scopes';
 import { readGitRemote, sanitizeGitRemoteUrl } from './git-remote';
 import { pruneHqOutbox, purgeHqOutbox } from './hq-outbox';
+import { queueFactoryLines } from './ingest-publish';
 import { refreshAgentTelemetryRoute } from './otel-hooks';
 import {
   addDestination,
@@ -93,6 +94,10 @@ export function chooseHqRepositories(
   const entries = choices.map(toEntry);
   const destination = { ...upsertRepositories(base, entries), enabled: true };
   writeHq(destination, env);
+  // A repository HAR HQ now receives gets its factory lines (connect, repos add), not only after the next line change.
+  for (const entry of entries) {
+    if (entry.path && entry.scope !== 'off') queueFactoryLines(entry.path, { env, destinations: [destination] });
+  }
   return { destination, created: existing === undefined, entries };
 }
 

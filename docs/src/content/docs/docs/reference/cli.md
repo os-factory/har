@@ -736,14 +736,17 @@ or a directory) to test an unreleased build.
 receiver in the list (ADR 0005, ingest contract v2):
 after `launch` (work unit, attempt, session segments), on `teardown` / `complete`
 (closed segments, the attempt's end), on `verify` (factory run, stage results, then the
-proof's DSSE envelope, then — after a passing full verify — the stage logs and artifacts
-the receiver lacks, via `v2/evidence/missing`), and from the post-commit hook (the commit
-binding). Each destination has its own retry queue in `~/.har/queue/<destination>/`
+proof's DSSE envelope, then — after a full verify, passing or failing — the stage logs and
+artifacts the receiver lacks, via `v2/evidence/missing`), and from the post-commit hook (the
+commit binding). Factory lines go on `har line create|add|promote` and when a repository is
+chosen for HAR HQ, and each team line's `har line gate` run after it finishes — only to
+HAR HQ once it lists them in `capabilities.extensionRecordTypes`; until then they wait in its
+queue, up to 14 days. Each destination has its own retry queue in `~/.har/queue/<destination>/`
 (override `HAR_INGEST_QUEUE_DIR`): evidence bytes are copied into it at verify time, so
 deleting a slot's work dir loses nothing. Receivers upsert by natural key, so a resend
 is a no-op. Sending never blocks verify, commit or teardown; every `har` command drains
 what is due within about 1.5 s, and `har telemetry flush` sends everything now (exit 1
-while something is still queued). Entries a receiver rejects (HTTP 400/413/422) move to
+while something is still queued, line records waiting for HAR HQ aside). Entries a receiver rejects (HTTP 400/413/422) move to
 `dead/`; entries older than 14 days expire. `har env doctor` adds one line per receiver
 with its queue and whether it answers `GET v2/capabilities`, and names a receiver that
 does not support ingest v2 yet.
@@ -765,7 +768,8 @@ the spool. Delivery never changes verify's result; a failed delivery prints one 
 line, and a queued one another. `har telemetry off` sends none.
 
 `flush` (`har telemetry flush`, or `destination flush`) sends both queues now and prints
-how many were sent, retried, rejected and left.
+how many were sent, retried, rejected (or withdrawn, or expired) and left, and apart from
+those the line records held for HAR HQ until it takes them.
 
 ## `har worktree`
 

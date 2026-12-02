@@ -122,9 +122,15 @@ WorkUnit ─▶ Attempt ─┬─▶ FactoryRun ─┬─▶ StageResult ─▶ 
   SHA-256, as the predicate already allows. The digest covers the file as kept,
   tail included. A verifier never needs the files; a person reading the proof
   can check any copy against the digest.
-- **Upload.** After a passing full verify, the CLI asks each receiver which
-  digests it lacks and uploads only those. Uploads are queued and retried like
-  telemetry, and never block verify or a commit.
+- **Upload.** After a full verify, passing or failing, the CLI asks each
+  receiver which digests it lacks and uploads only those. Uploads are queued and
+  retried like telemetry, and never block verify or a commit. A failed run's
+  logs are the evidence a reader needs most (why did it fail?); uploading only
+  after a pass left exactly those runs showing no logs. What a receiver gets is
+  still bounded by its scope for the repository: evidence goes only at
+  `outline` and `full`, and each `FactoryRun` carries that scope as
+  `evidenceScope`, so a receiver can tell a log kept back by scope from one
+  that never arrived.
 - **Storage** is the receiver's choice: MC keeps files on local disk under its
   data directory, a hosted receiver uses object storage. Retention may differ by
   receiver. Expired evidence never makes a proof invalid.
@@ -247,7 +253,23 @@ open. Where the ADR was silent, Mission Control's behavior decided.
 - The proofs body is `{ envelopes: [] }`. An `Attestation` whose envelope does not
   hash to its digest rejects the whole batch with 422.
 - Capabilities are `{ contractVersion: "2", signals, recordTypes, proofs,
-  evidence, maxEvidenceBytes? }`. Unknown fields are ignored everywhere.
+  evidence, maxEvidenceBytes?, extensionRecordTypes? }`. Unknown fields are
+  ignored everywhere.
+- **Extension records.** A receiver may take record types beyond the
+  contract's, listed in `extensionRecordTypes` and never in `recordTypes`
+  (the contract's fixed list). The CLI queues them apart from contract records,
+  for HAR HQ only (Mission Control takes none), and sends them only once the
+  receiver lists their type, asking at most hourly. Until then they stay
+  queued, up to the queue's maximum age (14 days), so what was recorded before
+  HAR HQ took them reaches it once it does; they never hold up the records
+  queued after them, and no receiver that does not list them is sent them. Two exist, for factory lines (HAR HQ takes both):
+  `FactoryLines`, keyed by `repositoryUrl`, the repository's full list of
+  installed team lines with each program (a line missing from it was removed),
+  sent on `har line create|add|promote` and when the repository is chosen for
+  HAR HQ; and `LineGateRun`, keyed by `gateRunId`, one `har line gate` run of a
+  team line. Personal lines and their gates stay local, records carry the
+  repository URL and never a local path, and a gate stage's failure output
+  (`reason`) goes only where the scope takes stage logs.
 - Read APIs (work unit view, factory run, proof by digest, evidence by digest)
   are not part of the ingest contract. Mission Control serves them under
   `/api/v2/`, and each receiver picks its own paths and authentication.
@@ -261,8 +283,12 @@ open. Where the ADR was silent, Mission Control's behavior decided.
   between snapshots taken just before and just after the stage.
 - In the predicate, `stages[].artifacts[]` is `{ name, digest: { sha256 } }`.
 - The CLI copies evidence bytes into each destination's queue at verify time,
-  so teardown never loses them. Evidence is sent only after a passing full
-  verify. An expired blob counts as missing and can be uploaded again.
+  so teardown never loses them. Evidence is sent after every full verify,
+  passing or failing, to the destinations whose scope takes it (`outline`,
+  `full`). An expired blob counts as missing and can be uploaded again.
+- `FactoryRun.evidenceScope` is the destination's scope for the repository
+  when the run was queued (`off`, `usage`, `outline`, `full`); absent for a
+  destination without per-repository scopes (Mission Control).
 
 **Destinations and stamping**
 
