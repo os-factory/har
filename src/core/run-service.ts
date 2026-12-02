@@ -290,6 +290,12 @@ export class RunService {
     }
 
     const harnessRoot = resolveHarnessRoot(options.repoPath);
+    if (process.env.NODE_ENV !== 'test') {
+      // The pinned git-factory, for a repository that writes Factory Commits proofs.
+      const { describeEnsureFactoryProof, ensureFactoryProof } = await import('./proof');
+      const factoryProof = describeEnsureFactoryProof(ensureFactoryProof(harnessRoot));
+      if (factoryProof) launchBanner += `${factoryProof}\n`;
+    }
     const resumableSession = options.resume
       ? readSlotRegistry(harnessRoot, options.agentId)
       : undefined;

@@ -30,6 +30,13 @@ import {
 } from './telemetry-route';
 import { LOCAL_ATTR_PREFIX, type OtelHookScope } from '../harness/schema';
 import { sessionContextRoot } from './session-context';
+import {
+  commandExists,
+  installIntoPrefix,
+  prefixBin,
+  prefixNeedsInstall,
+  recordInstalledPrefixSpec,
+} from './prefix-package';
 
 /**
  * The otel-hook version HAR installs: the one place to change it. 0.14.2 starts
@@ -60,8 +67,6 @@ export function otelHooksPackageSpec(env: NodeJS.ProcessEnv = process.env): stri
   return env[OTEL_HOOKS_PACKAGE_ENV]?.trim() || OTEL_HOOKS_PACKAGE;
 }
 
-/** Records the spec of the last install, so a changed override reinstalls. */
-const INSTALLED_SPEC_FILE = '.har-package-spec';
 
 /**
  * Budgets for the hooks HAR installs into agent settings (#328).
@@ -222,39 +227,11 @@ export function getOtelHooksStateDir(hooksHome = getOtelHooksHome()): string {
 }
 
 function localOtelHookBin(hooksHome: string): string {
-  return path.join(hooksHome, 'node_modules', '.bin', 'otel-hook');
-}
-
-function installedPackageVersion(hooksHome: string): string | null {
-  try {
-    const pkgPath = path.join(
-      hooksHome,
-      'node_modules',
-      '@osfactory',
-      'otel-hook',
-      'package.json',
-    );
-    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8')) as { version?: string };
-    return typeof pkg.version === 'string' ? pkg.version : null;
-  } catch {
-    return null;
-  }
-}
-
-function installedSpec(hooksHome: string): string | null {
-  try {
-    return fs.readFileSync(path.join(hooksHome, INSTALLED_SPEC_FILE), 'utf8').trim() || null;
-  } catch {
-    return null;
-  }
+  return prefixBin(hooksHome, 'otel-hook');
 }
 
 export function recordInstalledSpec(hooksHome: string, spec: string): void {
-  try {
-    fs.writeFileSync(path.join(hooksHome, INSTALLED_SPEC_FILE), `${spec}\n`);
-  } catch {
-    // best-effort: a missing record only means the next run reinstalls
-  }
+  recordInstalledPrefixSpec(hooksHome, spec);
 }
 
 /**
@@ -263,16 +240,7 @@ export function recordInstalledSpec(hooksHome: string, spec: string): void {
  * the spec recorded at install time. Switching between them reinstalls.
  */
 export function needsPackageInstall(hooksHome: string, spec: string): boolean {
-  const recorded = installedSpec(hooksHome);
-  if (spec !== OTEL_HOOKS_PACKAGE) return recorded !== spec;
-  if (recorded !== null && recorded !== spec) return true;
-  return installedPackageVersion(hooksHome) !== pinnedVersion();
-}
-
-function pinnedVersion(): string {
-  const at = OTEL_HOOKS_PACKAGE.lastIndexOf('@');
-  // package name is @osfactory/otel-hook@version — split on the last @
-  return at > 0 ? OTEL_HOOKS_PACKAGE.slice(at + 1) : OTEL_HOOKS_PACKAGE;
+  return prefixNeedsInstall({ home: hooksHome, name: '@osfactory/otel-hook', spec, pinnedSpec: OTEL_HOOKS_PACKAGE });
 }
 
 /** Parse `OTEL_RESOURCE_ATTRIBUTES` / HAR session attrs into a config object. */
@@ -508,61 +476,14 @@ exit 0
   return wrapperPath;
 }
 
-function commandExists(command: string): boolean {
-  const result = spawnSync('sh', ['-c', `command -v ${JSON.stringify(command)}`], {
-    encoding: 'utf8',
-  });
-  return result.status === 0 && Boolean(result.stdout?.trim());
-}
-
 function resolveOtelHookCommand(hooksHome: string): string | null {
   const local = localOtelHookBin(hooksHome);
   if (fs.existsSync(local)) return local;
   return null;
 }
 
-/**
- * Installer for the private hooks prefix, in preference order. Each writes into
- * `hooksHome/node_modules/.bin`, so a machine with any one of them can run the
- * hook — npm is not a hard requirement.
- */
-function resolveHooksInstaller(
-  hooksHome: string,
-  spec: string,
-): { command: string; args: string[] } | null {
-  const candidates: Array<{ command: string; args: string[] }> = [
-    {
-      command: 'npm',
-      args: ['install', '--prefix', hooksHome, '--no-fund', '--no-audit', spec],
-    },
-    { command: 'bun', args: ['add', '--cwd', hooksHome, spec] },
-    { command: 'pnpm', args: ['add', '--dir', hooksHome, spec] },
-  ];
-  return candidates.find((candidate) => commandExists(candidate.command)) ?? null;
-}
-
 function tryInstallPackage(hooksHome: string, spec: string): { ok: boolean; detail: string } {
-  fs.mkdirSync(hooksHome, { recursive: true });
-  const installer = resolveHooksInstaller(hooksHome, spec);
-  if (!installer) {
-    return {
-      ok: false,
-      detail: 'no package manager found; install Node.js or bun to use @osfactory/otel-hook',
-    };
-  }
-  const described = `${installer.command} ${installer.args.join(' ')}`;
-  const result = spawnSync(installer.command, installer.args, {
-    encoding: 'utf8',
-    timeout: 180_000,
-  });
-  if (result.status === 0 && fs.existsSync(localOtelHookBin(hooksHome))) {
-    recordInstalledSpec(hooksHome, spec);
-    return { ok: true, detail: described };
-  }
-  return {
-    ok: false,
-    detail: `${described} failed: ${(result.stderr || result.stdout || '').trim().slice(0, 400)}`,
-  };
+  return installIntoPrefix(hooksHome, spec, 'otel-hook');
 }
 
 /** Best-effort removal of the legacy Python package so only the TS CLI remains. */

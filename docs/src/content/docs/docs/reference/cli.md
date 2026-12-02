@@ -482,7 +482,7 @@ har proof carry <original> [rebased] --base <rev> [--old-base <rev>] [--repo .] 
 ```
 
 `show` and `verify` are read-only wrappers around the `git-factory` executable (`HAR_FACTORY_PROOF_BIN`,
-else `PATH`) for [Factory Commits](https://github.com/os-factory/factory-commits)
+else the copy HAR installs in `~/.har/factory-proof`, else `PATH`) for [Factory Commits](https://github.com/os-factory/factory-commits)
 proofs. `--json` passes `git factory`'s JSON through. Otherwise HAR prints the
 level and problems for each commit. `--min-level` defaults to L1, for a range
 too. Exit codes come from `git factory`: `0` ok,

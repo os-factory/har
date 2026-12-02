@@ -50,20 +50,23 @@ The spec lists these limits, and optional mitigations, in
 ## Install `git factory`
 
 HAR builds the predicate. The `git-factory` executable does everything else: the
-statement, the envelope, notes, trailers and verification. Install it from npm:
+statement, the envelope, notes, trailers and verification. HAR installs it:
+`har env launch` and `har hooks install` put `@osfactory/factory-proof@0.3.0` in
+`~/.har/factory-proof`, and replace a different version there. They install it when the
+repository sets `HAR_FACTORY_PROOF` to `notes` or `notes+trailers`, or when a
+`git-factory` is already installed. Under the default, with none installed, they
+install nothing, so HAR does not turn proofs on by itself.
 
-```bash
-npm install -g @osfactory/factory-proof
-git factory --version    # factory-proof 0.2.0 or newer
-```
+HAR needs **factory-proof 0.2.0 or newer**, and 0.3.0 for carried proofs. 0.2.0
+renamed the trust values, and older and newer versions reject each other's
+statements, so HAR treats an older `git-factory` as missing. `har hooks status`
+shows the version HAR found.
 
-HAR needs **factory-proof 0.2.0 or newer**. 0.2.0 renamed the trust values, and older
-and newer versions reject each other's statements, so HAR treats an older
-`git-factory` as missing. `har hooks status` shows the version HAR found.
-
-HAR looks for `git-factory` on `PATH`. To use a copy that is not on `PATH`, export
-`HAR_FACTORY_PROOF_BIN` with the path to the executable. If that path is not
-executable, HAR treats `git-factory` as missing and does not fall back to `PATH`.
+HAR uses, in order: `HAR_FACTORY_PROOF_BIN`, the copy in `~/.har/factory-proof`, then
+`git-factory` on `PATH`. If `HAR_FACTORY_PROOF_BIN` is not executable, HAR treats
+`git-factory` as missing and does not fall back. To install an unreleased build, set
+`HAR_FACTORY_PROOF_PACKAGE` to any spec npm accepts (a `.tgz`, a directory);
+`HAR_FACTORY_PROOF_HOME` moves the install.
 
 ## Choose a mode
 

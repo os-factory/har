@@ -14,6 +14,7 @@ import {
 import { readStageRegistry } from '../harness/stages';
 import { resolveVerificationPlan } from '../harness/verification';
 import { canonicalizeControlRepoPath } from './control-repo-path';
+import { FACTORY_PROOF_PACKAGE, installManagedFactoryProof, managedFactoryProofBin } from './factory-proof-install';
 import { gitNotesDestinationEnabled } from './telemetry-destinations';
 import { getHarPackageVersion } from './package-version';
 import { findValidation, setValidationAttestationDigest } from './validations';
@@ -185,6 +186,9 @@ function findFactoryProofExecutable(env: NodeJS.ProcessEnv): string | undefined 
   const explicit = env[FACTORY_PROOF_BIN_ENV]?.trim();
   if (explicit) return isExecutable(explicit) ? path.resolve(explicit) : undefined;
 
+  const managed = managedFactoryProofBin(env);
+  if (managed && isExecutable(managed)) return managed;
+
   for (const dir of (env.PATH ?? '').split(path.delimiter)) {
     if (!dir) continue;
     const candidate = path.join(dir, FACTORY_PROOF_EXECUTABLE);
@@ -209,7 +213,8 @@ export function describeFactoryProofBin(env: NodeJS.ProcessEnv = process.env): F
 }
 
 /**
- * `HAR_FACTORY_PROOF_BIN` → `git-factory` on PATH → undefined (unavailable).
+ * `HAR_FACTORY_PROOF_BIN` → the `git-factory` HAR installs (`~/.har/factory-proof`) →
+ * `git-factory` on PATH → undefined (unavailable).
  * An explicit HAR_FACTORY_PROOF_BIN that is not executable is unavailable too:
  * silently falling back to another binary would hide a misconfiguration.
  * An executable older than {@link FACTORY_PROOF_MIN_VERSION} is unavailable as well.
@@ -221,7 +226,42 @@ export function resolveFactoryProofBin(env: NodeJS.ProcessEnv = process.env): st
 
 export const FACTORY_PROOF_UNAVAILABLE_HINT =
   `git-factory ${FACTORY_PROOF_MIN_VERSION} or newer not found — ` +
-  `install @osfactory/factory-proof (npm i -g @osfactory/factory-proof) or set ${FACTORY_PROOF_BIN_ENV}`;
+  `run \`har hooks install\` to install ${FACTORY_PROOF_PACKAGE}, or set ${FACTORY_PROOF_BIN_ENV}`;
+
+export type EnsureFactoryProofResult =
+  | { status: 'skipped'; reason: 'off' | 'explicit-bin' | 'not-opted-in' }
+  | { status: 'current' | 'installed'; bin: string }
+  | { status: 'failed'; detail: string };
+
+/**
+ * Install the pinned factory-proof under `~/.har/factory-proof` when this
+ * repository uses proofs and it is not there yet. A repository uses them when
+ * `HAR_FACTORY_PROOF` is set to a mode other than `off`, or, under the default,
+ * when a `git-factory` is already installed (the default writes notes only
+ * then, so HAR never turns proofs on by installing one). An explicit
+ * `HAR_FACTORY_PROOF_BIN` wins and is left alone. Never throws.
+ */
+export function ensureFactoryProof(harnessRoot: string, env: NodeJS.ProcessEnv = process.env): EnsureFactoryProofResult {
+  try {
+    const mode = resolveFactoryProofMode(harnessRoot);
+    if (mode.mode === 'off') return { status: 'skipped', reason: 'off' };
+    if (env[FACTORY_PROOF_BIN_ENV]?.trim()) return { status: 'skipped', reason: 'explicit-bin' };
+    if (!mode.explicit && !findFactoryProofExecutable(env)) return { status: 'skipped', reason: 'not-opted-in' };
+    const installed = installManagedFactoryProof(env);
+    if (installed.status === 'failed') return installed;
+    versionCache.delete(installed.bin);
+    return { status: installed.status, bin: installed.bin };
+  } catch (err) {
+    return { status: 'failed', detail: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+/** One line for a launch banner or CLI output, or null when there is nothing to say. */
+export function describeEnsureFactoryProof(result: EnsureFactoryProofResult): string | null {
+  if (result.status === 'installed') return `git factory: installed ${FACTORY_PROOF_PACKAGE} (${result.bin})`;
+  if (result.status === 'failed') return `git factory: could not install ${FACTORY_PROOF_PACKAGE}: ${result.detail}`;
+  return null;
+}
 
 export interface FactoryProofCall {
   code: number;
@@ -1013,7 +1053,7 @@ export function carriedProofsUnsupported(bin: string): string | null {
   if (isFactoryProofVersionAtLeast(version, FACTORY_PROOF_CARRY_MIN_VERSION)) return null;
   return (
     `carried proofs need git-factory ${FACTORY_PROOF_CARRY_MIN_VERSION} or newer (found ${version ?? 'an unknown version'}) — ` +
-    'npm i -g @osfactory/factory-proof@latest'
+    `run \`har hooks install\` to install ${FACTORY_PROOF_PACKAGE}, or set ${FACTORY_PROOF_BIN_ENV}`
   );
 }
 
