@@ -6,7 +6,8 @@ import { scaffoldHarnessBoilerplate } from '../src/harness/generator';
 import { personalHarRoot } from '../src/harness/line-scope';
 import { findLaunchingCheckout, owningCheckout } from '../src/harness/slot-owner';
 import { getSlotRegistryPath, resolveSlotRegistryContext } from '../src/core/slot-registry';
-import { createRun, listRuns, resolveRunsHarnessRoot } from '../src/core/runs';
+import { createRun, listRuns } from '../src/core/runs';
+import { resolveHarnessRoot } from '../src/harness/manifest';
 import { listWorkingTrees } from '../src/utils/git-checkout';
 
 function git(cwd: string, ...args: string[]): string {
@@ -111,8 +112,8 @@ describe('slot state resolves to the launching checkout', () => {
 
   it('writes run records from inside a slot to the launching checkout', () => {
     const { main, feature, mainSlot, featureSlot } = makeLayout();
-    expect(resolveRunsHarnessRoot(featureSlot)).toBe(feature);
-    expect(resolveRunsHarnessRoot(mainSlot)).toBe(main);
+    expect(resolveHarnessRoot(featureSlot)).toBe(feature);
+    expect(resolveHarnessRoot(mainSlot)).toBe(main);
 
     const run = createRun({ repoPath: featureSlot, agentId: 2 }, { stageId: 'verify', kind: 'verify', agentId: 2 });
     expect(run.harnessRoot).toBe(feature);

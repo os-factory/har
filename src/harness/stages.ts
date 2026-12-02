@@ -13,8 +13,12 @@ import {
   HarnessStageSchema,
 } from './schema';
 import { parseHarnessEnvInt, readHarnessEnv } from './env';
-import { getHarnessDir, getManifestPath, resolveHarnessRoot } from './manifest';
-import { findLaunchingCheckout } from './slot-owner';
+import {
+  findSessionWorktreeOwner,
+  getHarnessDir,
+  getManifestPath,
+  resolveCheckoutHarnessRoot,
+} from './manifest';
 import { ensureHarLocalIgnored, HAR_LOCAL_DIR, personalHarRoot } from './line-scope';
 
 export { HAR_AGENT_SLOT_MIN };
@@ -47,10 +51,10 @@ export interface StageLookup {
  * harness out of the worktree — instead of pointing at config that is absent.
  */
 function missingSlotLimitsError(repoPath: string): Error {
-  if (!fs.existsSync(getManifestPath(resolveHarnessRoot(repoPath)))) {
-    const launching = findLaunchingCheckout(repoPath);
-    if (launching && fs.existsSync(getManifestPath(resolveHarnessRoot(launching)))) {
-      const from = resolveHarnessRoot(launching);
+  const own = resolveCheckoutHarnessRoot(repoPath);
+  if (!fs.existsSync(getManifestPath(own))) {
+    const from = findSessionWorktreeOwner(own)?.harnessRoot;
+    if (from) {
       return new Error(
         `This session worktree has no .har/: it was launched from ${from}, where .har/ is not committed, ` +
           'so git left it out of the worktree.\n' +

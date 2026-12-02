@@ -2,7 +2,7 @@ import * as path from 'path';
 import { getHarnessDir, resolveHarnessRoot } from '../harness/manifest';
 import { resolveVerifyRunnerFor } from '../harness/stage-runner';
 import { resolveAgentEnvFile } from '../core/slot-status';
-import { getSlotRegistryPath, resolveSlotRegistryContext } from '../core/slot-registry';
+import { readSlotRegistry } from '../core/slot-registry';
 import { detectProcessManager } from './launch';
 import { lifecycleHookPath } from './hooks';
 
@@ -92,11 +92,10 @@ export function buildVerifyPlan(
     ]);
   }
 
-  const registry = resolveSlotRegistryContext(repoRoot, agentId);
-  const session = registry?.session;
+  const session = readSlotRegistry(repoRoot, agentId);
   const workDir =
     session?.workDir && session.workDir.length > 0 ? session.workDir : path.dirname(envFile);
-  const registryFile = getSlotRegistryPath(registry?.harnessRoot ?? repoRoot, agentId);
+  const registryFile = path.join(harnessDir, 'slots', `agent-${agentId}.json`);
 
   const full = args.includes('--full');
   const banner =

@@ -38,6 +38,6 @@ export function noteSessionWorktreeRedirect(argv: { repo?: unknown; _?: unknown[
   if (!owner) return;
   noted = true;
   process.stderr.write(
-    `Note: this is slot ${owner.agentId}'s worktree — runs and slot state are recorded in the main checkout (${owner.harnessRoot}).\n`,
+    `Note: this is slot ${owner.agentId}'s worktree — runs and slot state are recorded in the checkout that launched it (${owner.harnessRoot}).\n`,
   );
 }
