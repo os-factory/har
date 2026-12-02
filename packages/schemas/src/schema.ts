@@ -816,6 +816,11 @@ export const FactoryRunStageResultSchema = z.object({
 
 export type FactoryRunStageResult = z.infer<typeof FactoryRunStageResultSchema>;
 
+/**
+ * The validation record of a tree: the latest verify of that tree. Its
+ * `validationId` is that verify's factory run id, minted for every verify, so
+ * an earlier verify of the same tree stays its own factory run.
+ */
 export const ValidationRecordSchema = z
   .object({
     validationId: z.guid(),
@@ -842,7 +847,8 @@ export const ValidationRecordSchema = z
     attestationDigest: z.string().regex(/^sha256:[0-9a-f]{64}$/).optional(),
     /**
      * Agent sessions that worked on this factory run (ADR 0004 section 4).
-     * Merged, never replaced, when the same tree is verified again.
+     * Carried over, never replaced, when the same tree is verified again, so
+     * the latest run of a tree lists the sessions of its earlier runs too.
      */
     sessions: z.array(FactoryRunSessionRefSchema).optional(),
     /** Factory line and station the verify ran under (`har env verify --line --station`); null otherwise. */

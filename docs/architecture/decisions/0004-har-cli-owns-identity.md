@@ -59,7 +59,16 @@ HAR has two ids that are both called a run. This ADR always means the second.
 | Id | Created | Cardinality | Used by |
 |---|---|---|---|
 | Run record (`.har/runs/…json`) | Every `har env …` invocation | One per command | Operation history |
-| **Factory run** (validation id) | `har env verify` | One per verified tree, reused when the same tree is verified again | `Factory-Run` trailer, `predicate.run.id`, MC's `verificationRun.runId` |
+| **Factory run** (validation id) | `har env verify` | One per verify. Verifying the same tree again starts a new factory run; the earlier one, failed or not, keeps its id, stage logs and trace | `Factory-Run` trailer, `predicate.run.id`, MC's `verificationRun.runId` |
+
+The validation record is keyed by the tree and names the tree's **latest**
+factory run. That is the run the commit gate checks (the tree's latest verify
+must pass) and the one the commit binding, the `refs/notes/factory` note, the
+proof predicate and the `Factory-Run` and `Factory-Attestation` trailers name.
+A verify that failed before the passing one stays its own `FactoryRun` at every
+receiver, so a fail, then a fix or a line gate, then a pass is visible as two
+runs. (Until 2.0.0-next.13 the id was reused for the same tree, and a re-verify
+replaced the earlier run, its logs and its trace.)
 
 ## Decision
 
@@ -218,9 +227,12 @@ the agent sessions whose segments for this attempt overlap the run window:
 ]
 ```
 
-When the same tree is verified again, the list is merged, not replaced. This
-lets a consumer that holds only provider-native telemetry, keyed by
-`session.id`, find a run's sessions without the factory attributes.
+When the same tree is verified again, the new factory run starts from the
+list of the tree's previous run and merges its own sessions in, so the run a
+commit binds lists every session that worked on that tree. The earlier run
+keeps the list it was sent with. This lets a consumer that holds only
+provider-native telemetry, keyed by `session.id`, find a run's sessions without
+the factory attributes.
 
 **What we do not do:**
 

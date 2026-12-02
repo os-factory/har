@@ -154,9 +154,9 @@ export function discardStageLogStaging(stagingDir: string): void {
 }
 
 /**
- * Move one verify's staged logs to `<artifactsRoot>/<factoryRunId>/` (replacing
- * the logs of an earlier verify of the same tree) and hash every log and
- * attributed artifact. Returns undefined when the runner wrote no index (an
+ * Move one verify's staged logs to `<artifactsRoot>/<factoryRunId>/` and hash
+ * every log and attributed artifact. Every verify is a new factory run, so an
+ * earlier verify of the same tree keeps its own directory. Returns undefined when the runner wrote no index (an
  * older runner, or a custom verify command).
  */
 export function finalizeStageEvidence(input: {

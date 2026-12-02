@@ -3,14 +3,16 @@ import * as os from 'os';
 import * as path from 'path';
 import { execSync } from 'child_process';
 import { computeWorktreeSnapshot } from '../src/core/change-batch';
-import { listCommitBindings } from '../src/core/commit-bindings';
+import { ensureCommitBindingsIgnored, listCommitBindings } from '../src/core/commit-bindings';
 import {
   attachCommit,
+  ensureValidationsIgnored,
   findPassingFullValidation,
   findValidation,
   listValidations,
   recordValidation,
   resolveValidationCheckoutDir,
+  updateValidationFactoryRun,
 } from '../src/core/validations';
 
 function sh(cwd: string, command: string): string {
@@ -56,7 +58,7 @@ describe('validation store', () => {
     });
   });
 
-  it('a later pass upgrades an earlier fail for the same hash', () => {
+  it('a later pass of the same hash is a new factory run, and the record points at it', () => {
     const dir = initRepo();
     fs.writeFileSync(path.join(dir, 'a.txt'), 'changed\n');
 
@@ -64,10 +66,30 @@ describe('validation store', () => {
     const passed = recordValidation({ checkoutDir: dir, harnessRoot: dir, status: 'pass', full: true });
 
     expect(passed.treeHash).toBe(failed.treeHash);
-    expect(passed.validationId).toBe(failed.validationId);
-    expect(passed.createdAt).toBe(failed.createdAt);
-    expect(findValidation(dir, passed.treeHash)?.status).toBe('pass');
+    expect(passed.validationId).not.toBe(failed.validationId);
+    expect(findValidation(dir, passed.treeHash)).toMatchObject({
+      status: 'pass',
+      validationId: passed.validationId,
+    });
     expect(listValidations(dir)).toHaveLength(1);
+  });
+
+  it('a re-verify keeps the commit and the session refs of the tree', () => {
+    const dir = initRepo();
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'changed\n');
+    // Validations and commit bindings ignored up front: recording them must not change the tree.
+    ensureValidationsIgnored(dir);
+    ensureCommitBindingsIgnored(dir);
+    const first = recordValidation({ checkoutDir: dir, harnessRoot: dir, status: 'pass', full: true });
+    const session = { agentTool: 'claude_code', sessionId: 's-1', from: new Date().toISOString(), to: null, ranVerify: true };
+    updateValidationFactoryRun(dir, dir, first.treeHash, { sessions: [session] });
+    attachCommit(dir, first.treeHash, 'a'.repeat(40));
+
+    const second = recordValidation({ checkoutDir: dir, harnessRoot: dir, status: 'pass', full: true });
+
+    expect(second.validationId).not.toBe(first.validationId);
+    expect(second.commitSha).toBe('a'.repeat(40));
+    expect(second.sessions).toEqual([expect.objectContaining({ sessionId: 's-1' })]);
   });
 
   it('dual-writes to checkout and harness root when they differ', () => {

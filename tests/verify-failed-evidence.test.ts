@@ -34,6 +34,7 @@ jest.mock('../src/runtime', () => {
 import { runVerification } from '../src/core/run-service';
 import { publishFactoryRun } from '../src/core/ingest-publish';
 import { getSlotRegistryPath } from '../src/core/slot-registry';
+import { findValidation } from '../src/core/validations';
 
 const FIXTURE = path.join(__dirname, 'fixtures/minimal-harness');
 const publishMock = publishFactoryRun as jest.MockedFunction<typeof publishFactoryRun>;
@@ -101,5 +102,20 @@ describe('verify publishes a failed run with its evidence', () => {
       evidence,
       validation: expect.objectContaining({ status }),
     });
+  });
+
+  it('publishes a failed verify and the passing re-verify of the same tree as two factory runs', async () => {
+    verifyStatus = 'fail';
+    const failed = await runVerification({ repoPath: dir, agentId: 1, full: true, capture: true });
+    verifyStatus = 'pass';
+    const passed = await runVerification({ repoPath: dir, agentId: 1, full: true, capture: true });
+
+    expect(passed.validation!.treeHash).toBe(failed.validation!.treeHash);
+    expect(passed.validation!.validationId).not.toBe(failed.validation!.validationId);
+    expect(publishMock.mock.calls.map(([input]) => [input.validation.validationId, input.validation.status])).toEqual([
+      [failed.validation!.validationId, 'fail'],
+      [passed.validation!.validationId, 'pass'],
+    ]);
+    expect(findValidation(dir, passed.validation!.treeHash)?.validationId).toBe(passed.validation!.validationId);
   });
 });

@@ -436,7 +436,7 @@ describe('runVerification emits verification spans', () => {
     expect(JSON.stringify(payload)).not.toContain(dir);
   });
 
-  it('puts every verify of one tree in one trace, with a run span per verify', async () => {
+  it('gives every verify of one tree its own factory run and trace', async () => {
     writeTelemetryDestinations({
       version: 1,
       destinations: [buildOtlpDestination({ name: 'col', endpoint: 'http://127.0.0.1:4318' })],
@@ -449,8 +449,10 @@ describe('runVerification emits verification spans', () => {
     const [runB] = spansOf(JSON.parse((fetchSpy.mock.calls[1][1] as RequestInit).body as string) as Json);
 
     expect(first.validation!.treeHash).toBe(second.validation!.treeHash);
-    expect(runA.traceId).toBe(runB.traceId);
-    expect(runA.traceId).toBe(verificationTraceId(second.validation!.validationId));
+    expect(first.validation!.validationId).not.toBe(second.validation!.validationId);
+    expect(runA.traceId).not.toBe(runB.traceId);
+    expect(runA.traceId).toBe(verificationTraceId(first.validation!.validationId));
+    expect(runB.traceId).toBe(verificationTraceId(second.validation!.validationId));
     expect(first.validation!.runId).toBeTruthy();
     expect(first.validation!.runId).not.toBe(second.validation!.runId);
     expect(runA.spanId).toBe(verificationRunSpanId(first.validation!.runId!));

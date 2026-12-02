@@ -213,13 +213,16 @@ excerpt. MCP `har_run_verification` returns the same slim shape.
 Each verify keeps every stage's combined stdout and stderr, capped to the last
 1 MiB (a longer log starts with one `[har] <N> bytes dropped, last <K> bytes
 kept` line; the cap includes that line), in
-`.har/artifacts/<factory-run-id>/<stage-id>.log` in the slot. The factory run
-(the validation record of the tree) lists each stage's log and the files the
-stage wrote under `.har/artifacts/` with their SHA-256, and a full verify's
-Factory Commits proof lists the same digests in `stages[].artifacts[]`. The
-factory run also records the agent sessions that worked on the attempt up to
-the verify (merged when the same tree is verified again) and, with `--line` and
-`--station` (MCP `line`, `station`), the factory line station it ran at.
+`.har/artifacts/<factory-run-id>/<stage-id>.log` in the slot. Every verify is
+a new factory run with its own id, log directory and trace, even when the tree
+was verified before, so a failed verify followed by a passing one leaves two
+runs. The validation record of the tree points at its latest run. The factory
+run lists each stage's log and the files the stage wrote under
+`.har/artifacts/` with their SHA-256, and a full verify's Factory Commits proof
+lists the same digests in `stages[].artifacts[]`. The factory run also records
+the agent sessions that worked on the attempt up to the verify (plus those of
+earlier runs of the same tree) and, with `--line` and `--station` (MCP `line`,
+`station`), the factory line station it ran at.
 
 `har env launch` records which agent session launched the slot in
 `~/.har/sessions/<agent-tool>/<session-id>.json` (attempt, work unit, slot,

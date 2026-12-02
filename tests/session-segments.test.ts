@@ -459,18 +459,22 @@ describe('run service: launch, teardown, complete, verify', () => {
     // Logs and artifacts live in ignored paths: the verified tree is unchanged by them.
     expect(computeWorktreeSnapshot(repo).treeHash).toBe(validation.treeHash);
 
-    // Re-verify the same tree from another session: same factory run, refs merged.
+    // Re-verify the same tree from another session: a new factory run with its own
+    // logs, carrying the tree's earlier session refs; the first run's logs stay.
     delete process.env.CODEX_THREAD_ID;
     process.env.CURSOR_CONVERSATION_ID = 'second-verifier';
     const second = await runVerification({ repoPath: repo, agentId: 1, full: true, capture: true });
-    expect(second.validation!.validationId).toBe(validation.validationId);
+    expect(second.validation!.validationId).not.toBe(validation.validationId);
     const merged = findValidation(repo, validation.treeHash)!;
+    expect(merged.validationId).toBe(second.validation!.validationId);
     expect(merged.sessions!.map((ref) => [ref.sessionId, ref.ranVerify])).toEqual([
       ['worker', false],
       ['verifier', true],
       ['second-verifier', true],
     ]);
     expect(fs.readdirSync(runDir).sort()).toEqual(['shots.log', 'smoke.log']);
+    const secondRunDir = path.join(repo, '.har', 'artifacts', second.validation!.validationId);
+    expect(fs.readdirSync(secondRunDir).sort()).toEqual(['shots.log', 'smoke.log']);
   });
 
   it('rejects a station when no line is installed, before running anything', async () => {

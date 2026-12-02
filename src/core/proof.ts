@@ -48,7 +48,7 @@ export const FACTORY_PROOF_POLICY_ID = 'har-verify-full';
  * Trace id of a factory run's verification trace: `sha256("factory-run:" + run.id)`, first 32 hex
  * chars (Factory Commits telemetry profile, ADR 0004 section 4). Known before the trace is exported,
  * so the predicate (`telemetry.traceId`) and the `Factory-Run` trailer (`trace=`) can name it.
- * `id` is the factory run id (the validation id), so every verify of the same tree lands in one trace.
+ * `id` is the factory run id (the validation id), minted for every verify, so each verify has its own trace.
  */
 export function verificationTraceId(id: string): string {
   return crypto.createHash('sha256').update(`factory-run:${id}`).digest('hex').slice(0, 32);
@@ -892,13 +892,21 @@ export function addFactoryNoteToVerifiedHead(input: AddNoteToVerifiedHeadInput):
   }
 }
 
-/** `[source:]id` for the Work-Unit trailer, from HAR's own validation bindings. */
+/**
+ * `[source:]id` for the Work-Unit trailer, from HAR's own validation bindings: the binding of
+ * this factory run, else the latest binding of the same tree. Every verify is a new run, so a
+ * tree re-verified where no work unit is bound (another checkout, a slot without one) still
+ * names the work unit an earlier run of that tree was bound to.
+ */
 function workUnitTrailerValue(validation: ValidationRecord, checkoutDir: string): string | undefined {
   const roots = [validation.harnessRoot, checkoutDir].filter(
     (root, index, all) => root && all.indexOf(root) === index && fs.existsSync(path.join(root, '.har')),
   );
   for (const root of roots) {
-    const binding = listValidationBindings(root).find((b) => b.validationId === validation.validationId);
+    const bindings = listValidationBindings(root);
+    const binding =
+      bindings.find((b) => b.validationId === validation.validationId) ??
+      bindings.find((b) => b.treeHash === validation.treeHash);
     if (!binding) continue;
     if (!TOKEN_RE.test(binding.workUnitId)) return undefined;
     const source = findWorkUnit(root, binding.workUnitId)?.source;

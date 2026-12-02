@@ -136,6 +136,14 @@ If you [send telemetry to a backend](/docs/guides/otlp-backends/), the same veri
 also emits a verification trace whose `factory.run.id` and `factory.git.tree` match
 the proof's run id and tree.
 
+Each verify is its own factory run, with its own run id, stage logs and trace. Verify
+the same tree twice and you get two runs: a failed verify stays on record next to the
+passing one that followed it. The commit binds the tree's **latest** verify, so the
+note, the `Factory-Run` and `Factory-Attestation` trailers and the proof's `run.id`
+name the run that passed. Re-verifying a tree that is already committed starts a new
+run too, but leaves the commit's note alone when it already holds a passing proof for
+that tree.
+
 Only a passing full validation of the exact committed tree gets a note or trailers.
 Commit a different tree, or commit after a failed verify, and nothing is added.
 
