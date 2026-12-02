@@ -103,6 +103,12 @@ har hooks install
 
 Re-run `har hooks install` after changing the mode. `har hooks uninstall` removes the
 hooks, and undoes `git factory setup` when the mode was set explicitly.
+
+With husky or another manager that sets `core.hooksPath`, `har hooks install` still
+runs `git factory setup`, but the hooks that write proofs (`post-commit`, and
+`commit-msg` for trailers) are not active until the managed hooks call HAR's
+workers. Run `har hooks install --managed` for husky, or add the printed blocks; see
+[Husky and other managed hooks](/docs/guides/verification/#husky-and-other-managed-hooks-corehookspath).
 `har hooks status` shows the mode and whether it comes from `harness.env` or the
 default.
 

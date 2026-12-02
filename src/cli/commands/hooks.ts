@@ -2,8 +2,10 @@ import * as path from 'path';
 import type { Argv } from 'yargs';
 import {
   checkCommitGate,
+  GateHook,
   getHooksStatus,
   installHooks,
+  InstallHooksResult,
   recordCommitAssociation,
   recordCommitTrailers,
   uninstallHooks,
@@ -31,7 +33,42 @@ function repoOption(y: Argv) {
   return y.option('repo', { type: 'string', default: '.', describe: 'Path to the repository' });
 }
 
-function handleInstall(argv: RepoArgs & { force: boolean; claude: boolean }): void {
+/** Checkout-relative path for output; absolute when it lies outside the checkout. */
+function shortPath(checkout: string, file: string): string {
+  const rel = path.relative(checkout, file);
+  return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel : file;
+}
+
+const HOOK_ROLES: Record<GateHook, string> = {
+  'pre-commit': 'commit gate',
+  'post-commit': 'commit association and proof notes',
+  'commit-msg': 'factory trailers',
+};
+
+function reportManualWiring(result: InstallHooksResult): void {
+  const hooks = result.manualHooks ?? [];
+  const inactive = hooks.map((h) => `${h.hook} (${HOOK_ROLES[h.hook]})`).join(', ');
+  warn(
+    `core.hooksPath is set to "${result.configuredHooksPath}" (managed hooks): HAR did not write into it. ` +
+      `NOT active until your managed hooks call the workers: ${inactive}.`,
+  );
+  if (result.huskyDir) {
+    info(
+      `husky detected: \`har hooks install --managed\` adds the HAR block to ${hooks
+        .map((h) => shortPath(result.checkout, path.join(result.huskyDir as string, h.hook)))
+        .join(', ')} (commit them; every worktree and clone shares them).`,
+    );
+  }
+  info(`The workers are installed in ${result.workerDir}. Otherwise add to your managed hooks:`);
+  const indent = (block: string) => `  ${block.split('\n').join('\n  ')}`;
+  for (const { hook, block } of hooks) {
+    process.stderr.write(`\n${hook}:\n\n${indent(block)}\n`);
+  }
+  process.stderr.write('\n');
+  info('Or re-run with --force to write into that directory anyway.');
+}
+
+function handleInstall(argv: RepoArgs & { force: boolean; claude: boolean; managed: boolean }): void {
   try {
     if (argv.claude) {
       const result = installClaudeGuard(path.resolve(argv.repo));
@@ -48,19 +85,37 @@ function handleInstall(argv: RepoArgs & { force: boolean; claude: boolean }): vo
       const line = describeEnsureFactoryProof(factoryProof);
       if (line) (factoryProof.status === 'failed' ? warn : info)(line);
     }
-    const result = installHooks({ repoPath: path.resolve(argv.repo), force: argv.force });
-    success(`Commit gate installed in ${result.hooksDir}`);
-    info(
-      `pre-commit: ${result.preCommit}, post-commit: ${result.postCommit}${result.commitMsg ? `, commit-msg: ${result.commitMsg}` : ''}`,
-    );
+    const result = installHooks({ repoPath: path.resolve(argv.repo), force: argv.force, managed: argv.managed });
+    const wired = [
+      `pre-commit: ${result.preCommit}`,
+      `post-commit: ${result.postCommit}`,
+      ...(result.commitMsg ? [`commit-msg: ${result.commitMsg}`] : []),
+    ].join(', ');
+    if (result.wiring === 'hooks-dir') {
+      success(`Commit gate installed in ${result.hooksDir}`);
+      info(wired);
+    } else if (result.wiring === 'managed') {
+      success(`Commit gate added to husky's hooks in ${result.hooksDir}`);
+      info(wired);
+      info(
+        'Commit these files: every worktree and clone runs them, and they do nothing where HAR is not installed.',
+      );
+      if (!result.configuredHooksPath) {
+        warn('core.hooksPath is not set: husky is not installed in this checkout yet, so git does not run them.');
+      }
+    } else {
+      reportManualWiring(result);
+    }
     if (result.factoryProof) {
       info(`Factory Commits proofs: ${result.factoryProof.mode}`);
       if (result.factoryProof.setup) {
         (result.factoryProof.setup.status === 'attested' ? info : warn)(result.factoryProof.setup.message);
       }
     }
-    info('Commits of unverified change batches will be blocked in agent worktrees.');
-    info('Run `har env verify <agentId> --full` to validate a batch before committing.');
+    if (result.wiring !== 'manual') {
+      info('Commits of unverified change batches will be blocked in agent worktrees.');
+      info('Run `har env verify <agentId> --full` to validate a batch before committing.');
+    }
   } catch (err) {
     error(err instanceof Error ? err.message : String(err));
     process.exitCode = 1;
@@ -80,7 +135,12 @@ function handleUninstall(argv: RepoArgs & { claude: boolean }): void {
     }
     const result = uninstallHooks(path.resolve(argv.repo));
     if (result.removed) {
-      success(`Commit gate removed from ${result.hooksDir}`);
+      if (result.managedFiles) {
+        const files = result.managedFiles.map((file) => shortPath(result.checkout, file));
+        success(`Commit gate removed: HAR block taken out of ${files.join(', ')} — commit that change.`);
+      } else {
+        success(`Commit gate removed from ${result.hooksDir}`);
+      }
     } else {
       info('No har hooks were installed.');
     }
@@ -102,13 +162,31 @@ function handleStatus(argv: RepoArgs & { json: boolean }): void {
     }
     info(`Checkout:      ${status.checkout}`);
     info(`Hooks dir:     ${status.hooksDir}`);
+    const where = (hook: GateHook) => {
+      const file = status.hookFiles[hook];
+      return file ? `installed (${shortPath(status.checkout, file)})` : 'not installed';
+    };
     if (status.configuredHooksPath) {
-      warn(`core.hooksPath is set (${status.configuredHooksPath}) — hooks are managed externally`);
+      if (status.wiring === 'managed') {
+        info(`core.hooksPath: ${status.configuredHooksPath} — the gate runs from husky's hooks (${status.huskyDir})`);
+      } else if (status.wiring === 'none') {
+        const next = status.huskyDir
+          ? 'run `har hooks install --managed`'
+          : 'run `har hooks install` for the blocks to add';
+        warn(
+          `core.hooksPath is set (${status.configuredHooksPath}) — hooks are managed externally ` +
+            `and none calls the HAR workers; ${next}`,
+        );
+      } else {
+        info(`core.hooksPath: ${status.configuredHooksPath}`);
+      }
     }
-    info(`pre-commit:    ${status.preCommitInstalled ? 'installed' : 'not installed'}`);
-    info(`post-commit:   ${status.postCommitInstalled ? 'installed' : 'not installed'}`);
-    if ((status.factoryProofModeSource === 'harness.env' && status.factoryProofMode !== 'off') || status.commitMsgInstalled) {
-      info(`commit-msg:    ${status.commitMsgInstalled ? 'installed' : 'not installed'} (factory trailers)`);
+    info(`pre-commit:    ${where('pre-commit')}`);
+    info(`post-commit:   ${where('post-commit')}`);
+    if (status.factoryProofMode === 'notes+trailers' || status.commitMsgInstalled) {
+      info(`commit-msg:    ${where('commit-msg')} (factory trailers)`);
+    }
+    if (status.factoryProofModeSource === 'harness.env' && status.factoryProofMode !== 'off') {
       info(`Factory proof: ${status.factoryProofMode} (HAR_FACTORY_PROOF in .har/harness.env)`);
     } else if (status.factoryProofModeSource === 'default') {
       info(`Factory proof: ${status.factoryProofMode} (default: local notes when git factory is installed)`);
@@ -172,6 +250,13 @@ export const hooksCommand = {
               type: 'boolean',
               default: false,
               describe: 'Write hooks even when core.hooksPath points at a managed directory',
+            })
+            .option('managed', {
+              type: 'boolean',
+              default: false,
+              describe:
+                "Add the gate to husky's tracked hooks (.husky/pre-commit, post-commit, commit-msg) " +
+                'for every worktree and clone',
             })
             .option('claude', {
               type: 'boolean',

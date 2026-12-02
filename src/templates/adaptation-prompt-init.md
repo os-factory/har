@@ -198,6 +198,9 @@ Onboarding may set an initial `agentSlots.max` in `.har/stages.json`. After you 
 ### Git worktree
 Launch creates an isolated session worktree at `~/worktrees/<base>-<sha4>-har-agent-<id>-<rand4>` by default (`HARNESS_USE_WORKTREE=true`) and records it in `.har/slots/agent-<id>.json`. Agents should commit from that worktree, not the main checkout.
 
+### First verify (harness not committed yet)
+Do not commit the harness before it has been verified. A worktree is created from HEAD, which has no `.har/` yet, so `har env launch 1` copies the uncommitted harness — `.har/` and the other files init wrote (`AGENTS.md`, `CLAUDE.md`, skills, Cursor rule, `.gitignore`) — into the session worktree and lists them. Finish this adaptation first, then `har env launch 1` → `har env verify 1 --full`, fixing failures in the work dir, and commit the harness **in the work dir** (`git add -A`) so the commit is the tree verify covered. The main checkout keeps its uncommitted copy; before the session branch is merged into it, stash that copy there with the `git stash push --include-untracked -- …` command launch printed.
+
 ## Step 3 — Update repo-root `AGENTS.md`
 
 Coding agents discover the harness through two files:

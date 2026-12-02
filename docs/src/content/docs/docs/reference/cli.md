@@ -187,7 +187,11 @@ running are attributed through the slot record.
 
 A worktree only materializes what is in `HEAD`. Preflight and launch warn when
 untracked (not gitignored) paths will be missing from the session worktree —
-the count plus a few examples. Track them, or launch with `--no-worktree`. The
+the count plus a few examples. Track them, or launch with `--no-worktree`. One
+exception: while HEAD tracks no `.har/` (a freshly initialised repository), launch
+copies the uncommitted harness and the other files init wrote into the session
+worktree, says so, and leaves them out of the warning — see
+[First session](/docs/getting-started/quick-start/#first-session-commit-the-harness). The
 check is skipped when worktrees are off (see [`har worktree`](#har-worktree)) and
 for a `--no-worktree` launch. The same warning appears in `har env status --json`, MCP launch
 `stderr`, and `har env launch`.
@@ -459,7 +463,7 @@ Repository policy remains visible and versioned in `.har/stages.json`.
 ## `har hooks`
 
 ```bash
-har hooks install [--repo .] [--force]
+har hooks install [--repo .] [--force | --managed]
 har hooks uninstall [--repo .]
 har hooks status [--repo .] [--json]
 
@@ -467,8 +471,13 @@ har hooks install --claude
 har hooks uninstall --claude
 ```
 
-The default installs the Git commit gate. `--claude` selects the Claude Code
-main-checkout edit guard instead. `har hooks check` and `har hooks record-commit`
+The default installs the Git commit gate. When `core.hooksPath` points at a
+managed directory (husky), it installs the workers and the proof setup, reports
+the hooks that are not active and prints the block for each; `--managed` adds
+those blocks to husky's tracked `.husky/<hook>` files instead, and `--force` writes
+into the `core.hooksPath` directory. See
+[Husky and other managed hooks](/docs/guides/verification/#husky-and-other-managed-hooks-corehookspath).
+`--claude` selects the Claude Code main-checkout edit guard instead. `har hooks check` and `har hooks record-commit`
 are internal hook workers invoked by Git, not day-to-day commands. So is
 `har hooks commit-msg <file>`, which is installed only when `.har/harness.env`
 (in the main checkout) sets `HAR_FACTORY_PROOF=notes+trailers`.

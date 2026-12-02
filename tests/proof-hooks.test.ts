@@ -107,7 +107,12 @@ describe('har hooks with HAR_FACTORY_PROOF=off, and with it unset (2.0 default)'
     const baseResult = installHooks({ repoPath: baseline, harInvocation: 'har' });
     const result = installHooks({ repoPath: optedOut, harInvocation: 'har' });
 
-    expect(result).toEqual({ ...baseResult, hooksDir: resolveHooksDir(optedOut) });
+    expect(result).toEqual({
+      ...baseResult,
+      checkout: optedOut,
+      hooksDir: resolveHooksDir(optedOut),
+      workerDir: resolveHooksDir(optedOut),
+    });
     expect(result.commitMsg).toBeUndefined();
     expect(result.factoryProof).toBeUndefined();
     expect(snapshotHooks(optedOut)).toEqual(snapshotHooks(baseline));
@@ -177,6 +182,39 @@ describe('har hooks install / uninstall with proofs opted in', () => {
     expect(fs.readFileSync(path.join(hooksDir, 'commit-msg'), 'utf8')).not.toContain('har commit gate');
     expect(fs.existsSync(path.join(hooksDir, 'har-commit-msg'))).toBe(false);
     expect(getHooksStatus(dir).commitMsgInstalled).toBe(false);
+  });
+
+  it('under a husky core.hooksPath, still runs git factory setup and lists commit-msg among the hooks to wire', () => {
+    const dir = initRepo('HAR_FACTORY_PROOF=notes+trailers\n');
+    sh(dir, 'git config core.hooksPath .husky/_');
+    fs.mkdirSync(path.join(dir, '.husky'));
+
+    const result = installHooks({ repoPath: dir, harInvocation: 'har' });
+    expect(result.wiring).toBe('manual');
+    expect(result.factoryProof?.setup?.status).toBe('attested');
+    expect(sh(dir, 'git config notes.rewriteRef')).toBe('refs/notes/factory');
+    expect(sh(dir, 'git config --get-all remote.origin.fetch')).toContain('+refs/notes/factory:refs/notes/factory');
+    expect(result.manualHooks?.map((h) => h.hook)).toEqual(['pre-commit', 'post-commit', 'commit-msg']);
+    expect(result.manualHooks?.[2].block).toContain('hooks/har-commit-msg" "$1" || true');
+    expect(fs.existsSync(path.join(dir, '.git', 'hooks', 'har-commit-msg'))).toBe(true);
+    expect(getHooksStatus(dir)).toMatchObject({ wiring: 'none', commitMsgInstalled: false });
+
+    const managed = installHooks({ repoPath: dir, managed: true, harInvocation: 'har' });
+    expect(managed).toMatchObject({
+      wiring: 'managed',
+      preCommit: 'created',
+      postCommit: 'created',
+      commitMsg: 'created',
+    });
+    expect(getHooksStatus(dir)).toMatchObject({ wiring: 'managed', commitMsgInstalled: true });
+    expect(getHooksStatus(dir).hookFiles['commit-msg']).toBe(path.join(dir, '.husky', 'commit-msg'));
+
+    // Back to notes: the commit-msg block and worker go, the other hooks stay.
+    fs.writeFileSync(path.join(dir, '.har', 'harness.env'), 'HAR_FACTORY_PROOF=notes\n');
+    installHooks({ repoPath: dir, managed: true, harInvocation: 'har' });
+    expect(fs.existsSync(path.join(dir, '.husky', 'commit-msg'))).toBe(false);
+    expect(fs.existsSync(path.join(dir, '.git', 'hooks', 'har-commit-msg'))).toBe(false);
+    expect(getHooksStatus(dir)).toMatchObject({ preCommitInstalled: true, commitMsgInstalled: false });
   });
 
   it('fails open when git-factory is missing', () => {
