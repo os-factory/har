@@ -218,7 +218,7 @@ First-run scaffold: humans use `har onboard`; agents use `har_init_harness`.
 | doctor | `har env doctor` (also auto-runs in `maintain` and before `launch`) | `har_doctor` |
 | complete / teardown | `har env complete`, `teardown` | `har_complete_environment`, `har_teardown_environment` |
 | runs / work links / work binding | `har env runs list\|get`, `work-link`, `work-bind` | `har_list_runs`, `har_get_run`, `har_add_work_unit_link`, `har_bind_work_unit` |
-| Factory Commits proofs (read-only) | `har proof show\|verify` | `har_proof_show`, `har_proof_verify` |
+| Factory Commits proofs | `har proof show\|verify\|carry` | `har_proof_show`, `har_proof_verify`, `har_proof_carry` |
 | factory lines | `har line create\|add\|promote\|require\|unrequire\|list\|describe\|gate` | `har_line_create`, `har_add_line`, `har_line_promote`, `har_line_require`, `har_line_unrequire`, `har_line_list`, `har_line_describe`, `har_run_line_gate` |
 | Mission Control | `har control up` | `har_control_up` |
 | HAR HQ status (read-only) | `har hq status` | `har_hq_status` |

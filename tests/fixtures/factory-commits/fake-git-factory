@@ -4,6 +4,7 @@
 // Test controls:
 //   FAKE_GIT_FACTORY_LOG   append one JSON line per call ({ argv, cwd })
 //   FAKE_GIT_FACTORY_EXIT  exit with this code (after logging) instead of working
+//   FAKE_GIT_FACTORY_VERSION  version reported by --version (default 0.2.0-fake)
 'use strict';
 const fs = require('fs');
 const crypto = require('crypto');
@@ -12,7 +13,7 @@ const { execFileSync, spawnSync } = require('child_process');
 const argv = process.argv.slice(2);
 // HAR probes the version before using the executable: answer it before logging or forced failures.
 if (argv[0] === '--version') {
-  process.stdout.write('factory-proof 0.2.0-fake (factory-commits v0.1)\n');
+  process.stdout.write(`factory-proof ${process.env.FAKE_GIT_FACTORY_VERSION || '0.2.0-fake'} (factory-commits v0.1)\n`);
   process.exit(0);
 }
 if (process.env.FAKE_GIT_FACTORY_LOG) {
@@ -101,10 +102,40 @@ if (command === 'setup') {
 if (command === 'show' || command === 'verify') {
   const out = command === 'show'
     ? { commit: 'c'.repeat(40), tree: 't'.repeat(40), trailers: {}, note: null }
-    : { commits: [{ commit: 'c'.repeat(40), level: process.env.FAKE_GIT_FACTORY_LEVEL || 'L1', problems: [] }] };
+    : {
+        commits: [{
+          commit: 'c'.repeat(40),
+          level: process.env.FAKE_GIT_FACTORY_LEVEL || 'L1',
+          problems: [],
+          ...(argv.includes('--accept-carried') ? { carriedFrom: 'o'.repeat(40) } : {}),
+        }],
+      };
   if (argv.includes('--json')) process.stdout.write(JSON.stringify(out) + '\n');
   else process.stdout.write(`${command} (human)\n`);
   process.exit(Number(process.env.FAKE_GIT_FACTORY_VERIFY_EXIT || 0));
+}
+
+if (command === 'carry') {
+  if (process.env.FAKE_GIT_FACTORY_CARRY_REFUSE) {
+    process.stderr.write('git factory: refusing to carry: the change differs\n');
+    process.exit(2);
+  }
+  const out = {
+    digest: 'sha256:' + 'd'.repeat(64),
+    commit: 'r'.repeat(40),
+    tree: 't'.repeat(40),
+    from: 'o'.repeat(40),
+    original: 'o'.repeat(40),
+    originalDigest: 'sha256:' + 'e'.repeat(64),
+    base: 'b'.repeat(40),
+    oldBase: 'a'.repeat(40),
+    patchId: 'p'.repeat(40),
+    attestation: {},
+    noteWritten: argv.includes('--no-note') ? null : 'r'.repeat(40),
+  };
+  if (argv.includes('--json')) process.stdout.write(JSON.stringify(out) + '\n');
+  else process.stdout.write('carry (human)\n');
+  process.exit(0);
 }
 
 process.stderr.write(`fake git-factory: unsupported command ${command}\n`);

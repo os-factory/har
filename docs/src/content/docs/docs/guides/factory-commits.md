@@ -180,6 +180,42 @@ or use a merge queue. The
 [merge gate extension](https://github.com/os-factory/factory-commits/blob/main/extensions/merge-gate.md)
 describes the full L3 flow.
 
+## Rebases and stacked pull requests
+
+A rebase onto a base that moved gives every rebased commit a new tree, so each one
+loses its proof, even when the change is the same. By default this is final: the
+rebased tree was never run, and `har proof verify` reports it below L1. Re-verify it.
+
+For stacks of pull requests that is one full verify per pull request after each
+sync. When the change itself did not change, you can **carry** the proof instead:
+
+```bash
+har proof carry <old-head> --base origin/main           # onto HEAD
+har proof carry <old-head> <new-head> --base lower-pr --old-base <old-lower-head>
+har proof verify --accept-carried                       # L1 (carried from <old-head>)
+```
+
+`har proof carry` wraps `git factory carry`. It compares the change of the old commit
+against its base with the change of the rebased commit against its base, using
+`git patch-id`. When they match, and the old commit has a passing proof, it writes a
+carried proof to the local note on the rebased commit. It refuses when the change
+differs, for example after a conflict resolution. A proof carried a second time
+still points at the original run.
+
+A carried proof is a separate claim, not a run:
+
+- `har proof verify` ignores it unless you pass `--accept-carried`. Your CI decides
+  whether to accept it.
+- It never counts above L1, even when the original proof was signed.
+- The verify output names the original commit (`carriedFrom`), so reviewers can tell
+  it from a run on this tree.
+
+It proves only that the change is the same as one that passed. The change together
+with the new base was never run. Carried proofs need `git-factory` 0.3.0 or newer.
+See the
+[carried proof extension](https://github.com/os-factory/factory-commits/blob/main/extensions/carried-proof.md).
+MCP agents use `har_proof_carry`, and `acceptCarried` on `har_proof_verify`.
+
 ## Privacy
 
 History is permanent and often public. A HAR proof contains:

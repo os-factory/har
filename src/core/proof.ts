@@ -156,12 +156,24 @@ export function readFactoryProofVersion(bin: string): string | null {
   return version;
 }
 
+/**
+ * Oldest factory-proof with carried proofs (extensions/carried-proof.md): `git factory carry` and
+ * `git factory verify --accept-carried`. Only those two features need it; the rest of HAR keeps
+ * working with {@link FACTORY_PROOF_MIN_VERSION}.
+ */
+export const FACTORY_PROOF_CARRY_MIN_VERSION = '0.3.0';
+
 /** True when `version` (X.Y.Z) is at least {@link FACTORY_PROOF_MIN_VERSION}. */
 export function isSupportedFactoryProofVersion(version: string | null | undefined): boolean {
+  return isFactoryProofVersionAtLeast(version, FACTORY_PROOF_MIN_VERSION);
+}
+
+/** True when `version` (X.Y.Z) is at least `minimum` (X.Y.Z). */
+export function isFactoryProofVersionAtLeast(version: string | null | undefined, minimum: string): boolean {
   if (!version) return false;
   const parse = (v: string) => v.split('.').map((part) => Number.parseInt(part, 10));
   const have = parse(version);
-  const need = parse(FACTORY_PROOF_MIN_VERSION);
+  const need = parse(minimum);
   for (let i = 0; i < need.length; i++) {
     const a = have[i] ?? 0;
     if (a !== need[i]) return a > need[i];
@@ -936,6 +948,8 @@ export interface FactoryProofQueryInput {
   /** verify only; default {@link DEFAULT_FACTORY_PROOF_MIN_LEVEL} for one commit and for a range. */
   minLevel?: FactoryProofLevel;
   allowedSigners?: string;
+  /** verify only: accept carried proofs (`--accept-carried`, factory-proof >= 0.3.0). */
+  acceptCarried?: boolean;
   bin?: string;
   env?: NodeJS.ProcessEnv;
 }
@@ -964,14 +978,25 @@ export function runFactoryProofQuery(input: FactoryProofQueryInput): FactoryProo
   if (input.rev?.startsWith('-')) {
     return { available: true, code: 2, stdout: '', stderr: `invalid revision: ${input.rev}`, result: null };
   }
+  const acceptCarried = input.command === 'verify' && input.acceptCarried === true;
+  const tooOld = acceptCarried ? carriedProofsUnsupported(bin) : null;
+  if (tooOld) return { available: true, code: 2, stdout: '', stderr: tooOld, result: null };
   const args: string[] = [input.command];
   if (input.rev) args.push(input.rev);
   if (input.command === 'verify') {
     args.push('--min-level', input.minLevel ?? DEFAULT_FACTORY_PROOF_MIN_LEVEL);
     if (input.allowedSigners) args.push('--allowed-signers', path.resolve(input.repoPath, input.allowedSigners));
+    if (acceptCarried) args.push('--accept-carried');
   }
   args.push('--json');
+  return passThrough(bin, args, input);
+}
 
+function passThrough(
+  bin: string,
+  args: string[],
+  input: { repoPath: string; env?: NodeJS.ProcessEnv },
+): FactoryProofQueryResult {
   const call = callFactoryProof(bin, args, { cwd: input.repoPath, env: input.env });
   let result: unknown = null;
   try {
@@ -980,4 +1005,55 @@ export function runFactoryProofQuery(input: FactoryProofQueryInput): FactoryProo
     result = null;
   }
   return { available: true, code: call.code, stdout: call.stdout, stderr: call.stderr, result };
+}
+
+/** A one-line error when `bin` is older than {@link FACTORY_PROOF_CARRY_MIN_VERSION}, else null. */
+export function carriedProofsUnsupported(bin: string): string | null {
+  const version = readFactoryProofVersion(bin);
+  if (isFactoryProofVersionAtLeast(version, FACTORY_PROOF_CARRY_MIN_VERSION)) return null;
+  return (
+    `carried proofs need git-factory ${FACTORY_PROOF_CARRY_MIN_VERSION} or newer (found ${version ?? 'an unknown version'}) — ` +
+    'npm i -g @osfactory/factory-proof@latest'
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Carried proofs: `har proof carry` and `har_proof_carry` (extensions/carried-proof.md)
+// ---------------------------------------------------------------------------
+
+export interface FactoryProofCarryInput {
+  repoPath: string;
+  /** The commit that holds the original proof. */
+  original: string;
+  /** The rebased commit (default HEAD). */
+  rebased?: string;
+  /** Branch or commit the rebased commit is based on (git-factory uses the merge base). */
+  base: string;
+  /** Branch or commit the original commit was based on (default: `base`). */
+  oldBase?: string;
+  bin?: string;
+  env?: NodeJS.ProcessEnv;
+}
+
+/**
+ * Pass `git factory carry <original> <rebased> --base … --json` through. It writes a carried-run
+ * statement to the local note on the rebased commit, or refuses (exit 2) when the change differs
+ * or the original has no passing proof. HAR checks nothing itself.
+ */
+export function runFactoryProofCarry(input: FactoryProofCarryInput): FactoryProofQueryResult {
+  const bin = input.bin ?? resolveFactoryProofBin(input.env);
+  if (!bin) {
+    return { available: false, code: 2, stdout: '', stderr: FACTORY_PROOF_UNAVAILABLE_HINT, result: null };
+  }
+  for (const rev of [input.original, input.rebased, input.base, input.oldBase]) {
+    if (rev !== undefined && (!rev || rev.startsWith('-'))) {
+      return { available: true, code: 2, stdout: '', stderr: `invalid revision: ${rev}`, result: null };
+    }
+  }
+  const tooOld = carriedProofsUnsupported(bin);
+  if (tooOld) return { available: true, code: 2, stdout: '', stderr: tooOld, result: null };
+  const args = ['carry', input.original, input.rebased ?? 'HEAD', '--base', input.base];
+  if (input.oldBase) args.push('--old-base', input.oldBase);
+  args.push('--json');
+  return passThrough(bin, args, input);
 }

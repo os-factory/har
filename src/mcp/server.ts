@@ -36,7 +36,7 @@ import {
   runLineGate,
 } from '../core/lines';
 import { addWorkUnitLinks } from '../core/work-units';
-import { FACTORY_PROOF_LEVELS, runFactoryProofQuery } from '../core/proof';
+import { FACTORY_PROOF_LEVELS, type FactoryProofQueryResult, runFactoryProofCarry, runFactoryProofQuery } from '../core/proof';
 import { verifyLinesNextStep } from '../core/verify-lines';
 import { bindWorkUnit } from '../core/work-bind';
 import { resolveHarnessRoot } from '../harness/manifest';
@@ -77,6 +77,7 @@ import {
   ProofQueryOutputSchema,
   ProofShowInputSchema,
   ProofVerifyInputSchema,
+  ProofCarryInputSchema,
   ControlUpInputSchema,
   ControlUpOutputSchema,
   GetStatusOutputSchema,
@@ -434,7 +435,26 @@ export const HAR_MCP_TOOLS: Tool[] = [
       rev: { type: 'string', description: 'Commit or range A..B (default HEAD)' },
       minLevel: { type: 'string', enum: [...FACTORY_PROOF_LEVELS], description: 'Minimum level for every commit (default L1)' },
       allowedSigners: { type: 'string', description: 'ssh allowed_signers file (relative to repo) for L2' },
+      acceptCarried: {
+        type: 'boolean',
+        description: 'Accept proofs carried across a patch-identical rebase: level L1 with carriedFrom (needs git-factory 0.3.0+). Default false.',
+      },
     }),
+  },
+  {
+    name: 'har_proof_carry',
+    description:
+      'Writes a local git note. Carry the passing Factory Commits proof of `original` onto its patch-identical rebase (passes through `git factory carry --json`). code 2 = refused (the change differs, or the original has no passing proof) or git-factory older than 0.3.0. A carried proof counts only where verify accepts carried proofs, and never above L1.',
+    inputSchema: objectJsonSchema(
+      {
+        repo: repoJsonProperty,
+        original: { type: 'string', description: 'Commit that holds the passing proof' },
+        rebased: { type: 'string', description: 'Rebased commit (default HEAD)' },
+        base: { type: 'string', description: 'Branch or commit the rebased commit is based on (e.g. origin/main)' },
+        oldBase: { type: 'string', description: 'Branch or commit the original was based on (default: base)' },
+      },
+      ['original', 'base'],
+    ),
   },
   {
     name: 'har_control_up',
@@ -575,6 +595,21 @@ export const HAR_MCP_TOOLS: Tool[] = [
     ),
   },
 ];
+
+/** git-factory's exit code and parsed `--json` output; exit 2 (usage, environment, refusal) is a tool error. */
+function proofResult(result: FactoryProofQueryResult) {
+  return {
+    ...jsonContent(
+      ProofQueryOutputSchema.parse({
+        code: result.code,
+        available: result.available,
+        result: result.result,
+        stderr: result.stderr,
+      }),
+    ),
+    ...(result.code === 2 ? { isError: true } : {}),
+  };
+}
 
 function jsonContent(data: unknown) {
   return {
@@ -921,17 +956,12 @@ export async function handleMcpToolCall(
           ? { command: 'show' as const, ...ProofShowInputSchema.parse({ ...args, repo }) }
           : { command: 'verify' as const, ...ProofVerifyInputSchema.parse({ ...args, repo }) };
       const result = runFactoryProofQuery({ ...query, repoPath: path.resolve(query.repo) });
-      return {
-        ...jsonContent(
-          ProofQueryOutputSchema.parse({
-            code: result.code,
-            available: result.available,
-            result: result.result,
-            stderr: result.stderr,
-          }),
-        ),
-        ...(result.code === 2 ? { isError: true } : {}),
-      };
+      return proofResult(result);
+    }
+
+    case 'har_proof_carry': {
+      const input = ProofCarryInputSchema.parse({ ...args, repo });
+      return proofResult(runFactoryProofCarry({ ...input, repoPath: path.resolve(input.repo) }));
     }
 
     case 'har_control_up': {

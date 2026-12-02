@@ -66,6 +66,13 @@ function hangingCommand(pidFile: string, opts: { ignoreTerm?: boolean } = {}): s
   return `${trap}bash -c 'sleep 300 & echo "$$ $!" > ${pidFile}; wait'`;
 }
 
+/**
+ * Long enough for the stage shell to start its child and grandchild and write
+ * `pidFile` on a loaded CI runner: a shorter limit can kill the tree before the
+ * pids are written, and the test then has nothing to check.
+ */
+const TREE_TIMEOUT_MS = 2000;
+
 function readPids(pidFile: string): number[] {
   return fs.readFileSync(pidFile, 'utf8').trim().split(/\s+/).map(Number);
 }
@@ -116,18 +123,18 @@ describe('runShellCommand with timeoutMs', () => {
   it('kills the whole process tree, grandchild included', async () => {
     const pidFile = path.join(dir, 'pids');
     const started = Date.now();
-    const result = await runShellCommand(hangingCommand(pidFile), { timeoutMs: 400 });
-    expect(Date.now() - started).toBeLessThan(5000);
+    const result = await runShellCommand(hangingCommand(pidFile), { timeoutMs: TREE_TIMEOUT_MS });
+    expect(Date.now() - started).toBeLessThan(TREE_TIMEOUT_MS + 5000);
     expect(result.timedOut).toBe(true);
     expect(result.code).toBe(TIMEOUT_EXIT_CODE);
-    expect(result.stderr).toContain('timed out after 400ms');
+    expect(result.stderr).toContain(`timed out after ${formatTimeout(TREE_TIMEOUT_MS)}`);
     expect(await waitDead(readPids(pidFile))).toEqual([]);
   });
 
   it('escalates to SIGKILL when the tree ignores SIGTERM', async () => {
     const pidFile = path.join(dir, 'pids');
     const result = await runShellCommand(hangingCommand(pidFile, { ignoreTerm: true }), {
-      timeoutMs: 300,
+      timeoutMs: TREE_TIMEOUT_MS,
       killGraceMs: 200,
     });
     expect(result.timedOut).toBe(true);

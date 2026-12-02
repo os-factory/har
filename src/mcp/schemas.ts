@@ -329,6 +329,15 @@ export const ProofVerifyInputSchema = z.object({
   rev: FactoryProofRevSchema.optional().describe('Commit or range A..B (default HEAD)'),
   minLevel: z.enum(FACTORY_PROOF_LEVELS).optional(),
   allowedSigners: z.string().optional().describe('ssh allowed_signers file (relative to repo) for L2'),
+  acceptCarried: z.boolean().optional().describe('Accept proofs carried across a patch-identical rebase (git-factory 0.3.0+)'),
+});
+
+export const ProofCarryInputSchema = z.object({
+  repo: z.string().default('.'),
+  original: FactoryProofRevSchema.describe('Commit that holds the passing proof'),
+  rebased: FactoryProofRevSchema.optional().describe('Rebased commit (default HEAD)'),
+  base: FactoryProofRevSchema.describe('Branch or commit the rebased commit is based on'),
+  oldBase: FactoryProofRevSchema.optional().describe('Branch or commit the original was based on (default: base)'),
 });
 
 /** git-factory's exit code and its parsed `--json` output, passed through. */
