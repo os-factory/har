@@ -25,7 +25,7 @@ test.describe('Visual proof screenshots', () => {
     await expect(page.locator('h1')).toContainText(
       'Build AI coding workflows you can trust and verify.',
     );
-    await expect(page.getByRole('link', { name: /v1\.0\.0 is here/i })).toBeVisible();
+    await expect(page.getByRole('link', { name: /v2\.0\.0 is here/i })).toBeVisible();
     await page.locator('.hero').waitFor({ state: 'visible' });
     // Let reveal animations settle so shots are stable.
     await page.waitForTimeout(800);
@@ -71,6 +71,16 @@ test.describe('Visual proof screenshots', () => {
     await page.locator('.blog-index-list').waitFor({ state: 'visible' });
     await page.waitForTimeout(800);
     const file = await capturePageScreenshot(page, testInfo, 'blog-index');
+    expect(file).toBeTruthy();
+  });
+
+  test('2.0.0 announcement full-page shot', async ({ page }, testInfo) => {
+    test.setTimeout(90_000);
+    await page.goto('/blog/har-2-0-0/', { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('h1')).toContainText('HAR 2.0.0');
+    await page.locator('.blog-prose').waitFor({ state: 'visible' });
+    await page.waitForTimeout(800);
+    const file = await capturePageScreenshot(page, testInfo, 'blog-har-2-0-0');
     expect(file).toBeTruthy();
   });
 

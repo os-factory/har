@@ -29,6 +29,10 @@ The major version marks these breaks:
   `/api/repos/<id>/…` record routes;
 - **factory notes are opt-in** ([what changed by default](#what-changed-by-default)).
 
+A few behaviors also change without breaking a command: every stage has a time
+limit, a stage killed by a signal fails, and every verify is its own factory run
+([verification behavior changes](#verification-behavior-changes)).
+
 Commands, MCP tools and config keys keep their names. The few flags and variables
 that went away are listed in [What 2.0 no longer produces](#what-20-no-longer-produces).
 
@@ -182,10 +186,28 @@ here. The generated list of every change is in the
   Factory Commits telemetry profile derives it (2.0.0-next prereleases hashed
   `"har-verify:" + id`), and the `Factory-Run` trailer carries it:
   `Factory-Run: <run-id>; trace=<trace-id>`.
-  Proofs need `git-factory` from `@osfactory/factory-proof` 0.2.0 or newer, and are
-  always `self-reported`: they say what this checkout reports, not that an
-  independent runner checked it.
+  Proofs need `git-factory` from `@osfactory/factory-proof` 0.2.0 or newer (HAR
+  installs 0.3.0), and are always `self-reported`: they say what this checkout
+  reports, not that an independent runner checked it.
   See [Record Factory Commits proofs](/docs/guides/factory-commits/).
+- **Proofs survive a rebase.** Rebasing a stack onto a moved base used to drop
+  every proof, even when each change was identical. `har proof carry <original>
+  [rebased] --base <rev>` (MCP: `har_proof_carry`) writes a carried proof on the
+  rebased commit when its patch is identical to the verified one, and
+  `har proof verify --accept-carried` accepts it, reported as
+  `L1 (carried from <sha>)`. Needs factory-proof 0.3.0. See
+  [Rebases and stacked pull requests](/docs/guides/factory-commits/#rebases-and-stacked-pull-requests).
+- **The commit gate works under husky.** `har hooks install` writes its workers to
+  `<git-common-dir>/hooks`, which every worktree shares, no longer fails when
+  `core.hooksPath` is set, and `har hooks install --managed` adds the gate to
+  husky's tracked hooks. See
+  [Husky and other managed hooks](/docs/guides/verification/#husky-and-other-managed-hooks-corehookspath).
+- **A slot's records land in the main checkout.** Run from inside a slot worktree,
+  `har env verify` used to write its runs and validations to the worktree's
+  `.har/`, so status showed `last verify: unknown` and the commit gate found no
+  evidence. Every run, validation and status read now goes to the main checkout,
+  whatever the working directory. `har env status` shows only the current
+  session's last verify, never the one a previous session left on the same slot.
 
 ## What changed by default
 
@@ -213,6 +235,32 @@ HAR_FACTORY_PROOF=off              # in .har/harness.env
 ```
 
 An explicit `off`, `notes` or `notes+trailers` behaves exactly as before.
+
+### Verification behavior changes
+
+These need no action, but a 1.x harness can see them on its first 2.0 verify.
+
+- **Every stage has a time limit.** A stage that runs longer than its `timeoutMs`
+  in `stages.json`, else `HARNESS_STAGE_TIMEOUT_MS` in `.har/harness.env`, else
+  **30 minutes**, is stopped (`SIGTERM` to its whole process tree, `SIGKILL` 5
+  seconds later) and fails with reason `timeout` and exit code 124. This applies to
+  `har env verify`, `har env run-stage` and `har line gate`. 1.x waited forever. If a
+  stage of yours legitimately runs longer, give it a `timeoutMs`. See
+  [Stage time limit](/docs/guides/stages/#stage-time-limit).
+- **A stage killed by a signal fails.** 1.x recorded a stage killed by the OOM
+  killer, a crash or an external `kill` as **passing**. It now fails with
+  128 + the signal number (`SIGKILL` gives 137), and the output ends with
+  `[har] killed by SIGKILL (exit 137)`. A verify that passed on 1.x because a stage
+  was killed now fails, as it should have.
+- **Stages run in their own process group, with stdin closed.** HAR forwards
+  Ctrl-C (`SIGINT`), `SIGTERM` and `SIGHUP` to the stage. A stage that reads from the
+  terminal gets end-of-input instead of waiting.
+- **Every verify is its own factory run.** A re-verify of the same tree used to
+  replace the earlier run: one record at the receivers, the earlier stage logs
+  under `.har/artifacts/<run-id>/` deleted. Now each `har env verify` gets its own
+  run id, stage logs and trace, so a failed verify followed by a passing one of the
+  same tree shows both. The commit gate still checks the tree's latest verify, and
+  the proof, the commit binding and the trailers name the run that passed.
 
 ### `har control sync` no longer sends to HAR HQ
 
@@ -539,10 +587,13 @@ commit or a launch.
   [What 2.0 no longer produces](#what-20-no-longer-produces). MCP output
   schemas only gained optional fields (for example `proof` on
   `har_run_verification`), and `har_doctor` gained `telemetry-destinations` and
-  `ingest-destinations` checks that only ever warn. `har telemetry flush` and
-  `har telemetry destination flush` are new.
+  `ingest-destinations` checks that only ever warn. `har telemetry flush`,
+  `har telemetry destination flush` and `har proof show|verify|carry` (MCP:
+  `har_proof_show`, `har_proof_verify`, `har_proof_carry`) are new.
 - Mission Control's OTLP receivers keep their shapes. Only the attribute keys
   inside the event and span `attributes` maps change, as in the table above.
 - Proofs and telemetry are fail-open: a missing `git-factory`, a notes error or an
   unreachable destination never blocks verify, a commit or a launch. The commit
-  gate is unchanged.
+  gate's rule is unchanged: the staged tree's latest verify must pass. Only
+  where its workers live changed (see the husky item in
+  [What's new in 2.0](#whats-new-in-20)).

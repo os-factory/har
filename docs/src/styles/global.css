@@ -261,6 +261,7 @@ code, pre { font-family: var(--mono); }
   .container { width: min(calc(100% - 28px), var(--container)); }
   .site-header { height: 68px; }.desktop-nav, .nav-link, .github-star, .nav-actions > .button { display: none; }.menu-button { display: block; }
   .mobile-menu { position: fixed; z-index: 49; top: 68px; left: 14px; right: 14px; display: grid; gap: 2px; padding: 10px; border-radius: 5px; background: rgba(246,244,238,.98); border: 1px solid rgba(17,22,29,.1); box-shadow: 0 22px 50px rgba(15,23,42,.16); transform: translateY(-10px); opacity: 0; pointer-events: none; transition: .2s ease; }.mobile-menu.is-open { opacity: 1; transform: none; pointer-events: auto; }.mobile-menu a { padding: 13px; border-radius: 5px; font-size: 14px; }.mobile-menu a:hover { background: rgba(17,22,29,.05); }
+  .release-banner .release-banner-copy { display: none; }
   .has-release-banner .mobile-menu { top: calc(68px + var(--release-banner-h)); }
   .has-release-banner .hero { padding-top: calc(120px + var(--release-banner-h)); }
   .hero { min-height: auto; padding: 120px 0 80px; }

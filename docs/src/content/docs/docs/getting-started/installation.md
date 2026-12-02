@@ -1,6 +1,10 @@
 ---
 title: Installation
 description: Install HAR, verify the CLI, and connect an MCP client.
+banner:
+  content: |
+    <strong>HAR 2.0.0 is here:</strong> standard OpenTelemetry and Factory Commits proofs in git.
+    <a href="/blog/har-2-0-0/">Read the announcement</a> · <a href="/docs/guides/upgrading-to-2-0/">Upgrade from 1.x</a>
 ---
 
 ## Requirements
