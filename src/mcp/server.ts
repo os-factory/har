@@ -1,5 +1,6 @@
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import * as path from 'path';
+import { LINE_SCOPES } from '../harness/line-scope';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import {
   CallToolRequestSchema,
@@ -25,12 +26,18 @@ import {
 import { getRun, listRuns } from '../core/runs';
 import {
   addLine,
+  promoteLine,
+  requireLine,
+  unrequireLine,
   createLineBundle,
-  getAllLineStatuses,
-  getLineStatus,
+  describeLine,
+  describeLines,
+  listLines,
   runLineGate,
 } from '../core/lines';
 import { addWorkUnitLinks } from '../core/work-units';
+import { verifyLinesNextStep } from '../core/verify-lines';
+import { bindWorkUnit } from '../core/work-bind';
 import { resolveHarnessRoot } from '../harness/manifest';
 import { runDoctor } from '../harness/doctor';
 import {
@@ -44,6 +51,7 @@ import { reportError } from '../core/error-reporting';
 import { validateAgentId } from '../utils/validation';
 import {
   AddWorkUnitLinkInputSchema,
+  BindWorkUnitInputSchema,
   CompleteEnvironmentInputSchema,
   CompleteEnvironmentOutputSchema,
   DescribeProjectOutputSchema,
@@ -67,8 +75,12 @@ import {
   MaintainHarnessInputSchema,
   AddPluginInputSchema,
   AddLineInputSchema,
+  LinePromoteInputSchema,
+  LineRequireInputSchema,
+  LineUnrequireInputSchema,
   CreateLineInputSchema,
-  LineStatusInputSchema,
+  LineDescribeInputSchema,
+  LineListInputSchema,
   RunLineGateInputSchema,
   RunStageInputSchema,
   RunVerificationInputSchema,
@@ -137,7 +149,11 @@ export const HAR_MCP_TOOLS: Tool[] = [
       {
         repo: repoJsonProperty,
         agentId: agentIdJsonProperty,
-        worktree: { type: 'boolean' },
+        worktree: {
+          type: 'boolean',
+          description:
+            'Omit to use the user/repo setting (reported back as worktreeMode); set only when the user asks.',
+        },
         claude: { type: 'boolean' },
         resume: {
           type: 'boolean',
@@ -199,6 +215,55 @@ export const HAR_MCP_TOOLS: Tool[] = [
     ),
   },
   {
+    name: 'har_bind_work_unit',
+    description:
+      'Bind (or change) the work unit of a slot that is already running — use when the work id is only known after reading the task. Pass agentId, or cwd inside the slot work dir. Rebinding to another unit starts a new attempt; the previous unit keeps its attempt, evidence and usage and is closed as abandoned. Binding the same unit again only merges metadata.',
+    inputSchema: objectJsonSchema(
+      {
+        repo: repoJsonProperty,
+        agentId: {
+          ...agentIdJsonProperty,
+          description: 'Slot to bind. Omit to use the slot whose work dir contains cwd.',
+        },
+        cwd: {
+          type: 'string',
+          description: 'Path inside the slot work dir (the agent working directory) when agentId is omitted.',
+        },
+        workUnitId: {
+          type: 'string',
+          description: 'Short repo-scoped work id (e.g. FE-2071).',
+        },
+        source: {
+          type: 'string',
+          description: 'Tracker provider (e.g. github, linear).',
+        },
+        sourceUrl: {
+          type: 'string',
+          description: 'Canonical URL for the work item.',
+        },
+        title: { type: 'string', description: 'Human-readable work title.' },
+        parentWorkUnitId: {
+          type: 'string',
+          description: 'Optional parent work unit identifier.',
+        },
+        relatedLinks: {
+          type: 'array',
+          description: 'Additional tracker links (append-only). Each item: source, url, optional label.',
+          items: {
+            type: 'object',
+            properties: {
+              source: { type: 'string' },
+              url: { type: 'string' },
+              label: { type: 'string' },
+            },
+            required: ['source', 'url'],
+          },
+        },
+      },
+      ['workUnitId'],
+    ),
+  },
+  {
     name: 'har_recover_environment',
     description:
       'Resume a failed or partial agent launch without replacing the worktree. Alias for har_launch_environment with resume=true.',
@@ -236,7 +301,7 @@ export const HAR_MCP_TOOLS: Tool[] = [
   {
     name: 'har_run_verification',
     description:
-      'Run the project verification pipeline for an agent slot. Returns status, timing, and failed-step output (passing steps omit logs; stdout is not the raw JSON dump).',
+      'Run the project verification pipeline for an agent slot. Returns status, timing, and failed-step output (passing steps omit logs; stdout is not the raw JSON dump). Factory line gates are never run here; after a pass, `lines` lists the installed lines with runAll (station, force) for this slot — check what one covers with har_line_describe and run it with har_run_line_gate (line, runAll.station, runAll.force, agentId) if it covers your change.',
     inputSchema: objectJsonSchema(
       {
         repo: repoJsonProperty,
@@ -347,7 +412,7 @@ export const HAR_MCP_TOOLS: Tool[] = [
   {
     name: 'har_line_create',
     description:
-      'Scaffold a project-owned factory line at .har/lines/<id>/ (manifest, program, optional gate stage, README). A line is a multi-station program, not a verification plugin.',
+      'Scaffold a project-owned factory line at .har/lines/<id>/ (or the gitignored .har/local/lines/<id>/ with personal: true) — manifest, program, optional gate stage, README. A line is a multi-station program, not a verification plugin.',
     inputSchema: objectJsonSchema(
       {
         repo: repoJsonProperty,
@@ -368,6 +433,10 @@ export const HAR_MCP_TOOLS: Tool[] = [
           description: 'Env var that must be "1" for the gate to run (e.g. HAR_FIXTURE_E2E)',
         },
         force: { type: 'boolean', description: 'Overwrite an existing line' },
+        personal: {
+          type: 'boolean',
+          description: 'Scaffold under the gitignored .har/local/lines/ (yours only, not the team or CI)',
+        },
       },
       ['id'],
     ),
@@ -384,17 +453,71 @@ export const HAR_MCP_TOOLS: Tool[] = [
           description: 'Line id, local path (./line), npm package (@org/pkg), or git URL',
         },
         force: { type: 'boolean', description: 'Overwrite existing line files and stage entries' },
+        personal: {
+          type: 'boolean',
+          description: 'Install under the gitignored .har/local/ (yours only, not the team or CI)',
+        },
       },
       ['line'],
     ),
   },
   {
-    name: 'har_line_status',
+    name: 'har_line_promote',
     description:
-      'Stations, cumulative gate progress derived from .har/runs/ records, and slots in flight for installed factory lines. Pure read — writes no run records.',
+      'Share a personal line with the team: move it from the gitignored .har/local/ into the committed .har/lines/, .har/stages.json and .har/lines.json, and return the files to commit. One way only — there is no demote. Never touches verificationStages.',
+    inputSchema: objectJsonSchema(
+      {
+        repo: repoJsonProperty,
+        line: { type: 'string', description: 'Personal line id to share with the team' },
+      },
+      ['line'],
+    ),
+  },
+  {
+    name: 'har_line_require',
+    description:
+      'Mark a team line as required up to a station (default: its last). Writes the policy to the committed .har/lines.json — commit it; CI checks required lines, this runs no gate. Personal lines cannot be required (promote first).',
+    inputSchema: objectJsonSchema(
+      {
+        repo: repoJsonProperty,
+        line: { type: 'string', description: 'Team line id to mark as required' },
+        station: { type: 'string', description: "Required up to this station (default: the line's last station)" },
+      },
+      ['line'],
+    ),
+  },
+  {
+    name: 'har_line_unrequire',
+    description:
+      "Drop a team line's required policy from the committed .har/lines.json (no-op when it was not required; previousStation tells which).",
+    inputSchema: objectJsonSchema(
+      {
+        repo: repoJsonProperty,
+        line: { type: 'string', description: 'Team line id whose required policy to drop' },
+      },
+      ['line'],
+    ),
+  },
+  {
+    name: 'har_line_list',
+    description:
+      'Installed factory lines with what each covers (title, description), stations, progress, and how to run every station (runAll), plus lines available to install. Use it to decide whether a line is relevant to your change. A line that cannot be read is listed with `unreadable`. Pure read.',
     inputSchema: objectJsonSchema({
       repo: repoJsonProperty,
-      line: { type: 'string', description: 'Line id (default: every installed line)' },
+      scope: {
+        type: 'string',
+        enum: [...LINE_SCOPES],
+        description: 'Only team (committed) or personal (gitignored) lines',
+      },
+    }),
+  },
+  {
+    name: 'har_line_describe',
+    description:
+      'What an installed factory line checks and where it stands: description, stations with cumulative gate progress from run records, each gate stage (description, registered, last run status), registered stages, any stage that leaked onto the verify plan, slots in flight, and how to run it (runAll for every station, runStationCommand for one). Without `line`, describes every installed line (a line that cannot be read comes back as `unreadable`). Pass runAll.station and runAll.force to har_run_line_gate. Pure read — writes no run records.',
+    inputSchema: objectJsonSchema({
+      repo: repoJsonProperty,
+      line: { type: 'string', description: 'Installed line id (default: every installed line)' },
     }),
   },
   {
@@ -564,6 +687,34 @@ export async function handleMcpToolCall(
       }
     }
 
+    case 'har_bind_work_unit': {
+      const input = BindWorkUnitInputSchema.parse({ ...args, repo });
+      try {
+        const agentId =
+          input.agentId !== undefined ? validateAgentId(input.agentId, repo) : undefined;
+        const result = bindWorkUnit({
+          repoPath: repo,
+          agentId,
+          cwd: input.cwd,
+          workUnitId: input.workUnitId,
+          source: input.source,
+          sourceUrl: input.sourceUrl,
+          title: input.title,
+          parentWorkUnitId: input.parentWorkUnitId,
+          relatedLinks: input.relatedLinks,
+        });
+        return jsonContent(result);
+      } catch (err) {
+        return {
+          ...jsonContent({
+            ok: false,
+            error: err instanceof Error ? err.message : String(err),
+          }),
+          isError: true,
+        };
+      }
+    }
+
     case 'har_preflight_environment': {
       const input = PreflightEnvironmentInputSchema.parse({ ...args, repo });
       const agentId = validateAgentId(input.agentId, repo);
@@ -603,12 +754,14 @@ export async function handleMcpToolCall(
         capture: true,
         trigger: 'mcp',
       });
+      const passed = result.code === 0 && result.verification?.status !== 'fail';
       return jsonContent(
         RunVerificationOutputSchema.parse({
           code: result.code,
           stdout: '',
           stderr: result.stderr,
           verification: slimVerificationResult(result.verification),
+          lines: passed ? verifyLinesNextStep(repo, agentId) : undefined,
         }),
       );
     }
@@ -738,9 +891,12 @@ export async function handleMcpToolCall(
         gateStage: input.gateStage,
         optInEnv: input.optInEnv,
         force: input.force,
+        scope: input.personal ? 'personal' : 'team',
       });
       return jsonContent({
         lineId: result.lineId,
+        scope: result.scope,
+        lineDir: result.lineDirRel,
         filesWritten: result.filesWritten,
         nextSteps: result.nextSteps,
       });
@@ -748,10 +904,15 @@ export async function handleMcpToolCall(
 
     case 'har_add_line': {
       const input = AddLineInputSchema.parse({ ...args, repo });
-      const result = addLine(repo, input.line, { force: input.force, spec: input.line });
+      const result = addLine(repo, input.line, {
+        force: input.force,
+        spec: input.line,
+        scope: input.personal ? 'personal' : 'team',
+      });
       return jsonContent({
         lineId: result.lineId,
         title: result.title,
+        scope: result.scope,
         stationIds: result.stationIds,
         firstGatedStationId: result.firstGatedStationId,
         stageIds: result.stageIds,
@@ -766,10 +927,29 @@ export async function handleMcpToolCall(
       });
     }
 
-    case 'har_line_status': {
-      const input = LineStatusInputSchema.parse({ ...args, repo });
-      const statuses = input.line ? [getLineStatus(repo, input.line)] : getAllLineStatuses(repo);
-      return jsonContent(input.line ? statuses[0] : { lines: statuses });
+    case 'har_line_promote': {
+      const input = LinePromoteInputSchema.parse({ ...args, repo });
+      return jsonContent({ ...promoteLine(repo, input.line), verificationStagesUnchanged: true });
+    }
+
+    case 'har_line_require': {
+      const input = LineRequireInputSchema.parse({ ...args, repo });
+      return jsonContent(requireLine(repo, input.line, input.station));
+    }
+
+    case 'har_line_unrequire': {
+      const input = LineUnrequireInputSchema.parse({ ...args, repo });
+      return jsonContent(unrequireLine(repo, input.line));
+    }
+
+    case 'har_line_list': {
+      const input = LineListInputSchema.parse({ ...args, repo });
+      return jsonContent(listLines(repo, { scope: input.scope }));
+    }
+
+    case 'har_line_describe': {
+      const input = LineDescribeInputSchema.parse({ ...args, repo });
+      return jsonContent(input.line ? describeLine(repo, input.line) : { lines: describeLines(repo) });
     }
 
     case 'har_run_line_gate': {

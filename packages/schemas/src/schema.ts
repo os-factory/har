@@ -81,13 +81,13 @@ export const HarnessManifestSchema = z.object({
   ejected: z.boolean().optional(),
   /** @osfactory/har version whose runtime was vendored at eject time. */
   ejectedVersion: z.string().optional(),
-  fileChecksums: z.record(z.string()).optional(),
+  fileChecksums: z.record(z.string(), z.string()).optional(),
   /**
    * Checksums of the composed bundled templates at last init/finalize —
    * baseline for the upstream-updated drift signal (#237). Keyed by installed
    * file name, same key space as fileChecksums.
    */
-  templateChecksums: z.record(z.string()).optional(),
+  templateChecksums: z.record(z.string(), z.string()).optional(),
   scaffoldedAgentFiles: z.array(ScaffoldedAgentFileSchema).optional(),
 });
 
@@ -132,7 +132,7 @@ export const HarnessStageSchema = z
     script: z.string().min(1).optional(),
     command: z.string().min(1).optional(),
     cwd: z.string().optional(),
-    env: z.record(z.string()).optional(),
+    env: z.record(z.string(), z.string()).optional(),
     resultPath: z.string().optional(),
     artifacts: z.array(HarnessArtifactSchema).default([]),
     requiresAgentId: z.boolean().optional(),
@@ -181,9 +181,33 @@ export const OnboardingPreferencesSchema = z.object({
       mode: z.enum(['block', 'warn']).default('block'),
       scope: z.enum(['worktrees', 'all']).default('worktrees'),
     })
-    .default({}),
+    .prefault({}),
+  /** Personal session-worktree setting: all repos, and per main-checkout path. */
+  worktree: z
+    .object({
+      default: z.enum(['on', 'off']).optional(),
+      repos: z.record(z.string(), z.enum(['on', 'off'])).default({}),
+    })
+    .prefault({}),
   updatedAt: z.string().optional(),
 });
+
+/** Effective session-worktree setting and what decided it (highest precedence first). */
+export const WORKTREE_MODE_SOURCES = [
+  'flag',
+  'env',
+  'repo-preference',
+  'global-preference',
+  'harness-env',
+  'default',
+] as const;
+
+export const WorktreeModeSchema = z.object({
+  enabled: z.boolean(),
+  source: z.enum(WORKTREE_MODE_SOURCES),
+});
+
+export type WorktreeMode = z.infer<typeof WorktreeModeSchema>;
 
 export type OnboardingPreferences = z.infer<typeof OnboardingPreferencesSchema>;
 
@@ -200,6 +224,20 @@ export const HarnessStageRegistrySchema = z
   .passthrough();
 
 export type HarnessStageRegistry = z.infer<typeof HarnessStageRegistrySchema>;
+
+/**
+ * Gitignored stage overlay (`.har/local/stages.json`) for personal factory
+ * lines. Strict: it may hold `stages` only — never `verificationStages` or
+ * any other registry setting — so it can never change the verify plan.
+ */
+export const HarnessStageOverlaySchema = z
+  .object({
+    version: z.string().default('1'),
+    stages: z.array(HarnessStageSchema).default([]),
+  })
+  .strict();
+
+export type HarnessStageOverlay = z.infer<typeof HarnessStageOverlaySchema>;
 
 export const HarnessVerificationStepSchema = z.object({
   name: z.string(),
@@ -295,7 +333,7 @@ export const WorkUnitIdSchema = z
     'work unit id must start with an alphanumeric character and contain only stable identifier characters',
   );
 
-export const WorkAttemptIdSchema = z.string().uuid();
+export const WorkAttemptIdSchema = z.guid();
 
 /** Secondary external link (PR, mirrored issue, alternate tracker). Append-only on the work unit. */
 export const WorkUnitRelatedLinkSchema = z.object({
@@ -322,7 +360,7 @@ export const WorkUnitOutcomeSchema = z
     decision: z.enum(['completed', 'abandoned']),
     decidedAt: z.string(),
     attemptId: WorkAttemptIdSchema.optional(),
-    validationId: z.string().uuid().optional(),
+    validationId: z.guid().optional(),
     treeHash: z.string().regex(/^[0-9a-f]{40,64}$/).optional(),
     reason: z.string().max(2000).optional(),
   })
@@ -365,14 +403,42 @@ export const WorkAttemptRecordSchema = z
     branch: z.string().optional(),
     baseCommit: z.string().optional(),
     createdAt: z.string(),
+    /**
+     * Set when the work was bound to an already-running slot (`har env
+     * work-bind`) instead of at launch. `createdAt` is then the start of the
+     * window the attempt owns: the slot's launch for a first binding, the bind
+     * time when it replaces another attempt.
+     */
+    boundAt: z.string().optional(),
+    /** Attempt this one replaced on the same slot occupancy (rebinding to another unit). */
+    previousAttemptId: WorkAttemptIdSchema.optional(),
+    /**
+     * Occupancy key the slot carried before this binding (#316) — the branch key
+     * of an unbound launch, or the replaced attempt's key — so evidence recorded
+     * under it can be traced to this attempt.
+     */
+    previousOccupancyKey: z.string().optional(),
   })
   .passthrough();
 
 export type WorkAttemptRecord = z.infer<typeof WorkAttemptRecordSchema>;
 
+/**
+ * Factory-line context a stage ran under — set only when `har line gate` runs
+ * it, so a gate's stage runs can be told apart from runs of the same stage
+ * outside the line. `gateRunId` joins the run to its `LineGateRun` record.
+ */
+export const RunLineContextSchema = z.object({
+  lineId: z.string().min(1),
+  stationId: z.string().min(1),
+  gateRunId: z.guid(),
+});
+
+export type RunLineContext = z.infer<typeof RunLineContextSchema>;
+
 export const RunRecordSchema = z
   .object({
-    runId: z.string().uuid(),
+    runId: z.guid(),
     repoPath: z.string(),
     stageId: z.string(),
     kind: HarnessStageKindSchema.optional(),
@@ -389,6 +455,7 @@ export const RunRecordSchema = z
     harnessRoot: z.string().optional(),
     workUnitId: WorkUnitIdSchema.optional(),
     attemptId: WorkAttemptIdSchema.optional(),
+    line: RunLineContextSchema.optional(),
   })
   .passthrough();
 
@@ -422,8 +489,8 @@ export const SlotRegistryEntrySchema = z
     /** Random per-session chars; a short base-commit tag in root/external mode. */
     suffix: z.string().optional(),
     createdAt: z.string(),
-    ports: z.record(z.number()).optional(),
-    previewUrls: z.record(z.string()).optional(),
+    ports: z.record(z.string(), z.number()).optional(),
+    previewUrls: z.record(z.string(), z.string()).optional(),
     workUnitId: WorkUnitIdSchema.optional(),
     attemptId: WorkAttemptIdSchema.optional(),
     status: z.enum(['starting', 'active', 'failed', 'completed']).default('active'),
@@ -449,7 +516,7 @@ export const PreflightBlockerSchema = z.object({
   code: z.string(),
   message: z.string(),
   remediation: z.string().optional(),
-  details: z.record(z.unknown()).optional(),
+  details: z.record(z.string(), z.unknown()).optional(),
 });
 
 export type PreflightBlocker = z.infer<typeof PreflightBlockerSchema>;
@@ -460,7 +527,7 @@ export const SlotReadinessSchema = z.object({
   verdict: z.enum(['ready', 'blocked']),
   blockers: z.array(PreflightBlockerSchema),
   remediations: z.array(z.string()),
-  ports: z.record(z.number()).optional(),
+  ports: z.record(z.string(), z.number()).optional(),
   allocatedPorts: z.boolean().optional(),
   /** A warning already states why this port was chosen — suppresses the generic note. */
   portChoiceExplained: z.boolean().optional(),
@@ -476,9 +543,9 @@ export const AgentSlotStatusSchema = z.object({
   workDir: z.string().optional(),
   worktreePath: z.string().optional(),
   branch: z.string().optional(),
-  previewUrls: z.record(z.string()).optional(),
+  previewUrls: z.record(z.string(), z.string()).optional(),
   harnessUsage: AgentSlotHarnessUsageSchema,
-  lastRunId: z.string().uuid().optional(),
+  lastRunId: z.guid().optional(),
   lastRunAt: z.string().optional(),
   lastVerifyStatus: HarnessStageRunStatusSchema.optional(),
   lastBuildPass: z.boolean().optional(),
@@ -505,7 +572,7 @@ export const AgentSlotStatusSchema = z.object({
   behind: z.number().int().optional(),
   stale: z.boolean().optional(),
   /** Persisted host ports from the slot registry (when dynamically allocated). */
-  ports: z.record(z.number()).optional(),
+  ports: z.record(z.string(), z.number()).optional(),
   /** PM2 namespace mismatch — foreign or legacy processes for this slot id. */
   pm2Issue: z.enum(['foreign_pm2', 'registry_missing', 'project_mismatch']).optional(),
   /** Launch readiness slice — same core as `har env preflight`. */
@@ -519,6 +586,8 @@ export const EnvironmentStatusSchema = z.object({
   harnessRoot: z.string(),
   gitRemote: z.string().optional(),
   profile: z.enum(['default', 'cli', 'ios']).optional(),
+  /** What a new launch would do; a running slot reports its own `mode`. */
+  worktreeMode: WorktreeModeSchema.optional(),
   slots: z.array(AgentSlotStatusSchema),
   generatedAt: z.string(),
 });
@@ -670,7 +739,7 @@ export type ChangedFile = z.infer<typeof ChangedFileSchema>;
  */
 export const ValidationRecordSchema = z
   .object({
-    validationId: z.string().uuid(),
+    validationId: z.guid(),
     treeHash: z.string().regex(/^[0-9a-f]{40,64}$/),
     headSha: z.string().optional(),
     branch: z.string().optional(),
@@ -679,7 +748,7 @@ export const ValidationRecordSchema = z
     agentId: z.number().int().optional(),
     status: z.enum(['pass', 'fail']),
     full: z.boolean().default(false),
-    runId: z.string().uuid().optional(),
+    runId: z.guid().optional(),
     changedFiles: z.array(ChangedFileSchema).default([]),
     createdAt: z.string(),
     updatedAt: z.string(),
@@ -698,10 +767,10 @@ export type SyncValidationsInput = z.infer<typeof SyncValidationsInputSchema>;
 
 /** Many-to-many proof link: one exact-tree validation may prove multiple work attempts. */
 export const ValidationBindingRecordSchema = z.object({
-  bindingId: z.string().uuid(),
+  bindingId: z.guid(),
   workUnitId: WorkUnitIdSchema,
   attemptId: WorkAttemptIdSchema,
-  validationId: z.string().uuid(),
+  validationId: z.guid(),
   treeHash: z.string().regex(/^[0-9a-f]{40,64}$/),
   createdAt: z.string(),
 });
@@ -719,14 +788,14 @@ export type SyncValidationBindingsInput = z.infer<typeof SyncValidationBindingsI
  * history locations (rebase, cherry-pick, a second commit with the same tree).
  */
 export const ValidationCommitBindingSchema = z.object({
-  bindingId: z.string().uuid(),
-  validationId: z.string().uuid(),
+  bindingId: z.guid(),
+  validationId: z.guid(),
   treeHash: z.string().regex(/^[0-9a-f]{40,64}$/),
   commitSha: z.string().regex(/^[0-9a-f]{40,64}$/),
   parents: z.array(z.string().regex(/^[0-9a-f]{40,64}$/)).default([]),
   refs: z.array(z.string()).default([]),
   message: z.string().optional(),
-  runId: z.string().uuid().optional(),
+  runId: z.guid().optional(),
   createdAt: z.string(),
 });
 
@@ -791,7 +860,7 @@ export const AgentTrajectoryRecordV1Schema = z
     eventType: z.string().min(1),
     sequence: z.number().int().nonnegative(),
     timestamp: z.string(),
-    payload: z.record(z.unknown()),
+    payload: z.record(z.string(), z.unknown()),
     contentKind: z.string().min(1),
     contentDisclosure: AgentTrajectoryContentDisclosureSchema,
     contentLabel: z.string().optional(),
@@ -821,6 +890,12 @@ export const PRE_DEDUPE_HARVEST_VERSION = 0;
 /** Per-session agent token/cost aggregates for Mission Control. */
 export const AgentSessionUsageSchema = z.object({
   sessionKey: z.string().min(1),
+  /**
+   * The provider's session id (Claude `session.id`, Codex conversation id) on
+   * a row Mission Control attributed (ADR 0003). har-portal replaces all of a
+   * provider session's rows with those one sync carries.
+   */
+  providerSessionId: z.string().min(1).optional(),
   agentId: z.number().int().min(HAR_AGENT_SLOT_MIN),
   agentTool: AgentToolSchema,
   userEmail: z.string().email().optional(),
@@ -837,7 +912,7 @@ export const AgentSessionUsageSchema = z.object({
   tokensCacheCreation: z.number().nonnegative().default(0),
   tokensTotal: z.number().nonnegative().default(0),
   costUsd: z.number().nonnegative().nullable().optional(),
-  modelBreakdown: z.record(z.unknown()).optional(),
+  modelBreakdown: z.record(z.string(), z.unknown()).optional(),
   sources: z.array(UsageSourceSchema).default([]),
   harvestVersion: z.number().int().nonnegative().default(PRE_DEDUPE_HARVEST_VERSION),
   firstSeenAt: z.string(),
@@ -862,7 +937,7 @@ export const AgentSessionEventSchema = z.object({
   timestamp: z.string(),
   workUnitId: WorkUnitIdSchema.optional(),
   attemptId: WorkAttemptIdSchema.optional(),
-  attributes: z.record(z.unknown()).optional(),
+  attributes: z.record(z.string(), z.unknown()).optional(),
   promptText: z.string().nullable().optional(),
   responseText: z.string().nullable().optional(),
   rawTruncated: z.string().nullable().optional(),

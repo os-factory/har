@@ -2,6 +2,7 @@ import {
   CONTROL_CONTAINER_NAME,
   CONTROL_DATA_VOLUME,
   buildDockerRunArgs,
+  shouldUpgradeControlImage,
   resolveControlBuildContext,
   resolveControlDir,
 } from '../src/core/control-lifecycle';
@@ -111,5 +112,42 @@ describe('control lifecycle docker run', () => {
     expect(args).toContain('--rm');
     expect(args).not.toContain('-d');
     expect(args).toContain('4000:3847');
+  });
+});
+
+describe('shouldUpgradeControlImage', () => {
+  const expected = `${DEFAULT_CONTROL_IMAGE}:1.23.0`;
+
+  it('upgrades a container on an older released image', () => {
+    expect(shouldUpgradeControlImage(`${DEFAULT_CONTROL_IMAGE}:1.16.0`, expected, {})).toBe(true);
+  });
+
+  it('leaves a container already on the expected image', () => {
+    expect(shouldUpgradeControlImage(expected, expected, {})).toBe(false);
+  });
+
+  it('leaves a container started from another image or a custom tag', () => {
+    expect(shouldUpgradeControlImage('my-registry/har-control:1.16.0', expected, {})).toBe(false);
+    expect(shouldUpgradeControlImage(`${DEFAULT_CONTROL_IMAGE}:dev`, expected, {})).toBe(false);
+  });
+
+  it('leaves the container alone while an image override is set', () => {
+    const running = `${DEFAULT_CONTROL_IMAGE}:1.16.0`;
+    expect(shouldUpgradeControlImage(running, expected, { HAR_CONTROL_IMAGE_TAG: '1.16.0' })).toBe(false);
+    expect(shouldUpgradeControlImage(running, expected, { HAR_CONTROL_IMAGE: 'x/har-control' })).toBe(false);
+  });
+
+  it('leaves the default container alone while the CLI targets another Mission Control', () => {
+    const running = `${DEFAULT_CONTROL_IMAGE}:1.16.0`;
+    expect(shouldUpgradeControlImage(running, expected, { HAR_CONTROL_API_URL: 'http://127.0.0.1:13847' })).toBe(false);
+    expect(shouldUpgradeControlImage(running, expected, { HAR_CONTROL_API_URL: 'http://10.0.0.5:3847' })).toBe(false);
+    expect(shouldUpgradeControlImage(running, expected, { HAR_CONTROL_API_URL: 'http://localhost:3847' })).toBe(true);
+  });
+
+  it('treats any spelling of the default URL as the default container', () => {
+    const running = `${DEFAULT_CONTROL_IMAGE}:1.16.0`;
+    for (const url of ['http://127.0.0.1:3847', 'http://localhost:3847/', 'http://[::1]:3847']) {
+      expect(shouldUpgradeControlImage(running, expected, { HAR_CONTROL_API_URL: url })).toBe(true);
+    }
   });
 });

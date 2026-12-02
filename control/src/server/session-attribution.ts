@@ -7,30 +7,32 @@ import {
   type SessionBindingKind,
   type SessionSlotBinding,
   type UsageObservation,
-} from '@har/schemas';
-import { prisma } from '@/lib/db';
-import {
   legacyRowSuperseded,
+  UNPRICED_AGENT_TOOLS,
+  mergeRepeatedObservation,
   producerFamily,
   runningTotalDelta,
   subtractTotals,
   type TokenTotals,
   observationCoverage,
+  occupancyEventsFromContext,
   projectUsage,
   type ObservationFact,
   type OccupancyEvent,
   type SlotUsageBucket,
   type TimelineBinding,
   type UsageBucket,
-} from '@/lib/usage-attribution';
-import { attemptIdFromOccupancyKey, occupancyKeyForAttempt } from '@/server/occupancy';
+} from '@har/schemas';
+import { prisma } from '@/lib/db';
+import { attemptIdFromOccupancyKey } from '@/server/occupancy';
+import { repositoryOfPlaceAt } from '@/server/otel-attribution';
 
 /**
  * Storage and read model of session → slot attribution (ADR 0003).
  *
  * Bindings and usage observations are stored as facts. Slot usage is never
  * written: every read derives it from the facts through the pure core in
- * `@/lib/usage-attribution`, so late evidence corrects earlier attribution.
+ * `@har/schemas` (`usage-attribution`, shared with har-portal), so late evidence corrects earlier attribution.
  */
 
 // ---------------------------------------------------------------------------
@@ -152,7 +154,21 @@ export async function listSessionBindings(repositoryId: string, filter: SessionB
     where: { repositoryId, ...filter },
     orderBy: [{ at: 'asc' }, { createdAt: 'asc' }],
   });
-  return rows.map((row) => ({
+  return rows.map(bindingView);
+}
+
+function bindingView(row: {
+  agentTool: string;
+  sessionId: string;
+  subagentId: string;
+  kind: string;
+  slotId: number;
+  occupancyKey: string | null;
+  branch: string | null;
+  at: Date;
+  origin: string;
+}) {
+  return {
     agentTool: row.agentTool,
     sessionId: row.sessionId,
     ...(row.subagentId ? { subagentId: row.subagentId } : {}),
@@ -162,7 +178,7 @@ export async function listSessionBindings(repositoryId: string, filter: SessionB
     ...(row.branch ? { branch: row.branch } : {}),
     at: row.at.toISOString(),
     origin: row.origin,
-  }));
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -195,37 +211,41 @@ function toBigInt(value: number | undefined): bigint {
   return BigInt(Math.max(0, Math.floor(Number(value ?? 0) || 0)));
 }
 
+export { mergeRepeatedObservation };
+
+const STORED_OBSERVATION = { id: true, producer: true, source: true, costUsd: true } as const;
+
 /**
- * How a repeat of a stored observation (same agentTool, sessionId,
- * observationKey) merges into it. A key names one unit of usage, so a repeat
- * is the same fact, possibly from another producer — e.g. Claude's live
- * `api_request` and its transcript harvest share the API request id.
- *
- * - The live report (`otel`) is authoritative over a harvested copy: it
- *   replaces a stored harvest copy, and a harvest never replaces it.
- * - A provider-reported cost is never erased: a repeat without a cost keeps
- *   the stored one, and a stored fact without a cost takes the repeat's.
- * - The same producer may correct its own fact (a re-harvest).
- *
- * Returns the fields to write, or null when the stored fact stays as it is.
+ * One request = one place = one repository (FE-2058): the copy another
+ * repository holds. When `repositoryId` is the request's place, that copy —
+ * stored before the place was known — moves here, and the session's remaining
+ * rows there are touched so its next sync replaces them. Otherwise the first
+ * holder keeps it: a repository that only harvested the request never takes it.
  */
-export function mergeRepeatedObservation(
-  existing: { producer: string; source: string; costUsd: number | null },
-  incoming: { producer: string; source: string; costUsd: number | null },
-): { replace: boolean; costUsd: number | null } | null {
-  const costUsd = incoming.costUsd ?? existing.costUsd;
-  const replace =
-    existing.producer === incoming.producer ||
-    (incoming.source === 'otel' && existing.source !== 'otel');
-  if (replace) return { replace: true, costUsd };
-  if (existing.costUsd == null && incoming.costUsd != null) return { replace: false, costUsd };
-  return null;
+async function storedElsewhere(repositoryId: string, observation: ObservationInput, placed: boolean) {
+  const session = { agentTool: observation.agentTool, sessionId: observation.sessionId };
+  const elsewhere = await prisma.usageObservation.findFirst({
+    where: { ...session, observationKey: observation.observationKey, repositoryId: { not: repositoryId } },
+    select: { ...STORED_OBSERVATION, repositoryId: true },
+  });
+  if (!elsewhere) return null;
+  const { repositoryId: from, ...stored } = elsewhere;
+  if (placed) {
+    await prisma.usageObservation.update({ where: { id: stored.id }, data: { repositoryId } });
+    await prisma.usageObservation.updateMany({ where: { ...session, repositoryId: from }, data: { updatedAt: new Date() } });
+  }
+  return stored;
 }
 
-/** Idempotent per (agentTool, sessionId, observationKey); repeats merge by `mergeRepeatedObservation`. */
+/**
+ * Idempotent per (agentTool, sessionId, observationKey) across repositories;
+ * repeats merge by `mergeRepeatedObservation`. `placed`: `repositoryId` is the
+ * repository of the request's place, not only one that posted it.
+ */
 export async function recordObservations(
   repositoryId: string,
   observations: ObservationInput[],
+  { placed = true }: { placed?: boolean } = {},
 ): Promise<{ synced: number; created: number }> {
   let created = 0;
   for (const observation of observations) {
@@ -257,12 +277,11 @@ export async function recordObservations(
       },
     };
     if (observation.runningTotal) {
-      Object.assign(data, tokenColumns(await runningTotalUnit(repositoryId, observation, observation.runningTotal)));
+      Object.assign(data, tokenColumns(await runningTotalUnit(observation, observation.runningTotal)));
     }
-    const existing = await prisma.usageObservation.findUnique({
-      where,
-      select: { id: true, producer: true, source: true, costUsd: true },
-    });
+    const existing =
+      (await prisma.usageObservation.findUnique({ where, select: STORED_OBSERVATION })) ??
+      (await storedElsewhere(repositoryId, observation, placed));
     if (existing) {
       const merge = mergeRepeatedObservation(
         { ...existing, costUsd: existing.costUsd == null ? null : Number(existing.costUsd) },
@@ -291,7 +310,7 @@ export async function recordObservations(
     } catch (error) {
       if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')) throw error;
     }
-    await refreshNextRunningTotalUnit(repositoryId, observation);
+    await refreshNextRunningTotalUnit(observation);
   }
   return { synced: observations.length, created };
 }
@@ -330,10 +349,11 @@ interface SeriesUnit {
  * previous unit that reported a total, less the units of the same keyspace
  * stored in between without one (turns only the harvest saw). The first
  * reported total of a session is thus not double-counted against harvested
- * turns before it.
+ * turns before it. The series is the session's, in whichever repositories its
+ * units were placed (FE-2058).
  */
-async function runningTotalUnit(repositoryId: string, unit: SeriesUnit, total: TokenTotals): Promise<TokenTotals> {
-  const sameSession = { repositoryId, agentTool: unit.agentTool, sessionId: unit.sessionId };
+async function runningTotalUnit(unit: SeriesUnit, total: TokenTotals): Promise<TokenTotals> {
+  const sameSession = { agentTool: unit.agentTool, sessionId: unit.sessionId };
   const previous = await prisma.usageObservation.findFirst({
     where: {
       ...sameSession,
@@ -372,11 +392,10 @@ async function runningTotalUnit(repositoryId: string, unit: SeriesUnit, total: T
  * that later unit's own usage is: recompute it, so out-of-order delivery and
  * late harvests never count the same tokens twice.
  */
-async function refreshNextRunningTotalUnit(repositoryId: string, unit: SeriesUnit): Promise<void> {
+async function refreshNextRunningTotalUnit(unit: SeriesUnit): Promise<void> {
   const family = producerFamily(unit.agentTool, unit.producer);
   const candidates = await prisma.usageObservation.findMany({
     where: {
-      repositoryId,
       agentTool: unit.agentTool,
       sessionId: unit.sessionId,
       reportsTotal: true,
@@ -390,7 +409,6 @@ async function refreshNextRunningTotalUnit(repositoryId: string, unit: SeriesUni
   const nextTotal = next ? asTokenTotals(next.reportedTotals) : null;
   if (!next || !nextTotal) return;
   const own = await runningTotalUnit(
-    repositoryId,
     { agentTool: unit.agentTool, sessionId: unit.sessionId, producer: next.producer, observationKey: next.observationKey, observedAt: next.observedAt },
     nextTotal,
   );
@@ -419,9 +437,21 @@ export function observationInputFromContract(observation: UsageObservation): Obs
   };
 }
 
+/**
+ * Observations the CLI harvested for a repository. Each request is stored in
+ * the repository of its session's place at its time (FE-2058) — a session may
+ * span repositories, and each one harvesting it posts all of its requests —
+ * and with no place known then, where it is already held, else in this one.
+ */
 export async function syncUsageObservations(repositoryId: string, input: unknown) {
   const { observations } = SyncUsageObservationsInputSchema.parse(input);
-  return recordObservations(repositoryId, observations.map(observationInputFromContract));
+  let created = 0;
+  for (const contract of observations) {
+    const observation = observationInputFromContract(contract);
+    const place = await repositoryOfPlaceAt(contract, observation.observedAt);
+    created += (await recordObservations(place ?? repositoryId, [observation], { placed: place !== null })).created;
+  }
+  return { synced: observations.length, created };
 }
 
 export interface UsageObservationFilter {
@@ -445,7 +475,27 @@ export async function listUsageObservations(
     orderBy: [{ observedAt: 'asc' }, { id: 'asc' }],
     take: limit,
   });
-  return rows.map((row) => ({
+  return rows.map(observationView);
+}
+
+function observationView(row: {
+  agentTool: string;
+  sessionId: string;
+  subagentId: string;
+  observationKey: string;
+  observedAt: Date;
+  granularity: string;
+  source: string;
+  producer: string;
+  model: string | null;
+  tokensInput: bigint;
+  tokensOutput: bigint;
+  tokensCacheRead: bigint;
+  tokensCacheCreation: bigint;
+  costUsd: Prisma.Decimal | null;
+  reportedTotals: Prisma.JsonValue | null;
+}) {
+  return {
     agentTool: row.agentTool,
     sessionId: row.sessionId,
     ...(row.subagentId ? { subagentId: row.subagentId } : {}),
@@ -461,7 +511,7 @@ export async function listUsageObservations(
     tokensCacheCreation: Number(row.tokensCacheCreation),
     ...(row.costUsd != null ? { costUsd: Number(row.costUsd) } : {}),
     ...(row.reportedTotals ? { reportedTotals: row.reportedTotals } : {}),
-  }));
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -511,17 +561,47 @@ export async function recordReportedUsage(repositoryId: string, input: ReportedU
 // ---------------------------------------------------------------------------
 // Read model: the projection, merged with legacy session totals
 
+/**
+ * A legacy row of an unpriced agent tool keeps its tokens and loses every cost:
+ * rows stored before the tool was unpriced still carry an estimate (FE-2058).
+ */
+function withoutUnpricedCost(row: AgentSessionUsageRow): AgentSessionUsageRow {
+  if (!UNPRICED_AGENT_TOOLS.has(row.agentTool)) return row;
+  const breakdown = row.modelBreakdown;
+  const modelBreakdown =
+    breakdown && typeof breakdown === 'object' && !Array.isArray(breakdown)
+      ? Object.fromEntries(
+          Object.entries(breakdown).map(([model, totals]) => [
+            model,
+            totals && typeof totals === 'object' && !Array.isArray(totals) ? { ...totals, costUsd: null } : totals,
+          ]),
+        )
+      : breakdown;
+  return { ...row, costUsd: null, costSource: null, modelBreakdown };
+}
+
 /** Same shape as a stored `AgentSessionUsage` row, so every usage reader takes either. */
 export type UsageRowView = Omit<AgentSessionUsageRow, 'sources'> & {
   sources: string[];
   /** `observations`: derived from the timeline; `legacy`: a stored session total. */
   origin: 'observations' | 'legacy';
+  /**
+   * Last time anything this row is derived from was stored: the latest
+   * observation write or binding of its session (a late harvest or launch
+   * record changes a session's split without a newer `lastSeenAt`). A mirror
+   * re-reads every row of a session whose `changedAt` passed its watermark.
+   */
+  changedAt: Date;
 };
 
 export interface UnassignedUsageView {
   repositoryId: string;
   agentTool: string;
   sessionId: string;
+  /** The non-slot git worktree this usage happened in; null for the main checkout or when only its branch is known. */
+  workDir: string | null;
+  /** That worktree's branch; null for the main checkout. */
+  branch: string | null;
   tokensInput: number;
   tokensOutput: number;
   tokensCacheRead: number;
@@ -530,10 +610,15 @@ export interface UnassignedUsageView {
   costUsd: number | null;
   costSource: string | null;
   observationCount: number;
+  modelBreakdown: Record<string, unknown>;
+  sources: string[];
+  harvestVersion: number;
   /** False when the provider reported only a session total and no unit of it has been observed. */
   itemized: boolean;
   firstSeenAt: Date;
   lastSeenAt: Date;
+  /** See `UsageRowView.changedAt`. */
+  changedAt: Date;
 }
 
 export interface SessionCrossCheck {
@@ -589,6 +674,7 @@ export function slotRowFromBucket(
   bucket: SlotUsageBucket,
   slots: SlotContext[],
   attempts: AttemptContext[],
+  changedAt: Date = bucket.lastSeenAt,
 ): UsageRowView {
   const slot = slots.find(
     (candidate) =>
@@ -624,6 +710,7 @@ export function slotRowFromBucket(
     lastSeenAt: bucket.lastSeenAt,
     updatedAt: bucket.lastSeenAt,
     origin: 'observations',
+    changedAt,
   };
 }
 
@@ -673,33 +760,43 @@ export interface UsageViewInputs {
   attempts: AttemptContext[];
   legacy: AgentSessionUsageRow[];
   reported: Array<{ agentTool: string; sessionId: string; costUsd: number | null; tokensTotal: number; firstSeenAt: Date; lastSeenAt: Date }>;
+  /** Per session (`agentTool\0sessionId`): when its facts last changed; defaults to the row's `lastSeenAt`. */
+  sessionChangedAt?: Map<string, Date>;
 }
 
 /** Pure assembly of the read model from loaded facts (unit-tested). */
 export function buildUsageView(inputs: UsageViewInputs): UsageView {
   const { repositoryId } = inputs;
-  const occupancyEvents: OccupancyEvent[] = [
-    ...inputs.slots
-      .filter((slot) => slot.occupancyKey && slot.sessionCreatedAt)
-      .map((slot) => ({ slotId: slot.slotId, occupancyKey: slot.occupancyKey, at: slot.sessionCreatedAt!, kind: 'start' as const })),
-    ...inputs.attempts.map((attempt) => ({
-      slotId: attempt.agentId,
-      occupancyKey: occupancyKeyForAttempt(attempt.attemptId),
-      at: attempt.sourceCreatedAt,
-      kind: 'start' as const,
-    })),
-  ];
+  const occupancyEvents: OccupancyEvent[] = occupancyEventsFromContext(inputs.slots, inputs.attempts);
   const projection = projectUsage(inputs.bindings, inputs.observations, occupancyEvents);
   const coverage = observationCoverage(inputs.observations);
 
+  const sessionKey = (agentTool: string, sessionId: string) => `${agentTool}\0${sessionId}`;
+  const changedAt = (agentTool: string, sessionId: string, lastSeenAt: Date) => {
+    const changed = inputs.sessionChangedAt?.get(sessionKey(agentTool, sessionId));
+    return changed && changed > lastSeenAt ? changed : lastSeenAt;
+  };
+
   const rows: UsageRowView[] = [
-    ...projection.slots.map((bucket) => slotRowFromBucket(repositoryId, bucket, inputs.slots, inputs.attempts)),
+    ...projection.slots.map((bucket) =>
+      slotRowFromBucket(
+        repositoryId,
+        bucket,
+        inputs.slots,
+        inputs.attempts,
+        changedAt(bucket.agentTool, bucket.sessionId, bucket.lastSeenAt),
+      ),
+    ),
     ...inputs.legacy
       .filter((row) => !legacyRowSuperseded(row, coverage))
-      .map((row) => ({ ...row, sources: toStringArray(row.sources), origin: 'legacy' as const })),
+      .map((row) => ({
+        ...withoutUnpricedCost(row),
+        sources: toStringArray(row.sources),
+        origin: 'legacy' as const,
+        changedAt: row.updatedAt,
+      })),
   ].sort((a, b) => b.lastSeenAt.getTime() - a.lastSeenAt.getTime());
 
-  const sessionKey = (agentTool: string, sessionId: string) => `${agentTool}\0${sessionId}`;
   const observed = new Map<string, { cost: number | null; count: number }>();
   for (const bucket of [...projection.slots, ...projection.unassigned]) {
     const key = sessionKey(bucket.agentTool, bucket.sessionId);
@@ -713,6 +810,8 @@ export function buildUsageView(inputs: UsageViewInputs): UsageView {
     repositoryId,
     agentTool: bucket.agentTool,
     sessionId: bucket.sessionId,
+    workDir: bucket.workDir,
+    branch: bucket.branch,
     tokensInput: bucket.tokensInput,
     tokensOutput: bucket.tokensOutput,
     tokensCacheRead: bucket.tokensCacheRead,
@@ -721,9 +820,13 @@ export function buildUsageView(inputs: UsageViewInputs): UsageView {
     costUsd: bucket.costUsd,
     costSource: bucketCostSource(bucket.costSource),
     observationCount: bucket.observationCount,
+    modelBreakdown: bucket.modelBreakdown,
+    sources: bucket.sources,
+    harvestVersion: USAGE_HARVEST_VERSION,
     itemized: true,
     firstSeenAt: bucket.firstSeenAt,
     lastSeenAt: bucket.lastSeenAt,
+    changedAt: changedAt(bucket.agentTool, bucket.sessionId, bucket.lastSeenAt),
   }));
   // A session the provider reported a total for, with no unit observed: its
   // cost exists but cannot be placed — shown with the unassigned usage.
@@ -733,6 +836,8 @@ export function buildUsageView(inputs: UsageViewInputs): UsageView {
       repositoryId,
       agentTool: total.agentTool,
       sessionId: total.sessionId,
+      workDir: null,
+      branch: null,
       tokensInput: 0,
       tokensOutput: 0,
       tokensCacheRead: 0,
@@ -741,9 +846,13 @@ export function buildUsageView(inputs: UsageViewInputs): UsageView {
       costUsd: total.costUsd,
       costSource: total.costUsd == null ? null : 'reported',
       observationCount: 0,
+      modelBreakdown: {},
+      sources: [],
+      harvestVersion: USAGE_HARVEST_VERSION,
       itemized: false,
       firstSeenAt: total.firstSeenAt,
       lastSeenAt: total.lastSeenAt,
+      changedAt: changedAt(total.agentTool, total.sessionId, total.lastSeenAt),
     });
   }
   unassigned.sort((a, b) => b.lastSeenAt.getTime() - a.lastSeenAt.getTime());
@@ -786,6 +895,7 @@ export async function loadUsageView(repositoryId: string): Promise<UsageView> {
         tokensCacheRead: true,
         tokensCacheCreation: true,
         costUsd: true,
+        updatedAt: true,
       },
     }),
     prisma.agentSlot.findMany({
@@ -818,8 +928,34 @@ export async function loadUsageView(repositoryId: string): Promise<UsageView> {
     prisma.sessionReportedUsage.findMany({ where: { repositoryId } }),
   ]);
 
+  const sessionChangedAt = new Map<string, Date>();
+  const touch = (agentTool: string, sessionId: string, at: Date) => {
+    const key = `${agentTool}\0${sessionId}`;
+    const current = sessionChangedAt.get(key);
+    if (!current || at > current) sessionChangedAt.set(key, at);
+  };
+  for (const row of observations) touch(row.agentTool, row.sessionId, row.updatedAt);
+  // A release or launch also closes other sessions' bindings to its slot, so it
+  // changes every session bound to that slot. (Evidence bindings repeat on
+  // every record; they only move their own session.)
+  const sessionsBySlot = new Map<number, Map<string, { agentTool: string; sessionId: string }>>();
+  for (const row of bindings) {
+    const sessions = sessionsBySlot.get(row.slotId) ?? new Map();
+    sessions.set(`${row.agentTool}\0${row.sessionId}`, row);
+    sessionsBySlot.set(row.slotId, sessions);
+  }
+  for (const row of bindings) {
+    touch(row.agentTool, row.sessionId, row.createdAt);
+    if (row.kind !== 'release' && row.kind !== 'launch') continue;
+    for (const other of sessionsBySlot.get(row.slotId)?.values() ?? []) {
+      touch(other.agentTool, other.sessionId, row.createdAt);
+    }
+  }
+  for (const row of reported) touch(row.agentTool, row.sessionId, row.updatedAt);
+
   return buildUsageView({
     repositoryId,
+    sessionChangedAt,
     bindings: bindings.map((row) => ({
       agentTool: row.agentTool,
       sessionId: row.sessionId,

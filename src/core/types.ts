@@ -1,6 +1,7 @@
 import type { ShellResult } from '../utils/shell';
 import type {
   EnvironmentStatus,
+  RunLineContext,
   RunRecordTriggerSchema,
   SlotReadiness,
   StageKind,
@@ -8,6 +9,7 @@ import type {
   ValidationRecord,
   VerificationResult,
   WorkUnitRelatedLink,
+  WorktreeMode,
 } from '../harness/schema';
 import { z } from 'zod';
 
@@ -23,6 +25,7 @@ export interface ExecutionContext {
   trigger?: z.infer<typeof RunRecordTriggerSchema>;
   workUnitId?: string;
   attemptId?: string;
+  line?: RunLineContext;
 }
 
 export interface LaunchFlags {
@@ -44,6 +47,8 @@ export interface StageRunOptions {
   launchFlags?: LaunchFlags;
   workUnitId?: string;
   attemptId?: string;
+  /** Tags the run record with the factory-line gate that ran it. */
+  line?: RunLineContext;
 }
 
 export interface LaunchOptions {
@@ -83,6 +88,8 @@ export interface EnvironmentRunResult {
   /** Where the session's code lives — all agent edits must go under this path. */
   workDir?: string;
   worktreePath?: string;
+  /** Whether this launch used a session worktree, and which setting decided it. */
+  worktreeMode?: WorktreeMode;
   branch?: string;
   workUnitId?: string;
   attemptId?: string;

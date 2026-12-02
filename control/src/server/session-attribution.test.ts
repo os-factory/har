@@ -25,6 +25,7 @@ const db = vi.hoisted(() => {
   /** Field filters with Prisma operators; a nested non-operator object is a composite unique key. */
   const matches = (row: Row, where: Record<string, unknown>): boolean =>
     Object.entries(where).every(([field, value]): boolean => {
+      if (field === 'OR') return (value as Array<Record<string, unknown>>).some((clause) => matches(row, clause));
       if (value && typeof value === 'object' && !(value instanceof Date) && !Array.isArray(value)) {
         const entries = Object.entries(value as Record<string, unknown>);
         if (entries.every(([op]) => OPS.includes(op))) return entries.every(([op, v]) => test(row[field], op, v));
@@ -48,8 +49,8 @@ const db = vi.hoisted(() => {
       tables[name].find((row) => matches(row, where)) ?? null,
     findFirst: async ({ where, orderBy }: { where: Record<string, unknown>; orderBy?: Order }) =>
       sorted(tables[name].filter((row) => matches(row, where)), orderBy)[0] ?? null,
-    findMany: async ({ where, orderBy }: { where: Record<string, unknown>; orderBy?: Order }) =>
-      sorted(tables[name].filter((row) => matches(row, where)), orderBy),
+    findMany: async ({ where, orderBy, take }: { where: Record<string, unknown>; orderBy?: Order; take?: number }) =>
+      sorted(tables[name].filter((row) => matches(row, where)), orderBy).slice(0, take),
     create: async ({ data }: { data: Record<string, unknown> }) => {
       const row = { id: `r${(seq += 1)}`, ...data };
       tables[name].push(row);
@@ -59,6 +60,11 @@ const db = vi.hoisted(() => {
       const row = tables[name].find((candidate) => candidate.id === where.id)!;
       Object.assign(row, data);
       return row;
+    },
+    updateMany: async ({ where, data }: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
+      const rows = tables[name].filter((row) => matches(row, where));
+      for (const row of rows) Object.assign(row, data);
+      return { count: rows.length };
     },
     upsert: async ({ where, create, update }: { where: Record<string, unknown>; create: Record<string, unknown>; update: Record<string, unknown> }) => {
       const row = tables[name].find((candidate) => matches(candidate, where));
@@ -76,6 +82,7 @@ vi.mock('@/lib/db', () => ({
     sessionSlotBinding: db.table('bindings'),
     usageObservation: db.table('observations'),
     sessionReportedUsage: db.table('reported'),
+    $queryRaw: async () => [],
     agentSlot: {
       findUnique: async () => ({ branch: 'main-abcd-har-agent-2-xy12', occupancyKey: 'occ-2' }),
     },
@@ -180,6 +187,44 @@ describe('syncUsageObservations', () => {
     expect(Number(db.tables.observations[0].costUsd)).toBe(0.25);
   });
 
+  it('stores each request in the repository of its session\'s place at its time (FE-2058)', async () => {
+    // Harvested by A, whose session worked in a slot of B from 09:00.
+    await recordBindings('repo-b', [{ agentTool: 'claude_code', sessionId: 'S1', kind: 'workspace', slotId: 1, at: new Date('2026-11-12T09:00:00Z') }], 'otel');
+    await syncUsageObservations('repo-a', {
+      observations: [observation, { ...observation, observationKey: 'req_0', observedAt: '2026-11-12T08:00:00.000Z' }],
+    });
+    expect(db.tables.observations.map((row) => [row.observationKey, row.repositoryId]).sort()).toEqual([
+      ['req_0', 'repo-a'],
+      ['req_1', 'repo-b'],
+    ]);
+  });
+
+  it('keeps one copy of a request across repositories: a repeat placed elsewhere moves it (FE-2058)', async () => {
+    await recordObservations('repo-a', [live, { ...live, observationKey: 'req_2' }]);
+    const before = db.tables.observations.find((row) => row.observationKey === 'req_2')!.updatedAt;
+    await recordObservations('repo-b', [live]);
+    expect(db.tables.observations.map((row) => [row.observationKey, row.repositoryId]).sort()).toEqual([
+      ['req_1', 'repo-b'],
+      ['req_2', 'repo-a'],
+    ]);
+    // A's remaining rows of the session changed: its next sync replaces them.
+    expect(db.tables.observations.find((row) => row.observationKey === 'req_2')!.updatedAt).not.toEqual(before);
+  });
+
+  it('keeps a request with no known place in its first repository, whichever repository syncs it (FE-2058)', async () => {
+    // A harvest-only session in A's main checkout launched a slot of B at 09:00:
+    // A and B both harvest its whole transcript.
+    await recordBindings('repo-b', [{ agentTool: 'claude_code', sessionId: 'S1', kind: 'launch', slotId: 1, at: new Date('2026-11-12T09:00:00Z') }], 'sync');
+    const transcript = { observations: [{ ...observation, observationKey: 'req_0', observedAt: '2026-11-12T08:00:00.000Z' }, observation] };
+    for (const repositoryId of ['repo-a', 'repo-b', 'repo-a', 'repo-b']) {
+      await syncUsageObservations(repositoryId, transcript);
+      expect(db.tables.observations.map((row) => [row.observationKey, row.repositoryId]).sort()).toEqual([
+        ['req_0', 'repo-a'],
+        ['req_1', 'repo-b'],
+      ]);
+    }
+  });
+
   it('never lets a harvested copy overwrite or erase the live cost', async () => {
     await recordObservations('repo-1', [live]);
     await syncUsageObservations('repo-1', { observations: [{ ...observation, tokensOutput: 999 }] });
@@ -251,6 +296,15 @@ describe('Codex running totals', () => {
     await recordObservations('repo-1', [turn(2, 250, 12), turn(3, 300, 30)]);
     expect(db.tables.observations).toHaveLength(3);
     expect(usage()).toEqual({ 'turn-1': [100, 10], 'turn-2': [150, 2], 'turn-3': [50, 18] });
+  });
+
+  it('computes a turn from the session\'s previous total in any repository, and stores a resent turn once (FE-2058)', async () => {
+    await recordObservations('repo-a', [turn(1, 100, 10)]);
+    await recordObservations('repo-b', [turn(2, 150, 15)]);
+    await recordObservations('repo-b', [turn(1, 100, 10)]);
+    expect(db.tables.observations).toHaveLength(2);
+    const total = db.tables.observations.reduce((sum, row) => sum + Number(row.tokensInput), 0);
+    expect(total).toBe(150);
   });
 
   it('corrects a later turn when a harvested earlier turn arrives after it', async () => {
@@ -363,10 +417,63 @@ describe('buildUsageView', () => {
     expect(view.rows.filter((row) => row.origin === 'legacy').map((row) => row.sessionKey)).toEqual(['old-branch']);
   });
 
+  it('serves a Cursor legacy row with its tokens and no cost (FE-2058)', () => {
+    const cursor = {
+      ...legacyRow('cursor-branch', -600, -500),
+      agentTool: 'cursor',
+      costSource: 'estimated',
+      modelBreakdown: { default: { tokensInput: 1, tokensOutput: 1, costUsd: 9 } },
+    };
+    const rows = buildUsageView({ repositoryId: 'repo-1', bindings: [], observations: [], slots: [], attempts: [], legacy: [cursor], reported: [] }).rows;
+    expect(rows).toEqual([
+      expect.objectContaining({
+        sessionKey: 'cursor-branch',
+        tokensTotal: 2n,
+        costUsd: null,
+        costSource: null,
+        modelBreakdown: { default: { tokensInput: 1, tokensOutput: 1, costUsd: null } },
+      }),
+    ]);
+  });
+
   it('shows usage before the launch as the session\'s unassigned usage, plus reported-only sessions', () => {
     expect(view.unassigned).toEqual([
       expect.objectContaining({ sessionId: 'S1', costUsd: 0.5, observationCount: 1, itemized: true }),
       expect.objectContaining({ sessionId: 'S9', costUsd: 3, observationCount: 0, itemized: false }),
+    ]);
+  });
+
+  it('names the main checkout as no worktree, and stamps each row with when its session last changed', () => {
+    expect(view.unassigned[0]).toMatchObject({ workDir: null, branch: null, changedAt: t(5), sources: ['otel'] });
+    expect(view.rows.find((row) => row.origin === 'legacy')?.changedAt).toEqual(t(-500));
+  });
+
+  it('splits usage in a non-slot worktree from the main checkout, and dates rows by their session\'s latest fact', () => {
+    const split = buildUsageView({
+      repositoryId: 'repo-1',
+      bindings: [
+        {
+          agentTool: 'claude_code',
+          sessionId: 'S1',
+          kind: 'workspace',
+          slotId: 0,
+          occupancyKey: 'worktree:/repo/.claude/worktrees/fix',
+          branch: 'fix',
+          at: t(10),
+        },
+      ],
+      observations: [fact(5), fact(15)],
+      slots: [],
+      attempts: [],
+      legacy: [],
+      reported: [],
+      // A late fact: stored long after the usage it is about.
+      sessionChangedAt: new Map([['claude_code\0S1', t(90)]]),
+    });
+    expect(split.rows).toEqual([]);
+    expect(split.unassigned.map((row) => [row.workDir, row.branch, row.costUsd, row.changedAt])).toEqual([
+      ['/repo/.claude/worktrees/fix', 'fix', 0.5, t(90)],
+      [null, null, 0.5, t(90)],
     ]);
   });
 

@@ -1,5 +1,7 @@
 import { z } from 'zod';
-import { AgentToolSchema, HAR_AGENT_SLOT_MIN, type AgentTool } from './schema';
+import { AgentToolSchema, HAR_AGENT_SLOT_MIN, type AgentSlotStatus, type AgentTool } from './schema';
+import type { OccupancySource } from './occupancy';
+import type { TimelineBindingKind } from './usage-attribution';
 
 /**
  * Session → slot attribution contract (ADR 0003).
@@ -21,12 +23,7 @@ import { AgentToolSchema, HAR_AGENT_SLOT_MIN, type AgentTool } from './schema';
  * usage from them, so late evidence re-attributes instead of being frozen.
  */
 
-/**
- * `agentId` of a span, event or trajectory record whose session had no slot
- * binding in force when it happened: the main checkout. Never a slot number
- * (slots start at `HAR_AGENT_SLOT_MIN`), so no slot page claims it.
- */
-export const MAIN_CHECKOUT_AGENT_ID = 0;
+export { MAIN_CHECKOUT_AGENT_ID } from './usage-attribution';
 
 /** Env var each agent sets, for every command it runs, to its session id. */
 export const AGENT_SESSION_ENV: Readonly<Record<AgentTool, string>> = {
@@ -45,6 +42,14 @@ export const TARGET_BRANCH_ATTR = 'vcs.ref.head.name';
 export const TARGET_WORKSPACE_ID_ATTR = 'otelhook.target.workspace.id';
 /** What the target was derived from: `tool-path` | `shell-cwd` | `session-cwd`. */
 export const TARGET_SOURCE_ATTR = 'otelhook.target.source';
+/**
+ * The target's repository: the salted hash of its main worktree root (equal to
+ * `TARGET_WORKSPACE_ID_ATTR` on a main checkout), and whether the target is
+ * that `main` worktree or a `linked` one. A `linked` target without a
+ * repository id belongs to no repository otel-hook could name.
+ */
+export const TARGET_REPOSITORY_ID_ATTR = 'otelhook.target.repository.id';
+export const TARGET_WORKTREE_KIND_ATTR = 'otelhook.target.worktree.kind';
 /** The provider's own subagent id (Claude `agent_id`, Cursor subagent conversation id). */
 export const SUBAGENT_ID_ATTR = 'otelhook.subagent.id';
 
@@ -67,6 +72,14 @@ export type AgentSessionRef = z.infer<typeof AgentSessionRefSchema>;
  */
 export const SessionBindingKindSchema = z.enum(['launch', 'release', 'workspace', 'observed']);
 export type SessionBindingKind = z.infer<typeof SessionBindingKindSchema>;
+// The zod-free attribution module names the same kinds; keep the two in step.
+const bindingKindsMatch: [SessionBindingKind, TimelineBindingKind] extends [TimelineBindingKind, SessionBindingKind]
+  ? true
+  : never = true;
+void bindingKindsMatch;
+// The zod-free occupancy source must keep accepting a slot status.
+const slotIsOccupancySource = (slot: AgentSlotStatus): OccupancySource => slot;
+void slotIsOccupancySource;
 
 /**
  * One timeline point: from `at` on, `ref` works in slot `slotId` (or, for

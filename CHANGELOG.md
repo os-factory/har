@@ -1,3 +1,204 @@
+## [1.42.0](https://github.com/os-factory/har/compare/v1.41.0...v1.42.0) (2026-11-30)
+
+### Features
+
+* **lines:** har line require marks team lines as required ([#542](https://github.com/os-factory/har/issues/542)) ([e22a36a](https://github.com/os-factory/har/commit/e22a36af9f9b9e1323da677195ba4a716db1a4c3))
+
+## [1.41.0](https://github.com/os-factory/har/compare/v1.40.0...v1.41.0) (2026-11-30)
+
+### Features
+
+* **lines:** show line scope everywhere and filter har line list by scope ([#538](https://github.com/os-factory/har/issues/538)) ([02ee7d9](https://github.com/os-factory/har/commit/02ee7d98b17dfba21d16af37d223625cad58a1a2)), closes [#537](https://github.com/os-factory/har/issues/537) [#536](https://github.com/os-factory/har/issues/536) [#533](https://github.com/os-factory/har/issues/533)
+
+## [1.40.0](https://github.com/os-factory/har/compare/v1.39.0...v1.40.0) (2026-11-30)
+
+### Features
+
+* **lines:** har line promote moves a personal line to team scope ([#537](https://github.com/os-factory/har/issues/537)) ([4481306](https://github.com/os-factory/har/commit/4481306225327ffb6bb4c0de42ae6ac812a20ff9)), closes [#536](https://github.com/os-factory/har/issues/536) [#533](https://github.com/os-factory/har/issues/533)
+
+## [1.39.0](https://github.com/os-factory/har/compare/v1.38.0...v1.39.0) (2026-11-30)
+
+### Features
+
+* **lines:** resolve personal lines from the main checkout inside worktree slots ([#536](https://github.com/os-factory/har/issues/536)) ([83dc1f2](https://github.com/os-factory/har/commit/83dc1f283d7b7f0d017827fe3617657af21a3b98)), closes [#533](https://github.com/os-factory/har/issues/533) [#533](https://github.com/os-factory/har/issues/533)
+
+## [1.38.0](https://github.com/os-factory/har/compare/v1.37.0...v1.38.0) (2026-11-30)
+
+### Features
+
+* **stages:** gitignored stage overlay for personal lines ([#533](https://github.com/os-factory/har/issues/533)) ([8a114a5](https://github.com/os-factory/har/commit/8a114a59157554053952bb404f948add56d88c1b)), closes [#515](https://github.com/os-factory/har/issues/515) [#515](https://github.com/os-factory/har/issues/515) [#515](https://github.com/os-factory/har/issues/515) [#515](https://github.com/os-factory/har/issues/515)
+
+## [1.37.0](https://github.com/os-factory/har/compare/v1.36.0...v1.37.0) (2026-11-26)
+
+### Features
+
+* **hq:** connect with a Kerno portal API key ([#524](https://github.com/os-factory/har/issues/524)) ([8628387](https://github.com/os-factory/har/commit/8628387847906847af6ccce321e567d7dcf051a1)), closes [kernoio/becore#2539](https://github.com/kernoio/becore/issues/2539)
+
+## [1.36.0](https://github.com/os-factory/har/compare/v1.35.0...v1.36.0) (2026-11-26)
+
+### Features
+
+* **lines:** record line gate runs and sync factory lines to the portal ([#517](https://github.com/os-factory/har/issues/517)) ([4b6a573](https://github.com/os-factory/har/commit/4b6a573feb57024d7bb3fbf88fffc86bd7f146c5)), closes [#515](https://github.com/os-factory/har/issues/515)
+
+## [1.35.0](https://github.com/os-factory/har/compare/v1.34.0...v1.35.0) (2026-11-26)
+
+### Features
+
+* **lines:** add personal scope for factory lines ([#515](https://github.com/os-factory/har/issues/515)) ([c9fbcaf](https://github.com/os-factory/har/commit/c9fbcafa3e17350de27c36d73422d787f6536319)), closes [#479](https://github.com/os-factory/har/issues/479)
+
+## [1.34.0](https://github.com/os-factory/har/compare/v1.33.0...v1.34.0) (2026-11-25)
+
+### Features
+
+* **verify:** offer installed line gates after har env verify ([#479](https://github.com/os-factory/har/issues/479)) ([5cf936d](https://github.com/os-factory/har/commit/5cf936d29f50a437dfa5151595650221d2c88094))
+
+## [1.33.0](https://github.com/os-factory/har/compare/v1.32.1...v1.33.0) (2026-11-25)
+
+### Features
+
+* stop writing @AGENTS.md into CLAUDE.md ([#518](https://github.com/os-factory/har/issues/518)) ([1ab8ba1](https://github.com/os-factory/har/commit/1ab8ba1d828f4d8bd263305f4f251423db5f8594))
+
+## [1.32.1](https://github.com/os-factory/har/compare/v1.32.0...v1.32.1) (2026-11-25)
+
+### Bug Fixes
+
+* **control:** keep every HQ sync request under the portal's size limit ([#480](https://github.com/os-factory/har/issues/480)) ([1a39dd3](https://github.com/os-factory/har/commit/1a39dd3079326c898aac54227bf12b41764eeba0)), closes [#1](https://github.com/os-factory/har/issues/1)
+
+## [1.32.0](https://github.com/os-factory/har/compare/v1.31.0...v1.32.0) (2026-11-24)
+
+### Features
+
+* **launch:** pin a Node that satisfies the harness engines; doctor reports mismatches ([#476](https://github.com/os-factory/har/issues/476)) ([b7d63af](https://github.com/os-factory/har/commit/b7d63af23f821ff6f95a5a5121258fb65f83e3d8))
+
+## [1.31.0](https://github.com/os-factory/har/compare/v1.30.5...v1.31.0) (2026-11-23)
+
+### Features
+
+* **runtime:** bundle pm2 and run it directly instead of via npx ([#475](https://github.com/os-factory/har/issues/475)) ([6b68d55](https://github.com/os-factory/har/commit/6b68d55b547d133080b8dab6aa3699fa7f737410))
+
+## [1.30.5](https://github.com/os-factory/har/compare/v1.30.4...v1.30.5) (2026-11-23)
+
+### Bug Fixes
+
+* **status:** make har env status cheap enough to poll ([#474](https://github.com/os-factory/har/issues/474)) ([46c1805](https://github.com/os-factory/har/commit/46c1805d9806d2bb59275ea82fc8c9fb2f805f6d))
+
+## [1.30.4](https://github.com/os-factory/har/compare/v1.30.3...v1.30.4) (2026-11-23)
+
+### Bug Fixes
+
+* **ios:** report xcodebuild status, keep failure tail, skip test diagnostics ([#472](https://github.com/os-factory/har/issues/472)) ([f322c8b](https://github.com/os-factory/har/commit/f322c8b272c38d24465ae97a210619f03bf25e21)), closes [#368](https://github.com/os-factory/har/issues/368) [#359](https://github.com/os-factory/har/issues/359)
+
+## [1.30.3](https://github.com/os-factory/har/compare/v1.30.2...v1.30.3) (2026-11-23)
+
+### Bug Fixes
+
+* **control:** read slot status once per sync and skip the usage check when nothing is sent ([#452](https://github.com/os-factory/har/issues/452)) ([fd0784d](https://github.com/os-factory/har/commit/fd0784d32266c6fd2f30f0ab2bd41d66e1b6b8ca))
+
+## [1.30.2](https://github.com/os-factory/har/compare/v1.30.1...v1.30.2) (2026-11-23)
+
+### Bug Fixes
+
+* **deps:** migrate to zod 4.6.7 for GHSA-mrhx-c7xc-m3w5 ([#442](https://github.com/os-factory/har/issues/442)) ([e64f036](https://github.com/os-factory/har/commit/e64f0366a7d51a53b58b81e0062c40443816e379))
+
+## [1.30.1](https://github.com/os-factory/har/compare/v1.30.0...v1.30.1) (2026-11-23)
+
+### Bug Fixes
+
+* **deps:** patch vulnerable runtime dependencies; enforce coverage and wider lint ([#413](https://github.com/os-factory/har/issues/413)) ([1f64da3](https://github.com/os-factory/har/commit/1f64da305fbe7258036094c82fdd08a317d19996))
+
+## [1.30.0](https://github.com/os-factory/har/compare/v1.29.0...v1.30.0) (2026-11-20)
+
+### Features
+
+* **env:** personal worktree on/off setting; honour HARNESS_USE_WORKTREE ([#412](https://github.com/os-factory/har/issues/412)) ([17be831](https://github.com/os-factory/har/commit/17be8310aefd46fe829e965890e0334f3a60d295))
+
+## [1.29.0](https://github.com/os-factory/har/compare/v1.28.0...v1.29.0) (2026-11-20)
+
+### Features
+
+* **telemetry:** choose a telemetry level, ask it at onboarding, show what HQ receives ([#411](https://github.com/os-factory/har/issues/411)) ([90384e6](https://github.com/os-factory/har/commit/90384e65b4e021c0bb9aad7c4c7ce32c9c80beb7))
+
+## [1.28.0](https://github.com/os-factory/har/compare/v1.27.3...v1.28.0) (2026-11-17)
+
+### Features
+
+* **env:** bind or change the work unit of a running slot ([#407](https://github.com/os-factory/har/issues/407)) ([b599949](https://github.com/os-factory/har/commit/b599949b40ad20c896948997d00916516017464f))
+
+## [1.27.3](https://github.com/os-factory/har/compare/v1.27.2...v1.27.3) (2026-11-15)
+
+### Bug Fixes
+
+* **telemetry:** install otel-hook 0.6.0 ([#406](https://github.com/os-factory/har/issues/406)) ([6ff7837](https://github.com/os-factory/har/commit/6ff7837bb1608654208293bf4af9385f65362e6e))
+
+## [1.27.2](https://github.com/os-factory/har/compare/v1.27.1...v1.27.2) (2026-11-15)
+
+### Bug Fixes
+
+* **control:** never replace the default Mission Control from a CLI that targets another ([#404](https://github.com/os-factory/har/issues/404)) ([de3e3ba](https://github.com/os-factory/har/commit/de3e3bac4482220187ebc535a49c7194a782cb6b))
+* **usage:** Cursor usage carries tokens and no cost until it is priced (FE-2058) ([#405](https://github.com/os-factory/har/issues/405)) ([eec49eb](https://github.com/os-factory/har/commit/eec49eb8fcf2e29d5e1fd011214ac5394a61d7b7))
+
+## [1.27.1](https://github.com/os-factory/har/compare/v1.27.0...v1.27.1) (2026-11-15)
+
+### Bug Fixes
+
+* **control:** place a worktree session by the file it read when nothing else does (FE-2058) ([#403](https://github.com/os-factory/har/issues/403)) ([2c40de2](https://github.com/os-factory/har/commit/2c40de249c0bebc039adef0e0dc2878941d37eed))
+* **telemetry:** install otel-hook 0.5.0 ([#402](https://github.com/os-factory/har/issues/402)) ([32a4247](https://github.com/os-factory/har/commit/32a4247263a9dc0361d71cc17ec889964a2ad8ba))
+
+## [1.27.0](https://github.com/os-factory/har/compare/v1.26.0...v1.27.0) (2026-11-15)
+
+### Features
+
+* **usage:** usage invariants, check-usage, sync gate and usage-integrity line (FE-2058) ([#398](https://github.com/os-factory/har/issues/398)) ([122e2a9](https://github.com/os-factory/har/commit/122e2a920e72cdc28c1fe1f8174e3d2091cc24aa))
+
+## [1.26.0](https://github.com/os-factory/har/compare/v1.25.2...v1.26.0) (2026-11-15)
+
+### Features
+
+* **control:** resolve a worktree's repository from otel-hook's repository id (FE-2058) ([#400](https://github.com/os-factory/har/issues/400)) ([41636e3](https://github.com/os-factory/har/commit/41636e3ab688643af3bac88e2e3a36dd9c6cac4c))
+
+### Bug Fixes
+
+* **control:** one request = one place = one repository (FE-2058) ([#399](https://github.com/os-factory/har/issues/399)) ([41d90a3](https://github.com/os-factory/har/commit/41d90a3988813f8029ef0757e2392867e200a8ea))
+
+## [1.25.2](https://github.com/os-factory/har/compare/v1.25.1...v1.25.2) (2026-11-15)
+
+### Bug Fixes
+
+* **attribution:** attribute plain-worktree sessions reported by hashed workspace id (FE-2058) ([#396](https://github.com/os-factory/har/issues/396)) ([83a65ea](https://github.com/os-factory/har/commit/83a65eaacf283aba78ffbf54fb4881d1749c677b))
+
+## [1.25.1](https://github.com/os-factory/har/compare/v1.25.0...v1.25.1) (2026-11-13)
+
+### Bug Fixes
+
+* **attribution:** claim slot evidence that arrives before its slot; keep registered repos in the sync selection ([#393](https://github.com/os-factory/har/issues/393)) ([06ebd31](https://github.com/os-factory/har/commit/06ebd31f5b8bbc1dcff1134712b35fd94a408ff2))
+* **pricing:** price Claude Opus 5.5 with genai-prices 0.2.3 ([#395](https://github.com/os-factory/har/issues/395)) ([ae308ca](https://github.com/os-factory/har/commit/ae308caa82626e894eec86f9788d69cdc145bb72))
+
+## [1.25.0](https://github.com/os-factory/har/compare/v1.24.0...v1.25.0) (2026-11-13)
+
+### Features
+
+* **sync:** ship Mission Control's attributed usage to the portal (FE-2058) ([#392](https://github.com/os-factory/har/issues/392)) ([8d21c66](https://github.com/os-factory/har/commit/8d21c6686a95e4aec0aaa7782245d1f3528c29ad))
+
+## [1.24.0](https://github.com/os-factory/har/compare/v1.23.0...v1.24.0) (2026-11-13)
+
+### Features
+
+* **attribution:** share evidence-timeline attribution with the portal ([#387](https://github.com/os-factory/har/issues/387)) ([19e6a6c](https://github.com/os-factory/har/commit/19e6a6c73f301aed92b771bc0ced92f037bfaf8f))
+
+### Bug Fixes
+
+* **control:** bound and scope Mission Control / HQ sync ([#389](https://github.com/os-factory/har/issues/389)) ([2656d73](https://github.com/os-factory/har/commit/2656d73409007ff55a6acc680f8f6b57c2d51820))
+* **control:** key commit bindings on tree and commit (FE-2066) ([#386](https://github.com/os-factory/har/issues/386)) ([efcec22](https://github.com/os-factory/har/commit/efcec22ca7a081b922cff6fdcb00959eff31e50f))
+* **control:** sync recreates Mission Control on the CLI's image (FE-2067) ([#388](https://github.com/os-factory/har/issues/388)) ([c485727](https://github.com/os-factory/har/commit/c48572766dd38f07f7a7a7305ad753b1eff1d4f3))
+* **sync:** unblock the release — stub Mission Control's repo list in [#389](https://github.com/os-factory/har/issues/389)'s HQ 503 test (FE-2058) ([#390](https://github.com/os-factory/har/issues/390)) ([56902f9](https://github.com/os-factory/har/commit/56902f91030cf32c98e2114e3a9baa0556f974dc))
+* **telemetry:** install otel-hook 0.4.1 ([#385](https://github.com/os-factory/har/issues/385)) ([e0cbc15](https://github.com/os-factory/har/commit/e0cbc15c5913646e5739be990454eaf6692ec5ff))
+
+## [1.23.0](https://github.com/os-factory/har/compare/v1.22.0...v1.23.0) (2026-11-13)
+
+### Features
+
+* **hq:** hold one org connection at a time (FE-2065) ([#384](https://github.com/os-factory/har/issues/384)) ([45e6a37](https://github.com/os-factory/har/commit/45e6a372c2b6af458234412fb4af98e5e55d9e41))
+
 ## [1.22.0](https://github.com/os-factory/har/compare/v1.21.0...v1.22.0) (2026-11-13)
 
 ### Features

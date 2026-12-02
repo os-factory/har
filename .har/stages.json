@@ -106,7 +106,7 @@
       "id": "unit-tests",
       "kind": "test",
       "description": "Unit tests",
-      "command": "${NPM_BIN:-npm} test",
+      "command": "${NPM_BIN:-npm} test -- --coverage --coverageReporters=text-summary",
       "artifacts": [],
       "requiresAgentId": true,
       "tier": "full"
@@ -316,6 +316,66 @@
           "path": ".har/artifacts/external-s3",
           "kind": "directory",
           "description": "Output for external-s3"
+        }
+      ],
+      "requiresAgentId": true,
+      "tier": "full"
+    },
+    {
+      "id": "usage-integrity-s0",
+      "kind": "test",
+      "description": "S0 — usage invariants and one regression per audit root cause",
+      "script": "stages/usage-integrity-s0.sh",
+      "artifacts": [
+        {
+          "path": ".har/artifacts/usage-integrity-s0",
+          "kind": "directory",
+          "description": "jest and vitest output for usage-integrity-s0"
+        }
+      ],
+      "requiresAgentId": true,
+      "tier": "full"
+    },
+    {
+      "id": "usage-integrity-e2e",
+      "kind": "test",
+      "description": "S1 — Mission Control from source, har control sync, capture portal: invariants on the shipped usage (no Docker)",
+      "script": "stages/usage-integrity-e2e.sh",
+      "artifacts": [
+        {
+          "path": ".har/artifacts/usage-integrity-e2e",
+          "kind": "directory",
+          "description": "End-to-end report"
+        }
+      ],
+      "requiresAgentId": true,
+      "tier": "full"
+    },
+    {
+      "id": "pm2-e2e",
+      "kind": "test",
+      "description": "Bundled pm2 runtime end to end: the built CLI launches a real PM2 slot with no package runner on PATH (temp HOME + PM2_HOME, no Docker)",
+      "script": "stages/pm2-e2e.sh",
+      "artifacts": [
+        {
+          "path": ".har/artifacts/pm2-e2e",
+          "kind": "directory",
+          "description": "End-to-end report"
+        }
+      ],
+      "requiresAgentId": true,
+      "tier": "full"
+    },
+    {
+      "id": "node-toolchain-e2e",
+      "kind": "test",
+      "description": "Node toolchain pinning end to end — built CLI launches real slots against fake nvm installs; stage, install and doctor see the pinned Node (no Docker)",
+      "script": "stages/node-toolchain-e2e.sh",
+      "artifacts": [
+        {
+          "path": ".har/artifacts/node-toolchain-e2e",
+          "kind": "directory",
+          "description": "End-to-end report"
         }
       ],
       "requiresAgentId": true,

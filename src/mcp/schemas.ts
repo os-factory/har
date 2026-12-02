@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { LINE_SCOPES } from '../harness/line-scope';
 import {
   EnvironmentStatusSchema,
   HAR_AGENT_SLOT_MIN,
@@ -10,6 +11,7 @@ import {
   StageKindSchema,
   StageResultSchema,
   VerificationResultSchema,
+  WorktreeModeSchema,
 } from '../harness/schema';
 
 export const RepoPathInputSchema = z.object({
@@ -65,7 +67,10 @@ export const InitHarnessInputSchema = z.object({
 export const LaunchEnvironmentInputSchema = z.object({
   repo: z.string().default('.'),
   agentId: agentIdSchema,
-  worktree: z.boolean().default(true),
+  worktree: z
+    .boolean()
+    .optional()
+    .describe('Omit to use the user/repo setting (reported back as worktreeMode); set only when the user asks'),
   claude: z.boolean().default(false),
   resume: z
     .boolean()
@@ -97,20 +102,44 @@ export const AddWorkUnitLinkInputSchema = z.object({
   label: z.string().min(1).max(128).optional(),
 });
 
+export const BindWorkUnitInputSchema = z.object({
+  repo: z.string().default('.'),
+  agentId: agentIdSchema.optional(),
+  cwd: z
+    .string()
+    .optional()
+    .describe('Path inside the slot work dir; used to find the slot when agentId is omitted'),
+  workUnitId: z.string().min(1).max(128),
+  source: z.string().min(1).max(64).optional(),
+  sourceUrl: z.string().url().optional(),
+  title: z.string().min(1).max(256).optional(),
+  parentWorkUnitId: z.string().min(1).max(128).optional(),
+  relatedLinks: z
+    .array(
+      z.object({
+        source: z.string().min(1).max(64),
+        url: z.string().url(),
+        label: z.string().min(1).max(128).optional(),
+      }),
+    )
+    .optional(),
+});
+
 export const LaunchEnvironmentOutputSchema = ShellRunOutputSchema.extend({
   warnings: z
     .array(z.string())
     .optional()
     .describe('Advisory readiness warnings — never block the launch'),
-  previewUrls: z.record(z.string()).optional(),
+  previewUrls: z.record(z.string(), z.string()).optional(),
   workDir: z
     .string()
     .optional()
     .describe('Where the session code lives — ALL file edits must go under this path'),
   worktreePath: z.string().optional(),
+  worktreeMode: WorktreeModeSchema.optional().describe('Whether this launch used a session worktree, and which setting decided it'),
   branch: z.string().optional(),
   workUnitId: z.string().optional(),
-  attemptId: z.string().uuid().optional(),
+  attemptId: z.guid().optional(),
   blocked: z.boolean().optional(),
   occupiedSlot: z
     .object({
@@ -178,6 +207,22 @@ export const RunVerificationInputSchema = z.object({
 
 export const RunVerificationOutputSchema = ShellRunOutputSchema.extend({
   verification: VerificationResultSchema.nullable(),
+  /**
+   * After a pass: installed factory lines (never run by verify) with how to run
+   * each one against this slot — an optional next step.
+   */
+  lines: z
+    .array(
+      z.object({
+        lineId: z.string(),
+        title: z.string(),
+        stationIds: z.array(z.string()),
+        nextStationId: z.string().optional(),
+        allGreen: z.boolean(),
+        runAll: z.object({ station: z.string(), force: z.boolean(), command: z.string() }),
+      }),
+    )
+    .optional(),
 });
 
 export const GetLogsInputSchema = z.object({
@@ -246,7 +291,7 @@ export const ListRunsOutputSchema = z.object({
 
 export const GetRunInputSchema = z.object({
   repo: z.string().default('.'),
-  runId: z.string().uuid(),
+  runId: z.guid(),
 });
 
 export const GetRunOutputSchema = z.object({
@@ -283,7 +328,10 @@ export const CreateLineInputSchema = z.object({
     .min(1)
     .optional()
     .describe('Env var that must be "1" for the gate to run (e.g. HAR_FIXTURE_E2E)'),
-  force: z.boolean().default(false),
+  force: z.boolean().default(false),  personal: z
+    .boolean()
+    .default(false)
+    .describe('Scaffold under the gitignored .har/local/lines/ (yours only, not the team or CI)'),
 });
 
 export const AddLineInputSchema = z.object({
@@ -292,12 +340,43 @@ export const AddLineInputSchema = z.object({
     .string()
     .min(1)
     .describe('Line id, local path (./line), npm package (@org/pkg), or git URL (github:org/repo)'),
-  force: z.boolean().default(false).describe('Overwrite existing line files and stage entries'),
+  force: z.boolean().default(false).describe('Overwrite existing line files and stage entries'),  personal: z
+    .boolean()
+    .default(false)
+    .describe('Install under the gitignored .har/local/ (yours only, not the team or CI)'),
 });
 
-export const LineStatusInputSchema = z.object({
+export const LinePromoteInputSchema = z.object({
   repo: z.string().default('.'),
-  line: z.string().min(1).optional().describe('Line id (default: every installed line)'),
+  line: z.string().min(1).describe('Personal line id to share with the team'),
+});
+
+export const LineRequireInputSchema = z.object({
+  repo: z.string().default('.'),
+  line: z.string().min(1).describe('Team line id to mark as required'),
+  station: z
+    .string()
+    .min(1)
+    .optional()
+    .describe("Required up to this station (default: the line's last station)"),
+});
+
+export const LineUnrequireInputSchema = z.object({
+  repo: z.string().default('.'),
+  line: z.string().min(1).describe('Team line id whose required policy to drop'),
+});
+
+export const LineListInputSchema = z.object({
+  repo: z.string().default('.'),
+  scope: z
+    .enum(LINE_SCOPES)
+    .optional()
+    .describe('Only team (committed) or personal (gitignored) lines'),
+});
+
+export const LineDescribeInputSchema = z.object({
+  repo: z.string().default('.'),
+  line: z.string().min(1).optional().describe('Installed line id (default: every installed line)'),
 });
 
 export const RunLineGateInputSchema = z.object({

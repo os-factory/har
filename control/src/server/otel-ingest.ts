@@ -2,6 +2,7 @@ import { createRequire } from 'node:module';
 import {
   AgentTrajectoryRecordSchema,
   MAIN_CHECKOUT_AGENT_ID,
+  MAIN_CHECKOUT_OCCUPANCY_KEY,
   type AgentSessionRef,
   type AgentTool,
 } from '@har/schemas';
@@ -14,11 +15,16 @@ import {
   claudeApiRequestObservation,
   codexSseObservation,
   isUsageOnlyLogRecord,
+  latestBindingRepositoryAt,
   otelHookGenerationObservation,
   providerSessionRef,
   repositoryForProviderSession,
+  repositoryOfPlaceAt,
+  resolveNonSlotWorktree,
+  resolveTargetRepository,
   resolveTargetSlot,
   targetBindingKind,
+  targetMovesPlace,
   timelineSlotAt,
   type SlotEvidence,
 } from '@/server/otel-attribution';
@@ -33,6 +39,7 @@ import {
   hidesTrajectoryContent,
   redactSecretAttributes,
 } from '@/lib/trajectory-privacy';
+import { WORKTREE_MISS_REFRESH_MS, listLinkedWorktrees, type LinkedWorktrees } from '@/server/git-worktrees';
 import {
   isWorkspaceUnderPath,
   normalizeOtelPath,
@@ -387,9 +394,29 @@ async function resolveRepositoryByWorkspacePath(
     workspace,
     repos.map((r) => r.path),
   );
-  if (!best) return null;
-  const match = repos.find((r) => normalizePath(r.path) === best);
+  // A linked worktree outside the checkout (`git worktree add ../x`) belongs to its repository too.
+  const match = best
+    ? repos.find((r) => normalizePath(r.path) === best)
+    : repos.find((r) =>
+        listLinkedWorktrees(r.path).worktrees.some((worktree) => isWorkspaceUnderPath(workspace, worktree.path)),
+      );
   return match ? { repositoryId: match.id, path: match.path } : null;
+}
+
+/** A workspace id that matched nothing even after a refresh is not refreshed again for this long. */
+const WORKSPACE_ID_MISS_TTL_MS = 5_000;
+const missedWorkspaceIds = new Map<string, number>();
+
+function missedRecently(workspaceId: string, now: number): boolean {
+  const at = missedWorkspaceIds.get(workspaceId);
+  return at !== undefined && now - at < WORKSPACE_ID_MISS_TTL_MS;
+}
+
+function rememberMiss(workspaceId: string, now: number): void {
+  for (const [id, at] of missedWorkspaceIds) {
+    if (now - at >= WORKSPACE_ID_MISS_TTL_MS) missedWorkspaceIds.delete(id);
+  }
+  missedWorkspaceIds.set(workspaceId, now);
 }
 
 /**
@@ -422,13 +449,40 @@ async function resolveRepositoryByWorkspaceId(
       }
     }
   }
-
-  const matchedPath = pickPathForWorkspaceId(
-    workspaceId,
-    candidates.map((c) => c.candidate),
-  );
+  // otel-hook sends only the hashed id of the session's cwd, so a non-slot git
+  // worktree (`git worktree add`, Claude Code's EnterWorktree) is found only if
+  // its path is a candidate too, as resolveRepositoryByWorkspacePath does for a
+  // raw path. Slot work dirs were added first and keep winning on a tie.
+  const now = Date.now();
+  const withWorktrees = (listings: Array<{ repo: (typeof repos)[number]; listing: LinkedWorktrees }>) => [
+    ...candidates,
+    ...listings.flatMap(({ repo, listing }) =>
+      listing.worktrees.map((worktree) => ({
+        repositoryId: repo.id,
+        path: repo.path,
+        candidate: worktree.path,
+        slot: null,
+      })),
+    ),
+  ];
+  const listings = repos.map((repo) => ({ repo, listing: listLinkedWorktrees(repo.path, now) }));
+  let all = withWorktrees(listings);
+  let matchedPath = pickPathForWorkspaceId(workspaceId, all.map((c) => c.candidate));
+  if (!matchedPath && !missedRecently(workspaceId, now)) {
+    // A session that just created its worktree (EnterWorktree) reports from it
+    // within the listing cache's lifetime: re-read readable listings older than
+    // a second, once per unknown id, not on every batch that misses.
+    all = withWorktrees(
+      listings.map(({ repo, listing }) => ({
+        repo,
+        listing: listing.readable ? listLinkedWorktrees(repo.path, now, WORKTREE_MISS_REFRESH_MS) : listing,
+      })),
+    );
+    matchedPath = pickPathForWorkspaceId(workspaceId, all.map((c) => c.candidate));
+    if (!matchedPath) rememberMiss(workspaceId, now);
+  }
   if (!matchedPath) return null;
-  const hit = candidates.find((c) => normalizePath(c.candidate) === matchedPath);
+  const hit = all.find((c) => normalizePath(c.candidate) === matchedPath);
   return hit
     ? { repositoryId: hit.repositoryId, path: hit.path, matchedPath, slot: hit.slot }
     : null;
@@ -483,6 +537,10 @@ export async function resolveSessionContext(
 
   let repository: { repositoryId: string; workDir?: string; sessionKey: string } | null = null;
   let workspaceSlot: WorkspaceSlotMatch | null = null;
+  // The session's cwd: its raw path, or the path its opaque workspace id matched.
+  let sessionCwd = workspace || undefined;
+  // The record's own cwd is a repository's main checkout itself (FE-2058).
+  let mainCheckoutPath: string | null = null;
 
   // Prefer live workspace/slot matching over stale global har.session_key
   // resource attributes left behind by the last `har env launch`.
@@ -502,6 +560,7 @@ export async function resolveSessionContext(
       };
     } else {
       const byRepo = await resolveRepositoryByWorkspacePath(workspace);
+      if (byRepo && isWorkspaceUnderPath(workspace, byRepo.path)) mainCheckoutPath = byRepo.path;
       if (byRepo) {
         repository = {
           repositoryId: byRepo.repositoryId,
@@ -514,8 +573,10 @@ export async function resolveSessionContext(
 
   if (!repository && workspaceId) {
     const byId = await resolveRepositoryByWorkspaceId(workspaceId);
+    if (byId && !byId.slot && normalizePath(byId.matchedPath) === normalizePath(byId.path)) mainCheckoutPath = byId.path;
     if (byId) {
       workspaceSlot = byId.slot;
+      sessionCwd = byId.matchedPath;
       repository = {
         repositoryId: byId.repositoryId,
         workDir: byId.matchedPath,
@@ -524,6 +585,43 @@ export async function resolveSessionContext(
           : harSessionKey || providerSessionId || `ide:${normalizePath(byId.path)}`,
       };
     }
+  }
+
+  // The session's own cwd names no repository (a linked worktree Mission
+  // Control cannot list): where its timeline or earlier records put it.
+  const knownRef = !repository && tool ? providerSessionRef(tool, attributes, resource) : null;
+  const knownRepositoryId = knownRef
+    ? ((await repositoryOfPlaceAt(knownRef, at)) ?? (await repositoryForProviderSession(knownRef)))
+    : null;
+
+  // A tool event's target names its own repository (otel-hook's repository
+  // id). When it is the session's or its shell's cwd, the record happened
+  // there whatever the session's cwd: a linked worktree Mission Control cannot
+  // list, or another repository (FE-2058). A file it only touched places the
+  // record only where nothing else does, or in the session's own repository:
+  // a file read in another repository leaves the record where the session is.
+  const target = await resolveTargetRepository(attributes);
+  const targetElsewhere = target !== null && target.repositoryId !== repository?.repositoryId;
+  const sessionRepositoryId = repository?.repositoryId ?? knownRepositoryId;
+  const placedByTarget =
+    targetElsewhere &&
+    (targetMovesPlace(attributes) || sessionRepositoryId === null || sessionRepositoryId === target.repositoryId);
+  const targetAttrs = targetElsewhere && !placedByTarget ? {} : attributes;
+  if (target && placedByTarget) {
+    workspaceSlot = null;
+    mainCheckoutPath = target.linked ? null : target.path;
+    repository = {
+      repositoryId: target.repositoryId,
+      workDir: target.linked ? undefined : target.path,
+      sessionKey: harSessionKey || providerSessionId || `ide:${normalizePath(target.path)}`,
+    };
+  }
+
+  // Nothing places this record (a linked worktree Mission Control cannot see,
+  // before the session's first tool event): it stays with the session's known
+  // repository, in its main checkout — never dropped.
+  if (!repository && knownRef && knownRepositoryId) {
+    repository = { repositoryId: knownRepositoryId, sessionKey: harSessionKey || knownRef.sessionId };
   }
 
   if (!repository && harSessionKey) {
@@ -568,8 +666,26 @@ export async function resolveSessionContext(
   // `workspace` when otel-hook derived the target from the session cwd).
   const evidence: SlotBindingEvidence[] = [];
   if (workspaceSlot) evidence.push({ kind: 'workspace', slot: workspaceSlot });
-  const targetSlot = await resolveTargetSlot(repository.repositoryId, attributes);
-  if (targetSlot) evidence.push({ kind: targetBindingKind(attributes), slot: targetSlot });
+  const targetSlot = await resolveTargetSlot(repository.repositoryId, targetAttrs);
+  if (targetSlot) evidence.push({ kind: targetBindingKind(targetAttrs), slot: targetSlot });
+  // What no slot claimed may still be a non-slot git worktree: recorded so its
+  // usage splits from the main checkout's, never placed on a slot.
+  const worktree = await resolveNonSlotWorktree(repository.repositoryId, {
+    workspace: workspaceSlot || placedByTarget ? undefined : sessionCwd,
+    attrs: targetSlot ? undefined : targetAttrs,
+  });
+  if (worktree) evidence.push(worktree);
+  // Nothing else: the session works in this repository's main checkout. That
+  // is a place too (one request = one place = one repository) when the
+  // session's place in force is in another repository: it is back here. Not
+  // otherwise: its cwd stays the main checkout while it works in this
+  // repository's own slots, and would override them.
+  if (evidence.length === 0 && mainCheckoutPath && sessionRef) {
+    const placedIn = await latestBindingRepositoryAt(sessionRef, at);
+    if (placedIn !== null && placedIn !== repository.repositoryId) {
+      evidence.push({ kind: 'workspace', slot: mainCheckoutEvidence(mainCheckoutPath) });
+    }
+  }
 
   // With a provider session, the record goes where the session's timeline —
   // including this evidence — puts it at that time, so repeating cwd evidence
@@ -582,7 +698,10 @@ export async function resolveSessionContext(
         at,
         evidence.map(({ kind, slot }) => evidenceBinding(sessionRef, kind, slot, at)),
       )
-    : (evidence.find((item) => item.kind === 'observed') ?? evidence[0])?.slot ?? null;
+    : (() => {
+        const slotEvidence = evidence.filter((item) => item.slot.slotId !== MAIN_CHECKOUT_AGENT_ID);
+        return (slotEvidence.find((item) => item.kind === 'observed') ?? slotEvidence[0])?.slot ?? null;
+      })();
 
   const context: ResolvedSessionContext = placed
     ? contextFromSlot(base, placed, repository.workDir)
@@ -597,6 +716,18 @@ export async function resolveSessionContext(
       };
   if (workspaceSlot) context.workspaceSlot = workspaceSlot;
   return { context, evidence };
+}
+
+function mainCheckoutEvidence(repoPath: string): SlotEvidence {
+  return {
+    slotId: MAIN_CHECKOUT_AGENT_ID,
+    occupancyKey: MAIN_CHECKOUT_OCCUPANCY_KEY,
+    branch: null,
+    workDir: repoPath,
+    suffix: null,
+    workUnitId: null,
+    attemptId: null,
+  };
 }
 
 export interface SlotBindingEvidence {
@@ -796,18 +927,22 @@ export interface OtelIngestResult {
 }
 
 /**
- * Repository of a provider session: where its earlier evidence was placed, else
- * whatever the record's own resource/attributes resolve to.
+ * Repository of a provider session: its place at `at` (`placed`), else where
+ * its earlier evidence was placed, else whatever the record's own
+ * resource/attributes resolve to.
  */
 async function repositoryForRecord(
   ref: AgentSessionRef,
   resource: AttrMap,
   attributes: AttrMap,
-): Promise<{ repositoryId: string | null; reason?: string }> {
+  at?: Date,
+): Promise<{ repositoryId: string | null; placed: boolean; reason?: string }> {
+  const place = at ? await repositoryOfPlaceAt(ref, at) : null;
+  if (place) return { repositoryId: place, placed: true };
   const known = await repositoryForProviderSession(ref);
-  if (known) return { repositoryId: known };
+  if (known) return { repositoryId: known, placed: false };
   const resolved = await resolveSessionContext(resource, attributes);
-  return { repositoryId: resolved.context?.repositoryId ?? null, reason: resolved.reason };
+  return { repositoryId: resolved.context?.repositoryId ?? null, placed: false, reason: resolved.reason };
 }
 
 function isClaudeCostPoint(point: ParsedMetricPoint): boolean {
@@ -879,13 +1014,18 @@ async function storeObservations(
 ): Promise<OtelIngestResult> {
   const result: OtelIngestResult = { accepted: 0, dropped: 0, reasons: [] };
   for (const observation of observations) {
-    const { repositoryId, reason } = await repositoryForRecord(observation as AgentSessionRef, resource, attributes(observation));
+    const { repositoryId, placed, reason } = await repositoryForRecord(
+      observation as AgentSessionRef,
+      resource,
+      attributes(observation),
+      observation.observedAt,
+    );
     if (!repositoryId) {
       result.dropped += 1;
       result.reasons.push(reason ?? `no repository known for session ${observation.sessionId}`);
       continue;
     }
-    await recordObservations(repositoryId, [observation]);
+    await recordObservations(repositoryId, [observation], { placed });
     result.accepted += 1;
   }
   return result;
@@ -1218,6 +1358,10 @@ export function canonicalizeOtelSpan(span: ParsedSpan) {
   };
 }
 
+function isSpanMirrorLogRecord(record: ParsedLogRecord): boolean {
+  return record.eventName.startsWith('span.') && Boolean(record.spanId ?? record.attributes['span_id']);
+}
+
 export async function ingestOtelLogsJson(payload: unknown): Promise<OtelIngestResult> {
   const records = extractLogRecords(payload);
   let accepted = 0;
@@ -1249,7 +1393,9 @@ export async function ingestOtelLogsJson(payload: unknown): Promise<OtelIngestRe
       continue;
     }
     const { context } = resolved;
-    await recordContextEvidence(context, resolved.evidence, at);
+    // A `span.*` event mirrors a span at the span's start time, with the cwd
+    // seen at its end; the span itself records that evidence at the right time.
+    if (!isSpanMirrorLogRecord(record)) await recordContextEvidence(context, resolved.evidence, at);
     const canonical = canonicalizeOtelLogRecord(record);
     const { eventType, sequence } = canonical;
     const promptText = extractPromptText(record.attributes, eventType, record.bodyText);
@@ -1388,14 +1534,19 @@ export async function ingestOtelTracesJson(payload: unknown): Promise<OtelIngest
       continue;
     }
 
-    const resolved = await resolveSessionContext(span.resource, span.attributes, { at: span.startTime });
+    // otel-hook exports a span when it ends, with the cwd it saw then: the
+    // session span carries the cwd at session end over the session's whole
+    // duration. Its evidence holds from the end, or it would move every
+    // earlier request of a session that later entered a worktree.
+    const evidenceAt = span.endTime ?? span.startTime;
+    const resolved = await resolveSessionContext(span.resource, span.attributes, { at: evidenceAt });
     if (!resolved.context) {
       dropped += 1;
       reasons.push(resolved.reason ?? 'unresolved session for span');
       continue;
     }
     const { context } = resolved;
-    await recordContextEvidence(context, resolved.evidence, span.startTime);
+    await recordContextEvidence(context, resolved.evidence, evidenceAt);
     const observation = otelHookGenerationObservation(span, context.agentTool);
     if (observation) await recordObservations(context.repositoryId, [observation]);
     const canonical = canonicalizeOtelSpan(span);

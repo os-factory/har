@@ -12,6 +12,7 @@ describe('HAR MCP tool schemas', () => {
       'har_add_plugin',
       'har_launch_environment',
       'har_add_work_unit_link',
+      'har_bind_work_unit',
       'har_recover_environment',
       'har_preflight_environment',
       'har_run_stage',
@@ -27,7 +28,11 @@ describe('HAR MCP tool schemas', () => {
       'har_control_up',
       'har_line_create',
       'har_add_line',
-      'har_line_status',
+      'har_line_promote',
+      'har_line_require',
+      'har_line_unrequire',
+      'har_line_list',
+      'har_line_describe',
       'har_run_line_gate',
     ]);
     expect(names).not.toContain('run_playwright');

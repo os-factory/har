@@ -34,6 +34,8 @@ Works with **Claude Code** · **Cursor** · **Codex** · any MCP agent.
 - **Mission Control.** HAR's open-source local dashboard. It gives you one place to keep track of every repository, worktree, run, validation, and artifact across your projects.
 - **Plugins.** A growing ecosystem of open source plugins that further expand HAR's customizability and functionality.
 
+Optional, installed separately: **[herdr-har-ui](https://github.com/os-factory/herdr-har-ui)**, a layout for the [herdr](https://herdr.dev) desktop app that puts your HAR projects, their slots, the agents running in them, verification health and OTel cost next to your terminals. It can start a slot with Claude Code or Codex in one click, or chat with an agent in a repo without taking a slot.
+
 ## Install
 
 ```bash
@@ -66,6 +68,27 @@ Running a coding agent is easy. Trusting what it produced, without re-checking e
 5. **Hand-rolled scripts rot as the stack changes.** A new dependency, a new service, a new env var, and nobody updates the script until an agent's run fails for a confusing reason. `har env maintain` diffs your installed harness against current templates and flags drift before it causes a silent failure.
 
 HAR coordinates the work around the model, so agents can focus on the code and reviewers can trust the result.
+
+## Benchmark: every pull request leaves a proof
+
+We replayed 35 merged pull requests with Claude Opus and the same prompt, twice: once on a repo with a HAR harness (adapted by a model that never saw the task), once on the plain repo. Neither prompt asked the agent to test.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/benchmark/pr-pipeline-dark.gif">
+    <img src="assets/benchmark/pr-pipeline-light.gif" alt="35 pull requests per side. With HAR every box is green: the full verification pipeline ran on all 35, 19 resolved. With plain Claude Code 25 left some check in the transcript, 10 ran no check at all, 17 resolved." width="720">
+  </picture>
+</p>
+
+| | With HAR | Plain Claude Code |
+| --- | ---: | ---: |
+| Ran the project's full verification pipeline | **35/35** | 0/35 |
+| Shipped with no check run at all | **0** | 10/35 |
+| Resolved by hidden tests | 19/35 | 17/35 |
+
+Every HAR session that started ran the full pipeline without being told to. Resolve rates are within noise: HAR doesn't make the model smarter. It means every change comes with a record of which stages ran, whether they passed, and how long they took, so review doesn't depend on the agent's word.
+
+[Blog post](https://harproject.dev/blog/every-pull-request-left-a-proof/) · [Paper](benchmarks/saas-har/paper/PAPER.md) · [Raw data](benchmarks/saas-har/paper/results-public.json)
 
 ## How HAR works
 
@@ -101,6 +124,7 @@ Everything beyond install and first commands lives at [harproject.dev](https://h
 - **[CLI reference](https://harproject.dev/docs/reference/cli/).** Every command and option the `har` executable exposes.
 - **[MCP tools](https://harproject.dev/docs/reference/mcp/).** The structured tools an MCP-connected agent calls directly, for discovery, session control, verification, and evidence.
 - **[Mission Control](https://harproject.dev/docs/guides/mission-control/).** How to run the local dashboard that tracks repositories, worktrees, runs, validations, and artifacts.
+- **[Docker Sandboxes](https://harproject.dev/docs/guides/docker-sandboxes/).** How to run a coding agent with HAR inside an isolated Docker Sandbox microVM.
 - **[Architecture](https://harproject.dev/docs/project/architecture/).** HAR's internal layers, contracts, and extension points, for anyone building a plugin or contributing to the core.
 
 ## Contributing

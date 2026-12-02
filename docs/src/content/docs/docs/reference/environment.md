@@ -11,7 +11,7 @@ Edit shared configuration in `.har/harness.env`. Launch expands resolved values 
 | Variable | Meaning |
 | --- | --- |
 | `HARNESS_PROJECT_NAME` | Stable project identifier used for processes and infrastructure |
-| `HARNESS_USE_WORKTREE` | Whether launch uses isolated worktrees by default |
+| `HARNESS_USE_WORKTREE` | The repository's default for isolated session worktrees. A user's `har worktree` setting, `HAR_WORKTREE=on\|off` and the `--worktree`/`--no-worktree` flag override it — see [`har worktree`](/docs/reference/cli/#har-worktree) |
 | `HARNESS_PRIMARY_APP` | Primary per-slot application in the web profile |
 | `HARNESS_AGENT_SLOT_MIN` / `MAX` | Legacy fallback for slot id range — canonical limits are in `.har/stages.json` (`agentSlots`) |
 
@@ -32,6 +32,22 @@ Edit shared configuration in `.har/harness.env`. Launch expands resolved values 
 Provisioning records resolved values such as `NODE_BIN`, `NPM_BIN`, `PYTHON_BIN`,
 `GO_BIN`, `CARGO_BIN`, `RUSTC_BIN`, `JAVA_HOME`, `RUBY_BIN`, and
 `XCODEBUILD_BIN` in the slot environment.
+
+### Node version
+
+Launch checks the Node on `PATH` against the harness's declared requirements:
+`engines.node` (and `volta.node`) in the harness root `package.json`, `.nvmrc` /
+`.node-version` at the harness root, and `engines.node` of npm/yarn workspaces
+and of directories the harness runs in (`cd <dir>`, `--prefix <dir>`,
+`-C`/`--dir`/`--cwd <dir>` in stage commands, `.har/stages/*.sh` and
+`.har/hooks/*.sh`). All must hold.
+
+When the `PATH` Node falls short, launch pins the highest installed Node that
+satisfies them (found under nvm, fnm, volta, mise, asdf or n) into `NODE_BIN`,
+`NPM_BIN` and `PATH` of `.env.agent.<id>`, and logs why. When none does, launch
+continues with the `PATH` Node and prints the install command to run.
+[`har env doctor`](/docs/reference/doctor/) shows the same decision and flags
+running slots pinned to a Node that no longer fits.
 
 ### Node package managers
 

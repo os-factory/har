@@ -14,7 +14,7 @@ parallel agent slot capacity, then the adaptation prompt (clipboard +
 ```bash
 har onboard [--repo .] [--yes] [--skip-guide] [--skip-init]
             [--profile default|cli|ios]
-            [--telemetry on|on-no-prompts|off]
+            [--telemetry full|outline|usage|off] [--hq-trajectory|--no-hq-trajectory]
             [--control|--no-control]
             [--plugins playwright,cypress,rocketsim,kerno,gitleaks,trivy,semgrep|--no-plugins]
             [--agent-slots <n>]
@@ -31,8 +31,14 @@ required — Mission Control runs as a container and harness infra uses Docker
 Compose — so a missing CLI or stopped daemon is warned about, reported in the
 summary, and Mission Control is not started by default until Docker works.
 
-`--yes` accepts defaults (telemetry on, start Mission Control when Docker is
-available, no plugins) without prompts. This is the first-run command for a
+`--yes` accepts defaults (the telemetry level already chosen on this machine, else
+`full`; start Mission Control when Docker is available; no plugins) without prompts.
+
+Onboarding asks **how much agent activity to record** — the same four levels as
+[`har telemetry`](#har-telemetry) — and, when connected to HAR HQ at the `full` level,
+whether HQ also receives the full trajectory (`--hq-trajectory`; off by default). The
+level is machine-wide: it applies to every repository on this machine. The older
+`--telemetry on` / `on-no-prompts` still work and mean `full` / `outline`. This is the first-run command for a
 new repository — do not substitute `har env init` in user-facing copy.
 
 `--agent-slots <n>` sets how many agents may run in parallel (`1`–`10`), written to
@@ -144,6 +150,8 @@ har env launch 1 [--no-worktree] [--claude] [--resume]
 har env recover 1
 har env work-link --work-id <id> [--link <source|url|label>]
   [--source <name> --url <url> [--label <text>]]
+har env work-bind [<id>] --work-id <id> [--work-title <title>] [--work-url <url>]
+  [--work-source <name>] [--parent-work-id <id>] [--work-link <source|url|label> ...] [--json]
 ```
 
 Every `launch` creates a **new** session from the current HEAD of `--repo` (the
@@ -162,11 +170,30 @@ tracker issue or ticket: pass a short repo-scoped `--work-id`, plus `--work-sour
 `--work-link source|url|label`, or later with `har env work-link`. A fresh bound
 launch creates an immutable attempt UUID; `--resume` preserves the failed session's attempt.
 
+When the work id is only known after launch (a slot started from a panel, an
+agent that learns the ticket by reading the task), bind it to the running slot
+with `har env work-bind`. Without `<id>` it binds the slot whose work dir
+contains the current directory, so an agent can run it from its worktree:
+
+```bash
+har env work-bind --work-id FE-2071 --work-title "Bind work after launch" \
+  --work-url https://linear.app/acme/issue/FE-2071
+```
+
+A binding always mints a new attempt and writes it to the slot (`har env
+status` shows the unit). A first binding's attempt covers the slot since its
+launch. Rebinding to another unit starts a new attempt from now: the previous
+unit keeps its attempt, run records, validations and usage, and is closed as
+`abandoned`. Binding the unit the slot already carries only merges metadata.
+A unit already bound to another slot is refused. The `.env.agent.<id>`
+attribution is rewritten for processes started afterwards; agents already
+running are attributed through the slot record.
+
 A worktree only materializes what is in `HEAD`. Preflight and launch warn when
 untracked (not gitignored) paths will be missing from the session worktree —
 the count plus a few examples. Track them, or launch with `--no-worktree`. The
-check is skipped when `HARNESS_USE_WORKTREE=false` and for a `--no-worktree`
-launch. The same warning appears in `har env status --json`, MCP launch
+check is skipped when worktrees are off (see [`har worktree`](#har-worktree)) and
+for a `--no-worktree` launch. The same warning appears in `har env status --json`, MCP launch
 `stderr`, and `har env launch`.
 
 ### Verify and finish
@@ -186,6 +213,26 @@ summary). It does **not** reprint the machine JSON contract — that blob
 duplicates step logs already shown. Use `--json` when a script needs the
 structured result. Passing steps omit `output`; failed steps keep a truncated
 excerpt. MCP `har_run_verification` returns the same slim shape.
+
+**Factory lines after verify.** Verify never runs a [line](#har-line) and
+never asks about one. When lines are installed and verify passes, it lists
+them as an optional next step, each with the command that runs every station
+against the slot it just verified:
+
+```
+Optional next step — factory lines installed (not run by verify):
+  alpha-line    Alpha (S1 → S2, next: S2)
+    har line gate S2 --line alpha-line --agent 1
+  example-line  Example factory line (S1 → S2 → S3, all stations green)
+    har line gate S3 --line example-line --agent 1 --force
+What a line checks: har line describe <id>
+```
+
+`--force` appears for lines that declare an opt-in env var. `--json` and MCP
+`har_run_verification` return the same data as `lines` (`lineId`, `title`,
+`stationIds`, `nextStationId`, `allGreen`, `runAll: { station, force, command }`).
+Use `har line describe <id>` (MCP: `har_line_describe`) to decide whether a
+line covers your change.
 
 ### Doctor
 
@@ -253,7 +300,10 @@ har env runs get <uuid> [--json]
 behind `--json` is the source, the text view is rendered on top, and MCP
 `har_get_status` returns the same object. Status is a pure read — it writes no
 run records. `run-stage` executes any stage registered in `.har/stages.json`
-(the CLI twin of MCP `har_run_stage`); `artifacts` is the twin of
+(the CLI twin of MCP `har_run_stage`). On a launched slot it runs a project
+stage the way verify does: from the slot's work dir with `.env.agent.<id>`
+sourced (pinned Node, ports) and `WORK_DIR` / `AGENT_ID` / `ENV_FILE` exported.
+`artifacts` is the twin of
 `har_list_artifacts`.
 
 `cleanup` scans every repo in `~/.har/repos.json` (plus `--repo` when set),
@@ -266,11 +316,14 @@ pin live sessions with `--keep har-portal:4` or a worktree path.
 ```bash
 har line create <id> [--stations S1,S2,S3] [--title <text>]
                      [--description <text>] [--opt-in-env <VAR>]
-                     [--no-gate-stage] [--force]
-har line add <id|./path|@org/pkg|github:org/repo> [--force]
-har line status [id] [--json]
+                     [--no-gate-stage] [--personal] [--force]
+har line add <id|./path|@org/pkg|github:org/repo> [--personal] [--force]
+har line promote <id> [--json]
+har line require <id> [--station <station>] [--json]
+har line unrequire <id> [--json]
+har line list [--scope team|personal] [--json]
+har line describe [id] [--json]
 har line gate <station> [--line <id>] [--agent <slot>] [--force] [--json]
-har line list
 ```
 
 A **factory line** is a program: an ordered set of stations plus a cumulative
@@ -287,6 +340,18 @@ long as it did before. Line gate stages run on demand:
 har line gate S2 --line my-line
 ```
 
+`har line list` is the inventory: each installed line's title, first sentence
+of its description, stations, progress and the command that runs every
+station, plus the lines available to install. `har line describe <id>` shows
+what a line checks and where it stands — description, stations with gate
+progress, each gate stage with its description and last run, registered
+stages, any stage that leaked onto the verify plan, and slots in flight — so
+you (or an agent) can decide whether a line covers your change before running
+it. Without an id it describes every installed line.
+
+After a passing `har env verify`, the installed lines are listed as an
+optional next step (see [Verify and finish](#verify-and-finish)).
+
 `gate.stages[].fromStation` is the ratchet: a stage tagged at a station is
 required at that station **and every later one**, so growing a line can never
 drop an earlier station's checks.
@@ -295,6 +360,57 @@ drop an earlier station's checks.
 (`line.manifest.json`, `line.json`, an off-verify gate stage, README);
 `har line add <id>` installs it. Publishing to git or npm later needs no format
 change.
+
+Lines have a **scope**. A team line (the default) lives in `.har/lines/<id>/`
+and `.har/lines.json`, both committed. Pass `--personal` to `create` or `add`
+to keep a line for your own workflow instead: it lives in `.har/local/lines/<id>/`
+and `.har/local/lines.json`, its stage scripts are copied to
+`.har/local/stages/`, and `.har/local/` is gitignored (`har env maintain` adds
+the rule to older harnesses). `list`, `describe`, `gate` and the line offer
+after `har env verify` read both scopes and tag each line `[team]` or
+`[personal]` (`scope` in `--json`). `har line list --scope personal` (or
+`team`) shows only that scope. `add` and `create` say who will see the line:
+only you, or your team and CI once you commit it. An id may exist in only one
+scope; installing the same id in both is refused, and `har env doctor` reports
+one made by hand.
+
+A personal line's stages go to the gitignored overlay `.har/local/stages.json`,
+never to `.har/stages.json`, so installing one leaves every committed file
+unchanged. HAR reads both files, so `har line gate` and `har env run-stage` run
+overlay stages. The overlay can hold only `stages`, and `har env verify` reads
+the committed file alone, so overlay stages never run on verify. A stage id in
+both files is an error, never an override. Reinstalling a personal line from an
+older HAR (`har line add <id> --personal --force`) moves its stage from
+`.har/stages.json` into the overlay. `har env doctor` warns about any that are
+left.
+
+Git does not copy gitignored files into a new worktree, so a worktree slot has
+no `.har/local/` of its own. Inside a slot, HAR reads and writes the main
+checkout's `.har/local/` instead, just as run records already live in the main
+checkout. A personal line you install once shows up in every slot, and
+installing one from a slot puts it in the main checkout. Its gate still runs in
+the slot: the stage script comes from the main checkout, and it runs with the
+slot's work dir as its working directory.
+
+`har line promote <id>` shares a personal line with the team. It moves the
+line from `.har/local/` into `.har/lines/<id>/`, copies its stage scripts to
+`.har/stages/`, moves its stages from the overlay into `.har/stages.json`, and
+moves its ledger entry into `.har/lines.json`. `verificationStages` is not
+touched. The result is an ordinary diff; the command prints the files to
+commit. It checks everything first and rolls back on a failed write, so a line
+never ends up in both scopes. A line you only scaffolded with
+`har line create --personal` can be promoted too. Promoting runs one way: there
+is no demote, because teammates and CI may already rely on a team line.
+
+`har line require <id> [--station S]` marks a team line as required up to
+station `S` (default: its last station); `har line unrequire <id>` drops it.
+The policy is a `required` block on the line's entry in the committed
+`.har/lines.json` — not in the line program, which is a shared bundle — and
+`har line add --force` keeps it. `har line list` and `describe` show it. Only
+team lines can be required: `har env doctor` fails on a required personal
+line, on a required station the program does not have, and on a gate stage up
+to the required station that is not registered in the committed
+`.har/stages.json`.
 
 Poka-yoke runs both ways: `har env add-plugin` refuses a line bundle, and
 `har line add` refuses a verification-plugin manifest. If a check should gate
@@ -346,7 +462,7 @@ are internal hook workers invoked by Git, not day-to-day commands.
 ## `har hq`
 
 ```bash
-har hq connect [--portal <url>] [--api-key <key>] [--repo .] [--yes] [--json]
+har hq connect [--portal <url>] [--api-key <key>] [--repo .] [--trajectory|--no-trajectory] [--yes] [--json]
 har hq list [--json]
 har hq disconnect [--json]
 ```
@@ -376,6 +492,28 @@ Credentials stay in `~/.har/` and are never committed into `.har/`. A
 reduced to its default (else most recently used) connection the first time it is
 read; the other connections and their tokens are deleted.
 
+There are two ways to connect:
+
+- **Browser login** (the default) is for a person at their own machine. It
+  stores an ingest token that the CLI refreshes by itself.
+- **A portal API key** is for CI, a server, or any machine without a browser.
+  Create the key on the portal's API key page; the key decides the org.
+  `har hq connect --api-key <key>` checks the key with Kerno, prints the org it
+  writes to, and saves nothing when the key is rejected. An API key is never
+  refreshed: when it is revoked or expires, sync fails with "rejected the API
+  key" and you create a new one.
+
+In CI nothing needs to be saved at all. Set the portal address and the key, and
+the run syncs to the key's org with no `~/.har/portal-targets.json`:
+
+```yaml
+- name: Send telemetry to HAR HQ
+  env:
+    HAR_PORTAL_URL: https://portal.kerno.io
+    HAR_PORTAL_TOKEN: ${{ secrets.KERNO_API_KEY }}
+  run: har control sync --full
+```
+
 `har control login` remains a deprecated alias for `har hq connect`.
 
 ## `har control`
@@ -387,16 +525,28 @@ har control register [--repo .] [--api-url <url>] [--dry-run] [--force] [--porta
 har control unregister [--repo .] [--api-url <url>] [--yes] [--delete-worktrees] [--dry-run] [--json]
 har control reset [--yes] [--no-scrub-local] [--keep-registry] [--api-url <url>] [--dry-run] [--json]
 har control sync [--select] [--api-url <url>] [--dry-run] [--json] [--cloud] [--full]
+har control check-usage [--repo <path|id>] [--api-url <url>] [--json] [--limit 20]
 har control watch [--repo .] [--interval 10] [--api-url <url>]
 har control login [--portal <url>] [--api-key <key>] [--repo .]
 har control trajectory [on|off]
 ```
 
 `login` is a deprecated alias for `har hq connect`. Prefer `har hq connect`.
-`sync --select` interactively chooses repositories; `--full` ignores the portal
-watermark and resends the complete payload. Portal sync always goes to the one
+`sync --select` interactively chooses repositories, saved in
+`~/.har/sync-selection.json`; once saved, automatic syncs also touch only those
+repositories. `register` adds its repository to a saved selection. `--full` ignores the portal watermark and resends the complete
+payload. Portal sync always goes to the one
 connected HAR HQ org; set `HAR_PORTAL_URL` and `HAR_PORTAL_TOKEN` to send a run to
 a different org instead.
+`check-usage` is read-only: Mission Control checks the usage invariants over
+everything it holds and would sync (I1 a request is stored in one repository,
+I2 a legacy session total is stored once, I3 a session's rows hold exactly its
+requests, I4 a slot is not the main checkout, I5 Cursor cache reads are counted
+once), listing each violation with its keys, tokens and cost. It exits 1 on a
+violation. `sync` runs the same check and leaves the sessions breaking I1 or I2
+(usage counted twice) out of the HQ post, names them with their cost, and
+offers them again once fixed; the rest of the repository still goes.
+`HAR_SYNC_ALLOW_USAGE_VIOLATIONS=1` posts everything.
 `register --no-portal` keeps the repo on local Mission Control only (skips hosted
 portal sync even when logged in); `--portal` re-enables portal sync for that repo.
 
@@ -425,7 +575,7 @@ available in the dashboard under **Settings → Danger zone**.
 
 ```bash
 har telemetry status [--json]
-har telemetry on [--prompts|--no-prompts]
+har telemetry on [--level full|outline|usage]
 har telemetry off
 har telemetry install-hooks
 har telemetry write-env --agent-id <n> [--repo .] [--env-file path]
@@ -434,11 +584,50 @@ har telemetry print-env --agent-id <n> [--repo .]
                        [--work-dir path] [--branch name] [--suffix id]
 ```
 
-Controls agent usage telemetry (Cursor / Claude / Codex via `@osfactory/otel-hook` → Mission Control).
-**Default: full on** (traces, logs, metrics, prompts). Install and the first `har` invocation
-persist `~/.har/telemetry.json` when missing. `on` ensures Mission Control is running and
-installs/configures hooks. Use `--no-prompts` to keep telemetry without prompt text.
-Override with `HAR_TELEMETRY=0|1`. Hooks config: `~/.har/otel-hooks/otel_config.json`.
+Controls how much agent activity (Cursor / Claude / Codex) is recorded in Mission Control.
+One **level** is stored; each includes the ones below it:
+
+| Level | Records |
+|-------|---------|
+| `full` (default) | Everything in `outline`, plus prompts, agent replies and tool inputs/outputs |
+| `outline` | `usage`, plus one row per prompt, generation and tool call with timing — no text |
+| `usage` | Tokens and cost per request (Claude Code native telemetry, Claude / Codex session files at sync). Cursor reports usage only through the hook, so it needs `outline` |
+| `off` | Nothing |
+
+`on` stores the level (replacing the previous one outright), ensures Mission Control is
+running and rewrites the hook config; start a new agent session to pick it up. `--prompts`
+/ `--no-prompts` remain as spellings of `full` / `outline`. `status` prints the level and
+warns when `~/.har/otel-hooks/otel_config.json` records something else (for example a
+preference edited by hand). Override with `HAR_TELEMETRY=<level>` or `HAR_TELEMETRY=0|1`.
+HAR HQ receives the text only with `har control trajectory on`.
+
+## `har worktree`
+
+```bash
+har worktree status [--json] [--repo .]
+har worktree off [--global] [--repo .]
+har worktree on [--global] [--repo .]
+har worktree reset [--global] [--repo .]
+```
+
+Your personal choice between launching slots in an isolated session worktree
+(default) or in the checkout itself. `off` / `on` apply to the current
+repository (keyed by its main checkout path), or to all repositories with
+`--global`; `reset` clears that setting. Stored in `~/.har/preferences.json`.
+
+A launch resolves the mode once, highest first:
+
+1. `--worktree` / `--no-worktree`, or the MCP `worktree` parameter
+2. `HAR_WORKTREE=on|off`
+3. your setting for this repository
+4. your setting for all repositories
+5. `HARNESS_USE_WORKTREE` in `.har/harness.env` (the team default)
+6. on
+
+`har env launch`, `har env status`, `har env doctor` and `har worktree status`
+print the effective mode and which of these decided it; `status --json` and the
+MCP launch result carry it as `worktreeMode`. `har env recover` keeps the mode
+the slot was launched with. There is no MCP tool for this setting.
 
 ## `har error-reporting`
 

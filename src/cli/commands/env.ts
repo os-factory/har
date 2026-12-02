@@ -35,9 +35,11 @@ import {
 import { listRuns, getRun } from '../../core/runs';
 import { runAgentOp } from '../../runtime';
 import { addWorkUnitLinks, parseWorkLinkSpec } from '../../core/work-units';
+import { bindWorkUnit } from '../../core/work-bind';
 import { resolveHarnessRoot } from '../../harness/manifest';
 import { adoptHarness, ejectHarness } from '../../harness/eject';
 import { formatDoctorReport, runDoctor, summarizeDoctorReport } from '../../harness/doctor';
+import { describeWorktreeMode, resolveWorktreeMode } from '../../core/worktree-mode';
 import {
   confirmCleanupSelection,
   discoverCleanupCandidates,
@@ -53,6 +55,7 @@ import { EnvironmentStatusSchema, SlotReadinessSchema } from '../../harness/sche
 import { validateAgentId } from '../../utils/validation';
 import { slimVerificationResult } from '../../core/results';
 import { info, success, error, header, divider, warn } from '../../utils/logging';
+import { verifyLinesNextStep, type VerifyNextStepLine } from '../../core/verify-lines';
 import {
   HAR_ENV_EPILOG,
   LAUNCH_COMMAND_DESCRIBE,
@@ -274,8 +277,8 @@ export const envCommand = {
             })
             .option('worktree', {
               type: 'boolean',
-              default: true,
-              describe: 'Use an isolated git worktree (default)',
+              describe:
+                'Use an isolated git worktree; --no-worktree runs in this checkout (default: har worktree status)',
             })
             .option('claude', { type: 'boolean', default: false })
             .option('resume', {
@@ -318,6 +321,45 @@ export const envCommand = {
         'Append a related external link to an existing work unit',
         workLinkOptions,
         handleWorkLink,
+      )
+      .command(
+        'work-bind [id]',
+        'Bind (or change) the work unit of a running slot — default: the slot whose work dir contains the cwd',
+        (y: Argv) =>
+          y
+            .positional('id', {
+              type: 'number',
+              describe: 'Agent slot id (default: the slot whose work dir contains the current directory)',
+            })
+            .option('repo', { type: 'string', default: '.', describe: 'Path to the repository' })
+            .option('work-id', {
+              type: 'string',
+              demandOption: true,
+              describe: 'Short repo-scoped work id (e.g. FE-2071)',
+            })
+            .option('work-source', {
+              type: 'string',
+              describe: 'Tracker provider (for example github or linear)',
+            })
+            .option('work-url', {
+              type: 'string',
+              describe: 'Canonical URL for the work item',
+            })
+            .option('work-title', { type: 'string', describe: 'Human-readable work title' })
+            .option('parent-work-id', {
+              type: 'string',
+              describe: 'Optional parent work unit identifier',
+            })
+            .option('work-link', {
+              type: 'array',
+              string: true,
+              describe: 'Additional tracker link: source|url or source|url|label (repeatable)',
+            })
+            .option('json', { type: 'boolean', default: false, describe: 'Structured JSON output' })
+            .epilog(
+              'Rebinding a slot to another unit starts a new attempt; the previous unit keeps its attempt, evidence and usage and is closed as abandoned. Binding the unit the slot already carries only updates its metadata.',
+            ),
+        handleWorkBind,
       )
       .command(
         'recover <id>',
@@ -1025,7 +1067,7 @@ export async function handlePreflight(argv: {
 export async function handleLaunch(argv: {
   id?: number;
   repo: string;
-  worktree: boolean;
+  worktree?: boolean;
   claude: boolean;
   resume: boolean;
   workId?: string;
@@ -1072,6 +1114,7 @@ export async function handleLaunch(argv: {
     divider();
     success(`Session ready — make ALL file edits under: ${result.workDir}`);
     if (result.branch) info(`Branch: ${result.branch}`);
+    if (result.worktreeMode) info(describeWorktreeMode(result.worktreeMode));
   }
   return finishCommand(result.code);
 }
@@ -1103,11 +1146,54 @@ export async function handleWorkLink(argv: {
   }
 }
 
+export async function handleWorkBind(argv: {
+  id?: number;
+  repo: string;
+  workId: string;
+  workSource?: string;
+  workUrl?: string;
+  workTitle?: string;
+  parentWorkId?: string;
+  workLink?: string[];
+  json?: boolean;
+}): Promise<void> {
+  const repo = path.resolve(argv.repo);
+  try {
+    const agentId = argv.id !== undefined ? validateAgentId(argv.id, repo) : undefined;
+    const result = bindWorkUnit({
+      repoPath: repo,
+      agentId,
+      cwd: process.cwd(),
+      workUnitId: argv.workId,
+      source: argv.workSource,
+      sourceUrl: argv.workUrl,
+      title: argv.workTitle,
+      parentWorkUnitId: argv.parentWorkId,
+      relatedLinks: argv.workLink?.map(parseWorkLinkSpec),
+    });
+    if (argv.json) {
+      console.log(JSON.stringify(result, null, 2));
+      return finishCommand(0);
+    }
+    for (const notice of result.notices) info(notice);
+    success(
+      result.changed
+        ? `Slot ${result.agentId} bound to work unit ${result.workUnitId} (attempt ${result.attemptId})`
+        : `Slot ${result.agentId} already on work unit ${result.workUnitId} (attempt ${result.attemptId})`,
+    );
+    return finishCommand(0);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (argv.json) console.log(JSON.stringify({ ok: false, error: message }, null, 2));
+    else error(message);
+    return finishCommand(1);
+  }
+}
+
 export async function handleRecover(argv: { id?: number; repo: string }): Promise<void> {
   return handleLaunch({
     id: argv.id,
     repo: argv.repo,
-    worktree: true,
     claude: false,
     resume: true,
     workId: undefined,
@@ -1116,6 +1202,27 @@ export async function handleRecover(argv: { id?: number; repo: string }): Promis
     workTitle: undefined,
     parentWorkId: undefined,
   });
+}
+
+/**
+ * Installed factory lines as an optional next step after a passing verify.
+ * Verify never runs them and never asks; these are the commands to run each
+ * one against the slot that was just verified.
+ */
+export function renderLinesNextStep(lines: VerifyNextStepLine[]): string[] {
+  if (lines.length === 0) return [];
+  const width = Math.max(...lines.map((line) => line.lineId.length));
+  return [
+    'Optional next step — factory lines installed (not run by verify):',
+    ...lines.flatMap((line) => {
+      const progress = line.allGreen ? 'all stations green' : `next: ${line.nextStationId}`;
+      return [
+        `  ${line.lineId.padEnd(width)}  ${line.title} [${line.scope}] (${line.stationIds.join(' → ')}, ${progress})`,
+        `    ${line.runAll.command}`,
+      ];
+    }),
+    'What a line checks: har line describe <id>',
+  ];
 }
 
 export async function handleVerify(argv: {
@@ -1132,6 +1239,8 @@ export async function handleVerify(argv: {
     full: argv.full,
     capture: Boolean(argv.json),
   });
+  const passed = result.code === 0 && result.verification?.status !== 'fail';
+  const lines = passed ? verifyLinesNextStep(repo, agentId) : [];
 
   if (argv.json) {
     const payload = slimVerificationResult(result.verification) ?? {
@@ -1139,7 +1248,8 @@ export async function handleVerify(argv: {
       agent_id: agentId,
       stages: [],
     };
-    process.stdout.write(JSON.stringify(payload, null, 2) + '\n');
+    const output = lines.length > 0 ? { ...payload, lines } : payload;
+    process.stdout.write(JSON.stringify(output, null, 2) + '\n');
     return finishCommand(result.code);
   }
 
@@ -1152,6 +1262,12 @@ export async function handleVerify(argv: {
     } else {
       success(`Verification ${result.verification.status}${elapsed}`);
     }
+  }
+
+  const nextStep = renderLinesNextStep(lines);
+  if (nextStep.length > 0) {
+    console.error('');
+    for (const line of nextStep) console.error(line);
   }
 
   return finishCommand(result.code);
@@ -1240,6 +1356,7 @@ export async function handleDoctor(argv: { repo: string; json?: boolean }): Prom
 
   header('har env doctor');
   info(`Repository: ${repoPath}`);
+  info(describeWorktreeMode(resolveWorktreeMode(repoPath)));
   divider();
   for (const line of formatDoctorReport(report).split('\n')) {
     info(line);

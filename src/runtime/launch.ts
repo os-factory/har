@@ -33,7 +33,6 @@ import {
   waitForHealthCheck,
   HttpStatusFn,
 } from './process';
-import { pkgExec } from './node-pm';
 import { postHookFailureMode, runLifecycleHook } from './hooks';
 import { acquireSimulator, perSlotEnabled, releaseSimulator } from './xcode-sim';
 import { runSetupInfra } from './setup';
@@ -118,7 +117,7 @@ export async function launchSession(options: LaunchSessionOptions): Promise<Laun
   const agentId = options.agentId;
   const pm = detectProcessManager(repoRoot);
   const resume = options.resume ?? false;
-  const useWorktree = options.worktree ?? (env.HARNESS_USE_WORKTREE ?? 'true') !== 'false';
+  const useWorktree = options.worktree ?? true;
   const projectName = env.HARNESS_PROJECT_NAME ?? '';
   const exec = options.exec ?? defaultExec;
   const ops = options.ops ?? realSystemOps;
@@ -391,7 +390,6 @@ export async function launchSession(options: LaunchSessionOptions): Promise<Laun
       startAgentProcesses({
         projectName,
         agentId,
-        pkgExecPrefix: pkgExec(undefined, env, ops).split(' '),
         exec,
         workDir: session.workDir,
         ecosystemFile,

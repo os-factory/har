@@ -1,21 +1,70 @@
-import { estimateModelCostUsd, type AgentTool, type SessionBindingKind } from '@har/schemas';
+import { estimateModelCostUsd } from './model-pricing';
+import { occupancyKeyForAttempt } from './occupancy';
 
 /**
  * Evidence-timeline usage attribution (ADR 0003) — pure, no database.
  *
  * Given the bindings and usage observations Mission Control holds, assign each
  * observation to the binding in force at its `observedAt`, and fold the result
- * into per-slot and per-session (unassigned = main checkout) usage. Attribution
- * is recomputed on every read, so a binding that arrives late re-attributes
- * usage already received.
+ * into per-slot and per-session unassigned usage (the main checkout, or a git
+ * worktree that is not a slot). Attribution is recomputed on every read, so a
+ * binding that arrives late re-attributes usage already received.
+ *
+ * Mission Control is the only place that attributes: har-portal receives the
+ * rows it derives (`har control sync`), never the facts. Free of zod and of the
+ * HAR domain schema.
  */
+
+/**
+ * `agentId` of a span, event or trajectory record whose session had no slot
+ * binding in force when it happened: the main checkout. Never a slot number
+ * (slots start at `HAR_AGENT_SLOT_MIN`), so no slot page claims it.
+ */
+export const MAIN_CHECKOUT_AGENT_ID = 0;
+
+/**
+ * A binding to `MAIN_CHECKOUT_AGENT_ID` is evidence the session worked in a
+ * git worktree that is not a slot. Its `occupancyKey` names that worktree:
+ * its path when known, else only its branch (otel-hook exports a tool
+ * target's worktree as a salted hash and a branch; when Mission Control cannot
+ * list the repository's worktrees, the branch is all it can name).
+ */
+const WORKTREE_PATH_PREFIX = 'worktree:';
+const WORKTREE_BRANCH_PREFIX = 'worktree-branch:';
+
+export function worktreeOccupancyKey(worktree: { workDir?: string | null; branch?: string | null }): string | null {
+  if (worktree.workDir) return `${WORKTREE_PATH_PREFIX}${worktree.workDir}`;
+  if (worktree.branch) return `${WORKTREE_BRANCH_PREFIX}${worktree.branch}`;
+  return null;
+}
+
+/** The worktree path a non-slot worktree binding names, when it names one. */
+export function worktreeDirFromOccupancyKey(key: string | null | undefined): string | null {
+  return key?.startsWith(WORKTREE_PATH_PREFIX) ? key.slice(WORKTREE_PATH_PREFIX.length) : null;
+}
+
+/**
+ * Occupancy key of a binding back to the main checkout (slot 0): the session,
+ * whose place was in another repository, works in this repository's main
+ * checkout again (FE-2058). Its usage is the session's ordinary main-checkout
+ * usage, not a bucket of its own.
+ */
+export const MAIN_CHECKOUT_OCCUPANCY_KEY = 'main-checkout';
+
+/** Whether a slot-0 binding names the main checkout itself (`MAIN_CHECKOUT_OCCUPANCY_KEY`). */
+export function isMainCheckoutBinding(binding: { slotId: number; occupancyKey?: string | null } | null | undefined): boolean {
+  return binding?.slotId === MAIN_CHECKOUT_AGENT_ID && binding.occupancyKey === MAIN_CHECKOUT_OCCUPANCY_KEY;
+}
+
+/** How a binding was established; mirrors `SessionBindingKindSchema`. */
+export type TimelineBindingKind = 'launch' | 'release' | 'workspace' | 'observed';
 
 export interface TimelineBinding {
   agentTool: string;
   sessionId: string;
   /** Null / empty for the session itself. */
   subagentId?: string | null;
-  kind: SessionBindingKind;
+  kind: TimelineBindingKind;
   slotId: number;
   occupancyKey?: string | null;
   branch?: string | null;
@@ -51,7 +100,7 @@ export interface ObservationFact {
   costUsd?: number | null;
 }
 
-const KIND_RANK: Record<SessionBindingKind, number> = {
+const KIND_RANK: Record<TimelineBindingKind, number> = {
   launch: 3,
   workspace: 2,
   observed: 1,
@@ -71,11 +120,14 @@ function byRecency(a: TimelineBinding, b: TimelineBinding): number {
 /**
  * Occupancy boundaries implied by the bindings themselves: any session's
  * `release` ends the slot's occupancy; a `launch` / `workspace` binding with a
- * known occupancy key starts one.
+ * known occupancy key starts one. A non-slot worktree binding is no slot's
+ * occupancy: every session's worktree shares slot id 0, so one session's
+ * worktree must not close another's.
  */
 export function occupancyEventsFromBindings(bindings: TimelineBinding[]): OccupancyEvent[] {
   const out: OccupancyEvent[] = [];
   for (const binding of bindings) {
+    if (binding.slotId === MAIN_CHECKOUT_AGENT_ID) continue;
     if (binding.kind === 'release') {
       out.push({ slotId: binding.slotId, occupancyKey: binding.occupancyKey, at: binding.at, kind: 'end' });
     } else if ((binding.kind === 'launch' || binding.kind === 'workspace') && binding.occupancyKey) {
@@ -83,6 +135,47 @@ export function occupancyEventsFromBindings(bindings: TimelineBinding[]): Occupa
     }
   }
   return out;
+}
+
+/** A slot row as a store keeps it: its current occupancy and when that began. */
+export interface OccupancyContextSlot {
+  slotId: number;
+  occupancyKey: string | null;
+  sessionCreatedAt: Date | null;
+}
+
+/** A work attempt: HAR mints one per launch, so each starts an occupancy. */
+export interface OccupancyContextAttempt {
+  attemptId: string;
+  agentId: number;
+  sourceCreatedAt: Date;
+}
+
+/**
+ * Occupancy starts known from the store's slot rows and work attempts, beside
+ * those the bindings imply. Mission Control and har-portal both pass these to
+ * `projectUsage`, so the two close bindings at the same boundaries.
+ */
+export function occupancyEventsFromContext(
+  slots: OccupancyContextSlot[],
+  attempts: OccupancyContextAttempt[],
+): OccupancyEvent[] {
+  return [
+    ...slots
+      .filter((slot) => slot.occupancyKey && slot.sessionCreatedAt)
+      .map((slot) => ({
+        slotId: slot.slotId,
+        occupancyKey: slot.occupancyKey,
+        at: slot.sessionCreatedAt as Date,
+        kind: 'start' as const,
+      })),
+    ...attempts.map((attempt) => ({
+      slotId: attempt.agentId,
+      occupancyKey: occupancyKeyForAttempt(attempt.attemptId),
+      at: attempt.sourceCreatedAt,
+      kind: 'start' as const,
+    })),
+  ];
 }
 
 /**
@@ -311,7 +404,7 @@ export function priceObservation(observation: ObservationFact): PricedObservatio
           tokensCacheRead: observation.tokensCacheRead,
           tokensCacheCreation: observation.tokensCacheCreation,
         },
-        observation.agentTool as AgentTool,
+        observation.agentTool,
       )
     : null;
   return {
@@ -429,11 +522,20 @@ export function attributeObservations(
   }));
 }
 
+/** Usage outside every slot: the main checkout (`workDir` and `branch` null), or a non-slot worktree. */
+export interface UnassignedUsageBucket extends UsageBucket {
+  workDir: string | null;
+  branch: string | null;
+}
+
 export interface UsageProjection {
   /** One bucket per (agentTool, session, slot, occupancy). */
   slots: SlotUsageBucket[];
-  /** One bucket per session: usage with no binding in force — the main checkout. */
-  unassigned: UsageBucket[];
+  /**
+   * One bucket per session for usage with no binding in force (the main
+   * checkout), plus one per non-slot worktree the session was bound to.
+   */
+  unassigned: UnassignedUsageBucket[];
 }
 
 export function projectUsage(
@@ -443,13 +545,24 @@ export function projectUsage(
 ): UsageProjection {
   const timeline = new BindingTimeline(bindings, occupancyEvents);
   const slots = new Map<string, SlotUsageBucket>();
-  const unassigned = new Map<string, UsageBucket>();
-  for (const { observation, binding } of attributeObservations(timeline, observations)) {
-    if (!binding) {
-      const key = sessionKeyOf(observation);
-      const bucket = unassigned.get(key) ?? emptyBucket(observation);
+  const unassigned = new Map<string, UnassignedUsageBucket>();
+  for (const attributed of attributeObservations(timeline, observations)) {
+    const { observation } = attributed;
+    // Back in the main checkout: the same bucket as unbound usage.
+    const binding = isMainCheckoutBinding(attributed.binding) ? null : attributed.binding;
+    if (!binding || binding.slotId === MAIN_CHECKOUT_AGENT_ID) {
+      const key = `${sessionKeyOf(observation)}\0${binding?.occupancyKey ?? ''}`;
+      let bucket = unassigned.get(key);
+      if (!bucket) {
+        bucket = {
+          ...emptyBucket(observation),
+          workDir: worktreeDirFromOccupancyKey(binding?.occupancyKey),
+          branch: binding?.branch ?? null,
+        };
+        unassigned.set(key, bucket);
+      }
+      if (!bucket.branch && binding?.branch) bucket.branch = binding.branch;
       addToBucket(bucket, observation);
-      unassigned.set(key, bucket);
       continue;
     }
     const key = `${sessionKeyOf(observation)}\0${binding.slotId}\0${binding.occupancyKey ?? ''}`;
@@ -515,4 +628,31 @@ export function legacyRowSuperseded(
   const from = row.firstSeenAt.getTime();
   const to = row.lastSeenAt.getTime();
   return tool.windows.some(([start, end]) => from <= end && to >= start);
+}
+
+/**
+ * How a repeat of a stored observation (same agentTool, sessionId,
+ * observationKey) merges into it. A key names one unit of usage, so a repeat
+ * is the same fact, possibly from another producer — e.g. Claude's live
+ * `api_request` and its transcript harvest share the API request id.
+ *
+ * - The live report (`otel`) is authoritative over a harvested copy: it
+ *   replaces a stored harvest copy, and a harvest never replaces it.
+ * - A provider-reported cost is never erased: a repeat without a cost keeps
+ *   the stored one, and a stored fact without a cost takes the repeat's.
+ * - The same producer may correct its own fact (a re-harvest).
+ *
+ * Returns the fields to write, or null when the stored fact stays as it is.
+ */
+export function mergeRepeatedObservation(
+  existing: { producer: string; source: string; costUsd: number | null },
+  incoming: { producer: string; source: string; costUsd: number | null },
+): { replace: boolean; costUsd: number | null } | null {
+  const costUsd = incoming.costUsd ?? existing.costUsd;
+  const replace =
+    existing.producer === incoming.producer ||
+    (incoming.source === 'otel' && existing.source !== 'otel');
+  if (replace) return { replace: true, costUsd };
+  if (existing.costUsd == null && incoming.costUsd != null) return { replace: false, costUsd };
+  return null;
 }

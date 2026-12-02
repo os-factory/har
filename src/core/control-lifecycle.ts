@@ -1,10 +1,11 @@
 import { spawnSync } from 'child_process';
 import * as path from 'path';
 import {
+  DEFAULT_CONTROL_IMAGE,
   getControlImageRef,
   shouldBuildControlLocally,
 } from './control-image';
-import { getControlApiUrl, isControlEnabled } from './control-config';
+import { DEFAULT_CONTROL_API_URL, getControlApiUrl, isControlEnabled } from './control-config';
 import { parseControlHostPort } from './control-port';
 import { syncAllKnownReposWithControl, waitForControlApi } from './control-sync';
 
@@ -52,9 +53,9 @@ export function buildDockerRunArgs(options: {
   return args;
 }
 
-function runDocker(args: string[]): number {
+function runDocker(args: string[], quiet = false): number {
   const result = spawnSync('docker', args, {
-    stdio: 'inherit',
+    stdio: quiet ? ['ignore', 'ignore', 'inherit'] : 'inherit',
     env: process.env,
   });
   if (result.error) {
@@ -83,26 +84,45 @@ export function stopMissionControl(): number {
 export async function startMissionControl(options: {
   detach?: boolean;
   build?: boolean;
-}): Promise<{ code: number; apiUrl: string; imageRef: string }> {
+  quiet?: boolean;
+}): Promise<{ code: number; apiUrl: string; imageRef: string; reason?: string }> {
+  const quiet = options.quiet ?? false;
   const build = options.build ?? shouldBuildControlLocally();
   const imageRef = getControlImageRef();
   const apiUrl = getControlApiUrl();
   const hostPort = parseControlHostPort(apiUrl);
 
-  if (build) {
-    const buildCode = runDocker([
-      'build',
-      '-t',
+  // The CLI targets another Mission Control: the default container is not its
+  // own. Replacing it would delete the user's running instance and publish its
+  // data volume on that other instance's port.
+  if (!isDefaultControlUrl(apiUrl) && controlContainerExists()) {
+    return {
+      code: 1,
+      apiUrl,
       imageRef,
-      '-f',
-      path.join(resolveControlDir(), 'Dockerfile'),
-      resolveControlBuildContext(),
-    ]);
+      reason:
+        `the ${CONTROL_CONTAINER_NAME} container serves ${DEFAULT_CONTROL_API_URL}, not ${apiUrl}; ` +
+        `start the Mission Control at ${apiUrl} yourself, or unset HAR_CONTROL_API_URL`,
+    };
+  }
+
+  if (build) {
+    const buildCode = runDocker(
+      [
+        'build',
+        '-t',
+        imageRef,
+        '-f',
+        path.join(resolveControlDir(), 'Dockerfile'),
+        resolveControlBuildContext(),
+      ],
+      quiet,
+    );
     if (buildCode !== 0) {
       return { code: buildCode, apiUrl, imageRef };
     }
   } else {
-    const pullCode = runDocker(['pull', imageRef]);
+    const pullCode = runDocker(['pull', imageRef], quiet);
     if (pullCode !== 0) {
       return { code: pullCode, apiUrl, imageRef };
     }
@@ -110,12 +130,67 @@ export async function startMissionControl(options: {
 
   // Replace any stale container so a re-run always lands on the current image.
   if (controlContainerExists()) {
-    runDocker(['rm', '-f', CONTROL_CONTAINER_NAME]);
+    runDocker(['rm', '-f', CONTROL_CONTAINER_NAME], quiet);
   }
 
   const detach = options.detach !== false;
-  const code = runDocker(buildDockerRunArgs({ imageRef, hostPort, detach }));
+  const code = runDocker(buildDockerRunArgs({ imageRef, hostPort, detach }), quiet);
   return { code, apiUrl, imageRef };
+}
+
+export function controlContainerImage(name = CONTROL_CONTAINER_NAME): string | null {
+  const result = spawnSync('docker', ['inspect', '-f', '{{.Config.Image}}', name], {
+    encoding: 'utf8',
+    stdio: ['pipe', 'pipe', 'ignore'],
+  });
+  if (result.error || result.status !== 0) return null;
+  return (result.stdout ?? '').trim() || null;
+}
+
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/** Whether `apiUrl` reaches the default container: a loopback host on the default port. */
+function isDefaultControlUrl(apiUrl: string): boolean {
+  let hostname: string;
+  try {
+    hostname = new URL(apiUrl).hostname;
+  } catch {
+    return false;
+  }
+  return (
+    LOOPBACK_HOSTS.has(hostname) &&
+    parseControlHostPort(apiUrl) === parseControlHostPort(DEFAULT_CONTROL_API_URL)
+  );
+}
+
+/** Only a released default image is replaced; overrides and custom tags are left alone. */
+export function shouldUpgradeControlImage(
+  running: string,
+  expected: string,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  if (env.HAR_CONTROL_IMAGE || env.HAR_CONTROL_IMAGE_TAG) return false;
+  // The CLI talks to another Mission Control: the default container is not its
+  // own, and recreating it would publish it on that other instance's port.
+  if (env.HAR_CONTROL_API_URL && !isDefaultControlUrl(env.HAR_CONTROL_API_URL)) return false;
+  if (running === expected) return false;
+  return new RegExp(`^${DEFAULT_CONTROL_IMAGE}:\\d+\\.\\d+\\.\\d+`).test(running);
+}
+
+/** The container outlives CLI upgrades (`--restart unless-stopped`), so recreate it on the CLI's image. */
+export async function upgradeStaleMissionControl(): Promise<
+  { upgraded: false } | { upgraded: true; from: string; to: string; code: number }
+> {
+  const running = controlContainerImage();
+  const expected = getControlImageRef();
+  if (!running || !shouldUpgradeControlImage(running, expected)) {
+    return { upgraded: false };
+  }
+  const { code, apiUrl } = await startMissionControl({ detach: true, quiet: true });
+  if (code === 0) {
+    await waitForControlApi(apiUrl);
+  }
+  return { upgraded: true, from: running, to: expected, code };
 }
 
 export async function syncReposAfterControlStart(cwd?: string): Promise<{

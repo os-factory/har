@@ -2,7 +2,7 @@ import { randomUUID } from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { parseBooleanEnv } from '../utils/env';
+import { parseBoolean } from '../utils/parse-boolean';
 
 /**
  * Error reporting sends CLI / MCP crashes to the Sentry project the binary was built for.
@@ -85,7 +85,7 @@ export function writeErrorReportingPreference(enabled: boolean): ErrorReportingP
 
 /** DO_NOT_TRACK=1 (consoledonottrack.com) opts out of every reporting tool at once. */
 function doNotTrack(): boolean {
-  return parseBooleanEnv(process.env.DO_NOT_TRACK) === true;
+  return parseBoolean(process.env.DO_NOT_TRACK) === true;
 }
 
 /** Effective state: no DSN → DO_NOT_TRACK → HAR_ERROR_REPORTING → ~/.har/error-reporting.json → on. */
@@ -93,7 +93,7 @@ export function resolveErrorReporting(): ErrorReportingState {
   const dsnConfigured = getSentryDsn() !== undefined;
   if (!dsnConfigured) return { enabled: false, source: 'no-dsn', dsnConfigured };
   if (doNotTrack()) return { enabled: false, source: 'do-not-track', dsnConfigured };
-  const envOverride = parseBooleanEnv(process.env.HAR_ERROR_REPORTING);
+  const envOverride = parseBoolean(process.env.HAR_ERROR_REPORTING);
   if (envOverride !== undefined) return { enabled: envOverride, source: 'env', dsnConfigured };
   const preference = readErrorReportingPreference();
   if (preference.enabled !== undefined) {

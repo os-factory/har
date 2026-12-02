@@ -59,9 +59,37 @@ finds by walking up its process tree to the nearest agent process whose variable
 is set (`src/core/agent-process.ts`). When several variables are set and the tree
 cannot settle it, no `launch` is recorded — never the wrong session.
 
+**Slot evidence that arrives before its slot.** Mission Control learns a slot
+occupancy's branch and work dir from the CLI's slot and work-attempt sync. A
+tool event that targets the worktree before that sync (Mission Control down at
+launch, the repository outside the saved sync selection, or plain ordering) is
+stored as a non-slot worktree binding. When the sync then names that branch or
+work dir, Mission Control moves those bindings onto the occupancy, from the
+occupancy's start on, and places the session's main-checkout spans, events and
+trajectory rows from then on again through the timeline
+(`control/src/server/late-slot-evidence.ts`). A branch carries a per-occupancy
+suffix, so the match is evidence, not a guess.
+
 With no binding, an observation is the session's **unassigned** usage: it was
 spent in the main checkout, and it is shown as such. Mission Control never books
 it on a slot and never guesses a slot.
+
+**One request = one place = one repository (FE-2058).** A session may span
+repositories: started in A's main checkout, it works in a slot of B, then in A
+again. Each observation is stored in the repository of the session's place at
+its timestamp — its latest binding at or before then, across all repositories,
+else its latest hook span then — whether it arrives over OTLP (Claude's
+`api_request` carries no folder) or from `har control sync`'s harvest (every
+repository holding a binding of the session harvests its whole transcript).
+Only with no place known then does it go where the session was already placed
+(OTLP) or to the posting repository (sync). A key is one row across
+repositories: a repeat whose place is known elsewhere moves the stored row
+there and marks the session changed in the repository it left; a repeat with
+no known place stays with the repository that holds it, so syncs from several
+repositories never move it back and forth. A hook event whose cwd is a
+repository's main checkout, while the session's place is in another
+repository, records the return as a slot-0 binding keyed `main-checkout`; its
+usage is the session's main-checkout usage.
 
 ### 3. Slot usage is derived
 
@@ -86,6 +114,32 @@ How Mission Control resolves the timeline:
   attempt, another `launch` / `workspace` binding with another key) closes it.
   A binding that names the slot's current branch but no occupancy key gets the
   slot's current occupancy key when stored.
+- **Non-slot worktrees:** a session working in a linked git worktree that is
+  not a slot is bound to it as `MAIN_CHECKOUT_AGENT_ID` (0) with an occupancy
+  key naming the worktree (`worktree:<path>`, or `worktree-branch:<branch>`).
+  Evidence: a tool event's target (otel-hook ADR 0008), or the session's cwd
+  inside one of the repository's linked worktrees. A target carries
+  `otelhook.target.repository.id` (the git-root hash of the repository's main
+  checkout, matched against each registered path as written and resolved) and
+  `otelhook.target.worktree.kind` (`main` | `linked`). A target derived from
+  the session's or its shell's cwd (`otelhook.target.source` `session-cwd` |
+  `shell-cwd`) puts the record in that repository whatever the session's cwd;
+  a file the session only touched in another repository (`tool-path`, a Read
+  of its README) neither moves the record nor binds the session there. A
+  `linked` target is named by its path when `otelhook.target.workspace.id`
+  matches a listed worktree (a listing older than a second is re-read first),
+  else by its `vcs.ref.head.name`. A `linked` target without a repository id
+  is no evidence. The listing (`.git/worktrees/*`, no git spawn) is optional:
+  it names a worktree by path and places a session whose cwd is a worktree
+  before its first tool event. A record nothing places — its cwd is a
+  worktree Mission Control cannot list (the docker Mission Control mounts no
+  `.git`), or a directory no repository registers — stays with the session's
+  known repository (its place then, else where it was first placed), in that
+  repository's main checkout. Ids are derived by otel-hook's own `deriveWorkspaceIdentity`
+  (`working-directory` for a session's workspace id, `git-root` for a
+  target's). Such usage stays unassigned — never a slot's — but is split per
+  worktree (`workDir`, `branch`); worktree bindings never close each other or
+  a slot's.
 - **Same unit, several producers:** observations are idempotent per key. A
   repeat of a key from the live stream replaces a harvested copy; a harvested
   copy never replaces the live one, and a provider-reported cost is never
@@ -100,9 +154,12 @@ How Mission Control resolves the timeline:
   (`otelhook.usage.temporality = cumulative`). Mission Control stores the
   reported total with the turn and the turn's own usage as the difference from
   the previous reported total, less the turns stored in between without one
-  (harvested only). A turn arriving out of order recomputes the next one.
+  (harvested only), in whichever repositories the session's turns were
+  placed. A turn arriving out of order recomputes the next one.
 - **Cost:** the provider's cost when reported (Claude `cost_usd`), else the
-  genai-prices estimate for the observation's model and tokens.
+  genai-prices estimate for the observation's model and tokens. Cursor is
+  unpriced (`UNPRICED_AGENT_TOOLS`): its model ids map to no price HAR can
+  trust, so its rows carry tokens and a null cost.
 - **Provider totals:** Claude's `claude_code.cost.usage` / `token.usage`
   metrics are stored per session (`SessionReportedUsage`) and shown as a
   cross-check against the sum of the session's observations. A session with a
@@ -125,7 +182,9 @@ in force at its timestamp, else to the main checkout, stored as `agentId` 0
 (`MAIN_CHECKOUT_AGENT_ID`; the trajectory record schema now allows it). The
 repository's only active slot, the most recent slot, slot 1 and the slot of
 the session's first event are no longer used. Unlike usage, placement is not
-recomputed when a binding arrives late (see Known limitations). Per-request
+recomputed when a binding arrives late (see Known limitations), except when
+the late evidence is the slot itself (section 2): then rows placed on the main
+checkout are placed again. Per-request
 usage events (`claude_code.api_request`, Codex `sse_event`) become
 observations only, not trajectory records.
 
@@ -141,7 +200,11 @@ All types live in `packages/schemas/src/session-attribution.ts`.
   produced inside Mission Control from the same types.
 - `har control sync` posts bindings and harvested observations; slot usage read
   through the existing `/usage` route is the derived projection, with the
-  per-session `unassigned` (main checkout) usage and `crossChecks` beside it.
+  `unassigned` usage (per session, and per non-slot worktree: `workDir` /
+  `branch`, null for the main checkout) and `crossChecks` beside it. Every
+  usage and unassigned row carries `changedAt`: the latest stored observation
+  or binding of its session (a slot's `launch` / `release` also touches every
+  session bound to that slot).
 - Mission Control persists them as `SessionSlotBinding`, `UsageObservation`
   and `SessionReportedUsage` (SQLite, applied by `prisma db push` like every
   Mission Control schema change).
@@ -176,11 +239,15 @@ All types live in `packages/schemas/src/session-attribution.ts`.
 - **Cursor subagents** carry no subagent id in otel-hook yet: Cursor does not
   document which conversation id a subagent's hooks carry, so a Cursor subagent
   is attributed with its parent session.
-- **Cursor** reports no cost and no offline record; its cost is estimated from
-  model prices, and usage missed while otel-hook was not installed is lost.
-- **Trajectory placement is not re-attributed.** A span that arrives before
-  the binding that explains it (a launch synced late) stays in the main
-  checkout's trajectory; its usage is re-attributed, its timeline row is not.
+- **Cursor** reports no cost and no offline record; its rows carry no cost
+  until it is priced, and usage missed while otel-hook was not installed is
+  lost.
+- **Trajectory placement is re-attributed only for a late slot.** A span that
+  arrives before the binding that explains it (a launch synced late) stays in
+  the main checkout's trajectory; its usage is re-attributed, its timeline row
+  is not. Rows that arrived before their slot itself was known are placed again
+  when the slot syncs, but a copy already forwarded to HAR HQ keeps its first
+  placement.
 - **Legacy rows are joined by time.** A pre-observation `AgentSessionUsage`
   row that overlaps observations of the same agent tool is hidden, even when it
   belonged to another, unobserved session running in parallel.
@@ -291,3 +358,42 @@ Spikes run on 2026-11-12 against a throwaway local OTLP/HTTP JSON receiver
 Evidence from the IDE bundle (`/usr/share/cursor/resources/app`): agent shell
 commands get `CURSOR_CONVERSATION_ID` (shell-quoted, hence the quote stripping
 in `launchingAgentSession`) and `CURSOR_REQUEST_ID`.
+
+## Downstream mirror: har-portal (FE-2058)
+
+The portal never attributes. Mission Control is the one place that attributes
+and prices usage; `har control sync` ships its rows to the portal unchanged, in
+the existing `/api/sync` `usage[]` record (`AgentSessionUsage`), plus one
+optional field, `providerSessionId`. The portal stores them as they are and,
+for every provider session a sync carries, **replaces** that session's rows —
+so usage a late launch record moves from the main checkout to a slot leaves the
+main checkout.
+
+- **Rows.** One per bucket of a provider session, `providerSessionId` set:
+
+  | Where                     | `agentId` | `workDir` / `branch` | `sessionKey`                       |
+  |---------------------------|-----------|----------------------|------------------------------------|
+  | main checkout             | 0         | null / null          | `<session>@main`                   |
+  | non-slot git worktree     | 0         | its path / branch    | `<session>@wt:<branch ?? workDir>` |
+  | slot occupancy            | slot      | as Mission Control derives (with `workUnitId`, `attemptId`) | `<session>@<slot>:<occupancyKey ?? ''>` |
+  | provider total, no unit   | 0         | null / null          | `<session>@reported`               |
+
+  `costUsd` is Mission Control's (provider cost, else the genai-prices
+  estimate) and is never repriced; `modelBreakdown` / `models[]`, `sources`
+  and `harvestVersion` are Mission Control's too; `userEmail` is the syncing
+  member. Legacy session totals Mission Control still counts travel as stored,
+  without `providerSessionId`.
+- **Completeness.** A sync sends a session whole or not at all: every current
+  row of each session whose `changedAt` passed the portal watermark (first sync
+  and `--full`: everything). Requests are batched by size, never splitting a
+  session.
+- **Compatibility.** A Mission Control whose usage view has no `unassigned`
+  list predates attribution: the portal then gets the legacy per-slot totals
+  (local harvest, lowest slot taking main-checkout sessions, max-merged and
+  repriced), as before. If the usage view cannot be read, the sync sends no
+  usage and holds the watermark.
+- **Superseded.** 1.24.0 sent the facts to `POST /api/session-attribution` and
+  exported the attribution core as `@osfactory/har/attribution` for the portal
+  to derive usage itself. Both are gone, with the Mission Control routes that
+  fed them (`usage-observations/changes`, `reported-usage`, paged
+  `session-bindings`).

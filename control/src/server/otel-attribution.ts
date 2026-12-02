@@ -2,17 +2,31 @@ import {
   AgentSessionRefSchema,
   SUBAGENT_ID_ATTR,
   TARGET_BRANCH_ATTR,
+  TARGET_REPOSITORY_ID_ATTR,
   TARGET_SOURCE_ATTR,
   TARGET_WORKSPACE_ID_ATTR,
+  TARGET_WORKTREE_KIND_ATTR,
   type AgentSessionRef,
   type AgentTool,
   type SessionBindingKind,
+  BindingTimeline,
+  MAIN_CHECKOUT_AGENT_ID,
+  worktreeOccupancyKey,
+  type OccupancyEvent,
+  type TimelineBinding,
 } from '@har/schemas';
 import { createHash } from 'node:crypto';
+import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/db';
-import { BindingTimeline, type OccupancyEvent, type TimelineBinding } from '@/lib/usage-attribution';
 import { occupancyKeyForAttempt } from '@/server/occupancy';
-import { normalizeOtelPath, pickPathForWorkspaceId } from '@/server/otel-workspace';
+import {
+  isWorkspaceUnderPath,
+  normalizeOtelPath,
+  otelWorkspaceIdForPath,
+  pathAsWrittenAndResolved,
+  pickPathForWorkspaceId,
+} from '@/server/otel-workspace';
+import { WORKTREE_MISS_REFRESH_MS, listLinkedWorktrees } from '@/server/git-worktrees';
 import type { ObservationInput } from '@/server/session-attribution';
 
 /**
@@ -299,6 +313,70 @@ export function targetBindingKind(attrs: OtelAttrs): 'observed' | 'workspace' {
 }
 
 /**
+ * Whether a target in another repository is where the session now works: its
+ * own or its shell's cwd. A file it only touched there (`tool-path`, a Read of
+ * that repository's README) is not (FE-2058).
+ */
+export function targetMovesPlace(attrs: OtelAttrs): boolean {
+  const source = str([attrs], [TARGET_SOURCE_ATTR]);
+  return source === 'session-cwd' || source === 'shell-cwd';
+}
+
+/** Where a tool event's target is, by repository: its main checkout or a linked worktree of it. */
+export interface TargetRepository {
+  repositoryId: string;
+  path: string;
+  linked: boolean;
+}
+
+interface RegisteredRepository {
+  id: string;
+  path: string;
+}
+
+let repositoryIndex: { key: string; byOtelId: Map<string, RegisteredRepository> } | null = null;
+
+/**
+ * Registered repositories by otel-hook repository id, each path hashed as
+ * written and resolved. Every tool event looks one up: the hashes (and
+ * `realpath`s) are computed again only when the registered repositories change.
+ */
+function repositoriesByOtelId(repos: RegisteredRepository[]): Map<string, RegisteredRepository> {
+  const key = JSON.stringify(repos.map((repo) => [repo.id, repo.path]));
+  if (repositoryIndex?.key !== key) {
+    const byOtelId = new Map<string, RegisteredRepository>();
+    for (const repo of repos) {
+      for (const candidate of pathAsWrittenAndResolved(repo.path)) {
+        const id = otelWorkspaceIdForPath(normalizeOtelPath(candidate), 'git-root');
+        if (!byOtelId.has(id)) byOtelId.set(id, repo);
+      }
+    }
+    repositoryIndex = { key, byOtelId };
+  }
+  return repositoryIndex.byOtelId;
+}
+
+/**
+ * The registered repository a tool event targeted, from otel-hook's
+ * `otelhook.target.repository.id` (the git-root hash of its main checkout),
+ * so a linked worktree is placed in its repository without reading `.git`.
+ * A registered path is hashed as written and resolved: git names a linked
+ * worktree's repository by its real path. Null without a repository id (a
+ * bare repository, or a linked worktree whose main checkout is gone) or for
+ * an unregistered repository.
+ */
+export async function resolveTargetRepository(attrs: OtelAttrs): Promise<TargetRepository | null> {
+  const repositoryId = str([attrs], [TARGET_REPOSITORY_ID_ATTR]);
+  if (!repositoryId) return null;
+  const repos: RegisteredRepository[] = await prisma.repository.findMany({ select: { id: true, path: true } });
+  const repo = repositoriesByOtelId(repos).get(repositoryId);
+  if (!repo) return null;
+  const kind = str([attrs], [TARGET_WORKTREE_KIND_ATTR]);
+  const linked = kind ? kind === 'linked' : str([attrs], [TARGET_WORKSPACE_ID_ATTR]) !== repositoryId;
+  return { repositoryId: repo.id, path: repo.path, linked };
+}
+
+/**
  * The slot a tool event targeted, from otel-hook's target attributes: the
  * worktree's branch (each occupancy has its own), else the salted hash of the
  * worktree root matched against the repository's slot worktrees. A branch no
@@ -334,13 +412,90 @@ export async function resolveTargetSlot(
   }
   if (workspaceId) {
     const paths = slots.flatMap((slot) => [slot.workDir, slot.worktreePath]).filter((p): p is string => Boolean(p));
-    const hit = pickPathForWorkspaceId(workspaceId, paths);
+    const hit = pickPathForWorkspaceId(workspaceId, paths, 'git-root');
     if (hit) {
       const slot = slots.find((candidate) =>
         [candidate.workDir, candidate.worktreePath].some((p) => p && normalizeOtelPath(p) === hit),
       );
       if (slot) return evidenceFromSlot(slot);
     }
+  }
+  return null;
+}
+
+/**
+ * A git worktree of the repository that is not a slot, which a record is
+ * evidence the session worked in: a tool event's target (its salted hash
+ * matched against the repository's linked worktrees), else the session's own
+ * cwd inside one. Recorded as a binding to `MAIN_CHECKOUT_AGENT_ID` naming the
+ * worktree, so its usage is unassigned yet split from the main checkout's.
+ *
+ * Callers pass only what no slot claimed. A linked target Mission Control
+ * cannot find among the repository's worktrees (its git directory is not
+ * mounted) is named by its branch alone.
+ */
+export async function resolveNonSlotWorktree(
+  repositoryId: string,
+  input: { workspace?: string; attrs?: OtelAttrs },
+): Promise<{ kind: 'workspace' | 'observed'; slot: SlotEvidence } | null> {
+  const attrs = input.attrs ?? {};
+  const workspaceId = str([attrs], [TARGET_WORKSPACE_ID_ATTR]);
+  const targetBranch = str([attrs], [TARGET_BRANCH_ATTR]);
+  if (!input.workspace && !workspaceId) return null;
+  const repo = (await prisma.repository.findMany({ select: { id: true, path: true } })).find(
+    (candidate) => candidate.id === repositoryId,
+  );
+  if (!repo) return null;
+  const slots = await prisma.agentSlot.findMany({ where: { repositoryId }, select: SLOT_SELECT });
+  const slotPaths = slots
+    .flatMap((slot) => [slot.workDir, slot.worktreePath])
+    .filter((p): p is string => Boolean(p))
+    .map(normalizeOtelPath);
+  const listing = (maxAgeMs?: number) => {
+    const { readable, worktrees } = listLinkedWorktrees(repo.path, Date.now(), maxAgeMs);
+    return { readable, candidates: worktrees.filter((worktree) => !slotPaths.includes(normalizeOtelPath(worktree.path))) };
+  };
+  let { readable, candidates } = listing();
+  const evidence = (kind: 'workspace' | 'observed', workDir: string | null, branch: string | null) => ({
+    kind,
+    slot: {
+      slotId: MAIN_CHECKOUT_AGENT_ID,
+      occupancyKey: worktreeOccupancyKey({ workDir, branch }),
+      branch,
+      workDir,
+      suffix: null,
+      workUnitId: null,
+      attemptId: null,
+    },
+  });
+
+  if (workspaceId) {
+    const listed = () => {
+      const hit = pickPathForWorkspaceId(workspaceId, candidates.map((worktree) => worktree.path), 'git-root');
+      return hit ? candidates.find((candidate) => normalizeOtelPath(candidate.path) === hit) : undefined;
+    };
+    const kind = str([attrs], [TARGET_WORKTREE_KIND_ATTR]);
+    let worktree = listed();
+    if (!worktree && kind === 'linked' && readable) {
+      // A linked worktree newer than the listing: re-read it, or this event
+      // would name it by branch and later ones by path, two rows for one worktree.
+      ({ readable, candidates } = listing(WORKTREE_MISS_REFRESH_MS));
+      worktree = listed();
+    }
+    if (worktree) return evidence(targetBindingKind(attrs), worktree.path, worktree.branch ?? targetBranch ?? null);
+    // Not listed here (`.git` not mounted): named by its branch, when
+    // otel-hook says the target is a linked worktree of a repository (without
+    // a repository id, of none it could name) — or, from an otel-hook that
+    // does not say, when its hash is neither the main checkout's nor a slot's
+    // and the listing is unreadable.
+    const linked = kind
+      ? kind === 'linked' && Boolean(str([attrs], [TARGET_REPOSITORY_ID_ATTR]))
+      : !readable && !pickPathForWorkspaceId(workspaceId, [repo.path, ...slotPaths], 'git-root');
+    if (linked && targetBranch) return evidence(targetBindingKind(attrs), null, targetBranch);
+  }
+  if (input.workspace) {
+    const worktree = candidates.find((candidate) => isWorkspaceUnderPath(input.workspace!, candidate.path));
+    if (worktree) return evidence('workspace', worktree.path, worktree.branch);
   }
   return null;
 }
@@ -398,7 +553,8 @@ export async function timelineSlotAt(
     })),
   ];
   const binding = new BindingTimeline(bindings.map(toTimeline), events).resolve(ref, at);
-  if (!binding) return null;
+  // A non-slot worktree is no slot: the record stays the main checkout's.
+  if (!binding || binding.slotId === MAIN_CHECKOUT_AGENT_ID) return null;
   const slot = slots.find(
     (candidate) =>
       candidate.slotId === binding.slotId &&
@@ -417,14 +573,53 @@ export async function timelineSlotAt(
       };
 }
 
+/** Repository of a provider session's latest binding at or before `at`, in any repository. */
+export async function latestBindingRepositoryAt(ref: AgentSessionRef, at: Date): Promise<string | null> {
+  const latest = await prisma.sessionSlotBinding.findFirst({
+    where: { agentTool: ref.agentTool, sessionId: ref.sessionId, at: { lte: at } },
+    orderBy: [{ at: 'desc' }, { createdAt: 'desc' }],
+    select: { repositoryId: true },
+  });
+  return latest?.repositoryId ?? null;
+}
+
+/**
+ * Repository of a provider session's place at `at` (FE-2058: one request = one
+ * place = one repository). A session may work in A, a slot of B, then A again:
+ * its latest binding at or before `at` across all repositories, else the
+ * repository of its latest hook span then. Null when nothing places it yet.
+ */
+export async function repositoryOfPlaceAt(ref: AgentSessionRef, at: Date): Promise<string | null> {
+  return (await latestBindingRepositoryAt(ref, at)) ?? (await sessionSpanRepository(ref, at));
+}
+
+/**
+ * Repository of a provider session's hook span: its latest at or before `at`,
+ * else its first. A span is keyed by the session id unless a `har.session_key`
+ * (a slot's, or a stale one) named it, so its session attributes match too.
+ */
+async function sessionSpanRepository(ref: AgentSessionRef, at?: Date): Promise<string | null> {
+  const sameSession = Prisma.sql`(sessionKey = ${ref.sessionId}
+    OR json_extract(attributes, '$."otelhook.session.id"') = ${ref.sessionId}
+    OR json_extract(attributes, '$."session.id"') = ${ref.sessionId})`;
+  const rows = await prisma.$queryRaw<{ repositoryId: string }[]>(
+    at
+      ? Prisma.sql`SELECT repositoryId FROM AgentSessionSpan WHERE ${sameSession} AND startTime <= ${at} ORDER BY startTime DESC LIMIT 1`
+      : Prisma.sql`SELECT repositoryId FROM AgentSessionSpan WHERE ${sameSession} ORDER BY startTime ASC LIMIT 1`,
+  );
+  return rows[0]?.repositoryId ?? null;
+}
+
 /**
  * Repository of a provider session whose records carry no workspace (Claude
- * Code native logs and metrics): wherever its bindings, observations or hook
- * spans were already placed.
+ * Code native logs and metrics), when no place is known at their time:
+ * wherever its bindings (the first), observations or hook spans were already
+ * placed.
  */
 export async function repositoryForProviderSession(ref: AgentSessionRef): Promise<string | null> {
   const binding = await prisma.sessionSlotBinding.findFirst({
     where: { agentTool: ref.agentTool, sessionId: ref.sessionId },
+    orderBy: [{ at: 'asc' }],
     select: { repositoryId: true },
   });
   if (binding) return binding.repositoryId;
@@ -433,16 +628,5 @@ export async function repositoryForProviderSession(ref: AgentSessionRef): Promis
     select: { repositoryId: true },
   });
   if (observation) return observation.repositoryId;
-  const span = await prisma.agentSessionSpan.findFirst({
-    where: { sessionKey: ref.sessionId },
-    orderBy: { startTime: 'asc' },
-    select: { repositoryId: true },
-  });
-  if (span) return span.repositoryId;
-  const rows = await prisma.$queryRaw<{ repositoryId: string }[]>`
-    SELECT repositoryId FROM AgentSessionSpan
-    WHERE json_extract(attributes, '$."otelhook.session.id"') = ${ref.sessionId}
-       OR json_extract(attributes, '$."session.id"') = ${ref.sessionId}
-    ORDER BY startTime ASC LIMIT 1`;
-  return rows[0]?.repositoryId ?? null;
+  return sessionSpanRepository(ref);
 }

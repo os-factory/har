@@ -122,24 +122,13 @@ describe('estimateModelCostUsd', () => {
     ).toBeNull();
   });
 
-  it('prices cursor-native models from the bundled genai-prices catalog', () => {
-    const cost = estimateModelCostUsd(
-      'cursor-grok-4.5-high-fast',
-      { tokensInput: 1000, tokensOutput: 100 },
-      'cursor',
-    );
-    expect(cost).not.toBeNull();
-    expect(cost!).toBeGreaterThan(0);
+  // Cursor is unpriced until its model ids map to trusted prices (FE-2058).
+  it('does not price cursor-native models', () => {
+    expect(estimateModelCostUsd('cursor-grok-4.5-high-fast', { tokensInput: 1000, tokensOutput: 100 }, 'cursor')).toBeNull();
   });
 
-  it('prices composer models from the bundled genai-prices catalog', () => {
-    const cost = estimateModelCostUsd(
-      'composer-2.5',
-      { tokensInput: 10_000, tokensOutput: 1000 },
-      'cursor',
-    );
-    expect(cost).not.toBeNull();
-    expect(cost!).toBeGreaterThan(0);
+  it('does not price composer models', () => {
+    expect(estimateModelCostUsd('composer-2.5', { tokensInput: 10_000, tokensOutput: 1000 }, 'cursor')).toBeNull();
   });
 });
 
@@ -161,6 +150,16 @@ describe('enrichUsageWithPricing', () => {
     expect(enriched.costUsd!).toBeGreaterThan(0);
     const breakdown = enriched.modelBreakdown as Record<string, { costUsd?: number }>;
     expect(breakdown['claude-opus-4-8'].costUsd).toBeGreaterThan(0);
+  });
+
+  it('estimates no cost for a Cursor row, keeping its tokens (FE-2058)', () => {
+    const row = usage({
+      agentTool: 'cursor',
+      costUsd: null,
+      tokensTotal: 1100,
+      modelBreakdown: { 'composer-2.5': { tokensInput: 1000, tokensOutput: 100, tokensTotal: 1100 } },
+    });
+    expect(enrichUsageWithPricing(row)).toEqual(row);
   });
 
   it('keeps agent-reported session cost when it exceeds the estimate', () => {
@@ -216,5 +215,24 @@ describe('enrichUsageWithPricing', () => {
   it('passes through rows without modelBreakdown', () => {
     const row = usage({ costUsd: null });
     expect(enrichUsageWithPricing(row)).toBe(row);
+  });
+});
+
+describe('Claude Opus 5.5 pricing', () => {
+  // Real `claude_code.api_request` events: the cost Claude Code reported for
+  // each request. genai-prices < 0.2 matched `claude-opus-5-5` by prefix to
+  // Opus 5 and estimated about twice these. The remaining gap is cache writes:
+  // Claude Code writes the 1-hour cache (2x input), genai-prices prices the
+  // 5-minute one (1.25x input), so write-heavy requests read a few % low.
+  const reported = [
+    { tokensInput: 2, tokensCacheRead: 358_381, tokensCacheCreation: 315, tokensOutput: 383, costUsd: 0.0818642 },
+    { tokensInput: 2, tokensCacheRead: 172_535, tokensCacheCreation: 634, tokensOutput: 256, costUsd: 0.044707 },
+    { tokensInput: 2, tokensCacheRead: 114_228, tokensCacheCreation: 1_102, tokensOutput: 810, costUsd: 0.0478696 },
+  ];
+
+  it.each(reported)('estimates within 10% of the reported cost ($costUsd)', ({ costUsd, ...totals }) => {
+    const estimate = estimateModelCostUsd('claude-opus-5-5', totals, 'claude_code');
+    expect(estimate).not.toBeNull();
+    expect(Math.abs(estimate! - costUsd) / costUsd).toBeLessThan(0.1);
   });
 });

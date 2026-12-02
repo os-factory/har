@@ -22,7 +22,7 @@ import {
   isControlEnabled,
   PortalTarget,
 } from './control-config';
-import { kernoApiUrlFor } from './portal-hosts';
+import { isPortalApiKey, KERNO_INGEST_PREFIX, kernoApiUrlFor } from './portal-hosts';
 import {
   isRepoPortalSyncEnabled,
   listRegisteredRepos,
@@ -49,6 +49,9 @@ import {
   mergeSlotStatuses,
   resolveSyncSourcePaths,
   selectRunsForSync,
+  collectLineGateRunsForSync,
+  collectLinesForSync,
+  hasLineLedger,
 } from './sync-sources';
 import { collectEnvironmentStatus } from './slot-status';
 import { listValidations } from './validations';
@@ -56,7 +59,7 @@ import {
   listValidationBindings,
 } from './work-units';
 import { createRemoteExecutor } from './cloud-executor';
-import { getTelemetrySignals, isTelemetryEnabled } from './telemetry-config';
+import { getTelemetryLevel, getTelemetrySignals, isTelemetryEnabled } from './telemetry-config';
 import { getHarPackageVersion } from './package-version';
 import { warn } from '../utils/logging';
 import { harvestEventsForSlot, harvestUsageForSlot, omitHarvestEventsWhenOtelPresent, omitHarvestWhenOtelPresent } from './usage-harvest';
@@ -67,6 +70,13 @@ import {
 } from './session-attribution-sync';
 import { buildSessionKey } from './telemetry-env';
 import { fetchPersistedPortalTelemetry } from './control-persisted-usage';
+import {
+  chunkBySerializedSize,
+  maxSyncBatchBytes,
+  maxSyncBatchRows,
+  packSyncBodies,
+  type SyncUnit,
+} from './sync-batches';
 import type { ChannelReadFailure } from './control-api-read';
 import { fetchPersistedTrajectory } from './control-persisted-trajectory';
 import { dedupePortalEvents, mergePortalUsage } from './portal-usage-merge';
@@ -80,6 +90,26 @@ import {
   selectSince,
 } from './portal-watermark';
 import type { AgentSessionEvent, AgentSessionUsage } from '../harness/schema';
+import {
+  isRetryableStatus,
+  retryDelayMs,
+  runWithDeadline,
+  SyncDeadlineError,
+  syncFetch,
+  throwIfSyncAborted,
+} from './sync-request';
+import { readSyncSelection, resolveSyncSelection } from './control-sync-selection';
+import {
+  describeHeldUsage,
+  fetchUsageInvariantReport,
+  heldUnitsForRepo,
+  partitionHeldUsage,
+  type HeldUsageUnits,
+} from './usage-invariants-check';
+import { recordSentObservations, unsentObservations } from './observation-ledger';
+import { snapshotMemo, withStatusSnapshot } from './status-snapshot';
+
+export { chunkBySerializedSize };
 
 export interface ControlSyncOptions {
   repoPath: string;
@@ -101,35 +131,6 @@ export interface SyncRepoResult {
 
 export interface ControlRegisterOptions extends ControlSyncOptions {
   gitRemote?: string;
-}
-
-/** Per-request byte cap: a single POST of a large run history gets the connection
- * dropped (undici UND_ERR_SOCKET), so unbounded collections chunk under this. */
-const DEFAULT_MAX_BATCH_BYTES = 4 * 1024 * 1024;
-
-function maxSyncBatchBytes(): number {
-  const raw = Number(process.env.HAR_SYNC_MAX_BATCH_BYTES);
-  return Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_MAX_BATCH_BYTES;
-}
-
-export function chunkBySerializedSize<T>(items: T[], maxBytes: number): T[][] {
-  const batches: T[][] = [];
-  let current: T[] = [];
-  let currentBytes = 0;
-
-  for (const item of items) {
-    const itemBytes = Buffer.byteLength(JSON.stringify(item), 'utf8');
-    if (current.length > 0 && currentBytes + itemBytes > maxBytes) {
-      batches.push(current);
-      current = [];
-      currentBytes = 0;
-    }
-    current.push(item);
-    currentBytes += itemBytes;
-  }
-  if (current.length > 0) batches.push(current);
-
-  return batches;
 }
 
 function runTimestamp(run: RunRecord): string {
@@ -247,15 +248,24 @@ async function postForResponse(
 ): Promise<Response> {
   let lastErr: unknown;
   for (let attempt = 1; attempt <= MAX_FETCH_ATTEMPTS; attempt++) {
+    // Every sync POST is an idempotent upsert, so a fresh attempt is safe.
+    let response: Response | undefined;
     try {
-      return await fetch(url, { method: 'POST', headers, body: payload });
+      response = await syncFetch(url, { method: 'POST', headers, body: payload });
     } catch (err) {
-      // Retry network throws (e.g. a keep-alive socket dropped after a big batch)
-      // — every sync POST is an idempotent upsert, so a fresh connection is safe.
+      // The sync's deadline passed: stop here, retrying cannot help.
+      if (err instanceof SyncDeadlineError) throw err;
+      // Network throws (e.g. a keep-alive socket dropped after a big batch).
       lastErr = err;
-      if (attempt < MAX_FETCH_ATTEMPTS) {
-        await new Promise((resolve) => setTimeout(resolve, attempt * 100));
-      }
+    }
+    if (response) {
+      // Rate limits and gateway errors are transient; anything else is the answer.
+      if (!isRetryableStatus(response.status) || attempt === MAX_FETCH_ATTEMPTS) return response;
+      await response.body?.cancel().catch(() => undefined);
+    }
+    if (attempt < MAX_FETCH_ATTEMPTS) {
+      await new Promise((resolve) => setTimeout(resolve, retryDelayMs(attempt, response)));
+      throwIfSyncAborted();
     }
   }
   throw new Error(describeFetchFailure(url, Buffer.byteLength(payload, 'utf8'), lastErr));
@@ -295,7 +305,6 @@ async function postJsonIfSupported(url: string, body: unknown, dryRun?: boolean)
 }
 
 const PORTAL_API_PREFIX = '/api';
-const KERNO_INGEST_PREFIX = '/api/har/ingest';
 
 function portalEndpointUrl(target: PortalTarget, endpoint: string): string {
   const apiUrl = kernoApiUrlFor(target.url);
@@ -337,15 +346,18 @@ function postPortalOnce(
 // so the caller surfaces the original 401.
 async function refreshPortalToken(target: PortalTarget): Promise<boolean> {
   if (!target.refreshToken) return false;
+  if (isPortalApiKey(target.token)) return false;
   if (!isPortalTargetActive(target)) return false;
 
   let response: Response;
   try {
-    response = await fetch(portalEndpointUrl(target, '/api/cli/refresh'), {
+    response = await syncFetch(portalEndpointUrl(target, '/api/cli/refresh'), {
       method: 'POST',
       headers: { Authorization: `Bearer ${target.refreshToken}` },
     });
-  } catch {
+  } catch (err) {
+    // Out of time is not an auth problem — don't let it read as a rejected token.
+    if (err instanceof SyncDeadlineError) throw err;
     return false;
   }
   if (!response.ok) return false;
@@ -383,14 +395,24 @@ async function postPortalWithRefresh(
   return response;
 }
 
-async function throwPortalFailure(response: Response): Promise<never> {
+/** har-portal refused a request as too large (HTTP 413). */
+class PortalPayloadTooLargeError extends Error {}
+
+async function throwPortalFailure(response: Response, target: PortalTarget): Promise<never> {
+  if ((response.status === 401 || response.status === 403) && isPortalApiKey(target.token)) {
+    throw new Error(
+      `har-portal rejected the API key (HTTP ${response.status}) — it was revoked, has expired, or belongs to another environment. Create a new key on the portal (or check HAR_PORTAL_TOKEN).`,
+    );
+  }
   if (response.status === 401 || response.status === 403) {
     throw new Error(
       `har-portal rejected the ingest token (HTTP ${response.status}) — run \`har hq connect\` (or check HAR_PORTAL_TOKEN).`,
     );
   }
   const text = await response.text().catch(() => '');
-  throw new Error(`har-portal sync failed: HTTP ${response.status}${text ? ` — ${text}` : ''}`);
+  const message = `har-portal sync failed: HTTP ${response.status}${text ? ` — ${text}` : ''}`;
+  if (response.status === 413) throw new PortalPayloadTooLargeError(message);
+  throw new Error(message);
 }
 
 async function postPortal(
@@ -402,7 +424,7 @@ async function postPortal(
   if (dryRun) return null;
 
   const response = await postPortalWithRefresh(target, endpoint, body);
-  if (!response.ok) await throwPortalFailure(response);
+  if (!response.ok) await throwPortalFailure(response, target);
 
   return (await response.json().catch(() => null)) as Record<string, unknown> | null;
 }
@@ -417,9 +439,67 @@ async function postPortalIfSupported(
 
   const response = await postPortalWithRefresh(target, endpoint, body);
   if (response.status === 404) return false;
-  if (!response.ok) await throwPortalFailure(response);
+  if (!response.ok) await throwPortalFailure(response, target);
 
   return true;
+}
+
+function maxRowsInBody(body: Record<string, unknown>): number {
+  return Math.max(0, ...Object.values(body).map((value) => (Array.isArray(value) ? value.length : 0)));
+}
+
+/**
+ * POST `units` to the portal in as many requests as the per-request budget
+ * needs; the first carries `head` (when given), the rest `{ path }`. A request the portal
+ * still refuses as too large (its limit is below ours) is packed again at half
+ * its size and sent in parts. `onLanded` runs after each request lands, in order.
+ */
+async function postPortalPacked(
+  portal: PortalTarget,
+  endpoint: string,
+  path: string,
+  head: Record<string, unknown> | null,
+  units: SyncUnit[],
+  dryRun: boolean | undefined,
+  onLanded: (landed: SyncUnit[], response: Record<string, unknown> | null) => void,
+  maxBytes = maxSyncBatchBytes(),
+  maxRows = maxSyncBatchRows(),
+): Promise<void> {
+  const continuation = { path };
+  const bodies = packSyncBodies(head, continuation, units, maxBytes, maxRows);
+  for (let i = 0; i < bodies.length; i++) {
+    const { body, units: bodyUnits } = bodies[i];
+    let response: Record<string, unknown> | null;
+    try {
+      response = await postPortal(portal, endpoint, body, dryRun);
+    } catch (err) {
+      if (!(err instanceof PortalPayloadTooLargeError)) throw err;
+      const bodyHead = i === 0 ? head : null;
+      const halfBytes = Math.floor(Buffer.byteLength(JSON.stringify(body), 'utf8') / 2);
+      const halfRows = Math.max(1, Math.floor(maxRowsInBody(body) / 2));
+      if (packSyncBodies(bodyHead, continuation, bodyUnits, halfBytes, halfRows).length < 2) {
+        throw new PortalPayloadTooLargeError(
+          `${err.message} (a single record is larger than the portal accepts; it cannot be split further)`,
+        );
+      }
+      await postPortalPacked(portal, endpoint, path, bodyHead, bodyUnits, dryRun, onLanded, halfBytes, halfRows);
+      continue;
+    }
+    onLanded(bodyUnits, response);
+  }
+}
+
+function runUnits(runs: RunRecord[]): SyncUnit[] {
+  return [...runs]
+    .sort((a, b) => runTimestamp(a).localeCompare(runTimestamp(b)))
+    .map((run) => ({ key: 'runs', rows: [run] }));
+}
+
+function lastRunIn(units: SyncUnit[]): RunRecord | undefined {
+  for (let i = units.length - 1; i >= 0; i--) {
+    if (units[i].key === 'runs') return units[i].rows[units[i].rows.length - 1] as RunRecord;
+  }
+  return undefined;
 }
 
 function resolvePortalUserEmail(target?: PortalTarget): string | undefined {
@@ -442,7 +522,8 @@ function modelsFromBreakdown(
 }
 
 interface TelemetryCollection {
-  usage: Record<string, unknown>[];
+  /** One array per provider session: a session's rows always travel in one request. */
+  usage: Array<Array<Record<string, unknown>>>;
   events: Record<string, unknown>[];
   maxSyncedAt: string | null;
   failures: ChannelReadFailure[];
@@ -450,7 +531,7 @@ interface TelemetryCollection {
 }
 
 function describeReadFailures(repoPath: string, failures: ChannelReadFailure[]): string {
-  const detail = failures.map((f) => `${f.channel} (${f.reason})`).join(', ');
+  const detail = [...new Set(failures.map((f) => `${f.channel} (${f.reason})`))].join(', ');
   return (
     `${path.basename(repoPath)}: could not read ${detail} from Mission Control — ` +
     'that telemetry is missing from this sync and its watermark is held, so the next sync retries it.'
@@ -464,6 +545,15 @@ function describeTruncatedReads(repoPath: string, channels: string[]): string {
   );
 }
 
+/**
+ * Usage and events for the portal sync.
+ *
+ * Usage is Mission Control's: the rows it attributed (slot, main checkout,
+ * non-slot worktree) and priced, sent unchanged (`portal-attributed-usage`).
+ * Only a Mission Control that predates attribution gets the legacy path —
+ * session totals harvested per slot (the lowest slot taking main-checkout
+ * sessions), max-merged with its stored totals and repriced.
+ */
 async function collectPortalTelemetry(
   repoPath: string,
   slots: EnvironmentStatus['slots'],
@@ -476,9 +566,13 @@ async function collectPortalTelemetry(
   }
   try {
     const userEmail = resolvePortalUserEmail(portal);
+    const persisted = await fetchPersistedPortalTelemetry(repoPath, controlApiUrl, { since, userEmail });
+    const legacyUsage = persisted.attributedUsage == null;
+    // Legacy only: no unassigned bucket there, so main-checkout sessions land
+    // on the lowest slot, as they always have.
     const fallbackAgentId =
       slots.length > 0 ? Math.min(...slots.map((slot) => slot.agentId)) : null;
-    const liveUsage: AgentSessionUsage[] = slots.flatMap((slot) =>
+    const liveUsage: AgentSessionUsage[] = !legacyUsage ? [] : slots.flatMap((slot) =>
       harvestUsageForSlot({
         agentId: slot.agentId,
         workDir: slot.workDir,
@@ -520,22 +614,23 @@ async function collectPortalTelemetry(
       })),
     );
 
-    const persisted = await fetchPersistedPortalTelemetry(repoPath, controlApiUrl, { since });
-
-    const harvestedUsage = omitHarvestWhenOtelPresent(liveUsage, persisted.usage);
     const harvestedEvents = omitHarvestEventsWhenOtelPresent(liveEvents, persisted.events);
 
-    const usage = mergePortalUsage(harvestedUsage, persisted.usage).map((row) => {
-      const priced = enrichUsageWithPricing(row);
-      const models = modelsFromBreakdown(
-        priced.modelBreakdown as Record<string, unknown> | undefined,
-      );
-      return {
-        ...priced,
-        ...(userEmail ? { userEmail } : {}),
-        ...(models.length > 0 ? { models } : {}),
-      };
-    });
+    const usage: Array<Array<Record<string, unknown>>> =
+      persisted.attributedUsage ??
+      mergePortalUsage(omitHarvestWhenOtelPresent(liveUsage, persisted.usage), persisted.usage).map((row) => {
+        const priced = enrichUsageWithPricing(row);
+        const models = modelsFromBreakdown(
+          priced.modelBreakdown as Record<string, unknown> | undefined,
+        );
+        return [
+          {
+            ...priced,
+            ...(userEmail ? { userEmail } : {}),
+            ...(models.length > 0 ? { models } : {}),
+          },
+        ];
+      });
 
     const events = dedupePortalEvents(harvestedEvents, persisted.events).map((event) =>
       dropNullFields({ ...event }),
@@ -567,6 +662,17 @@ async function collectPortalTelemetry(
  * so a main-checkout sync cannot blank a live external worktree.
  */
 function collectEnvironmentStatusForSync(
+  canonicalPath: string,
+  sourcePaths: string[],
+): EnvironmentStatus {
+  // Both legs of one sync (Mission Control, then HQ) report the same status.
+  return snapshotMemo(
+    ['sync-status', path.resolve(canonicalPath), ...sourcePaths.map((p) => path.resolve(p))].join('\0'),
+    () => readEnvironmentStatusForSync(canonicalPath, sourcePaths),
+  );
+}
+
+function readEnvironmentStatusForSync(
   canonicalPath: string,
   sourcePaths: string[],
 ): EnvironmentStatus {
@@ -604,8 +710,15 @@ async function buildPortalPayload(
   since: string | null,
   full = false,
   portal?: PortalTarget,
+  loadHeldUnits: () => Promise<HeldUsageUnits> = async () => new Map(),
 ): Promise<{
   syncBody: Record<string, unknown>;
+  /** Usage left out of this sync: sessions breaking a blocking invariant. */
+  held: Array<Array<Record<string, unknown>>>;
+  /** The blocking units the held usage breaks (empty when no usage was checked). */
+  heldUnits: HeldUsageUnits;
+  /** Records and usage after the head, in the order the portal needs them. */
+  units: SyncUnit[];
   runs: RunRecord[];
   runsBySource: RunsBySource[];
   events: Record<string, unknown>[];
@@ -626,13 +739,19 @@ async function buildPortalPayload(
   // Attribute runs/validations to the syncing member so the portal can resolve
   // a real user FK instead of the lossy (repo, agentId) derivation.
   const userEmail = resolvePortalUserEmail(portal);
-  const { usage, events, maxSyncedAt, failures, truncated } = await collectPortalTelemetry(
+  const { usage: collected, events, maxSyncedAt, failures, truncated } = await collectPortalTelemetry(
     repoPath,
     status.slots,
     controlApiUrl,
     since,
     portal,
   );
+  // A session breaking I1/I2 is left out whole: the portal replaces only the
+  // sessions a sync carries, so its stored rows stay as they are.
+  // The check reads every repository's usage in Mission Control: ask for it
+  // only when this sync has usage to send.
+  const heldUnits: HeldUsageUnits = collected.length > 0 ? await loadHeldUnits() : new Map();
+  const { sent: usage, held } = partitionHeldUsage(collected, heldUnits);
 
   if (
     full &&
@@ -650,8 +769,8 @@ async function buildPortalPayload(
 
   if (full && isTelemetryEnabled() && !getTelemetrySignals().prompts) {
     warn(
-      `${path.basename(repoPath)}: prompt capture is off, so no agent prompt or response text is ` +
-        'harvested — surfaces that show session content stay empty. Enable with `har telemetry on --prompts`.',
+      `${path.basename(repoPath)}: telemetry level is ${getTelemetryLevel()}, so no agent prompt or response text is ` +
+        'recorded — surfaces that show session content stay empty. Record it with `har telemetry on --level full`.',
     );
   }
 
@@ -663,19 +782,22 @@ async function buildPortalPayload(
     ...(stagesRegistry ? { stagesRegistry } : {}),
     slots: status.slots,
     generatedAt: status.generatedAt,
-    ...(validations.length > 0
-      ? {
-          validations: userEmail
-            ? validations.map((v) => ({ ...v, userEmail }))
-            : validations,
-        }
-      : {}),
-    ...(workUnits.length > 0 ? { workUnits } : {}),
-    ...(attempts.length > 0 ? { attempts } : {}),
-    ...(validationBindings.length > 0 ? { validationBindings } : {}),
-    ...(commitBindings.length > 0 ? { commitBindings } : {}),
-    ...(usage.length > 0 ? { usage } : {}),
   };
+
+  // The portal upserts each record by id, so they may span requests, but it
+  // resolves an attempt's work unit (and a binding's attempt) from rows already
+  // stored: work units go first, then attempts, then bindings. A provider
+  // session's usage rows stay in one request: the portal replaces a session's
+  // rows with what one request carries.
+  const each = (key: string, rows: unknown[]): SyncUnit[] => rows.map((row) => ({ key, rows: [row] }));
+  const units: SyncUnit[] = [
+    ...each('workUnits', workUnits),
+    ...each('attempts', attempts),
+    ...each('validations', userEmail ? validations.map((v) => ({ ...v, userEmail })) : validations),
+    ...each('validationBindings', validationBindings),
+    ...each('commitBindings', commitBindings),
+    ...usage.map((session) => ({ key: 'usage', rows: session })),
+  ];
 
   const runsBySource = userEmail
     ? rawRunsBySource.map(({ source, runs: sourceRuns }) => ({
@@ -686,6 +808,9 @@ async function buildPortalPayload(
 
   return {
     syncBody,
+    held,
+    heldUnits,
+    units,
     runs: mergeRunsBySource(runsBySource),
     runsBySource,
     events,
@@ -765,14 +890,15 @@ export async function syncReposWithControl(options: {
 
   for (const repoPath of options.repoPaths) {
     try {
-      const outcome = await withTimeout(
-        syncRepoWithControl({
-          repoPath,
-          apiUrl,
-          dryRun: options.dryRun,
-          cloud: options.cloud,
-          full: options.full,
-        }),
+      const outcome = await runWithDeadline(
+        () =>
+          syncRepoWithControl({
+            repoPath,
+            apiUrl,
+            dryRun: options.dryRun,
+            cloud: options.cloud,
+            full: options.full,
+          }),
         EXPLICIT_SYNC_TIMEOUT_MS,
         'control sync',
       );
@@ -792,6 +918,20 @@ export async function syncReposWithControl(options: {
   return { synced, failed, incomplete, results };
 }
 
+/**
+ * The repos an unattended all-repos sync may touch: the selection saved by
+ * `har control sync` when there is one (the same set that command syncs when it
+ * does not prompt), else every discovered repo.
+ */
+function selectedRepos(discovered: string[]): string[] {
+  return resolveSyncSelection({
+    discovered,
+    stored: readSyncSelection(),
+    forceSelect: false,
+    isTTY: false,
+  }).toSync;
+}
+
 export async function syncAllKnownReposWithControl(options?: {
   apiUrl?: string;
   cwd?: string;
@@ -803,7 +943,7 @@ export async function syncAllKnownReposWithControl(options?: {
     return { synced: 0, failed: 0 };
   }
 
-  const repoPaths = await discoverHarRepos({ apiUrl, cwd: options?.cwd });
+  const repoPaths = selectedRepos(await discoverHarRepos({ apiUrl, cwd: options?.cwd }));
   const { synced, failed } = await syncReposWithControl({ repoPaths, apiUrl });
   return { synced, failed };
 }
@@ -826,7 +966,7 @@ export async function registerRepoWithControl(
 
   if (options.dryRun) return null;
 
-  const response = await fetch(`${apiUrl}/api/repos`, {
+  const response = await syncFetch(`${apiUrl}/api/repos`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -877,7 +1017,7 @@ async function syncRepoWithLocalControl(
   const repoId = registerResult?.id;
 
   if (!repoId && !dryRun) {
-    const listResponse = await fetch(`${apiUrl}/api/repos`);
+    const listResponse = await syncFetch(`${apiUrl}/api/repos`);
     if (!listResponse.ok) throw new Error('Failed to list repos from Control API');
     const repos = (await listResponse.json()) as { id: string; path: string }[];
     const existing = repos.find((r) => path.resolve(r.path) === repoPath);
@@ -915,8 +1055,10 @@ async function syncRepoWithPortal(
     }
   }
   const runsSince = rewindSince(stored?.lastSyncedAt ?? null);
-  const { syncBody, runsBySource, events, maxSyncedAt, failures, truncated } =
-    await buildPortalPayload(repoPath, sourcePaths, controlApiUrl, since, full, portal);
+  const loadHeldUnits = async (): Promise<HeldUsageUnits> =>
+    dryRun ? new Map() : heldUsageUnits(controlApiUrl, repoPath);
+  const { syncBody, held, heldUnits, units, runsBySource, events, maxSyncedAt, failures, truncated } =
+    await buildPortalPayload(repoPath, sourcePaths, controlApiUrl, since, full, portal, loadHeldUnits);
   const newRuns = selectRunsForSync(
     runsBySource,
     runsSince,
@@ -925,53 +1067,94 @@ async function syncRepoWithPortal(
   );
 
   let repoId: string | undefined;
-  const deltaRepoId = () => stored?.repoId ?? repoId;
-  await syncRunBatches(
-    newRuns,
+  let firstLanded = true;
+  // Runs go last, oldest first; the runs watermark advances (with the portal's
+  // repo id) after each request lands, so a sync cut short resumes.
+  const advanceRunsWatermark = (getRepoId: () => string | undefined) =>
+    (landed: SyncUnit[]): void => {
+      const last = lastRunIn(landed);
+      if (!dryRun && last) {
+        writeRunsWatermark(repoPath, runsTarget, getRepoId(), runTimestamp(last), sourcePaths);
+      }
+    };
+  const advanceDelta = advanceRunsWatermark(() => stored?.repoId ?? repoId);
+  await postPortalPacked(
+    portal,
+    '/api/sync',
     repoPath,
-    runsTarget,
-    deltaRepoId,
+    // An empty sync still says it has no runs, as it always has.
+    newRuns.length > 0 ? syncBody : { ...syncBody, runs: [] },
+    [...units, ...runUnits(newRuns)],
     dryRun,
-    async (batch, i) => {
-      const body = i === 0 ? { ...syncBody, runs: batch } : { path: repoPath, runs: batch };
-      const res = await postPortal(portal, '/api/sync', body, dryRun);
-      if (i === 0 && typeof res?.repositoryId === 'string') repoId = res.repositoryId;
+    (landed, response) => {
+      if (firstLanded && typeof response?.repositoryId === 'string') repoId = response.repositoryId;
+      firstLanded = false;
+      advanceDelta(landed);
     },
-    sourcePaths,
   );
 
   if (!full && !dryRun && stored?.repoId && repoId && stored.repoId !== repoId) {
-    await syncRunBatches(
-      mergeRunsBySource(runsBySource),
+    await postPortalPacked(
+      portal,
+      '/api/sync',
       repoPath,
-      runsTarget,
-      () => repoId,
+      null,
+      runUnits(mergeRunsBySource(runsBySource)),
       dryRun,
-      async (batch) => {
-        await postPortal(portal, '/api/sync', { path: repoPath, runs: batch }, dryRun);
-      },
-      sourcePaths,
+      advanceRunsWatermark(() => repoId),
     );
   }
-
   for (const batch of chunkBySerializedSize(events, maxSyncBatchBytes())) {
     await postPortal(portal, '/api/otel', { path: repoPath, events: batch }, dryRun);
   }
   // Usage and events share one watermark: advancing it on one channel's rows
   // strands the other's for good when its read failed.
-  if (!dryRun && maxSyncedAt && failures.length === 0) {
+  // A held-back session must be offered again once it is fixed, even if its
+  // own facts do not change (the copy may be removed from another repository).
+  if (!dryRun && maxSyncedAt && failures.length === 0 && held.length === 0) {
     writePortalWatermark(repoPath, watermarkKey, maxSyncedAt);
   }
 
   const warnings: string[] = [];
+  if (held.length > 0) warnings.push(describeHeldUsage(repoPath, held, heldUnits));
   if (failures.length > 0) warnings.push(describeReadFailures(repoPath, failures));
   if (truncated.length > 0) warnings.push(describeTruncatedReads(repoPath, truncated));
 
+  await syncLinesWithPortal(portal, repoPath, sourcePaths, dryRun);
   warnings.push(
     ...(await syncTrajectoryWithPortal(portal, repoPath, controlApiUrl, dryRun, full)),
   );
   for (const message of warnings) warn(message);
   return warnings;
+}
+
+/**
+ * Factory lines → `/api/lines` (Kerno: `/api/har/ingest/lines`).
+ *
+ * Sent like validations: the full set every sync, upserted by id on the
+ * backend. The first request carries the complete installed-line list so a line
+ * missing from it can be marked removed. A backend without the endpoint (404)
+ * is skipped quietly; any other failure fails the sync, like trajectory.
+ */
+async function syncLinesWithPortal(
+  portal: PortalTarget,
+  repoPath: string,
+  sourcePaths: string[],
+  dryRun?: boolean,
+): Promise<void> {
+  const lines = collectLinesForSync(repoPath);
+  const gates = collectLineGateRunsForSync(sourcePaths);
+  if (lines.length === 0 && gates.length === 0 && !hasLineLedger(repoPath)) return;
+
+  const userEmail = resolvePortalUserEmail(portal);
+  const stamped = userEmail ? gates.map((gate) => ({ ...gate, userEmail })) : gates;
+  const [first = [], ...rest] = chunkBySerializedSize(stamped, maxSyncBatchBytes());
+
+  const body = { path: repoPath, lines, gates: first };
+  if (!(await postPortalIfSupported(portal, '/api/lines', body, dryRun))) return;
+  for (const batch of rest) {
+    await postPortalIfSupported(portal, '/api/lines', { path: repoPath, gates: batch }, dryRun);
+  }
 }
 
 async function syncTrajectoryWithPortal(
@@ -982,7 +1165,7 @@ async function syncTrajectoryWithPortal(
   full: boolean | undefined,
 ): Promise<string[]> {
   const wantRecords = isPortalTrajectoryEnabledForTarget(portal);
-  const wantSpans = isTelemetryEnabled();
+  const wantSpans = isTelemetryEnabled() && getTelemetrySignals().traces;
   if (!wantRecords && !wantSpans) return [];
 
   const recordsTarget = trajectoryWatermarkTarget(portal);
@@ -1053,6 +1236,13 @@ async function syncTrajectoryWithPortal(
 export async function syncRepoWithControl(
   options: ControlSyncOptions,
 ): Promise<{ warnings: string[] }> {
+  // One read of slots, pm2 and git for the whole sync (both legs).
+  return withStatusSnapshot(() => syncRepoWithControlOnce(options));
+}
+
+async function syncRepoWithControlOnce(
+  options: ControlSyncOptions,
+): Promise<{ warnings: string[] }> {
   // Identity is canonical; evidence may live in the workspace this ran in (#255).
   const workspacePath = path.resolve(options.repoPath);
   const repoPath = canonicalizeControlRepoPath(options.repoPath);
@@ -1068,7 +1258,7 @@ export async function syncRepoWithControl(
     const status = collectEnvironmentStatusForSync(repoPath, sourcePaths);
     const cloudWork = collectWorkUnitsForSync(sourcePaths);
     const harnessRoot = resolveHarnessRoot(repoPath);
-    const response = await fetch(`${process.env.HAR_CLOUD_API_URL}/api/sync`, {
+    const response = await syncFetch(`${process.env.HAR_CLOUD_API_URL}/api/sync`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -1091,23 +1281,85 @@ export async function syncRepoWithControl(
     return { warnings: [] };
   }
 
-  await syncRepoWithLocalControl({ ...options, repoPath, workspacePath, apiUrl });
+  // A Mission Control failure (one bad endpoint, e.g. a 400 on commit
+  // bindings) must not also cost the repo its HQ sync: HQ still gets its runs
+  // and slots, and the error is reported once both legs ran.
+  let localError: unknown;
+  try {
+    await syncRepoWithLocalControl({ ...options, repoPath, workspacePath, apiUrl });
+  } catch (err) {
+    if (err instanceof SyncDeadlineError) throw err;
+    localError = err;
+  }
 
-  if (!isRepoPortalSyncEnabled(repoPath)) return { warnings: [] };
+  const portalSyncEnabled = isRepoPortalSyncEnabled(repoPath);
+  const portal = portalSyncEnabled ? resolvePortalTarget(repoPath) : null;
+  let warnings: string[] = [];
+  // Attached to HQ yet opted out: HQ stays empty with no sign of why, so say it.
+  if (!portalSyncEnabled && resolvePortalTarget(repoPath)) {
+    warnings.push(
+      `${path.basename(repoPath)}: attached to HAR HQ but kept local-only, so nothing is sent to HQ — ` +
+        `send it with \`har control register --repo ${repoPath} --portal\`.`,
+    );
+  }
+  let portalError: unknown;
+  if (portal) {
+    try {
+      warnings = await syncRepoWithPortal({ ...options, repoPath, workspacePath }, apiUrl, portal);
+    } catch (err) {
+      if (err instanceof SyncDeadlineError) throw err;
+      portalError = err;
+    }
+  }
 
-  const portal = resolvePortalTarget(repoPath);
-  if (!portal) return { warnings: [] };
+  const failures = [
+    ...(localError !== undefined ? [`Mission Control: ${errorMessage(localError)}`] : []),
+    ...(portalError !== undefined ? [`HQ: ${errorMessage(portalError)}`] : []),
+  ];
+  if (failures.length > 0) {
+    const landed =
+      portal && portalError === undefined
+        ? ' (HQ sync completed)'
+        : localError === undefined && portal
+          ? ' (Mission Control sync completed)'
+          : '';
+    throw new Error(`${failures.join('; ')}${landed}`);
+  }
+  return { warnings };
+}
 
-  return {
-    warnings: await syncRepoWithPortal({ ...options, repoPath, workspacePath }, apiUrl, portal),
-  };
+let warnedUsageCheckUnavailable = false;
+
+/**
+ * The sync units (provider sessions, legacy rows) of a repository that break
+ * a blocking usage invariant (I1, I2): the HQ sync leaves them out and sends
+ * the rest. A Mission Control without the check (older version) or a failed
+ * check holds nothing back: the sync warns once and goes on.
+ * `HAR_SYNC_ALLOW_USAGE_VIOLATIONS=1` sends everything.
+ */
+async function heldUsageUnits(apiUrl: string, repoPath: string): Promise<HeldUsageUnits> {
+  if (process.env.HAR_SYNC_ALLOW_USAGE_VIOLATIONS === '1' || !isTelemetryEnabled()) return new Map();
+  try {
+    return heldUnitsForRepo(await fetchUsageInvariantReport(apiUrl, repoPath), repoPath);
+  } catch (err) {
+    if (err instanceof SyncDeadlineError) throw err;
+    if (!warnedUsageCheckUnavailable) {
+      warnedUsageCheckUnavailable = true;
+      warn(`Usage invariants not checked before the HQ sync: ${errorMessage(err)}`);
+    }
+    return new Map();
+  }
+}
+
+function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
 }
 
 let warnedSessionBindingsUnsupported = false;
 
 async function fetchRemoteSessionBindings(apiUrl: string, repoId: string) {
   try {
-    const response = await fetch(`${apiUrl}/api/repos/${repoId}/session-bindings`);
+    const response = await syncFetch(`${apiUrl}/api/repos/${repoId}/session-bindings`);
     if (!response.ok) return [];
     return parseRemoteSessionBindings(await response.json());
   } catch {
@@ -1157,17 +1409,25 @@ export async function syncSessionAttributionWithControl(
     }
 
     if (!harvest) return true;
-    // Posted even when empty: an older Mission Control answers 404, which is
-    // how the caller knows to fall back to per-slot totals.
-    const batches = chunkBySerializedSize(observations, maxSyncBatchBytes());
-    for (const batch of batches.length > 0 ? batches : [[]]) {
-      const body = SyncUsageObservationsInputSchema.parse({ observations: batch });
-      const accepted = await postJsonIfSupported(
-        `${apiUrl}/api/repos/${repoId}/usage-observations`,
-        body,
-        dryRun,
-      );
-      if (!accepted) return false;
+    // Only what Mission Control has not accepted in this form yet. Posted even
+    // when empty: an older Mission Control answers 404, which is how the caller
+    // knows to fall back to per-slot totals.
+    const unsent = unsentObservations(apiUrl, repoId, observations);
+    const batches = chunkBySerializedSize(unsent, maxSyncBatchBytes());
+    const accepted: typeof observations = [];
+    try {
+      for (const batch of batches.length > 0 ? batches : [[]]) {
+        const body = SyncUsageObservationsInputSchema.parse({ observations: batch });
+        const supported = await postJsonIfSupported(
+          `${apiUrl}/api/repos/${repoId}/usage-observations`,
+          body,
+          dryRun,
+        );
+        if (!supported) return false;
+        accepted.push(...batch);
+      }
+    } finally {
+      if (!dryRun) recordSentObservations(apiUrl, repoId, observations, accepted);
     }
     return true;
   } catch (err) {
@@ -1324,16 +1584,12 @@ async function syncRepoRunsAndSlots(
 const SYNC_TIMEOUT_MS = 15_000;
 const EXPLICIT_SYNC_TIMEOUT_MS = 120_000;
 
-function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
-  let timer: NodeJS.Timeout;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms);
-  });
-  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
-}
-
 /**
  * Best-effort sync after harness operations. Never rejects.
+ *
+ * Only a repo in the saved `har control sync` selection is synced (every repo
+ * when there is none). A failure is reported on one stderr line — silently
+ * dropping it left HQ stale with no sign of why.
  *
  * Callers MUST await this before returning control to the CLI: commands call
  * process.exit() as soon as their work resolves, which kills any still-pending
@@ -1343,8 +1599,18 @@ export async function syncRepoWithControlAsync(repoPath: string): Promise<void> 
   if (process.env.HAR_CONTROL_DISABLED === 'true' || process.env.NODE_ENV === 'test') return;
 
   const verbose = process.env.HAR_CONTROL_VERBOSE === 'true';
+  const canonical = canonicalizeControlRepoPath(repoPath);
   try {
     recordRepoForControlSync(repoPath);
+    if (selectedRepos([canonical]).length === 0) {
+      // Not verbose-only: Mission Control silently missing a repo's slots is
+      // what this line exists to explain.
+      process.stderr.write(
+        `[har control] sync skipped: ${canonical} is not in the saved sync selection — ` +
+          'add it with har control register (or har control sync --select)\n',
+      );
+      return;
+    }
 
     const apiUrl = getControlApiUrl();
     if (!(await isControlApiReachable(apiUrl))) {
@@ -1353,17 +1619,16 @@ export async function syncRepoWithControlAsync(repoPath: string): Promise<void> 
       }
       return;
     }
-    const canonical = canonicalizeControlRepoPath(repoPath);
-    await withTimeout(
-      syncRepoWithControl({ repoPath: canonical }),
+    await runWithDeadline(
+      () => syncRepoWithControl({ repoPath: canonical }),
       SYNC_TIMEOUT_MS,
       'control sync',
     );
   } catch (err: unknown) {
-    if (verbose) {
-      const message = err instanceof Error ? err.message : String(err);
-      process.stderr.write(`[har control] sync skipped: ${message}\n`);
-    }
+    process.stderr.write(
+      `[har control] sync of ${path.basename(canonical)} failed: ${errorMessage(err)} — ` +
+        'run `har control sync` to retry\n',
+    );
   }
 }
 
@@ -1376,7 +1641,7 @@ async function syncRunWithLocalControl(
   let repoId = registerResult?.id;
 
   if (!repoId) {
-    const listResponse = await fetch(`${apiUrl}/api/repos`);
+    const listResponse = await syncFetch(`${apiUrl}/api/repos`);
     if (!listResponse.ok) return;
     const repos = (await listResponse.json()) as { id: string; path: string }[];
     repoId = repos.find((r) => path.resolve(r.path) === repoPath)?.id;
@@ -1393,6 +1658,7 @@ export async function syncRunWithControlAsync(repoPath: string, run: RunRecord):
 
   const apiUrl = getControlApiUrl();
   const canonical = canonicalizeControlRepoPath(repoPath);
+  if (selectedRepos([canonical]).length === 0) return;
 
   try {
     if (await isControlApiReachable(apiUrl)) {

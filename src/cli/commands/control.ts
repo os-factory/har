@@ -23,8 +23,15 @@ import {
   readSyncSelection,
   resolveSyncSelection,
   writeSyncSelection,
+  includeInSyncSelection,
+  getSyncSelectionPath,
 } from '../../core/control-sync-selection';
-import { startMissionControl, syncReposAfterControlStart, stopMissionControl } from '../../core/control-lifecycle';
+import {
+  startMissionControl,
+  stopMissionControl,
+  syncReposAfterControlStart,
+  upgradeStaleMissionControl,
+} from '../../core/control-lifecycle';
 import {
   confirmUnregister,
   listUnregisterWorktreeCandidates,
@@ -42,11 +49,13 @@ import {
   setRepoPortalSync,
 } from '../../core/control-registry';
 import {
+  getTelemetryLevel,
   isTelemetryEnabled,
   readTelemetryPreference,
   writePortalTrajectoryPreference,
 } from '../../core/telemetry-config';
 import { finishCommand, finishWithError } from '../finish-command';
+import { checkUsageOptions, handleCheckUsage } from './control-check-usage';
 
 export const controlCommand = {
   command: 'control <subcommand>',
@@ -140,6 +149,18 @@ export const controlCommand = {
         handleSync,
       )
       .command(
+        'check-usage',
+        'Check the usage invariants over what Mission Control holds and would sync (read-only)',
+        checkUsageOptions,
+        (argv) =>
+          handleCheckUsage({
+            repo: argv.repo as string | undefined,
+            apiUrl: argv.apiUrl as string | undefined,
+            json: argv.json as boolean,
+            limit: argv.limit as number,
+          }),
+      )
+      .command(
         'login',
         'Deprecated alias for har hq connect',
         (y: Argv) =>
@@ -205,7 +226,7 @@ export const controlCommand = {
       );
     return chain.demandCommand(
       1,
-      'Please specify a subcommand: up, down, register, unregister, sync, login, reset, trajectory',
+      'Please specify a subcommand: up, down, register, unregister, sync, check-usage, login, reset, trajectory',
     );
   },
   handler: () => {},
@@ -234,12 +255,14 @@ async function handleUp(argv: { detach: boolean; build: boolean }): Promise<void
     }
     return;
   }
-  const { code, apiUrl, imageRef } = await startMissionControl({
+  const { code, apiUrl, imageRef, reason } = await startMissionControl({
     detach: argv.detach,
     build: argv.build,
   });
   if (code !== 0) {
-    if (!argv.build) {
+    if (reason) {
+      warn(`Mission Control not started: ${reason}`);
+    } else if (!argv.build) {
       warn(
         `Could not pull ${imageRef}. For local development use har control up --build, or publish the matching image.`,
       );
@@ -284,6 +307,9 @@ async function handleRegister(argv: {
   try {
     if (!argv.dryRun) {
       recordRepoForControlSync(repoPath);
+      if (includeInSyncSelection(repoPath)) {
+        info(`Added to the saved sync selection (${getSyncSelectionPath()})`);
+      }
       // Only persist when the user passed --portal / --no-portal (undefined = leave as-is).
       if (argv.portal !== undefined) {
         setRepoPortalSync(repoPath, argv.portal);
@@ -487,6 +513,16 @@ async function handleSync(argv: {
   full: boolean;
 }): Promise<void> {
   const isTTY = Boolean(process.stdin.isTTY && process.stdout.isTTY);
+  if (!argv.cloud && !argv.apiUrl && !argv.dryRun) {
+    const upgrade = await upgradeStaleMissionControl();
+    if (upgrade.upgraded && !argv.json) {
+      if (upgrade.code === 0) {
+        info(`Upgraded Mission Control from ${upgrade.from} to ${upgrade.to}`);
+      } else {
+        warn(`Could not upgrade Mission Control from ${upgrade.from} to ${upgrade.to}; run har control up`);
+      }
+    }
+  }
   const discovered = await discoverHarRepos({ apiUrl: argv.apiUrl, cwd: process.cwd() });
 
   if (argv.select && !isTTY) {
@@ -626,8 +662,12 @@ async function handleTrajectory(argv: { state?: string }): Promise<void> {
       'Prompts, tool arguments and tool results now sync to that HAR HQ org, ' +
         'capped and redacted by the local policy (HAR_TRAJECTORY_MAX_PAYLOAD_BYTES).',
     );
-    if (!isTelemetryEnabled()) {
-      warn('Telemetry is off, so nothing is forwarded yet — enable it with har telemetry on.');
+    const level = getTelemetryLevel();
+    if (level !== 'full') {
+      warn(
+        `Telemetry level is ${level}, so no text is recorded to forward — ` +
+          'record it with har telemetry on --level full.',
+      );
     }
     return;
   }

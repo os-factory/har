@@ -26,7 +26,9 @@ Pass `workUnitId`, `source`, and `sourceUrl` when the task names a tracker issue
 ticket (short repo-scoped id such as `widget-123`, not a provider-prefixed composite).
 Use `relatedLinks` or `har_add_work_unit_link` for secondary URLs (GitHub PR, mirrored
 issue, Bitbucket). Omit work metadata for ad-hoc work with no tracker identity.
+When the work id is only known after launch, call `har_bind_work_unit` from the slot.
 | `har_add_work_unit_link` | `workUnitId`, `source`, `url`, optional `label` | Append a related external link to an existing work unit |
+| `har_bind_work_unit` | `workUnitId`, `agentId` or `cwd` (path inside the slot work dir), optional `source`, `sourceUrl`, `title`, `parentWorkUnitId`, `relatedLinks` | Bind or change the work unit of a running slot (same as `har env work-bind`): a new attempt; a replaced unit keeps its attempt and evidence and is closed as abandoned |
 | `har_recover_environment` | `agentId` | Resumed failed or partial launch |
 | `har_get_status` | optional `agentId` | Structured slot status (same source as `har env status --json`): worktree, branch, dirty state, readiness, last run/verify. A pure read — writes no run records |
 | `har_get_logs` | `agentId`, optional `service` | Recent service output |
@@ -69,10 +71,14 @@ Verification plugins (which *do* join verify) use `har_add_plugin` instead.
 
 | Tool | Inputs | Result |
 | --- | --- | --- |
-| `har_line_create` | `id`, optional `title`, `description`, `stations`, `gateStage`, `optInEnv`, `force` | Scaffolds `.har/lines/<id>/` (manifest, program, gate stage, README) and returns files written and next steps |
-| `har_add_line` | `line` (local id, path, npm package, or git URL), optional `force` | Installed line id, stations, registered stage ids, files written, program path, adaptation prompt path, and `verificationStagesUnchanged: true` |
-| `har_line_status` | optional `line` | Stations with cumulative gate progress from run records, slots in flight, and any stage that leaked onto the verify plan. A pure read — writes no run records |
-| `har_run_line_gate` | `station`, optional `line`, `agentId`, `force` | Per-stage results for every gate stage tagged at that station or earlier |
+| `har_line_create` | `id`, optional `title`, `description`, `stations`, `gateStage`, `optInEnv`, `force`, `personal` | Scaffolds `.har/lines/<id>/` (or the gitignored `.har/local/lines/<id>/` with `personal: true`) — manifest, program, gate stage, README — and returns its `scope`, files written and next steps |
+| `har_line_promote` | `line` (a personal line id) | Line id, team `lineDirRel` and `programPath`, stage ids moved into `.har/stages.json`, `filesToCommit`, warnings, next steps, and `verificationStagesUnchanged: true`. One way: there is no demote |
+| `har_line_require` | `line` (a team line id), optional `station` (default: the line's last) | Line id, `station` it is now required up to, `previousStation` if it was already required, and `ledgerPath` (`.har/lines.json`) to commit. Personal lines are refused |
+| `har_line_unrequire` | `line` (a team line id) | Line id, `previousStation` (absent when it was not required — a no-op), and `ledgerPath` |
+| `har_add_line` | `line` (local id, path, npm package, or git URL), optional `force`, `personal` | Installed line id, `scope` (`team` or `personal`), stations, registered stage ids, files written, program path, adaptation prompt path, and `verificationStagesUnchanged: true` |
+| `har_line_list` | optional `scope` (`team` or `personal`) | Installed lines with title, `scope`, `required` (when set), description, stations, progress and `runAll` (the station and `force` that run every station), plus lines available to install. A line that cannot be read is listed as `unreadable` |
+| `har_line_describe` | optional `line` | What a line checks and where it stands: description, stations with cumulative gate progress from run records, gate stages (description, registered, last run status), registered stages, any stage that leaked onto the verify plan, slots in flight, `runAll` and `runStationCommand`. Without `line`, every installed line (`{ lines }`; a broken one comes back as `unreadable`). A pure read — writes no run records |
+| `har_run_line_gate` | `station`, optional `line`, `agentId`, `force` | The line's `scope` and per-stage results for every gate stage tagged at that station or earlier |
 
 `har_add_line` refuses a verification-plugin bundle, and `har_add_plugin`
 refuses a line bundle — the two apply paths are deliberately not

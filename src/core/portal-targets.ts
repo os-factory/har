@@ -1,10 +1,12 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { parseBoolean } from '../utils/parse-boolean';
 import { canonicalizeControlRepoPath } from './control-repo-path';
-import { listRegisteredRepos } from './control-registry';
+import { listRegisteredRepos, setRepoPortalSync } from './control-registry';
 import { readTelemetryPreference } from './telemetry-config';
 import { markAllRegisteredDirty } from './sync-context';
+import { includeInSyncSelection } from './control-sync-selection';
 
 /**
  * The CLI holds ONE HAR HQ (portal) org connection at a time. Every sync, OTel
@@ -281,9 +283,13 @@ export function connectPortal(input: {
 }): ConnectPortalResult {
   const current = readPortalConnectionState();
   const workspaceId = resolveWorkspaceId(input);
+  // The same key on the same portal is the same org, whatever id it was saved
+  // under: a key connected before the CLI asked Kerno for its org is stored as `key:<hash>`.
   const sameOrg =
     current.connection !== null &&
-    recordIdentityKey(current.connection) === portalTargetIdentityKey(input.portalUrl, workspaceId);
+    (recordIdentityKey(current.connection) === portalTargetIdentityKey(input.portalUrl, workspaceId) ||
+      (current.connection.token === input.token &&
+        current.connection.portalUrl === normalizePortalUrl(input.portalUrl)));
   const previous = sameOrg ? current.connection : null;
 
   const now = new Date().toISOString();
@@ -355,6 +361,12 @@ export function attachRepoToPortal(repoPath: string): PortalTargetRecord {
   if (!state.attachedRepos.includes(canonical)) {
     writeState({ ...state, attachedRepos: [...state.attachedRepos, canonical] });
   }
+  // An attached repo outside a saved sync selection would never reach the workspace.
+  includeInSyncSelection(canonical);
+  // Attaching is the explicit ask to send this repo to HQ: a local-only
+  // opt-out left from an earlier `register --no-portal` would otherwise keep
+  // it attached yet silently unsynced.
+  setRepoPortalSync(canonical, true);
   return state.connection;
 }
 
@@ -414,10 +426,7 @@ export function isPortalTargetActive(target: PortalTargetResolution): boolean {
 }
 
 function trajectoryEnvOverride(): boolean | null {
-  const envOverride = process.env.HAR_PORTAL_TRAJECTORY?.trim().toLowerCase();
-  if (envOverride === 'on' || envOverride === 'true' || envOverride === '1') return true;
-  if (envOverride === 'off' || envOverride === 'false' || envOverride === '0') return false;
-  return null;
+  return parseBoolean(process.env.HAR_PORTAL_TRAJECTORY) ?? null;
 }
 
 export function isPortalTrajectoryEnabledForTarget(target?: PortalTargetResolution): boolean {

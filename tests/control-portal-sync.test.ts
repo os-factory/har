@@ -62,6 +62,7 @@ jest.mock('../src/core/telemetry-config', () => ({
   isTelemetryEnabled: () => true,
   isPortalTrajectoryEnabled: jest.fn(() => false),
   getTelemetrySignals: jest.fn(() => ({ metrics: true, logs: true, prompts: true, traces: true })),
+  getTelemetryLevel: jest.fn(() => 'full'),
   readTelemetryPreference: jest.fn(() => ({
     enabled: true,
     signals: { metrics: true, logs: true, prompts: true, traces: true },
@@ -79,6 +80,8 @@ jest.mock('../src/core/control-persisted-trajectory', () => ({
   })),
 }));
 jest.mock('../src/harness/manifest', () => ({
+  DEFAULT_HAR_DIR: '.har',
+  getHarnessDir: (p: string) => `${p}/.har`,
   readManifest: () => null,
   resolveHarnessRoot: (p: string) => p,
 }));
@@ -277,6 +280,56 @@ describe('syncRepoWithControl — portal push', () => {
   });
   afterAll(clearPortalEnv);
 
+  it('still syncs HQ when Mission Control fails, then reports the Mission Control error', async () => {
+    process.env.HAR_PORTAL_URL = 'https://portal.example.com';
+    process.env.HAR_PORTAL_TOKEN = 'har_ingest_secret';
+    const fetchMock = jest.fn(async (url: string): Promise<Partial<Response>> => {
+      const toHq = String(url).includes('portal.example.com');
+      // Mission Control rejects every request (e.g. a schema error on one endpoint).
+      return {
+        ok: toHq,
+        status: toHq ? 200 : 400,
+        statusText: toHq ? 'OK' : 'Bad Request',
+        text: async (): Promise<string> => (toHq ? '' : 'bad input'),
+        json: async (): Promise<unknown> => ({}),
+      };
+    });
+    (global as unknown as { fetch: unknown }).fetch = fetchMock;
+
+    await expect(syncRepoWithControl({ repoPath: '/repo/x' })).rejects.toThrow(
+      'Mission Control: Control API 400: bad input (HQ sync completed)',
+    );
+    expect(portalSyncCall(fetchMock)[0]).toBe('https://portal.example.com/api/sync');
+  });
+
+  it('retries an HQ 503 instead of failing the repo', async () => {
+    process.env.HAR_PORTAL_URL = 'https://portal.example.com';
+    process.env.HAR_PORTAL_TOKEN = 'har_ingest_secret';
+    let hqCalls = 0;
+    const fetchMock = jest.fn(async (url: string, init?: RequestInit): Promise<Partial<Response>> => {
+      const toHq = String(url).includes('portal.example.com');
+      if (toHq) hqCalls += 1;
+      const unavailable = toHq && hqCalls === 1;
+      const register = String(url).endsWith('/api/repos') && init?.method === 'POST';
+      return {
+        ok: !unavailable,
+        status: unavailable ? 503 : 200,
+        headers: new Headers(unavailable ? { 'retry-after': '0' } : {}),
+        text: async (): Promise<string> => '',
+        json: async (): Promise<unknown> => {
+          if (register) return { id: 'local-repo-1' };
+          // Mission Control lists repos as an array; this one does not know /repo/x.
+          if (String(url).endsWith('/api/repos')) return [];
+          return {};
+        },
+      };
+    });
+    (global as unknown as { fetch: unknown }).fetch = fetchMock;
+
+    await expect(syncRepoWithControl({ repoPath: '/repo/x' })).resolves.toEqual({ warnings: [] });
+    expect(portalCalls(fetchMock).filter(([u]) => u.endsWith('/api/sync'))).toHaveLength(2);
+  });
+
   it('POSTs the omnibus body to /api/sync with a bearer token', async () => {
     process.env.HAR_PORTAL_URL = 'https://portal.example.com';
     process.env.HAR_PORTAL_TOKEN = 'har_ingest_secret';
@@ -363,6 +416,16 @@ describe('syncRepoWithControl — portal push', () => {
     await expect(syncRepoWithControl({ repoPath: '/repo/x' })).rejects.toThrow(
       /rejected the ingest token/,
     );
+  });
+
+  it('says the API key was rejected on 401, without pointing at har hq connect', async () => {
+    process.env.HAR_PORTAL_URL = 'https://portal.example.com';
+    process.env.HAR_PORTAL_TOKEN = 'sk-bf-revoked';
+    mockFetch({ status: 401 });
+    const error = await syncRepoWithControl({ repoPath: '/repo/x' }).catch((err: Error) => err);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toMatch(/rejected the API key/);
+    expect((error as Error).message).not.toMatch(/har hq connect/);
   });
 
   it('raises a generic error on other non-2xx responses', async () => {
@@ -926,7 +989,7 @@ describe('syncRepoWithControl — portal watermark', () => {
     expect(outcome.warnings[0]).toContain('usage (HTTP 500)');
   });
 
-  it('warns on a full sync when prompt capture is off', async () => {
+  it('warns on a full sync when the level records no text', async () => {
     getTelemetrySignalsMock.mockReturnValue({
       metrics: true,
       logs: true,
@@ -945,7 +1008,8 @@ describe('syncRepoWithControl — portal watermark', () => {
       spy.mockRestore();
     }
 
-    expect(logged.join('\n')).toContain('prompt capture is off');
+    expect(logged.join('\n')).toContain('so no agent prompt or response text is recorded');
+    expect(logged.join('\n')).toContain('har telemetry on --level full');
   });
 
   it('reports a truncated read while still advancing what it did send', async () => {
@@ -1153,6 +1217,10 @@ describe('syncRepoWithControl — attached destinations', () => {
       if (u.endsWith('/api/repos') && method === 'POST') {
         return { ok: true, status: 200, text: async () => '', json: async () => ({ id: 'local-repo-1' }) };
       }
+      // Local Mission Control does not know the repo: no attribution facts to read.
+      if (u.endsWith('/api/repos') && method === 'GET') {
+        return { ok: true, status: 200, text: async () => '', json: async () => [] };
+      }
       if (u.includes('portal.example.com') && method === 'POST') {
         onPortalPost?.(u, (init?.headers as Record<string, string>).Authorization);
       }
@@ -1215,5 +1283,214 @@ describe('syncRepoWithControl — attached destinations', () => {
 
     expect(switched).toBe(true);
     expect(portalPostAuths(fetchMock).filter((auth) => auth === 'Bearer token-a')).toHaveLength(1);
+  });
+});
+
+
+describe("syncRepoWithControl — Mission Control's attributed usage (ADR 0003)", () => {
+  const realFetch = global.fetch;
+  const OLD = '2026-03-01T10:00:00.000Z';
+  const NEW = '2026-03-01T12:00:00.000Z';
+  const SLOT_ROW = {
+    id: 'obs:claude_code:sess-1:2:occ-2',
+    sessionKey: 'sess-1',
+    agentId: 2,
+    agentTool: 'claude_code',
+    workDir: '/wt/agent-2',
+    branch: 'agent-2-x',
+    suffix: null,
+    occupancyKey: 'occ-2',
+    workUnitId: 'FE-1',
+    attemptId: null,
+    tokensInput: 1_000_000,
+    tokensOutput: 1_000_000,
+    tokensCacheRead: 0,
+    tokensCacheCreation: 0,
+    tokensTotal: 2_000_000,
+    // Far below the price estimate for these tokens: repricing would raise it.
+    costUsd: 0.01,
+    costSource: 'reported',
+    modelBreakdown: { 'claude-sonnet-4-5': { tokensTotal: 2_000_000, costUsd: 0.01 } },
+    sources: ['otel'],
+    harvestVersion: 3,
+    firstSeenAt: OLD,
+    lastSeenAt: OLD,
+    updatedAt: OLD,
+    origin: 'observations',
+    changedAt: OLD,
+  };
+  const MAIN_ROW = {
+    agentTool: 'claude_code',
+    sessionId: 'sess-1',
+    workDir: null,
+    branch: null,
+    tokensInput: 10,
+    tokensOutput: 5,
+    tokensCacheRead: 0,
+    tokensCacheCreation: 0,
+    tokensTotal: 15,
+    costUsd: 0.5,
+    costSource: 'reported',
+    observationCount: 1,
+    modelBreakdown: {},
+    sources: ['otel'],
+    harvestVersion: 3,
+    itemized: true,
+    firstSeenAt: OLD,
+    lastSeenAt: OLD,
+    changedAt: NEW,
+  };
+  const OTHER_SESSION = { ...MAIN_ROW, sessionId: 'sess-2', workDir: '/wt/fix', branch: 'fix', changedAt: OLD };
+
+  function respond(status: number, body: unknown) {
+    return {
+      ok: status >= 200 && status < 300,
+      status,
+      text: async () => JSON.stringify(body),
+      json: async () => body,
+    };
+  }
+
+  function missionControlFetch(usage: { status: number; body?: unknown }): jest.Mock {
+    return jest.fn(async (url: string, init?: RequestInit) => {
+      const u = String(url);
+      const method = init?.method ?? 'GET';
+      if (u.includes('portal.example.com')) return respond(200, {});
+      if (u.endsWith('/api/repos') && method === 'POST') return respond(200, { id: 'mc-1' });
+      if (u.endsWith('/api/repos')) return respond(200, [{ id: 'mc-1', path: '/repo/x' }]);
+      if (u.endsWith('/api/repos/mc-1/usage') && method === 'GET') return respond(usage.status, usage.body ?? {});
+      if (u.includes('/api/repos/mc-1/events')) return respond(200, { events: [] });
+      return respond(200, {});
+    });
+  }
+
+  function legacyUsageRow() {
+    return {
+      sessionKey: 'feat/x',
+      agentId: 1,
+      agentTool: 'claude_code',
+      tokensTotal: 10,
+      sources: ['harvest'],
+      firstSeenAt: '2026-01-01T00:00:00.000Z',
+      lastSeenAt: '2026-01-01T00:00:00.000Z',
+    };
+  }
+
+  function sentUsage(fetchMock: jest.Mock): Array<Record<string, unknown>> {
+    return portalCalls(fetchMock)
+      .filter(([url]) => url.endsWith('/api/sync'))
+      .flatMap(([, init]) => (JSON.parse(init.body as string).usage ?? []) as Array<Record<string, unknown>>);
+  }
+
+  beforeEach(() => {
+    clearPortalEnv();
+    resetPayloadMocks();
+    // The real Mission Control read, against the fetch mock below.
+    const actual = jest.requireActual('../src/core/control-persisted-usage') as typeof import('../src/core/control-persisted-usage');
+    fetchPersistedPortalTelemetryMock.mockImplementation(actual.fetchPersistedPortalTelemetry);
+    process.env.HAR_PORTAL_URL = 'https://portal.example.com';
+    process.env.HAR_PORTAL_TOKEN = 'har_ingest_secret';
+    readPortalCredentialsMock.mockReturnValue({
+      portalUrl: 'https://portal.example.com',
+      token: 'har_ingest_secret',
+      email: 'dev@example.com',
+      createdAt: '2026-01-01T00:00:00.000Z',
+    });
+    collectEnvironmentStatusMock.mockReturnValue({
+      slots: [portalSlot({ branch: 'feat/x' })],
+      generatedAt: '2026-01-01T00:00:00.000Z',
+    });
+    harvestUsageForSlotMock.mockClear();
+    harvestUsageForSlotMock.mockReturnValue([legacyUsageRow()]);
+  });
+  afterEach(() => {
+    (global as unknown as { fetch: unknown }).fetch = realFetch;
+    delete process.env.HAR_SYNC_MAX_BATCH_BYTES;
+  });
+  afterAll(clearPortalEnv);
+
+  it("sends Mission Control's rows unchanged — no harvest, no repricing, no /session-attribution", async () => {
+    const fetchMock = missionControlFetch({
+      status: 200,
+      body: { usage: [SLOT_ROW], unassigned: [MAIN_ROW, OTHER_SESSION], crossChecks: [] },
+    });
+    (global as unknown as { fetch: unknown }).fetch = fetchMock;
+
+    await syncRepoWithControl({ repoPath: '/repo/x' });
+
+    expect(portalCalls(fetchMock).some(([url]) => url.endsWith('/api/session-attribution'))).toBe(false);
+    expect(harvestUsageForSlotMock).not.toHaveBeenCalled();
+    const usage = sentUsage(fetchMock);
+    expect(usage.map((row) => row.sessionKey)).toEqual(['sess-1@2:occ-2', 'sess-1@main', 'sess-2@wt:fix']);
+    expect(usage[0]).toMatchObject({
+      providerSessionId: 'sess-1',
+      agentId: 2,
+      workDir: '/wt/agent-2',
+      branch: 'agent-2-x',
+      workUnitId: 'FE-1',
+      attemptId: null,
+      costUsd: 0.01,
+      harvestVersion: 3,
+      userEmail: 'dev@example.com',
+      models: [{ model: 'claude-sonnet-4-5', tokensTotal: 2_000_000, costUsd: 0.01 }],
+    });
+    expect(usage[1]).toMatchObject({ providerSessionId: 'sess-1', agentId: 0, workDir: null, branch: null });
+    expect(usage[2]).toMatchObject({ providerSessionId: 'sess-2', agentId: 0, workDir: '/wt/fix', branch: 'fix' });
+    expect(writePortalWatermarkMock).toHaveBeenCalledWith('/repo/x', expect.not.stringMatching(/^attribution:/), NEW);
+  });
+
+  it('sends every row of a changed session, and none of an unchanged one', async () => {
+    readPortalWatermarkMock.mockReturnValue('2026-03-01T11:00:00.000Z');
+    const fetchMock = missionControlFetch({
+      status: 200,
+      body: { usage: [SLOT_ROW], unassigned: [MAIN_ROW, OTHER_SESSION], crossChecks: [] },
+    });
+    (global as unknown as { fetch: unknown }).fetch = fetchMock;
+
+    await syncRepoWithControl({ repoPath: '/repo/x' });
+
+    // sess-1's slot row is older than the watermark, but its session changed.
+    expect(sentUsage(fetchMock).map((row) => row.sessionKey)).toEqual(['sess-1@2:occ-2', 'sess-1@main']);
+  });
+
+  it("never splits a session's rows across two requests", async () => {
+    process.env.HAR_SYNC_MAX_BATCH_BYTES = '600';
+    const fetchMock = missionControlFetch({
+      status: 200,
+      body: { usage: [SLOT_ROW], unassigned: [MAIN_ROW, OTHER_SESSION], crossChecks: [] },
+    });
+    (global as unknown as { fetch: unknown }).fetch = fetchMock;
+
+    await syncRepoWithControl({ repoPath: '/repo/x' });
+
+    const requests = portalCalls(fetchMock)
+      .filter(([url]) => url.endsWith('/api/sync'))
+      .map(([, init]) => ((JSON.parse(init.body as string).usage ?? []) as Array<{ providerSessionId: string }>))
+      .filter((usage) => usage.length > 0)
+      .map((usage) => usage.map((row) => row.providerSessionId));
+    expect(requests).toEqual([['sess-1', 'sess-1'], ['sess-2']]);
+  });
+
+  it('keeps the legacy harvested totals for a Mission Control that serves no attributed usage', async () => {
+    const fetchMock = missionControlFetch({ status: 200, body: { usage: [] } });
+    (global as unknown as { fetch: unknown }).fetch = fetchMock;
+
+    await syncRepoWithControl({ repoPath: '/repo/x' });
+
+    expect(harvestUsageForSlotMock).toHaveBeenCalled();
+    expect(sentUsage(fetchMock)).toEqual([
+      expect.objectContaining({ sessionKey: 'feat/x', userEmail: 'dev@example.com' }),
+    ]);
+  });
+
+  it('holds the watermark and sends no usage when the usage view cannot be read', async () => {
+    const fetchMock = missionControlFetch({ status: 503 });
+    (global as unknown as { fetch: unknown }).fetch = fetchMock;
+
+    await syncRepoWithControl({ repoPath: '/repo/x' });
+
+    expect(harvestUsageForSlotMock).not.toHaveBeenCalled();
+    expect(sentUsage(fetchMock)).toEqual([]);
+    expect(writePortalWatermarkMock).not.toHaveBeenCalled();
   });
 });
