@@ -161,7 +161,7 @@ describe('runStage (run-stage and line gates) with a stage timeout', () => {
       kind: 'custom',
       requiresAgentId: false,
       command: hangingCommand(pidFile),
-      timeoutMs: 400,
+      timeoutMs: TREE_TIMEOUT_MS,
     });
     fs.writeFileSync(stagesPath, JSON.stringify(registry, null, 2));
 
@@ -169,7 +169,7 @@ describe('runStage (run-stage and line gates) with a stage timeout', () => {
 
     expect(result.status).toBe('fail');
     expect(result.reason).toBe('timeout');
-    expect(result.error).toMatch(/timed out after 400ms/);
+    expect(result.error).toContain(`timed out after ${formatTimeout(TREE_TIMEOUT_MS)}`);
     expect(await waitDead(readPids(pidFile))).toEqual([]);
     const runId = (result.data as { runId: string }).runId;
     const record = getRun(repo, runId);
@@ -186,7 +186,7 @@ describe('verify runner with a stage timeout', () => {
       JSON.stringify({
         verificationStages: ['hangs', 'after'],
         stages: [
-          { id: 'hangs', kind: 'test', command: hangingCommand(pidFile), timeoutMs: 400 },
+          { id: 'hangs', kind: 'test', command: hangingCommand(pidFile), timeoutMs: TREE_TIMEOUT_MS },
           { id: 'after', kind: 'test', command: 'echo after' },
         ],
       }),
@@ -199,9 +199,9 @@ describe('verify runner with a stage timeout', () => {
     expect(res.status).toBe(1);
     expect(out.status).toBe('fail');
     expect(out.stages[0]).toMatchObject({ name: 'hangs', pass: false, reason: 'timeout' });
-    expect(out.stages[0].output).toContain('timed out after 400ms');
+    expect(out.stages[0].output).toContain(`timed out after ${formatTimeout(TREE_TIMEOUT_MS)}`);
     expect(out.stages[1]).toMatchObject({ name: 'after', pass: true });
-    expect(res.stderr).toContain('timed out after 400ms');
+    expect(res.stderr).toContain(`timed out after ${formatTimeout(TREE_TIMEOUT_MS)}`);
     const living = readPids(pidFile).filter(alive);
     expect(living).toEqual([]);
   });
