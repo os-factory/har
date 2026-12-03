@@ -104,6 +104,12 @@ export interface EnvironmentRunResult {
   blocked?: boolean;
   /** Advisory readiness warnings — surfaces render them; they never block. */
   warnings?: string[];
+  /**
+   * Launch banner lines that are not warnings (managed tool versions, telemetry
+   * setup), one entry per line. Surfaces print them as they are; `stderr` holds
+   * the same lines for callers that read text.
+   */
+  banner?: string[];
   occupiedSlot?: {
     agentId: number;
     workDir?: string;

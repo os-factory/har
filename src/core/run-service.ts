@@ -274,29 +274,39 @@ export class RunService {
       .join('');
     const doctorSummary = summarizeDoctorReport(doctor);
     if (doctorSummary) launchBanner += `WARN: ${doctorSummary}\n`;
+    // Informational banner lines (tool versions, telemetry), kept structured so
+    // a surface prints each one exactly once instead of scraping stderr.
+    const bannerLines: string[] = [];
+    const addBanner = (text: string) => {
+      for (const line of text.split('\n').filter(Boolean)) {
+        bannerLines.push(line);
+        launchBanner += `${line}\n`;
+      }
+    };
     // Advisory notices produced while binding work (#352); rendered like warnings.
     const launchNotices: string[] = [];
     if (isTelemetryEnabled() && process.env.NODE_ENV !== 'test') {
       const ensured = await ensureTelemetryInfrastructure({ startIfNeeded: true });
       if (ensured.message) {
-        launchBanner += `${ensured.message}\nUsage from Cursor / Claude / Codex (@osfactory/otel-hook) will appear under Worktrees. Disable: har telemetry off\n`;
+        addBanner(ensured.message);
+        addBanner('Usage from Cursor / Claude / Codex (@osfactory/otel-hook) will appear under Worktrees. Disable: har telemetry off');
       }
       if (ensured.warning) {
-        launchBanner += `${ensured.warning}\n`;
+        addBanner(ensured.warning);
       }
       try {
         const { describeOtelHookVersion, ensureOtelHooks } = await import('./otel-hooks');
         const hooks = ensureOtelHooks({ setupAgents: true });
         const hookVersion = describeOtelHookVersion(hooks);
-        if (hookVersion) launchBanner += `${hookVersion}\n`;
-        if (hooks.message) launchBanner += `${hooks.message}\n`;
-        if (hooks.warning) launchBanner += `${hooks.warning}\n`;
+        if (hookVersion) addBanner(hookVersion);
+        if (hooks.message) addBanner(hooks.message);
+        if (hooks.warning) addBanner(hooks.warning);
         if (hooks.route.mode === 'fanout') {
-          launchBanner += `Agent traces: ${describeAgentTelemetryRoute(hooks.route)}\n`;
+          addBanner(`Agent traces: ${describeAgentTelemetryRoute(hooks.route)}`);
         }
-        if (hooks.routeHint) launchBanner += `${hooks.routeHint}\n`;
+        if (hooks.routeHint) addBanner(hooks.routeHint);
       } catch (err) {
-        launchBanner += `@osfactory/otel-hook setup skipped: ${err instanceof Error ? err.message : String(err)}\n`;
+        addBanner(`@osfactory/otel-hook setup skipped: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
 
@@ -306,7 +316,7 @@ export class RunService {
       const { describeEnsureFactoryProof, ensureFactoryProof } = await import('./proof');
       // One line whatever happened (current, installed, upgraded, skipped), so a
       // launch always says which git-factory runs.
-      launchBanner += `${describeEnsureFactoryProof(ensureFactoryProof(harnessRoot))}\n`;
+      addBanner(describeEnsureFactoryProof(ensureFactoryProof(harnessRoot)));
     }
     const resumableSession = options.resume
       ? readSlotRegistry(harnessRoot, options.agentId)
@@ -449,9 +459,16 @@ export class RunService {
       }
       // Structured copy of the readiness warnings (and work-binding notices) so
       // surfaces can render them without scraping lines out of stderr.
-      const warnings = [...(guard.readiness?.warnings ?? []), ...launchNotices];
+      const warnings = [
+        ...(guard.readiness?.warnings ?? []),
+        ...(doctorSummary ? [doctorSummary] : []),
+        ...launchNotices,
+      ];
       if (warnings.length) {
         envResult.warnings = warnings;
+      }
+      if (bannerLines.length) {
+        envResult.banner = bannerLines;
       }
     }
     return envResult;
