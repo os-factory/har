@@ -187,9 +187,9 @@ const passing = verification([
 ]);
 
 describe('readFactoryProofMode / resolveFactoryProofBin', () => {
-  it('defaults to notes (2.0) and ignores unknown values', () => {
-    expect(readFactoryProofMode(initHarnessRepo())).toBe('notes');
-    expect(readFactoryProofMode(initHarnessRepo('HARNESS_PROJECT_NAME=x\n'))).toBe('notes');
+  it('defaults to off (proofs are opt-in) and ignores unknown values', () => {
+    expect(readFactoryProofMode(initHarnessRepo())).toBe('off');
+    expect(readFactoryProofMode(initHarnessRepo('HARNESS_PROJECT_NAME=x\n'))).toBe('off');
     expect(readFactoryProofMode(initHarnessRepo('HAR_FACTORY_PROOF=yes\n'))).toBe('off');
     expect(readFactoryProofMode(initHarnessRepo('HAR_FACTORY_PROOF=notes\n'))).toBe('notes');
     expect(readFactoryProofMode(initHarnessRepo('export HAR_FACTORY_PROOF="notes+trailers"\n'))).toBe(
@@ -376,11 +376,11 @@ const realBin = process.env.HAR_FACTORY_PROOF_BIN;
   });
 });
 
-describe('HAR 2.0 default proof mode (HAR_FACTORY_PROOF unset)', () => {
-  it('resolves to notes, not explicit; a set value is explicit', () => {
-    expect(DEFAULT_FACTORY_PROOF_MODE).toBe('notes');
-    expect(resolveFactoryProofMode(initHarnessRepo())).toEqual({ mode: 'notes', explicit: false });
-    expect(resolveFactoryProofMode(initHarnessRepo('HAR_FACTORY_PROOF=\n'))).toEqual({ mode: 'notes', explicit: false });
+describe('proofs are opt-in: HAR_FACTORY_PROOF unset means off (#643)', () => {
+  it('resolves to off, not explicit; a set value is explicit', () => {
+    expect(DEFAULT_FACTORY_PROOF_MODE).toBe('off');
+    expect(resolveFactoryProofMode(initHarnessRepo())).toEqual({ mode: 'off', explicit: false });
+    expect(resolveFactoryProofMode(initHarnessRepo('HAR_FACTORY_PROOF=\n'))).toEqual({ mode: 'off', explicit: false });
     expect(resolveFactoryProofMode(initHarnessRepo('HAR_FACTORY_PROOF=notes\n'))).toEqual({ mode: 'notes', explicit: true });
     expect(resolveFactoryProofMode(initHarnessRepo('HAR_FACTORY_PROOF=off\n'))).toEqual({ mode: 'off', explicit: true });
     expect(resolveFactoryProofMode(initHarnessRepo('HAR_FACTORY_PROOF=yes\n'))).toEqual({ mode: 'off', explicit: true });
@@ -415,7 +415,7 @@ describe('HAR 2.0 default proof mode (HAR_FACTORY_PROOF unset)', () => {
     expect(result.outcome?.message).toContain('or newer not found');
   });
 
-  const attestDefault = () => {
+  const attestUnset = () => {
     const dir = initHarnessRepo();
     const record = recordValidation({ checkoutDir: dir, harnessRoot: dir, status: 'pass', full: true });
     const log = path.join(tmp('har-proof-log-'), 'calls.jsonl');
@@ -427,25 +427,25 @@ describe('HAR 2.0 default proof mode (HAR_FACTORY_PROOF unset)', () => {
       bin: FAKE_BIN,
       env: { FAKE_GIT_FACTORY_LOG: log },
     });
-    const calls = fs.readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line) as { argv: string[] });
-    return { result, calls };
+    return { dir, record, result, calls: fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n') : [] };
   };
 
-  it('attests locally when git-factory is installed, without a note: notes are an opt-in destination', () => {
-    const { result, calls } = attestDefault();
-    expect(result.outcome?.status).toBe('attested');
-    expect(result.validation.attestationDigest).toMatch(/^sha256:[0-9a-f]{64}$/);
-    expect(calls.map((c) => c.argv[0])).toEqual(['attest']);
+  it('writes no attestation and calls nothing even when git-factory is installed', () => {
+    const { dir, record, result, calls } = attestUnset();
+    expect(result.outcome).toBeUndefined();
     expect(result.note).toBeUndefined();
+    expect(result.noWorkUnit).toBeUndefined();
+    expect(result.validation.attestationDigest).toBeUndefined();
+    expect(calls).toEqual([]);
+    expect(fs.existsSync(attestationFilePath(dir, record.treeHash))).toBe(false);
   });
 
-  it('adds the note on HEAD right away with a git-notes destination (ADR 0005 section 6)', () => {
+  it('a git-notes destination does not turn proofs on by itself', () => {
     addDestination(buildGitNotesDestination());
     try {
-      const { result, calls } = attestDefault();
-      // The verified tree is HEAD's (clean checkout), so the note goes on HEAD right away.
-      expect(calls.map((c) => c.argv[0])).toEqual(['attest', 'note']);
-      expect(result.note?.status).toBe('attested');
+      const { result, calls } = attestUnset();
+      expect(result.outcome).toBeUndefined();
+      expect(calls).toEqual([]);
     } finally {
       removeDestination('git-notes');
     }

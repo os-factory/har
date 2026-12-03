@@ -34,3 +34,27 @@ export function parseHarnessEnvInt(
   if (!Number.isInteger(value)) return undefined;
   return value;
 }
+
+/**
+ * Set `KEY=value` in `.har/harness.env`: replaces every existing assignment of
+ * the key (`export KEY=…` too) with one line in place of the first, else
+ * appends it. Every other line is kept as is. Returns the file written.
+ */
+export function setHarnessEnvValue(repoPath: string, key: string, value: string): string {
+  const envPath = path.join(getHarnessDir(repoPath), 'harness.env');
+  const source = fs.existsSync(envPath) ? fs.readFileSync(envPath, 'utf8') : '';
+  const assignment = new RegExp(`^\\s*(?:export\\s+)?${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*=`);
+  const lines = source.split('\n');
+  let replaced = false;
+  const next = lines.flatMap((line) => {
+    if (!assignment.test(line)) return [line];
+    if (replaced) return [];
+    replaced = true;
+    return [`${key}=${value}`];
+  });
+  let content = next.join('\n');
+  if (!replaced) content = `${content}${content === '' || content.endsWith('\n') ? '' : '\n'}${key}=${value}\n`;
+  fs.mkdirSync(path.dirname(envPath), { recursive: true });
+  fs.writeFileSync(envPath, content);
+  return envPath;
+}

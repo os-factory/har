@@ -128,7 +128,7 @@ export interface EnvironmentStatusRunResult extends EnvironmentRunResult {
 export interface VerificationRunResult extends EnvironmentRunResult {
   verification: VerificationResult | null;
   validation?: ValidationRecord;
-  /** Factory Commits proof outcome; absent when HAR_FACTORY_PROOF=off, or under the default (notes) when git-factory is not installed. */
+  /** Factory Commits proof outcome; absent when proofs are off (HAR_FACTORY_PROOF unset or off). */
   proof?: FactoryProofOutcome;
   /** Factory note added to HEAD by this verify, when HEAD already had the verified tree (e.g. after a rebase). */
   proofNote?: FactoryProofOutcome;

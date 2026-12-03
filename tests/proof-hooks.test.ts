@@ -100,7 +100,7 @@ afterEach(() => {
   delete process.env.FAKE_GIT_FACTORY_EXIT;
 });
 
-describe('har hooks with HAR_FACTORY_PROOF=off, and with it unset (2.0 default)', () => {
+describe('har hooks with HAR_FACTORY_PROOF=off, and with it unset (off too)', () => {
   it('installs exactly the same hook files and never touches git config or git-factory', () => {
     const baseline = initRepo();
     const optedOut = initRepo('HARNESS_PROJECT_NAME=x\nHAR_FACTORY_PROOF=off\n');
@@ -128,7 +128,7 @@ describe('har hooks with HAR_FACTORY_PROOF=off, and with it unset (2.0 default)'
     expect(getHooksStatus(optedOut)).toMatchObject({ commitMsgInstalled: false, factoryProofMode: 'off' });
 
     const removed = uninstallHooks(optedOut);
-    expect(removed.factoryProof).toBeUndefined();
+    expect(removed.proofConfigRemoved).toEqual([]);
     expect(snapshotHooks(optedOut)).toEqual({});
     expect(localConfig(optedOut)).toBe(configBefore);
     expect(logLines(log)).toEqual([]);
@@ -145,7 +145,7 @@ describe('har hooks with HAR_FACTORY_PROOF=off, and with it unset (2.0 default)'
 });
 
 describe('har hooks install / uninstall with proofs opted in', () => {
-  it('notes: runs git factory setup once and undoes it on uninstall, no commit-msg hook', () => {
+  it('notes: runs git factory setup and uninstall removes what it added, without git-factory', () => {
     const dir = initRepo('HAR_FACTORY_PROOF=notes\n');
     const configBefore = localConfig(dir);
 
@@ -162,9 +162,12 @@ describe('har hooks install / uninstall with proofs opted in', () => {
     expect(fs.existsSync(path.join(resolveHooksDir(dir), 'commit-msg'))).toBe(false);
 
     const removed = uninstallHooks(dir);
-    expect(removed.factoryProof?.setup?.status).toBe('attested');
+    expect(removed.proofConfigRemoved).toEqual([
+      'remote.origin.fetch +refs/notes/factory:refs/notes/remotes/origin/factory',
+      'notes.rewriteRef refs/notes/factory',
+    ]);
     expect(localConfig(dir)).toBe(configBefore);
-    expect(logLines(log).map((l) => l.argv)).toEqual([['setup'], ['setup'], ['setup', '--undo']]);
+    expect(logLines(log).map((l) => l.argv)).toEqual([['setup'], ['setup']]);
   });
 
   it('notes+trailers: installs a managed commit-msg block, reports it, and removes it', () => {
@@ -454,7 +457,7 @@ describe('end-to-end git commit with factory proofs (built CLI)', () => {
   });
 });
 
-describe('HAR 2.0 default proof mode (HAR_FACTORY_PROOF unset)', () => {
+describe('proofs unset (off): nothing written, whatever git-factory or destinations exist (#643)', () => {
   it('hooks install and uninstall never change git config or call git-factory', () => {
     const dir = initRepo('HARNESS_PROJECT_NAME=x\n');
     const configBefore = localConfig(dir);
@@ -462,65 +465,109 @@ describe('HAR 2.0 default proof mode (HAR_FACTORY_PROOF unset)', () => {
     const result = installHooks({ repoPath: dir, harInvocation: 'har' });
     expect(result.factoryProof).toBeUndefined();
     expect(result.commitMsg).toBeUndefined();
+    expect(result.proofCleanup).toEqual([]);
     expect(localConfig(dir)).toBe(configBefore);
     expect(getHooksStatus(dir)).toMatchObject({
       commitMsgInstalled: false,
-      factoryProofMode: 'notes',
+      factoryProofMode: 'off',
       factoryProofModeSource: 'default',
+      unusedProofPieces: [],
     });
 
-    expect(uninstallHooks(dir).factoryProof).toBeUndefined();
+    expect(uninstallHooks(dir).proofConfigRemoved).toEqual([]);
     expect(localConfig(dir)).toBe(configBefore);
     expect(logLines(log)).toEqual([]);
   });
 
-  it('writes no note on commit without a git-notes destination (notes are opt-in)', async () => {
-    const dir = initRepo();
+  it('writes no attestation and no note on commit, even with a git-notes destination', async () => {
+    addDestination(buildGitNotesDestination());
+    try {
+      const dir = initRepo();
+      fs.writeFileSync(path.join(dir, 'a.txt'), 'changed\n');
+      const record = recordValidation({ checkoutDir: dir, harnessRoot: dir, status: 'pass', full: true });
+      const produced = produceValidationProof({ harnessRoot: dir, checkoutDir: dir, validation: record, verification: PASSING });
+      expect(produced.outcome).toBeUndefined();
+      sh(dir, 'git add -A');
+      sh(dir, 'git commit -q -m change');
+      const result = await recordCommitAssociation(dir);
+      expect(result.attached).toBe(true);
+      expect(result.proof).toBeUndefined();
+      expect(() => sh(dir, 'git notes --ref refs/notes/factory show HEAD')).toThrow();
+      expect(logLines(log)).toEqual([]);
+    } finally {
+      removeDestination('git-notes');
+    }
+  });
+
+  it('hints on commit when git-factory disappears under an opt-in', async () => {
+    const dir = initRepo('HAR_FACTORY_PROOF=notes\n');
     fs.writeFileSync(path.join(dir, 'a.txt'), 'changed\n');
     attestedValidation(dir);
     sh(dir, 'git add -A');
     sh(dir, 'git commit -q -m change');
+    process.env.HAR_FACTORY_PROOF_BIN = '/nonexistent/git-factory';
+
     const result = await recordCommitAssociation(dir);
     expect(result.attached).toBe(true);
-    expect(result.proof).toBeUndefined();
-    expect(logLines(log).map((l) => l.argv[0])).toEqual(['attest']);
+    expect(result.proof?.status).toBe('skipped');
+    expect(result.proof?.message).toContain('or newer not found');
   });
+});
 
-  it('writes the local note on commit with a git-notes destination', async () => {
-    addDestination(buildGitNotesDestination());
-    const dir = initRepo();
-    fs.writeFileSync(path.join(dir, 'a.txt'), 'changed\n');
-    const validation = attestedValidation(dir);
+describe('turning proofs off removes what HAR added for them, and keeps the notes (#643)', () => {
+  it('enable, then disable: git config and hooks return to how they were; notes stay', async () => {
+    const dir = initRepo('HARNESS_PROJECT_NAME=x\n');
+    installHooks({ repoPath: dir, harInvocation: 'har' });
+    const configBefore = localConfig(dir);
+    const hooksBefore = snapshotHooks(dir);
+
+    fs.writeFileSync(path.join(dir, '.har', 'harness.env'), 'HARNESS_PROJECT_NAME=x\nHAR_FACTORY_PROOF=notes+trailers\n');
+    const enabled = installHooks({ repoPath: dir, harInvocation: 'har' });
+    expect(enabled.commitMsg).toBe('created');
+    expect(localConfig(dir)).not.toBe(configBefore);
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'proven\n');
+    attestedValidation(dir);
     sh(dir, 'git add -A');
-    sh(dir, 'git commit -q -m change');
+    sh(dir, 'git commit -q -m proven');
+    expect((await recordCommitAssociation(dir)).proof?.status).toBe('attested');
+    const notesRef = sh(dir, 'git rev-parse refs/notes/factory');
 
-    const result = await recordCommitAssociation(dir);
-    expect(result.proof?.status).toBe('attested');
-    const note = JSON.parse(sh(dir, 'git notes --ref refs/notes/factory show HEAD'));
-    expect(note.attestations.map((a: { digest: string }) => a.digest)).toEqual([validation.attestationDigest]);
-    expect(logLines(log).map((l) => l.argv[0])).toEqual(['attest', 'note']);
-    removeDestination('git-notes');
+    fs.writeFileSync(path.join(dir, '.har', 'harness.env'), 'HARNESS_PROJECT_NAME=x\n');
+    expect(getHooksStatus(dir).unusedProofPieces).toEqual([
+      'commit-msg worker .git/hooks/har-commit-msg',
+      'HAR block in .git/hooks/commit-msg',
+      'git config remote.origin.fetch +refs/notes/factory:refs/notes/remotes/origin/factory',
+      'git config notes.rewriteRef refs/notes/factory',
+    ]);
+    const disabled = installHooks({ repoPath: dir, harInvocation: 'har' });
+    expect(disabled.proofCleanup).toEqual([
+      'commit-msg worker .git/hooks/har-commit-msg',
+      'HAR block in .git/hooks/commit-msg',
+      'git config remote.origin.fetch +refs/notes/factory:refs/notes/remotes/origin/factory',
+      'git config notes.rewriteRef refs/notes/factory',
+    ]);
+    expect(localConfig(dir)).toBe(configBefore);
+    expect(snapshotHooks(dir)).toEqual(hooksBefore);
+    expect(sh(dir, 'git rev-parse refs/notes/factory')).toBe(notesRef);
+    expect(getHooksStatus(dir).unusedProofPieces).toEqual([]);
+    // Idempotent: a second install has nothing left to remove.
+    expect(installHooks({ repoPath: dir, harInvocation: 'har' }).proofCleanup).toEqual([]);
   });
 
-  it('is silent on commit when git-factory disappears, but hints under an explicit opt-in', async () => {
-    for (const [harnessEnv, expectHint] of [[undefined, false], ['HAR_FACTORY_PROOF=notes\n', true]] as const) {
-      process.env.HAR_FACTORY_PROOF_BIN = FAKE_BIN;
-      const dir = initRepo(harnessEnv);
-      fs.writeFileSync(path.join(dir, 'a.txt'), 'changed\n');
-      attestedValidation(dir);
-      sh(dir, 'git add -A');
-      sh(dir, 'git commit -q -m change');
-      process.env.HAR_FACTORY_PROOF_BIN = '/nonexistent/git-factory';
+  it("takes HAR's block out of husky's commit-msg and leaves the rest of the file", () => {
+    const dir = initRepo('HAR_FACTORY_PROOF=notes+trailers\n');
+    fs.mkdirSync(path.join(dir, '.husky', '_'), { recursive: true });
+    fs.writeFileSync(path.join(dir, '.husky', 'commit-msg'), 'npx commitlint --edit "$1"\n');
+    sh(dir, 'git config core.hooksPath .husky/_');
+    installHooks({ repoPath: dir, harInvocation: 'har', managed: true });
+    expect(fs.readFileSync(path.join(dir, '.husky', 'commit-msg'), 'utf8')).toContain('har commit gate');
 
-      const result = await recordCommitAssociation(dir);
-      expect(result.attached).toBe(true);
-      if (expectHint) {
-        expect(result.proof?.status).toBe('skipped');
-        expect(result.proof?.message).toContain('or newer not found');
-      } else {
-        expect(result.proof).toBeUndefined();
-      }
-    }
+    fs.writeFileSync(path.join(dir, '.har', 'harness.env'), 'HAR_FACTORY_PROOF=off\n');
+    const result = installHooks({ repoPath: dir, harInvocation: 'har', managed: true });
+    expect(result.proofCleanup).toEqual(
+      expect.arrayContaining(['commit-msg worker .git/hooks/har-commit-msg', 'HAR block in .husky/commit-msg']),
+    );
+    expect(fs.readFileSync(path.join(dir, '.husky', 'commit-msg'), 'utf8')).toBe('npx commitlint --edit "$1"\n');
   });
 });
 
@@ -561,11 +608,11 @@ describe('re-verify after a rebase or amend: note on HEAD right away', () => {
     expect(noteCall?.argv.slice(0, 3)).toEqual(['note', 'add', head]);
   });
 
-  it('works under the 2.0 default mode (unset) with a git-notes destination, and adds nothing without one', () => {
+  it('adds nothing with proofs unset, with or without a git-notes destination', () => {
     expect(verify(unprovenHead()).note).toBeUndefined();
     addDestination(buildGitNotesDestination());
     try {
-      expect(verify(unprovenHead()).note?.status).toBe('attested');
+      expect(verify(unprovenHead()).note).toBeUndefined();
     } finally {
       removeDestination('git-notes');
     }

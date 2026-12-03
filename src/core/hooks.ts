@@ -18,7 +18,9 @@ import {
   addFactoryTrailers,
   FactoryProofMode,
   FactoryProofOutcome,
+  listFactoryProofGitConfig,
   proofModeIncludesNotes,
+  removeFactoryProofGitConfig,
   resolveFactoryProofMode,
   runFactoryProofSetup,
 } from './proof';
@@ -291,6 +293,80 @@ export interface InstallHooksResult {
   /** core.hooksPath names a directory that does not exist, so git runs no hooks in this checkout. */
   hooksDirMissing: boolean;
   factoryProof?: { mode: FactoryProofMode; setup?: FactoryProofOutcome };
+  /**
+   * Proof pieces HAR added that the current mode does not use, removed by this
+   * install (#643): the trailer commit-msg hook unless `notes+trailers`, and the
+   * notes git config when proofs are off. One line each; empty when none.
+   */
+  proofCleanup: string[];
+}
+
+/**
+ * Where HAR's commit-msg trailer pieces can be: its worker, and its block in the
+ * hooks dir git runs and in husky's tracked commit-msg.
+ */
+function trailerHookPieces(checkout: string): { worker: string; blockFiles: string[] } {
+  const workerDir = resolveWorkerDir(checkout);
+  const hooksDir = resolveHooksDir(checkout);
+  const configured = getConfiguredHooksPath(checkout);
+  const huskyDir = resolveHuskyDir(checkout, configured) ?? resolveHuskyDir(checkout, undefined);
+  const blockFiles = [...new Set([hooksDir, ...(huskyDir ? [huskyDir] : [])].map((dir) => path.join(dir, 'commit-msg')))];
+  return { worker: path.join(workerDir, 'har-commit-msg'), blockFiles };
+}
+
+function hasMarkedBlock(file: string): boolean {
+  try {
+    return fs.readFileSync(file, 'utf8').includes(MARKER_START);
+  } catch {
+    return false;
+  }
+}
+
+function describeHookFile(checkout: string, file: string): string {
+  const rel = path.relative(checkout, file);
+  return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel : file;
+}
+
+/**
+ * The proof pieces HAR added that `mode` does not use (#643), without changing
+ * anything: the trailer commit-msg hook unless `notes+trailers`, and the notes
+ * git config (fetch refspec, `notes.rewriteRef`) when proofs are off.
+ */
+export function listUnusedProofPieces(checkout: string, mode: FactoryProofMode): string[] {
+  const pieces: string[] = [];
+  if (mode !== 'notes+trailers') {
+    const { worker, blockFiles } = trailerHookPieces(checkout);
+    if (fs.existsSync(worker)) pieces.push(`commit-msg worker ${describeHookFile(checkout, worker)}`);
+    for (const file of blockFiles) {
+      if (hasMarkedBlock(file)) pieces.push(`HAR block in ${describeHookFile(checkout, file)}`);
+    }
+  }
+  if (mode === 'off') {
+    for (const { key, value } of listFactoryProofGitConfig(checkout)) pieces.push(`git config ${key} ${value}`);
+  }
+  return pieces;
+}
+
+/**
+ * Remove those pieces. Never touches `refs/notes/factory` or any note, nor the
+ * pre-commit and post-commit gate. Returns what was removed, one line each.
+ */
+export function removeUnusedProofPieces(checkout: string, mode: FactoryProofMode): string[] {
+  const removed: string[] = [];
+  if (mode !== 'notes+trailers') {
+    const { worker, blockFiles } = trailerHookPieces(checkout);
+    if (fs.existsSync(worker)) {
+      fs.rmSync(worker);
+      removed.push(`commit-msg worker ${describeHookFile(checkout, worker)}`);
+    }
+    for (const file of blockFiles) {
+      if (removeMarkedBlock(file)) removed.push(`HAR block in ${describeHookFile(checkout, file)}`);
+    }
+  }
+  if (mode === 'off') {
+    for (const entry of removeFactoryProofGitConfig(checkout)) removed.push(`git config ${entry}`);
+  }
+  return removed;
 }
 
 /** The hooks a gate needs: commit-msg only for HAR_FACTORY_PROOF=notes+trailers. */
@@ -328,18 +404,17 @@ export function installHooks(options: InstallHooksOptions): InstallHooksResult {
     buildHookScript(invocation, 'record-commit', 'har: binary not found; skipping commit association'),
     { mode: 0o755 },
   );
-  const { mode, explicit } = resolveFactoryProofMode(checkout);
+  const { mode } = resolveFactoryProofMode(checkout);
   const trailers = mode === 'notes+trailers';
-  const commitMsgWorker = path.join(workerDir, 'har-commit-msg');
   if (trailers) {
     fs.writeFileSync(
-      commitMsgWorker,
+      path.join(workerDir, 'har-commit-msg'),
       buildHookScript(invocation, 'commit-msg "$1"', 'har: binary not found; skipping factory trailers'),
       { mode: 0o755 },
     );
-  } else if (fs.existsSync(commitMsgWorker)) {
-    fs.rmSync(commitMsgWorker);
   }
+  // Proofs off, or no trailers: take out what HAR added for them (#643), notes kept.
+  const proofCleanup = removeUnusedProofPieces(checkout, mode);
 
   ensureValidationsIgnored(checkout);
 
@@ -364,6 +439,7 @@ export function installHooks(options: InstallHooksOptions): InstallHooksResult {
     ...(configuredHooksPath ? { configuredHooksPath } : {}),
     ...(huskyDir ? { huskyDir } : {}),
     hooksDirMissing: false,
+    proofCleanup,
   };
   if (targetDir) {
     fs.mkdirSync(targetDir, { recursive: true });
@@ -373,18 +449,17 @@ export function installHooks(options: InstallHooksOptions): InstallHooksResult {
     if (trailers) {
       result.commitMsg = upsertMarkedBlock(path.join(targetDir, 'commit-msg'), COMMIT_MSG_BLOCK, { keepMode });
     }
-    else removeMarkedBlock(path.join(targetDir, 'commit-msg'));
   } else {
     result.manualHooks = gateHooks(trailers).map((hook) => ({ hook, block: GATE_BLOCKS[hook] }));
   }
   // After the writes: --force creates the dir it writes into.
   result.hooksDirMissing = hooksDirMissing(configuredHooksPath, gitHooksDir);
 
-  // Fetch refspecs and notes rewrite config only on an explicit opt-in: the
-  // 2.0 default (local notes) leaves git config untouched. It does not depend
-  // on how the hooks are wired: a managed hooks dir must not leave proofs
-  // half-configured.
-  if (explicit && proofModeIncludesNotes(mode)) {
+  // Fetch refspecs and notes rewrite config only under an opt-in
+  // (HAR_FACTORY_PROOF=notes|notes+trailers; unset means off). It does not
+  // depend on how the hooks are wired: a managed hooks dir must not leave
+  // proofs half-configured.
+  if (proofModeIncludesNotes(mode)) {
     result.factoryProof = { mode, setup: runFactoryProofSetup(checkout) };
   }
 
@@ -397,7 +472,8 @@ export function uninstallHooks(repoPath: string): {
   removed: boolean;
   /** Tracked hook files (husky) the HAR block was removed from — a change to commit. */
   managedFiles?: string[];
-  factoryProof?: { mode: FactoryProofMode; setup?: FactoryProofOutcome };
+  /** The notes git config HAR's proof setup added, removed with the hooks (`<key> <value>`). */
+  proofConfigRemoved: string[];
 } {
   const checkout = resolveCheckoutRoot(repoPath);
   if (!checkout) throw new Error(`Not a git repository: ${repoPath}`);
@@ -421,12 +497,10 @@ export function uninstallHooks(repoPath: string): {
       removed = true;
     }
   }
-  const outcome = { checkout, hooksDir, removed, ...(managedFiles.length > 0 ? { managedFiles } : {}) };
-  const { mode, explicit } = resolveFactoryProofMode(checkout);
-  if (explicit && proofModeIncludesNotes(mode)) {
-    return { ...outcome, factoryProof: { mode, setup: runFactoryProofSetup(checkout, { undo: true }) } };
-  }
-  return outcome;
+  // What `git factory setup` added, removed without git-factory (it may not be
+  // installed); refs/notes/factory and every note stay.
+  const proofConfigRemoved = removeFactoryProofGitConfig(checkout);
+  return { checkout, hooksDir, removed, ...(managedFiles.length > 0 ? { managedFiles } : {}), proofConfigRemoved };
 }
 
 export interface HooksStatus {
@@ -449,8 +523,10 @@ export interface HooksStatus {
   /** The file git runs that holds each installed hook's block. */
   hookFiles: Partial<Record<GateHook, string>>;
   factoryProofMode: FactoryProofMode;
-  /** Where the mode comes from: `HAR_FACTORY_PROOF` in harness.env, or the 2.0 default. */
+  /** Where the mode comes from: `HAR_FACTORY_PROOF` in harness.env, or the default (off). */
   factoryProofModeSource: 'harness.env' | 'default';
+  /** Proof pieces HAR added that the mode does not use; `har hooks install` removes them. */
+  unusedProofPieces: string[];
   gate: CommitGateConfig;
   effectiveMode: 'block' | 'warn' | 'off';
 }
@@ -530,6 +606,7 @@ export function getHooksStatus(repoPath: string): HooksStatus {
     hookFiles,
     factoryProofMode: proofMode.mode,
     factoryProofModeSource: proofMode.explicit ? 'harness.env' : 'default',
+    unusedProofPieces: listUnusedProofPieces(checkout, proofMode.mode),
     gate,
     effectiveMode: resolveEffectiveMode(checkout, gate),
   };
@@ -641,7 +718,7 @@ export async function recordCommitAssociation(
       refs: refList ? refList.split('\n').filter(Boolean) : [],
       message,
     });
-    // Factory Commits note (HAR_FACTORY_PROOF ≥ notes, or a git-notes destination); fail-open.
+    // Factory Commits note (HAR_FACTORY_PROOF=notes|notes+trailers only); fail-open.
     const proof = addFactoryNoteForCommit(checkout, tree);
     if (updated) {
       markDirty(updated.harnessRoot);

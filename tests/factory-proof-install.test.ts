@@ -190,17 +190,26 @@ describe('managed factory-proof', () => {
       });
     }, 120_000);
 
-    it('installs under the default when a git-factory is already on PATH', () => {
+    it('never installs, upgrades or runs a git-factory unless the repository opts in (#643)', () => {
       const binDir = tmp('har-fp-path-');
+      const log = path.join(tmp('har-fp-log-'), 'calls.jsonl');
       fs.copyFileSync(FAKE_BIN, path.join(binDir, 'git-factory'));
       fs.chmodSync(path.join(binDir, 'git-factory'), 0o755);
-      const home = managedPrefix('0.4.0');
-      expect(
-        ensureFactoryProof(repo(), {
+      // An outdated managed copy and one on PATH: neither turns proofs on.
+      const home = managedPrefix('0.2.0');
+      const before = fs.readFileSync(path.join(home, 'node_modules', '@osfactory', 'factory-proof', 'package.json'), 'utf8');
+      for (const harnessEnv of [undefined, 'HAR_FACTORY_PROOF=\n', 'HAR_FACTORY_PROOF=off\n']) {
+        const result = ensureFactoryProof(repo(harnessEnv), {
           HAR_FACTORY_PROOF_HOME: home,
+          HAR_FACTORY_PROOF_PACKAGE: localFactoryProofPackage(),
           PATH: binDir,
-        }).status,
-      ).toBe('current');
+          FAKE_GIT_FACTORY_LOG: log,
+        });
+        expect(result.status).toBe('skipped');
+        expect(describeEnsureFactoryProof(result)).toMatch(/^git factory: skipped \(/);
+      }
+      expect(fs.readFileSync(path.join(home, 'node_modules', '@osfactory', 'factory-proof', 'package.json'), 'utf8')).toBe(before);
+      expect(fs.existsSync(log)).toBe(false);
     });
 
     it('reports a failed install instead of throwing', () => {

@@ -63,6 +63,9 @@ export async function handleCommitGateOnboarding(
 
   try {
     const result = installHooks({ repoPath: options.repoPath });
+    if (result.proofCleanup.length > 0) {
+      info(`Removed proof setup the current mode does not use (notes kept): ${result.proofCleanup.join('; ')}`);
+    }
     if (result.wiring === 'manual') {
       warn(
         `Commit gate workers installed, but core.hooksPath is set to "${result.configuredHooksPath}" ` +

@@ -104,6 +104,32 @@ if (command === 'setup') {
   process.exit(0);
 }
 
+if (command === 'sync') {
+  // Like factory-proof 0.4.0, simplified: fetch the remote's notes into a tracking
+  // ref, take them when there are no local notes (no real merge), push without force.
+  const remote = argv.slice(1).find((a) => !a.startsWith('--')) || 'origin';
+  const trackingRef = `refs/notes/remotes/${remote}/factory`;
+  const rev = (ref) => {
+    const r = spawnSync('git', ['rev-parse', '-q', '--verify', ref], { encoding: 'utf8' });
+    return r.status === 0 ? r.stdout.trim() : null;
+  };
+  const fetched = spawnSync('git', ['fetch', '-q', remote, `+refs/notes/factory:${trackingRef}`]).status === 0;
+  if (fetched && !rev('refs/notes/factory')) execFileSync('git', ['update-ref', 'refs/notes/factory', trackingRef]);
+  let pushed = false;
+  if (!argv.includes('--no-push') && rev('refs/notes/factory')) {
+    const push = spawnSync('git', ['push', '-q', remote, 'refs/notes/factory:refs/notes/factory'], { encoding: 'utf8' });
+    if (push.status !== 0) {
+      process.stderr.write(`fake git-factory: push failed: ${push.stderr}`);
+      process.exit(1);
+    }
+    pushed = true;
+  }
+  const out = { remote, trackingRef, fetched, combined: [], pushed, notes: rev('refs/notes/factory'), unsafeRefspecs: [] };
+  if (argv.includes('--json')) process.stdout.write(JSON.stringify(out) + '\n');
+  else process.stdout.write(`synced factory notes with ${remote}${pushed ? ' (pushed)' : ''}\n`);
+  process.exit(0);
+}
+
 if (command === 'show' || command === 'verify') {
   const out = command === 'show'
     ? { commit: 'c'.repeat(40), tree: 't'.repeat(40), trailers: {}, note: null }
