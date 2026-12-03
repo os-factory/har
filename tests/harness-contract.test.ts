@@ -83,7 +83,9 @@ describe('harness stage contract', () => {
 
     const readme = fs.readFileSync(path.join(repoPath, '.har', 'README.md'), 'utf8');
     expect(readme).toContain('Port & shared services');
-    expect(readme).toContain('HARNESS_DB_PORT_DEFAULT');
+    expect(readme).toContain('HARNESS_INFRA_PORT_LANES');
+    expect(readme).not.toContain('HARNESS_DB_PORT_DEFAULT');
+    expect(readme).not.toContain('agent-cli.sh');
   });
 
   it('scaffolds CLI profile without TODO verify placeholders', () => {

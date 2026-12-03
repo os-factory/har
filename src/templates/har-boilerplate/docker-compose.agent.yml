@@ -6,7 +6,7 @@
 #   - Internal supporting services of a monolith/monorepo can also live here
 #     (image: or build:) so agent slots only run the primary application
 # Only services listed in HARNESS_INFRA_SERVICES (harness.env) are started
-# by setup-infra.sh.
+# by `har env setup-infra`.
 services:
   db:
     image: pgvector/pgvector:pg16

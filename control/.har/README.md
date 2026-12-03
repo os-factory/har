@@ -244,7 +244,7 @@ npm run test:e2e          # Playwright only
 
 - Hand-roll docker/dev-server startup — `launch` is how you run the app (manual testing, browser, screenshots included)
 - Work around a failing harness command with ad-hoc setup — fix the harness or report the failure
-- Hardcode ports — use agent env / `agent-cli.sh url`
+- Hardcode ports — read `.env.agent.<id>` or run `har env agent <id> url`
 - Run raw `docker compose` for shared harness infra — use `har env setup-infra`
 - Edit `.env.agent.<id>` or PM2 ecosystem files by hand
 - Skip `launch` before `verify` (server must be running for health and e2e)

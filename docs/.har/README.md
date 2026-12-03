@@ -232,7 +232,7 @@ npm run test:e2e    # Playwright (prefer harness browser-e2e with slot BASE_URL)
 
 - Hand-roll `astro dev` — `launch` is how you run the site
 - Work around a failing harness command with ad-hoc setup
-- Hardcode ports — use agent env / `agent-cli.sh url`
+- Hardcode ports — read `.env.agent.<id>` or run `har env agent <id> url`
 - Edit the main checkout — all edits go under the session work dir
 - Skip Playwright/screenshot updates when changing visible UI
 

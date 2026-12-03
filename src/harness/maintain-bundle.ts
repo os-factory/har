@@ -19,6 +19,7 @@ import { composeProfileTemplateMap, readComposedTemplateContent } from './profil
 import { substituteTemplateTokens } from './template-tokens';
 import type { ValidationIssue, ValidationResult } from './validator';
 import { detectInstructionFiles } from './instruction-files';
+import { isRetiredScaffoldFile } from './retired-files';
 
 export const MAINTAIN_DIR = 'maintain';
 
@@ -56,7 +57,10 @@ export interface MaintainBundleReport {
   adapted: string[];
   pluginDrift: PluginDriftResult[];
   pluginActions: PluginDriftAction[];
+  /** Leftover files HAR used to scaffold. The only files the prompt may call stale. */
   stale: MaintainStaleFile[];
+  /** Files in `.har/` that HAR did not scaffold. Never stale — do not invite deletion. */
+  projectOwned: MaintainStaleFile[];
   missingPortVars: string[];
   agentSlotMismatch: HarnessDriftResult['agentSlotMismatch'];
   /** Generator 0.5.0+ — AGENTS.md / CLAUDE.md guidance for the adapt prompt. */
@@ -97,15 +101,11 @@ function readBundledTemplateContent(
   return content;
 }
 
-function staleFileHint(file: string): string {
-  if (file.endsWith('.sh')) {
-    return 'Legacy harness script — merge behavior into current templates, then delete.';
-  }
-  if (file.endsWith('.local') || file.includes('.env')) {
-    return 'Local override — move needed values into harness.env or delete if obsolete.';
-  }
-  return 'Not in the current bundled template — review, merge, or delete.';
-}
+const STALE_SCAFFOLD_HINT =
+  'Leftover file HAR used to scaffold and no longer writes. Review, then delete.';
+
+const PROJECT_OWNED_HINT =
+  'Project-owned — HAR did not scaffold this file. Keep it. Do not delete it as drift.';
 
 function actionHint(file: string, kind: MaintainActionKind): string {
   if (kind === 'missing') {
@@ -183,7 +183,15 @@ function buildActions(
 
 function buildStale(drift: HarnessDriftResult): MaintainStaleFile[] {
   return drift.extra
-    .map((file) => ({ file, hint: staleFileHint(file) }))
+    .filter((file) => isRetiredScaffoldFile(file))
+    .map((file) => ({ file, hint: STALE_SCAFFOLD_HINT }))
+    .sort((a, b) => a.file.localeCompare(b.file));
+}
+
+function buildProjectOwned(drift: HarnessDriftResult): MaintainStaleFile[] {
+  return drift.extra
+    .filter((file) => !isRetiredScaffoldFile(file))
+    .map((file) => ({ file, hint: PROJECT_OWNED_HINT }))
     .sort((a, b) => a.file.localeCompare(b.file));
 }
 
@@ -335,7 +343,11 @@ function buildReadme(report: MaintainBundleReport): string {
     }
   }
 
-  lines.push('', '## Stale files (review)', '');
+  lines.push('', '## Stale files (leftover HAR scaffolds)', '');
+  lines.push(
+    'Only files HAR used to scaffold belong here. Project-owned helpers are listed separately and are not stale.',
+    '',
+  );
 
   if (report.stale.length === 0) {
     lines.push('None detected.');
@@ -345,13 +357,26 @@ function buildReadme(report: MaintainBundleReport): string {
     }
   }
 
+  lines.push('', '## Project-owned files (keep)', '');
+  if (report.projectOwned.length === 0) {
+    lines.push('None detected.');
+  } else {
+    lines.push(
+      'These are not part of the bundled template. HAR did not scaffold them. Do not delete them as drift.',
+      '',
+    );
+    for (const owned of report.projectOwned) {
+      lines.push(`- **${owned.file}** — ${owned.hint}`);
+    }
+  }
+
   lines.push(
     '',
     '## Next steps',
     '',
     '1. Resolve each harness drift action (merge diffs; keep repo-specific customizations).',
     '2. Merge plugin drift under `maintain/plugins/` or run `har env add-plugin <id> --force`.',
-    '3. Review stale files — delete or merge superseded scripts.',
+    '3. Review stale files — leftover files HAR used to scaffold, only. Project-owned files are not stale; do not delete them.',
     '4. Re-run `har env maintain` until validation passes and drift is clear.',
     '5. `har env maintain --finalize --summary "<what changed>"`',
     '',
@@ -416,7 +441,7 @@ function writeBundleArtifacts(
     const staleLines = [
       '# Stale harness files',
       '',
-      'These files exist in `.har/` but are not part of the current bundled template.',
+      'Leftover files HAR used to scaffold and no longer writes. Project-owned helpers are not listed here.',
       '',
       ...report.stale.map((s) => `- **${s.file}** — ${s.hint}`),
       '',
@@ -493,6 +518,7 @@ export function buildMaintainBundle(
     pluginDrift,
     pluginActions,
     stale: buildStale(drift),
+    projectOwned: buildProjectOwned(drift),
     missingPortVars: drift.missingPortVars,
     agentSlotMismatch: drift.agentSlotMismatch,
     instructionFiles: buildInstructionFileNotes(repoPath),
@@ -585,9 +611,27 @@ export function formatMaintainBundlePromptSection(report: MaintainBundleReport):
   }
 
   if (report.stale.length > 0) {
-    lines.push('### Stale files', '');
+    lines.push(
+      '### Stale files',
+      '',
+      'Leftover files HAR used to scaffold and no longer writes. Review, then delete. Nothing else in `.har/` is stale.',
+      '',
+    );
     for (const stale of report.stale) {
       lines.push(`- **${stale.file}** — ${stale.hint}`);
+    }
+    lines.push('');
+  }
+
+  if (report.projectOwned.length > 0) {
+    lines.push(
+      '### Project-owned files (keep)',
+      '',
+      'Not part of the bundled template. They belong to the project — do not delete them.',
+      '',
+    );
+    for (const owned of report.projectOwned) {
+      lines.push(`- **${owned.file}** — ${owned.hint}`);
     }
     lines.push('');
   }

@@ -14,7 +14,7 @@ banner:
 - Git
 - **Docker** — required. Mission Control runs as a container (`har control up`) and
   harness profiles start shared infrastructure through Docker Compose
-  (`.har/setup-infra.sh`). Install it from
+  (`har env setup-infra`). Install it from
   [docs.docker.com](https://docs.docker.com/get-started/get-docker/) and make sure
   the daemon is running before you onboard.
 
