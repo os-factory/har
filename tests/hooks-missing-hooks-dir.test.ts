@@ -159,4 +159,25 @@ describe("core.hooksPath pointing at a directory that does not exist", () => {
     expect(fixed).not.toContain("does not exist");
     expect(fixed).toMatch(/pre-commit: +installed \(\.husky\/pre-commit\)/);
   });
+  it("never claims the gate is active while the hooks dir is missing, and says so once it exists", async () => {
+    const dir = huskyRepo();
+    const blocked = "Commits of unverified change batches will be blocked";
+    for (const args of [["install", "--managed"], ["install"]]) {
+      const install = await runHooks([...args, "--repo", dir]);
+      expect(install).not.toContain(blocked);
+      // The fix is given once, by the warning; the gate line only says it is inactive.
+      expect(install.split("`npm ci`").length - 1).toBe(1);
+    }
+    const managed = await runHooks(["install", "--managed", "--repo", dir]);
+    expect(managed).toContain("The commit gate stays inactive in this checkout until .husky/_ exists.");
+
+    const status = await runHooks(["status", "--repo", dir]);
+    expect(status).toMatch(/Effective: +inactive in this checkout \(would be \w+ once \.husky\/_ exists\)/);
+
+    fs.mkdirSync(path.join(dir, ".husky", "_"));
+    const fixed = await runHooks(["install", "--managed", "--repo", dir]);
+    expect(fixed).toContain(blocked);
+    expect(fixed).not.toContain("stays inactive");
+    expect(await runHooks(["status", "--repo", dir])).toMatch(/Effective: +(block|warn|off) \(in this checkout\)/);
+  });
 });

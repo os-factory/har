@@ -121,7 +121,10 @@ function handleInstall(argv: RepoArgs & { force: boolean; claude: boolean; manag
         (result.factoryProof.setup.status === 'attested' ? info : warn)(result.factoryProof.setup.message);
       }
     }
-    if (result.wiring !== 'manual') {
+    if (result.wiring !== 'manual' && result.hooksDirMissing) {
+      // The warning above says why and how to fix it; only say what it means here.
+      warn(`The commit gate stays inactive in this checkout until ${result.configuredHooksPath} exists.`);
+    } else if (result.wiring !== 'manual') {
       info('Commits of unverified change batches will be blocked in agent worktrees.');
       info('Run `har env verify <agentId> --full` to validate a batch before committing.');
     }
@@ -232,7 +235,12 @@ function handleStatus(argv: RepoArgs & { json: boolean }): void {
     info(
       `Gate:          enabled=${status.gate.enabled} mode=${status.gate.mode} scope=${status.gate.scope}`,
     );
-    info(`Effective:     ${status.effectiveMode} (in this checkout)`);
+    if (status.hooksDirMissing) {
+      // git runs no hooks here, so the configured mode does not apply yet.
+      warn(`Effective:     inactive in this checkout (would be ${status.effectiveMode} once ${status.configuredHooksPath} exists)`);
+    } else {
+      info(`Effective:     ${status.effectiveMode} (in this checkout)`);
+    }
     info(
       `Claude guard:  ${claudeGuardInstalled(path.resolve(argv.repo)) ? `installed (${CLAUDE_GUARD_RELATIVE_PATH})` : 'not installed'}`,
     );
