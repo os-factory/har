@@ -108,6 +108,13 @@ In `.har/stages.json`:
 
 `mode` can be `block` or `warn`. `scope` can be `worktrees` or `all`; the default
 worktree scope enforces agent sessions while warning in ordinary checkouts.
+`"enabled": false` turns the gate off.
+
+`har onboard` and `har env maintain` ask for the gate (`off`, `warn` or `block`)
+when nobody chose it yet, and record the answer with `"recordedBy": "onboard"` or
+`"maintain"`. From then on `har env maintain` never changes the gate, and never
+reinstalls hooks you removed, unless you pass `--commit-gate off|warn|block`. A gate
+set to `"enabled": false` by hand counts as chosen too.
 
 ## Correct sequence
 

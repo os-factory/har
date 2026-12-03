@@ -37,6 +37,12 @@ export type FactoryProofMode = (typeof FACTORY_PROOF_MODES)[number];
 
 /** harness.env key opting a repository in. */
 export const FACTORY_PROOF_ENV_KEY = 'HAR_FACTORY_PROOF';
+/**
+ * harness.env key recording whether factory notes are pushed with the
+ * repository (`on`: `har env complete` runs `har proof sync`). Unset: not
+ * chosen yet, notes stay local.
+ */
+export const FACTORY_PROOF_PUSH_ENV_KEY = 'HAR_FACTORY_PROOF_PUSH';
 /** Explicit path to a `git-factory` executable (wins over PATH). */
 export const FACTORY_PROOF_BIN_ENV = 'HAR_FACTORY_PROOF_BIN';
 export const FACTORY_PROOF_EXECUTABLE = 'git-factory';
@@ -121,6 +127,22 @@ export function resolveFactoryProofMode(harnessRoot: string): FactoryProofModeRe
 /** The effective mode (see `resolveFactoryProofMode`). */
 export function readFactoryProofMode(harnessRoot: string): FactoryProofMode {
   return resolveFactoryProofMode(harnessRoot).mode;
+}
+
+/**
+ * The recorded notes-push preference (`HAR_FACTORY_PROOF_PUSH` in the main
+ * checkout's harness.env): true for `on`, false for `off`, undefined while
+ * nobody chose. Read like the mode, from the same harness.env.
+ */
+export function readFactoryProofPush(harnessRoot: string): boolean | undefined {
+  try {
+    const value = readHarnessEnv(resolveFactoryProofModeRoot(harnessRoot))[FACTORY_PROOF_PUSH_ENV_KEY]?.trim();
+    if (value === 'on') return true;
+    if (value === 'off') return false;
+  } catch {
+    // unreadable harness.env: not chosen
+  }
+  return undefined;
 }
 
 function isExecutable(file: string): boolean {

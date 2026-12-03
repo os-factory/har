@@ -104,8 +104,10 @@ export const HarnessEnvSchema = z.object({
   HARNESS_IOS_DESTINATION: z.string().optional(),
   HARNESS_SWIFTLINT_CMD: z.string().optional(),
 
-  // Factory Commits proofs: off | notes | notes+trailers (unset: notes, local only, silent without git-factory)
+  // Factory Commits proofs: off | notes | notes+trailers (unset: off)
   HAR_FACTORY_PROOF: z.enum(['off', 'notes', 'notes+trailers']).optional(),
+  // Push factory notes with the repository: on makes `har env complete` run `har proof sync` (unset: off)
+  HAR_FACTORY_PROOF_PUSH: z.enum(['on', 'off']).optional(),
 });
 
 export type HarnessEnvConfig = z.infer<typeof HarnessEnvSchema>;

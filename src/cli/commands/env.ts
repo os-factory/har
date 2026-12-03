@@ -53,6 +53,33 @@ import {
   selectAutoApprovedCandidates,
 } from '../../core/cleanup-service';
 import { handleCommitGateOnboarding } from '../../core/commit-gate-onboarding';
+import {
+  COMMIT_GATE_FLAG_VALUES,
+  describeErrorReportingLine,
+  describeGateLine,
+  describeProofLines,
+  describeTelemetryLine,
+  errorReportingPending,
+  pendingRepoQuestions,
+  prompter,
+  resolveErrorReportingQuestion,
+  runMaintainTelemetryQuestion,
+  runRepoFeatureQuestions,
+  telemetryConsentPending,
+  type CommitGateFlag,
+} from '../feature-questions';
+import {
+  ANNOUNCEMENT_LINES,
+  UPGRADE_GUIDE_URL,
+  breakingChangeTodo,
+  changedHarnessPaths,
+  detectBreakingChanges,
+  readPreviousHarnessVersion,
+  type BreakingChange,
+  type PreviousHarnessVersion,
+} from '../../core/upgrade-2-0';
+import { FACTORY_PROOF_MODES, runFactoryProofSync, type FactoryProofMode } from '../../core/proof';
+import { readProofState } from '../../core/feature-choices';
 import { warnIfDockerUnavailable } from '../../core/docker-status';
 import { readOnboardingPreferences } from '../../core/onboarding-preferences';
 import { EnvironmentStatusSchema, SlotReadinessSchema } from '../../harness/schema';
@@ -150,7 +177,8 @@ export const envCommand = {
             .option('yes', {
               type: 'boolean',
               default: false,
-              describe: 'Accept recommended maintenance actions without prompting',
+              describe:
+                'Ask nothing: keep every feature as it is and turn on nothing new (flags still apply)',
             })
             .option('finalize', {
               type: 'boolean',
@@ -179,16 +207,36 @@ export const envCommand = {
                 'Scaffold agent skills for these targets (comma-separated: claude,cursor,codex); auto-detected when omitted; --no-agents to skip',
             })
             .option('commit-gate', {
-              choices: ['prompt', 'always', 'never'] as const,
-              describe: 'Install or refresh commit hooks (defaults to user preferences)',
+              choices: COMMIT_GATE_FLAG_VALUES,
+              describe:
+                'Commit gate: off, warn or block (recorded in .har/stages.json; asked once when not chosen). The older prompt / always / never still work',
             })
             .option('gate-mode', {
               choices: ['block', 'warn'] as const,
-              describe: 'Policy for commits without a passing full verification',
+              describe: 'Policy for commits without a passing full verification (same as --commit-gate block|warn)',
             })
             .option('gate-scope', {
               choices: ['worktrees', 'all'] as const,
               describe: 'Apply the commit policy to HAR worktrees or every checkout',
+            })
+            .option('proofs', {
+              choices: FACTORY_PROOF_MODES,
+              describe: 'Factory proofs: off, notes or notes+trailers (HAR_FACTORY_PROOF in .har/harness.env)',
+            })
+            .option('proofs-push', {
+              type: 'boolean',
+              describe:
+                'Push factory notes with the repository: har env complete runs har proof sync (--no-proofs-push: keep them local)',
+            })
+            .option('telemetry', {
+              type: 'string',
+              describe:
+                'Telemetry consent on this machine: on, off, or a level (full, outline, usage). Asked when not recorded',
+            })
+            .option('error-reporting', {
+              type: 'string',
+              choices: ['on', 'off'] as const,
+              describe: 'Send crash reports to the HAR maintainers (published builds only)',
             }),
         handleMaintain,
       )
@@ -697,17 +745,29 @@ export async function handleMaintain(argv: {
   cursorRule?: boolean;
   /** String from --agents=…, or `false` when --no-agents (yargs negation). */
   agents?: string | false;
-  commitGate?: 'prompt' | 'always' | 'never';
+  commitGate?: CommitGateFlag;
   gateMode?: 'block' | 'warn';
   gateScope?: 'worktrees' | 'all';
+  proofs?: FactoryProofMode;
+  proofsPush?: boolean;
+  telemetry?: string;
+  errorReporting?: 'on' | 'off';
 }): Promise<void> {
   const repoPath = path.resolve(argv.repo);
-  const onboarding = resolveOnboardingOptions(argv);
+  const onboarding = resolveOnboardingOptions({
+    ...argv,
+    commitGate: argv.commitGate === 'prompt' || argv.commitGate === 'always' || argv.commitGate === 'never' ? argv.commitGate : undefined,
+  });
 
   header('har env maintain');
   info(`Repository: ${repoPath}`);
 
   try {
+    // Read before maintainHarness stamps the manifest with this version.
+    const previous = readPreviousHarnessVersion(repoPath);
+    const breaking = previous.from1x ? detectBreakingChanges(repoPath) : [];
+    if (previous.from1x) printUpgradeAnnouncement(repoPath, previous, breaking, argv.yes, argv);
+
     const result = await maintainHarness({
       repoPath,
       verbose: argv.verbose,
@@ -785,11 +845,6 @@ export async function handleMaintain(argv: {
     } else {
       success('Harness updated!');
     }
-    await handleCommitGateOnboarding({
-      repoPath,
-      ...onboarding.commitGate,
-      autoYes: argv.yes,
-    });
     await applyAgentIntegrations({
       repoPath,
       mode: 'maintain',
@@ -799,9 +854,114 @@ export async function handleMaintain(argv: {
       finalize: argv.finalize,
       ...onboarding.agentSkills,
     });
+
+    // The optional features: asked once, recorded, never overridden (#588, #640).
+    const repoFeatures = await runRepoFeatureQuestions({
+      repoPath,
+      flow: 'maintain',
+      yes: argv.yes,
+      flags: argv,
+      preferredMode: onboarding.commitGate.mode,
+      preferredScope: onboarding.commitGate.scope,
+    });
+    const telemetry = await runMaintainTelemetryQuestion({ yes: argv.yes, flag: argv.telemetry });
+    await resolveErrorReportingQuestion({ yes: argv.yes, flag: argv.errorReporting, onlyIfUnset: true });
+
+    divider();
+    info('Features (one line each, with how to change it):');
+    info(describeGateLine(repoFeatures.gate, 'har env maintain'));
+    for (const line of describeProofLines(repoFeatures.proofs, 'har env maintain')) info(line);
+    info(describeTelemetryLine(telemetry.consent));
+    info(describeErrorReportingLine());
+    if (argv.yes && (!repoFeatures.gate.recorded || !repoFeatures.proofs.recorded || telemetryConsentPending(telemetry.consent))) {
+      info('--yes kept every feature as it was and turned on nothing new; run har env maintain without --yes to choose.');
+    }
+    if (previous.from1x) {
+      printUpgradeChecklist(repoPath, breaking, {
+        telemetryChanged: telemetry.changed,
+        hqConnectNeeded: repoFeatures.hqConnectNeeded === true,
+      });
+    }
   } catch (err: unknown) {
     return finishWithError(err);
   }
+}
+
+interface FeatureFlagArgs {
+  commitGate?: CommitGateFlag;
+  gateMode?: 'block' | 'warn';
+  proofs?: FactoryProofMode;
+  proofsPush?: boolean;
+  telemetry?: string;
+  errorReporting?: 'on' | 'off';
+}
+
+/** The questions this run will still ask (or, under --yes, leave unanswered); a flag answers its own. */
+function pendingFeatureQuestions(repoPath: string, flags: FeatureFlagArgs): string[] {
+  const gateFlagged = (flags.commitGate !== undefined && flags.commitGate !== 'prompt') || flags.gateMode !== undefined;
+  const pending = pendingRepoQuestions(repoPath).filter(
+    (question) =>
+      !(gateFlagged && question.startsWith('commit gate')) &&
+      !(flags.proofs !== undefined && question.startsWith('proofs')) &&
+      !(flags.proofsPush !== undefined && question.startsWith('where proofs')),
+  );
+  if (flags.telemetry === undefined && telemetryConsentPending()) pending.push('telemetry consent');
+  if (flags.errorReporting === undefined && errorReportingPending()) pending.push('crash reports');
+  return pending;
+}
+
+/** The 2.0 announcement for a repository last maintained by HAR 1.x. */
+function printUpgradeAnnouncement(
+  repoPath: string,
+  previous: PreviousHarnessVersion,
+  breaking: BreakingChange[],
+  yes: boolean,
+  flags: FeatureFlagArgs,
+): void {
+  divider();
+  success(
+    `HAR 2.0 — this repository was last maintained by HAR ${previous.cliVersion ?? '1.x (no version recorded)'}`,
+  );
+  for (const line of ANNOUNCEMENT_LINES) info(line);
+  if (breaking.length > 0) {
+    info('Changes that affect this repository:');
+    for (const change of breaking) info(`  • ${change.line}`);
+  }
+  info(`Upgrade guide: ${UPGRADE_GUIDE_URL}`);
+  const pending = pendingFeatureQuestions(repoPath, flags);
+  if (pending.length > 0) {
+    if (yes || !prompter.interactive()) {
+      info(`Not chosen yet (kept as they are; ${yes ? '--yes' : 'no terminal'} asks nothing): ${pending.join(', ')}`);
+    } else {
+      info(`At the end, maintain asks once about: ${pending.join(', ')}`);
+    }
+  }
+  divider();
+}
+
+/** What is left to do after an upgrade from 1.x. */
+function printUpgradeChecklist(
+  repoPath: string,
+  breaking: BreakingChange[],
+  state: { telemetryChanged: boolean; hqConnectNeeded: boolean },
+): void {
+  const todo: string[] = [];
+  const changed = changedHarnessPaths(repoPath);
+  if (changed.length > 0) todo.push(`Commit the updated harness: git add .har AGENTS.md && git commit (${changed.length} changed)`);
+  for (const change of breaking) {
+    const item = breakingChangeTodo(repoPath, change);
+    if (item) todo.push(item);
+  }
+  if (state.hqConnectNeeded && !todo.some((item) => item.includes('har hq connect'))) {
+    todo.push('Connect HAR HQ and pick this repository: har hq connect');
+  }
+  const proofs = readProofState(repoPath);
+  if (proofs.mode !== 'off' && proofs.push) todo.push('Push the notes you already have: har proof sync');
+  if (state.telemetryChanged) todo.push('Start new agent sessions: running ones keep the hook settings they started with');
+  todo.push('Verify once on 2.0: har env launch 1, then har env verify 1 --full');
+  divider();
+  info('Checklist:');
+  for (const item of todo) info(`  [ ] ${item}`);
 }
 
 /**
@@ -920,12 +1080,16 @@ export async function applyAgentIntegrations(options: {
     finalize: options.finalize,
   });
 
+  // On maintain the plan only refreshes an existing rule (handleCursorRule):
+  // a detected .cursor/ directory is no request to create one (#588).
   const cursorRuleFlag =
     options.cursorRule === false
       ? false
-      : options.cursorRule === true || instruction.plan.cursorRule
+      : options.cursorRule === true || (options.mode === 'init' && instruction.plan.cursorRule)
         ? true
-        : false;
+        : options.mode === 'maintain'
+          ? undefined
+          : false;
 
   await handleCursorRule({
     repoPath: options.repoPath,
@@ -1349,10 +1513,30 @@ export async function handleComplete(argv: {
       info(`Branch kept: ${result.branch}`);
       info(`Push it with: git push -u origin ${result.branch}`);
     }
+    syncProofNotesAfterComplete(repo);
   } else if (result.stderr) {
     error(result.stderr.trim());
   }
   return finishCommand(result.code);
+}
+
+/**
+ * `HAR_FACTORY_PROOF_PUSH=on`: push the factory notes with the repository
+ * (`har proof sync`) once the session is complete. Best effort: a failed sync
+ * is a warning, never a failed complete. Nothing runs when proofs are off or
+ * notes stay local.
+ */
+export function syncProofNotesAfterComplete(repoPath: string): void {
+  const proofs = readProofState(repoPath);
+  if (proofs.mode === 'off' || proofs.push !== true) return;
+  info('Pushing factory notes (HAR_FACTORY_PROOF_PUSH=on): har proof sync');
+  const sync = runFactoryProofSync({ repoPath });
+  if (sync.status !== 'ran') {
+    warn(`Factory notes not pushed: ${sync.message}. Retry: har proof sync`);
+    return;
+  }
+  if (sync.code === 0) success('Factory notes synced with the remote');
+  else warn(`Factory notes not pushed (git factory sync exited ${sync.code}): ${sync.stderr.trim().split('\n')[0] ?? ''}. Retry: har proof sync`);
 }
 
 export async function handleSetupInfra(argv: { repo: string }): Promise<void> {

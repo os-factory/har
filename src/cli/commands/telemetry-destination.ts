@@ -299,7 +299,12 @@ async function handleTest(argv: { name: string; json: boolean }): Promise<void> 
     results.push({ kind: 'otlp', ok: false, detail: 'no OTLP endpoint or key resolved' });
   }
   if (destination.preset === 'git-notes') {
-    results.push({ kind: 'git-notes', ok: true, detail: 'writes factory notes locally on commit (needs git-factory)' });
+    results.push({
+      kind: 'git-notes',
+      ok: true,
+      detail:
+        'nothing to test: this entry does not write notes. A repository writes factory notes when its .har/harness.env sets HAR_FACTORY_PROOF=notes or notes+trailers (har env maintain --proofs notes)',
+    });
   }
   const ok = results.every((result) => result.ok);
   if (argv.json) {
