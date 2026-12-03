@@ -522,9 +522,9 @@ based on (default: `--base`). `carry` exits `2` when it refuses. Both need
 ## `har hq`
 
 ```bash
-har hq connect [--portal <url>] [--api-key <key>] [--repo <path|url>]... [--scope off|usage|outline|full] [--content none|redacted|masked|raw] [--yes] [--json]
+har hq connect [--portal <url>] [--api-key <key>] [--repo <path|url>]... [--scope off|usage|outline|full] [--content none|redacted|masked|raw] [--no-backfill] [--yes] [--json]
 har hq repos [list] [--json]
-har hq repos add [<path|url>...] [--scope off|usage|outline|full] [--content none|redacted|masked|raw] [--yes] [--json]
+har hq repos add [<path|url>...] [--scope off|usage|outline|full] [--content none|redacted|masked|raw] [--no-backfill] [--yes] [--json]
 har hq repos remove [<path|url>...] [--json]
 har hq status [--json]               # alias: har hq list
 har hq disconnect [--json]
@@ -554,6 +554,18 @@ otherwise. A local path is matched by its main checkout (worktrees and harnesses
 subdirectory included) and by its `origin`; a URL by host and path. Agent telemetry
 is matched by the repository URL only, so a repository without an `origin` sends
 records and verification only.
+
+Records are queued when they are made, and only for a repository HAR HQ receives at
+that moment. So choosing a repository (`repos add`, `connect` with a choice, or
+`connect` keeping the repositories chosen before) also sends what it ran in the last
+14 days from the local records: the factory runs of `har env verify` with their
+proofs, commit bindings and the stage logs and artifacts still on disk, plus the
+attempts, work units and agent session segments. Each goes only at the chosen scope
+(no evidence at `usage`). Receivers upsert by natural key, so what HAR HQ already has
+is a no-op when it is sent again. The command says how many verify runs and sessions it sent.
+`--no-backfill` sends only what runs from now on, and the command says so. Agent
+telemetry (spans, metrics) is not backfilled. When the machine is not logged in,
+nothing is queued; `har hq connect` sends it later.
 
 HAR HQ identifies a repository by its remote, and so does the choice: **every
 checkout of a remote on the machine is sent, at one scope**. `repos add` in a second
@@ -774,7 +786,8 @@ after `launch` (work unit, attempt, session segments), on `teardown` / `complete
 (closed segments, the attempt's end), on `verify` (factory run, stage results, then the
 proof's DSSE envelope, then — after a full verify, passing or failing — the stage logs and
 artifacts the receiver lacks, via `v2/evidence/missing`), and from the post-commit hook (the
-commit binding). Factory lines go on `har line create|add|promote` and when a repository is
+commit binding). Choosing a repository for HAR HQ also queues its last 14 days of these
+records (see [`har hq`](#har-hq); `--no-backfill` skips it). Factory lines go on `har line create|add|promote` and when a repository is
 chosen for HAR HQ, and each team line's `har line gate` run after it finishes — only to
 HAR HQ once it lists them in `capabilities.extensionRecordTypes`; until then they wait in its
 queue, up to 14 days. Each destination has its own retry queue in `~/.har/queue/<destination>/`
