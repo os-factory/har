@@ -99,17 +99,37 @@ describe('maintain bundle', () => {
     expect(diff).toContain('local edit');
   });
 
-  it('lists stale extra files', () => {
+  it('calls only retired HAR scaffolds stale and keeps project-owned helpers (#564)', () => {
     const repoPath = fs.mkdtempSync(path.join(os.tmpdir(), 'har-maintain-stale-'));
     scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'cli' });
-    fs.writeFileSync(path.join(repoPath, '.har', 'legacy-helper.sh'), '#!/bin/bash\necho legacy\n');
+    fs.writeFileSync(path.join(repoPath, '.har', 'agent-cli.sh'), '#!/bin/bash\necho retired\n');
+    fs.writeFileSync(path.join(repoPath, '.har', 'readiness.sh'), '#!/bin/bash\necho ready\n');
+    const helperDir = path.join(repoPath, '.har', 'stages', 'lib');
+    fs.mkdirSync(helperDir, { recursive: true });
+    fs.writeFileSync(path.join(helperDir, 'helpers.sh'), '#!/bin/bash\necho helper\n');
 
     const drift = compareHarnessToTemplate(repoPath);
     const validation = validateHarness(repoPath);
     const { bundleDir, report } = buildMaintainBundle(repoPath, validation, drift);
+    const prompt = buildMaintainAdaptationPrompt(repoPath, report);
 
-    expect(report.stale.some((s) => s.file === 'legacy-helper.sh')).toBe(true);
-    expect(fs.existsSync(path.join(bundleDir, 'stale', 'MANIFEST.md'))).toBe(true);
+    expect(report.stale.map((s) => s.file)).toEqual(['agent-cli.sh']);
+    expect(report.stale[0]?.hint).not.toMatch(/project-owned helper/i);
+    expect(report.projectOwned.map((s) => s.file)).toContain('readiness.sh');
+    expect(report.projectOwned.map((s) => s.file)).not.toContain('stages/lib/helpers.sh');
+    expect(drift.extra).not.toContain('stages/lib/helpers.sh');
+    expect(prompt).toContain('agent-cli.sh');
+    expect(prompt).toContain('### Project-owned files (keep)');
+    expect(prompt).toContain('readiness.sh');
+    expect(prompt).not.toContain('stages/lib/helpers.sh');
+    expect(prompt).not.toContain('./.har/*.sh');
+    expect(prompt).not.toMatch(/Legacy harness script/);
+    expect(fs.readFileSync(path.join(bundleDir, 'stale', 'MANIFEST.md'), 'utf8')).toContain(
+      'agent-cli.sh',
+    );
+    expect(fs.readFileSync(path.join(bundleDir, 'stale', 'MANIFEST.md'), 'utf8')).not.toContain(
+      'readiness.sh',
+    );
   });
 
   it('maintainHarness builds bundle even when a required config file is missing', async () => {
@@ -171,6 +191,9 @@ describe('adaptation prompts with maintain bundle', () => {
     expect(maintainPrompt).toContain('.har/maintain/');
     expect(maintainPrompt).toContain('Do **not** read files from the globally installed har package');
     expect(maintainPrompt).not.toContain('{{MAINTAIN_BUNDLE_SECTION}}');
+    expect(maintainPrompt).not.toContain('./.har/*.sh');
+    expect(maintainPrompt).not.toContain('agent-cli.sh');
+    expect(maintainPrompt).toContain('.har/stages/lib/');
     // Platform upgrades are the migration registry now (#241), not prose.
     expect(maintainPrompt).toContain('migration registry');
     expect(maintainPrompt).toContain('MIGRATE-PROMPT.md');
@@ -194,7 +217,8 @@ describe('adaptation prompts with maintain bundle', () => {
       adapted: [],
       pluginDrift: [],
       pluginActions: [],
-      stale: [{ file: 'legacy.sh', hint: 'Delete after merge.' }],
+      stale: [{ file: 'agent-cli.sh', hint: 'Leftover scaffold.' }],
+      projectOwned: [{ file: 'stages/lib/helpers.sh', hint: 'Project-owned — keep it.' }],
       missingPortVars: ['HARNESS_DB_PORT_DEFAULT'],
       agentSlotMismatch: null,
       instructionFiles: [
@@ -213,7 +237,12 @@ describe('adaptation prompts with maintain bundle', () => {
 
     expect(maintainPrompt).not.toEqual(initPrompt);
     expect(maintainPrompt).toContain('launch.sh');
-    expect(maintainPrompt).toContain('legacy.sh');
+    expect(maintainPrompt).toContain('agent-cli.sh');
+    expect(maintainPrompt).toContain('### Project-owned files (keep)');
+    expect(maintainPrompt).toContain('stages/lib/helpers.sh');
+    const keepAt = maintainPrompt.indexOf('### Project-owned files (keep)');
+    const staleAt = maintainPrompt.indexOf('### Stale files');
+    expect(maintainPrompt.slice(staleAt, keepAt)).not.toContain('stages/lib/helpers.sh');
     expect(maintainPrompt).toContain('HARNESS_DB_PORT_DEFAULT');
     expect(maintainPrompt).toContain('Validation blockers');
     expect(maintainPrompt).toContain('Agent instruction files');

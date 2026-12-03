@@ -177,7 +177,7 @@ describe('waitForHealthCheck', () => {
     expect(ok).toBe(false);
     expect(slept).toBe(60);
     expect(logs[logs.length - 2]).toBe('Warning: Health check did not pass within 60s.');
-    expect(logs[logs.length - 1]).toBe('Check logs: ./.har/agent-cli.sh 3 logs');
+    expect(logs[logs.length - 1]).toBe('Check logs: har env agent 3 logs');
   });
 
   it('is a no-op without HARNESS_HEALTH_CHECK_PATH', async () => {

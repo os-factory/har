@@ -2,7 +2,7 @@
  * PM2 ecosystem for the Astro docs / marketing site (primary app only).
  * Ports are allocated at launch and written to .env.agent.<id>.
  *
- * launch.sh envsubst-replaces ${AGENT_ID}, ${HARNESS_PROJECT_NAME}, ${FE_PORT}.
+ * `har env launch` envsubst-replaces ${AGENT_ID}, ${HARNESS_PROJECT_NAME}, ${FE_PORT}.
  */
 
 module.exports = {
