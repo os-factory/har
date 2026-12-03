@@ -32,10 +32,16 @@ import { LOCAL_ATTR_PREFIX, type OtelHookScope } from '../harness/schema';
 import { sessionContextRoot } from './session-context';
 import {
   commandExists,
+  describeManagedToolVersion,
+  installedPrefixPackageVersion,
   installIntoPrefix,
+  pinPrefixDependency,
   prefixBin,
+  prefixInstallChange,
   prefixNeedsInstall,
   recordInstalledPrefixSpec,
+  type PrefixInstallChange,
+  type PrefixInstallResult,
 } from './prefix-package';
 
 /**
@@ -184,8 +190,18 @@ export const ALL_OTEL_HOOK_FEATURES: OtelHookFeatures = Object.freeze({
   scopes: true,
 });
 
+/** npm name of the package {@link OTEL_HOOKS_PACKAGE} pins. */
+export const OTEL_HOOKS_PACKAGE_NAME = '@osfactory/otel-hook';
+
+/** What `ensureOtelHooks` did to the otel-hook package in the prefix. */
+export type OtelHookInstallState =
+  | { change: 'current'; version: string | null }
+  | { change: PrefixInstallChange; version: string | null; previousVersion: string | null };
+
 export interface EnsureOtelHooksResult {
   ok: boolean;
+  /** Set once the package is in place: its version, and whether this call installed it. */
+  install?: OtelHookInstallState;
   hooksHome: string;
   configPath: string;
   wrapperPath: string;
@@ -242,7 +258,7 @@ export function recordInstalledSpec(hooksHome: string, spec: string): void {
  * the spec recorded at install time. Switching between them reinstalls.
  */
 export function needsPackageInstall(hooksHome: string, spec: string): boolean {
-  return prefixNeedsInstall({ home: hooksHome, name: '@osfactory/otel-hook', spec, pinnedSpec: OTEL_HOOKS_PACKAGE });
+  return prefixNeedsInstall({ home: hooksHome, name: OTEL_HOOKS_PACKAGE_NAME, spec, pinnedSpec: OTEL_HOOKS_PACKAGE });
 }
 
 /** Parse `OTEL_RESOURCE_ATTRIBUTES` / HAR session attrs into a config object. */
@@ -484,8 +500,16 @@ function resolveOtelHookCommand(hooksHome: string): string | null {
   return null;
 }
 
-function tryInstallPackage(hooksHome: string, spec: string): { ok: boolean; detail: string } {
-  return installIntoPrefix(hooksHome, spec, 'otel-hook');
+function tryInstallPackage(hooksHome: string, spec: string): PrefixInstallResult {
+  return installIntoPrefix(hooksHome, spec, 'otel-hook', OTEL_HOOKS_PACKAGE_NAME);
+}
+
+/**
+ * `otel-hook: 0.15.0 (current | installed | upgraded from 0.14.2)` for a
+ * launch banner, or null when the package is not in place.
+ */
+export function describeOtelHookVersion(result: Pick<EnsureOtelHooksResult, 'install'>): string | null {
+  return result.install ? describeManagedToolVersion('otel-hook', result.install) : null;
 }
 
 /** Best-effort removal of the legacy Python package so only the TS CLI remains. */
@@ -842,9 +866,19 @@ export function ensureOtelHooks(options?: {
   let otelHookCommand = resolveOtelHookCommand(hooksHome);
   const packageSpec = otelHooksPackageSpec();
   const needsInstall = !otelHookCommand || needsPackageInstall(hooksHome, packageSpec);
+  let install: OtelHookInstallState = {
+    change: 'current',
+    version: installedPrefixPackageVersion(hooksHome, OTEL_HOOKS_PACKAGE_NAME),
+  };
+  if (!needsInstall) pinPrefixDependency(hooksHome, OTEL_HOOKS_PACKAGE_NAME);
   if (needsInstall) {
     // Prefer a prefix-local install so HAR pins the version under ~/.har/otel-hooks.
     const installed = tryInstallPackage(hooksHome, packageSpec);
+    install = {
+      change: prefixInstallChange(installed.previousVersion, installed.version),
+      version: installed.version,
+      previousVersion: installed.previousVersion,
+    };
     if (!installed.ok) {
       errors.push(installed.detail);
       const { configPath, decision } = applyAgentTelemetryRoute(hooksHome, options?.resourceAttributes);
@@ -929,6 +963,7 @@ export function ensureOtelHooks(options?: {
   const ok = errors.length === 0;
   return {
     ok,
+    install,
     hooksHome,
     configPath,
     wrapperPath,

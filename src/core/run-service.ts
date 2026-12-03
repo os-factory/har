@@ -280,8 +280,10 @@ export class RunService {
         launchBanner += `${ensured.warning}\n`;
       }
       try {
-        const { ensureOtelHooks } = await import('./otel-hooks');
+        const { describeOtelHookVersion, ensureOtelHooks } = await import('./otel-hooks');
         const hooks = ensureOtelHooks({ setupAgents: true });
+        const hookVersion = describeOtelHookVersion(hooks);
+        if (hookVersion) launchBanner += `${hookVersion}\n`;
         if (hooks.message) launchBanner += `${hooks.message}\n`;
         if (hooks.warning) launchBanner += `${hooks.warning}\n`;
         if (hooks.route.mode === 'fanout') {
@@ -297,8 +299,9 @@ export class RunService {
     if (process.env.NODE_ENV !== 'test') {
       // The pinned git-factory, for a repository that writes Factory Commits proofs.
       const { describeEnsureFactoryProof, ensureFactoryProof } = await import('./proof');
-      const factoryProof = describeEnsureFactoryProof(ensureFactoryProof(harnessRoot));
-      if (factoryProof) launchBanner += `${factoryProof}\n`;
+      // One line whatever happened (current, installed, upgraded, skipped), so a
+      // launch always says which git-factory runs.
+      launchBanner += `${describeEnsureFactoryProof(ensureFactoryProof(harnessRoot))}\n`;
     }
     const resumableSession = options.resume
       ? readSlotRegistry(harnessRoot, options.agentId)

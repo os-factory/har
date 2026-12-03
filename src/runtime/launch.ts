@@ -106,6 +106,44 @@ function heredocEnvFile(
 }
 
 /**
+ * The heading over the work dir in the launch summary. Only a worktree slot is
+ * somewhere other than the main checkout; an in-place slot (`--no-worktree`)
+ * edits the checkout it was launched from, and must not be told otherwise.
+ */
+export function workDirHeading(session: Pick<ResumedSession, 'useWorktree' | 'mode'>): string {
+  if (session.useWorktree && session.mode === 'worktree') {
+    return 'WORK DIR (make ALL file edits under this path — never the main checkout):';
+  }
+  if (session.mode === 'external') {
+    return 'Work dir (existing worktree, not created by HAR — no HAR worktree):';
+  }
+  return 'Work dir (main checkout, no worktree):';
+}
+
+/**
+ * Which of the slot's frontend and API ports the app serves, judged from the
+ * PM2 ecosystem template. Every slot is allocated both, but a single-process
+ * app (an API only, the template's default) serves one. Conservative: a port
+ * counts as served when the template mentions it anywhere (`FE_PORT` for the
+ * frontend, `API_PORT` for the API); when the template cannot be read, or
+ * mentions neither, both URLs are kept as before (the API port is the one the
+ * health check probes). A false "served" costs one extra line; a false "not
+ * served" would hide the URL of a running app.
+ */
+export function servedAppPorts(templatePath: string): { frontend: boolean; api: boolean } {
+  let template: string;
+  try {
+    template = fs.readFileSync(templatePath, 'utf8');
+  } catch {
+    return { frontend: true, api: true };
+  }
+  const frontend = /\bFE_PORT\b/.test(template);
+  const api = /\bAPI_PORT\b/.test(template);
+  if (!frontend && !api) return { frontend: true, api: true };
+  return { frontend, api };
+}
+
+/**
  * The package-side launch pipeline (#234) — the single implementation of what
  * the generated launch.sh scripts used to do, across all three profiles.
  * Ordering, registry writes, and key log lines match the retired bash.
@@ -472,14 +510,15 @@ export async function launchSession(options: LaunchSessionOptions): Promise<Laun
     if (pm === 'pm2') (options.log ?? stderrLine)('');
     log(pm === 'pm2' ? `Agent ${agentId} is ready!` : `Agent ${agentId} is ready.`);
     log('');
-    log('  WORK DIR (make ALL file edits under this path — never the main checkout):');
+    log(`  ${workDirHeading(session)}`);
     log(`    ${session.workDir}`);
     if (session.useWorktree) {
       log(`  Branch:    ${session.branch} (based on ${session.baseBranch} @ ${session.baseCommit})`);
     }
     if (pm === 'pm2' && appPorts) {
-      log(`  Frontend:  http://localhost:${appPorts.frontend}`);
-      log(`  API:       http://localhost:${appPorts.api}`);
+      const served = servedAppPorts(path.join(harnessDir, 'ecosystem.agent.template.cjs'));
+      if (served.frontend) log(`  Frontend:  http://localhost:${appPorts.frontend}`);
+      if (served.api) log(`  API:       http://localhost:${appPorts.api}`);
       if (infraEnabled(env, 'db')) log(`  Database:  agent_${agentId} @ localhost:${dbPort}`);
     }
     if (simName) log(`  Simulator: ${simName} (${simUdid})`);

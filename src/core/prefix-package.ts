@@ -62,6 +62,28 @@ export function pinnedPackageVersion(pinnedSpec: string): string {
 }
 
 /**
+ * Pin `name` to its installed version in the prefix `package.json` when an
+ * earlier HAR wrote a range there (`"^X.Y.Z"` or `"~X.Y.Z"` for the installed
+ * X.Y.Z), so a prefix that is already current stops floating too. Anything
+ * else (an exact version, a path, a tarball) is left as it is. Never throws.
+ */
+export function pinPrefixDependency(home: string, name: string): void {
+  try {
+    const version = installedPrefixPackageVersion(home, name);
+    if (!version) return;
+    const pkgPath = path.join(home, 'package.json');
+    const raw = fs.readFileSync(pkgPath, 'utf8');
+    const pkg = JSON.parse(raw) as { dependencies?: Record<string, string> };
+    const declared = pkg.dependencies?.[name];
+    if (!pkg.dependencies || (declared !== `^${version}` && declared !== `~${version}`)) return;
+    pkg.dependencies[name] = version;
+    fs.writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`);
+  } catch {
+    // best-effort: an unpinned prefix still holds the right version today
+  }
+}
+
+/**
  * Whether the prefix needs a (re)install. The pin is checked by the installed
  * version; an override, whose version HAR cannot know up front, by the spec
  * recorded at install time. Switching between them reinstalls.
@@ -76,36 +98,49 @@ export function prefixNeedsInstall(options: { home: string; name: string; spec: 
 /**
  * Installer for the prefix, in preference order. Each writes into
  * `home/node_modules/.bin`, so a machine with any one of them works — npm is
- * not a hard requirement.
+ * not a hard requirement. Each pins the exact version in the prefix
+ * `package.json` (`"X.Y.Z"`, not `"^X.Y.Z"`), so a later install in that
+ * prefix cannot float away from HAR's pin.
  */
-function resolvePrefixInstaller(home: string, spec: string): { command: string; args: string[] } | null {
-  const candidates: Array<{ command: string; args: string[] }> = [
+export function prefixInstallerCandidates(home: string, spec: string): Array<{ command: string; args: string[] }> {
+  return [
     {
       command: 'npm',
-      args: ['install', '--prefix', home, '--no-fund', '--no-audit', spec],
+      args: ['install', '--prefix', home, '--save-exact', '--no-fund', '--no-audit', spec],
     },
-    { command: 'bun', args: ['add', '--cwd', home, spec] },
-    { command: 'pnpm', args: ['add', '--dir', home, spec] },
+    { command: 'bun', args: ['add', '--cwd', home, '--exact', spec] },
+    { command: 'pnpm', args: ['add', '--dir', home, '--save-exact', spec] },
   ];
-  return candidates.find((candidate) => commandExists(candidate.command)) ?? null;
 }
 
-/** Install `spec` into `home` and check that `bin` landed. Never throws. */
-export function installIntoPrefix(home: string, spec: string, bin: string): { ok: boolean; detail: string } {
+function resolvePrefixInstaller(home: string, spec: string): { command: string; args: string[] } | null {
+  return prefixInstallerCandidates(home, spec).find((candidate) => commandExists(candidate.command)) ?? null;
+}
+
+export interface PrefixInstallResult {
+  ok: boolean;
+  detail: string;
+  /** The version in the prefix before this install, or null when there was none. */
+  previousVersion: string | null;
+  /** The version in the prefix after a successful install (null on failure, or when unreadable). */
+  version: string | null;
+}
+
+/**
+ * Install `spec` into `home` and check that `bin` landed. `name` is the
+ * package's name, read for the version before and after. Never throws.
+ */
+export function installIntoPrefix(home: string, spec: string, bin: string, name: string): PrefixInstallResult {
+  const previousVersion = installedPrefixPackageVersion(home, name);
+  const failed = (detail: string): PrefixInstallResult => ({ ok: false, detail, previousVersion, version: null });
   try {
     fs.mkdirSync(home, { recursive: true });
   } catch (err) {
-    return {
-      ok: false,
-      detail: `cannot create ${home}: ${err instanceof Error ? err.message : String(err)}`,
-    };
+    return failed(`cannot create ${home}: ${err instanceof Error ? err.message : String(err)}`);
   }
   const installer = resolvePrefixInstaller(home, spec);
   if (!installer) {
-    return {
-      ok: false,
-      detail: `no package manager found; install Node.js or bun to use ${spec}`,
-    };
+    return failed(`no package manager found; install Node.js or bun to use ${spec}`);
   }
   const described = `${installer.command} ${installer.args.join(' ')}`;
   const result = spawnSync(installer.command, installer.args, {
@@ -114,10 +149,37 @@ export function installIntoPrefix(home: string, spec: string, bin: string): { ok
   });
   if (result.status === 0 && fs.existsSync(prefixBin(home, bin))) {
     recordInstalledPrefixSpec(home, spec);
-    return { ok: true, detail: described };
+    return { ok: true, detail: described, previousVersion, version: installedPrefixPackageVersion(home, name) };
   }
-  return {
-    ok: false,
-    detail: `${described} failed: ${(result.stderr || result.stdout || result.error?.message || '').trim().slice(0, 400)}`,
-  };
+  return failed(
+    `${described} failed: ${(result.stderr || result.stdout || result.error?.message || '').trim().slice(0, 400)}`,
+  );
+}
+
+/**
+ * What an install that ran did to a managed tool, for one banner line:
+ * `installed` (nothing there before), `upgraded` (a different version before —
+ * up or down, HAR follows its pin either way), `reinstalled` (the same version,
+ * e.g. after an override was dropped).
+ */
+export type PrefixInstallChange = 'installed' | 'upgraded' | 'reinstalled';
+
+export function prefixInstallChange(previousVersion: string | null, version: string | null): PrefixInstallChange {
+  if (!previousVersion) return 'installed';
+  return previousVersion === version ? 'reinstalled' : 'upgraded';
+}
+
+/**
+ * `<label>: <version> (<state>)`, the one line a launch prints per managed
+ * tool, e.g. `otel-hook: 0.15.0 (upgraded from 0.14.2)`.
+ */
+export function describeManagedToolVersion(
+  label: string,
+  state:
+    | { change: 'current'; version: string | null }
+    | { change: PrefixInstallChange; version: string | null; previousVersion: string | null },
+): string {
+  const version = state.version ?? 'unknown version';
+  if (state.change === 'upgraded') return `${label}: ${version} (upgraded from ${state.previousVersion})`;
+  return `${label}: ${version} (${state.change})`;
 }
