@@ -1,3 +1,12 @@
+## [2.0.0-next.17](https://github.com/os-factory/har/compare/v2.0.0-next.16...v2.0.0-next.17) (2026-12-03)
+
+### Bug Fixes
+
+* report hooks as inactive when core.hooksPath does not exist ([#627](https://github.com/os-factory/har/issues/627)) ([1e32a35](https://github.com/os-factory/har/commit/1e32a35390a3f262c23fd94aa19ebed0b0413154)), closes [#600](https://github.com/os-factory/har/issues/600)
+* say when a factory proof names no work unit, and document when it does ([#626](https://github.com/os-factory/har/issues/626)) ([12394fc](https://github.com/os-factory/har/commit/12394fce07116278c5f3cb2793105a74f23c397c)), closes [#581](https://github.com/os-factory/har/issues/581)
+* show managed tool versions in the launch banner and pin them exactly ([#625](https://github.com/os-factory/har/issues/625)) ([d4827c5](https://github.com/os-factory/har/commit/d4827c55ae0fe2bbc60d832b06ee8919b5318ac7)), closes [#580](https://github.com/os-factory/har/issues/580)
+* stop claiming the commit gate is active when the hooks dir is missing ([#628](https://github.com/os-factory/har/issues/628)) ([685adcb](https://github.com/os-factory/har/commit/685adcba59f251fd7b5ffcd8e495199fdff487b1)), closes [#627](https://github.com/os-factory/har/issues/627)
+
 ## [2.0.0-next.16](https://github.com/os-factory/har/compare/v2.0.0-next.15...v2.0.0-next.16) (2026-12-03)
 
 ### Bug Fixes
