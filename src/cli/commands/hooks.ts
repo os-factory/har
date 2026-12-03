@@ -6,6 +6,7 @@ import {
   getHooksStatus,
   installHooks,
   InstallHooksResult,
+  missingHooksDirWarning,
   recordCommitAssociation,
   recordCommitTrailers,
   uninstallHooks,
@@ -106,6 +107,15 @@ function handleInstall(argv: RepoArgs & { force: boolean; claude: boolean; manag
     } else {
       reportManualWiring(result);
     }
+    if (result.hooksDirMissing && result.configuredHooksPath) {
+      warn(
+        missingHooksDirWarning({
+          checkout: result.checkout,
+          configuredHooksPath: result.configuredHooksPath,
+          huskyDir: result.huskyDir,
+        }),
+      );
+    }
     if (result.factoryProof) {
       info(`Factory Commits proofs: ${result.factoryProof.mode}`);
       if (result.factoryProof.setup) {
@@ -164,11 +174,27 @@ function handleStatus(argv: RepoArgs & { json: boolean }): void {
     info(`Hooks dir:     ${status.hooksDir}`);
     const where = (hook: GateHook) => {
       const file = status.hookFiles[hook];
-      return file ? `installed (${shortPath(status.checkout, file)})` : 'not installed';
+      if (!file) return 'not installed';
+      // git runs nothing from a core.hooksPath that does not exist.
+      return status.hooksDirMissing
+        ? `INACTIVE (${shortPath(status.checkout, file)}; ${status.configuredHooksPath} does not exist)`
+        : `installed (${shortPath(status.checkout, file)})`;
     };
+    const hookLine = (hook: GateHook, text: string) =>
+      (status.hooksDirMissing && status.hookFiles[hook] ? warn : info)(text);
     if (status.configuredHooksPath) {
+      if (status.hooksDirMissing) {
+        warn(
+          missingHooksDirWarning({
+            checkout: status.checkout,
+            configuredHooksPath: status.configuredHooksPath,
+            huskyDir: status.huskyDir,
+          }),
+        );
+      }
       if (status.wiring === 'managed') {
-        info(`core.hooksPath: ${status.configuredHooksPath} — the gate runs from husky's hooks (${status.huskyDir})`);
+        const runs = status.hooksDirMissing ? 'would run' : 'runs';
+        info(`core.hooksPath: ${status.configuredHooksPath} — the gate ${runs} from husky's hooks (${status.huskyDir})`);
       } else if (status.wiring === 'none') {
         const next = status.huskyDir
           ? 'run `har hooks install --managed`'
@@ -181,10 +207,10 @@ function handleStatus(argv: RepoArgs & { json: boolean }): void {
         info(`core.hooksPath: ${status.configuredHooksPath}`);
       }
     }
-    info(`pre-commit:    ${where('pre-commit')}`);
-    info(`post-commit:   ${where('post-commit')}`);
+    hookLine('pre-commit', `pre-commit:    ${where('pre-commit')}`);
+    hookLine('post-commit', `post-commit:   ${where('post-commit')}`);
     if (status.factoryProofMode === 'notes+trailers' || status.commitMsgInstalled) {
-      info(`commit-msg:    ${where('commit-msg')} (factory trailers)`);
+      hookLine('commit-msg', `commit-msg:    ${where('commit-msg')} (factory trailers)`);
     }
     if (status.factoryProofModeSource === 'harness.env' && status.factoryProofMode !== 'off') {
       info(`Factory proof: ${status.factoryProofMode} (HAR_FACTORY_PROOF in .har/harness.env)`);
