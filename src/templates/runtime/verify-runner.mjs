@@ -8,6 +8,9 @@
 //
 // Usage: verify-runner.mjs --agent <id> [--full]
 // Env:   HAR_HARNESS_DIR (the .har dir), WORK_DIR (step cwd)
+// Each step also receives HAR_VERIFY_RESULTS: a JSON array of the steps that
+// already ran in this verify ([{name, pass, ms}]), so a summarizing stage can
+// cite them as evidence.
 //
 // Contract (stdout): { status, agent_id, total_ms, stages: [{name, pass, ms, output?}] }
 // Quick mode stops at the first failing step; full mode runs the whole plan.
@@ -350,7 +353,12 @@ for (const stage of plan) {
     cmd,
     {
       cwd: stage.cwd ? resolve(workDir, stage.cwd) : workDir,
-      env: { ...stageBaseEnv, ...(stage.env ?? {}), HAR_AGENT_ID: String(agentId) },
+      env: {
+        ...stageBaseEnv,
+        ...(stage.env ?? {}),
+        HAR_AGENT_ID: String(agentId),
+        HAR_VERIFY_RESULTS: JSON.stringify(results.map(({ name, pass, ms }) => ({ name, pass, ms }))),
+      },
     },
     timeoutMs,
   );

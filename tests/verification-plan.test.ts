@@ -199,6 +199,26 @@ describe('verify-runner.mjs', () => {
     expect(out.stages.map((s: { name: string }) => s.name)).toEqual(['second', 'first']);
   });
 
+  it('passes earlier step results to later steps as HAR_VERIFY_RESULTS', () => {
+    const registry = {
+      verificationStages: ['ok', 'broken', 'summary'],
+      stages: [
+        { id: 'ok', kind: 'test', tier: 'full', command: 'true' },
+        { id: 'broken', kind: 'test', tier: 'full', command: 'exit 3' },
+        // Fails on purpose so its output (the env it saw) lands in the record.
+        { id: 'summary', kind: 'custom', tier: 'full', command: 'echo "$HAR_VERIFY_RESULTS"; exit 1' },
+      ],
+    };
+    const res = runRunner(registry, ['--agent', '1', '--full']);
+    const out = JSON.parse(res.stdout);
+    const seen = JSON.parse(out.stages[2].output);
+    expect(seen.map((s: { name: string; pass: boolean }) => [s.name, s.pass])).toEqual([
+      ['ok', true],
+      ['broken', false],
+    ]);
+    expect(seen[0]).not.toHaveProperty('output');
+  });
+
   it('keeps the tail of failing output, where the failing tests and summary are (#368)', () => {
     const registry = {
       verificationStages: ['noisy'],

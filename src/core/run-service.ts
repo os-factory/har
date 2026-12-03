@@ -31,6 +31,7 @@ import {
   upsertWorkUnit,
 } from './work-units';
 import { resolveHarnessRoot } from '../harness/manifest';
+import { collectPluginSessionNotes } from '../harness/plugin-ledger';
 import { runDoctor, summarizeDoctorReport } from '../harness/doctor';
 import { describeAgentTelemetryRoute } from './telemetry-route';
 import { getArtifactsDir, readStageRegistry, resolveStage } from '../harness/stages';
@@ -371,6 +372,8 @@ export class RunService {
         envResult.previewUrls = envResult.previewUrls ?? session.previewUrls;
         envResult.workUnitId = session.workUnitId;
         envResult.attemptId = session.attemptId;
+        const sessionNotes = collectPluginSessionNotes(harnessRoot, options.agentId);
+        if (sessionNotes.length > 0) envResult.sessionNotes = sessionNotes;
 
         const sessionKey = buildSessionKey({
           branch: session.branch,

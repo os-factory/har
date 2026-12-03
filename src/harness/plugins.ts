@@ -70,6 +70,13 @@ export const PluginManifestSchema = z
     merge: z.record(z.string(), z.string()).optional(),
     nextSteps: z.array(z.string().min(1)).min(1),
     docsPath: z.string().min(1),
+    /**
+     * Short instructions shown to the agent every time it launches a slot
+     * (CLI output and the MCP launch result). Use for workflow the agent must
+     * follow during the session, not for one-time setup (that is nextSteps).
+     * `<slot>` is replaced with the launched slot's id.
+     */
+    sessionNotes: z.array(z.string().min(1)).optional(),
   })
   .superRefine((data, ctx) => {
     const hasStages = Array.isArray(data.stages) && data.stages.length > 0;
@@ -372,6 +379,7 @@ function applyPluginFromDir(
     spec: meta.spec,
     version: meta.version,
     stageIds,
+    ...(manifest.sessionNotes?.length ? { sessionNotes: manifest.sessionNotes } : {}),
     installedAt: new Date().toISOString(),
   });
 
