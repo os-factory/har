@@ -232,7 +232,7 @@ export function assessTelemetryHealth(input: AssessTelemetryHealthInput): Teleme
 export function runOtelHookDoctor(hooksHome = getOtelHooksHome()): { report: unknown } | { note: string } {
   const bin = path.join(hooksHome, 'node_modules', '.bin', 'otel-hook');
   if (!fs.existsSync(bin)) {
-    return { note: 'otel-hook is not installed (har telemetry on installs it): agent destination health skipped' };
+    return { note: 'otel-hook is not installed (har telemetry enable installs it): agent destination health skipped' };
   }
   const envFile = getRouteEnvPath(hooksHome);
   // The variables are sourced into the doctor's environment only so it can

@@ -672,8 +672,9 @@ available in the dashboard under **Settings → Danger zone**.
 
 ```bash
 har telemetry status [--json]
-har telemetry on [--level full|outline|usage]
-har telemetry off
+har telemetry enable [--level full|outline|usage]      (old name: on)
+har telemetry disable [--uninstall|--no-uninstall]     (old name: off)
+har telemetry uninstall
 har telemetry flush [--json]
 har telemetry install-hooks
 har telemetry write-env --agent-id <n> [--repo .] [--env-file path]
@@ -705,16 +706,35 @@ One **level** is stored; each includes the ones below it:
 | `usage` | Tokens per turn and per subagent from the agent hook (otel-hook spans and token metrics, no event records, no text), priced by the receiver |
 | `off` | Nothing |
 
-`on` stores the level (replacing the previous one outright), ensures Mission Control is
-running and rewrites the hook config; start a new agent session to pick it up. `--prompts`
+**Consent.** HAR registers its hooks in the global settings of Claude Code
+(`~/.claude/settings.json`), Codex (`~/.codex/hooks.json`) and Cursor (`~/.cursor/hooks.json`)
+only with consent recorded on this machine (`agentHooks` in `~/.har/telemetry.json`). Until
+then `har env launch` writes none of those files and prints one line saying how to enable
+telemetry. A machine where an earlier HAR already installed its hooks is recorded as granted
+(origin `grandfathered`) and keeps working. Each time HAR changes one of those files it prints
+what changed, diff-style, and before its first change it keeps a copy of the file under
+`~/.har/agent-settings/backups/`.
+
+`enable` records consent, stores the level (replacing the previous one outright), ensures
+Mission Control is running, registers the hooks and rewrites the hook config; start a new
+agent session to pick it up. `disable` records the refusal, sets the level to `off` and stops
+export; on a terminal it asks whether to remove the hooks too (`--uninstall` does it without
+asking, `--no-uninstall` keeps them). `uninstall` does what `disable` does and removes every
+hook entry HAR added, and only those: a file whose only change since HAR's first edit was
+HAR's gets its original bytes back, a file HAR created is deleted, and any other file keeps
+everything else in its own formatting. It reports each file, and lists the Claude Code
+`env` keys HAR 1.x wrote (Claude Code native metrics to Mission Control) that HAR 2.0 removed:
+those are not put back, since restoring them would keep sending telemetry after an uninstall. `--prompts`
 / `--no-prompts` remain as spellings of `full` / `outline`. `status` prints the level, the
-agent route (`Agent traces: → mission-control, langfuse`, then one line per destination
+hook consent, every agent settings file HAR has touched (with its backup), the otel-hook
+version, the agent route (`Agent traces: → mission-control, langfuse`, then one line per destination
 with its endpoints), where verification traces go, each destination's OTLP health
 (queued batches, recent drops, last failure), and one line per destination for records,
 proofs and evidence (queue depth, last success, last error). It warns when
 `~/.har/otel-hooks/otel_config.json` records something else (for example a preference
 edited by hand). `--json` keeps `otelEndpoint` and adds `agentTraces.destinations`,
-`agentTraces.targets`, `verificationTraces`, `destinationHealth` and `ingestQueues`.
+`agentTraces.targets`, `verificationTraces`, `destinationHealth`, `ingestQueues` and
+`agentHooks` (consent, otel-hook version, files).
 Header values are never printed. Override with `HAR_TELEMETRY=<level>` or `HAR_TELEMETRY=0|1`.
 
 ### Destinations: one list for everything HAR sends

@@ -35,7 +35,7 @@ export async function ensureTelemetryInfrastructure(options?: {
       reachable: false,
       started: false,
       otelReady: false,
-      message: 'Telemetry is off — Mission Control will not be auto-started. Enable with: har telemetry on',
+      message: 'Telemetry is off — Mission Control will not be auto-started. Enable with: har telemetry enable',
     };
   }
 
