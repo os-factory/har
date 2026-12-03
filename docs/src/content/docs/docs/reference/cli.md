@@ -22,8 +22,9 @@ har onboard [--repo .] [--yes] [--skip-guide] [--skip-init]
             [--force]
             [--agents claude,cursor,codex] [--no-agents]
             [--cursor-rule|--no-cursor-rule]
-            [--commit-gate prompt|always|never]
+            [--commit-gate off|warn|block]
             [--gate-mode block|warn] [--gate-scope worktrees|all]
+            [--proofs off|notes|notes+trailers] [--proofs-push|--no-proofs-push]
 ```
 
 Onboarding probes Docker first (`docker --version` + `docker info`). Docker is
@@ -31,16 +32,39 @@ required — Mission Control runs as a container and harness infra uses Docker
 Compose — so a missing CLI or stopped daemon is warned about, reported in the
 summary, and Mission Control is not started by default until Docker works.
 
-`--yes` accepts defaults (the telemetry level already chosen on this machine, else
-`full`; start Mission Control when Docker is available; no plugins) without prompts.
+Onboarding explains each optional feature in a few plain lines, asks once, and
+records the answer, so `har env maintain` and `har env launch` follow it:
 
-Onboarding asks **how much agent activity to record** — the same four levels as
-[`har telemetry`](#har-telemetry) — and, when logged in to HAR HQ at the `full` level,
-whether HQ receives this repository's full trajectory (`--hq-trajectory`: scope `full`
-with raw text; otherwise `outline`). The
-level is machine-wide: it applies to every repository on this machine. The older
-`--telemetry on` / `on-no-prompts` still work and mean `full` / `outline`. This is the first-run command for a
-new repository — do not substitute `har env init` in user-facing copy.
+- **Telemetry**, asked first. It shows where telemetry goes today (each destination
+  in `~/.har/destinations/destinations.json` with the signals it receives, the agents
+  with HAR hooks, the otel-hook version) and what you can add (Langfuse, an OTLP
+  backend, HAR HQ), then asks for consent to install HAR's hooks into the global
+  settings of Claude Code, Codex and Cursor. Nothing is written to those files before
+  you agree. A yes asks **how much agent activity to record** — the levels of
+  [`har telemetry`](#har-telemetry) — and, when logged in to HAR HQ at the `full`
+  level, whether HQ receives this repository's full trajectory (`--hq-trajectory`).
+  A no records `declined` and installs nothing. The answer is machine-wide
+  (`agentHooks` in `~/.har/telemetry.json`, origin `onboard`). `--telemetry <level>`
+  answers without asking (`off` declines; `on` means `full`).
+- **Crash reports** (published builds): on by default; `--error-reporting on|off`.
+- **Commit gate** — `off`, `warn` or `block` — recorded in `.har/stages.json`
+  (`commitGate`, with `recordedBy: onboard`). `--commit-gate off|warn|block`
+  answers; the older `prompt` / `always` / `never` still work.
+- **Proofs** — `off`, `notes` or `notes+trailers` — recorded as `HAR_FACTORY_PROOF`
+  in `.har/harness.env`. When proofs are on, it asks where they go: local notes are
+  always kept; you can also push them with the repository
+  (`HAR_FACTORY_PROOF_PUSH=on`: `har env complete` runs `har proof sync`;
+  `--proofs-push` / `--no-proofs-push`) and send the repository to HAR HQ.
+
+`--yes` asks nothing and applies the documented defaults: telemetry on (the level
+already chosen on this machine, else `full`; a `declined` recorded earlier is kept),
+proofs `off`, commit gate `warn` on a newly scaffolded harness, crash reports on;
+Mission Control starts when Docker is available; no plugins. Without a terminal and
+without `--telemetry`, onboarding records no consent and installs no hooks. The
+summary prints one line per feature with the command that changes it.
+
+This is the first-run command for a new repository — do not substitute `har env
+init` in user-facing copy.
 
 `--agent-slots <n>` sets how many agents may run in parallel (`1`–`10`), written to
 `.har/stages.json` as `agentSlots.max`. Interactive onboarding asks this when the
@@ -101,9 +125,31 @@ har env init [--profile default|cli|ios] [--yes]
 har env maintain [--yes] [--finalize]
                  [--summary <text>] [--agents <targets>] [--verbose]
                  [--cursor-rule|--no-cursor-rule]
-                 [--commit-gate prompt|always|never]
+                 [--commit-gate off|warn|block]
                  [--gate-mode block|warn] [--gate-scope worktrees|all]
+                 [--proofs off|notes|notes+trailers] [--proofs-push|--no-proofs-push]
+                 [--telemetry on|off|full|outline|usage]
+                 [--error-reporting on|off]
 ```
+
+Besides validating `.har/`, `maintain` asks the questions whose answer is not
+recorded yet — the commit gate, proofs and where they are stored, telemetry consent
+(also when it was only inferred from hooks an earlier HAR installed, origin
+`grandfathered`) and crash reports — with the same explanations as
+[`har onboard`](#har-onboard), and records each answer (origin `maintain`). A
+recorded answer is never asked again nor changed, unless a flag names a new one:
+a gate turned off stays off, and hooks you removed are not reinstalled.
+
+On a repository last maintained by HAR 1.x (`cliVersion` in `.har/manifest.json`),
+it first prints a short 2.0 announcement with the breaking changes that apply to
+this repository and lists the open questions, and it ends with a checklist (commit
+`.har/`, CI files that use removed variables, `har hq connect`).
+
+`--yes`, or a run without a terminal, asks nothing, keeps every feature as it is and
+turns on nothing new; explicit flags still apply. The summary prints one line per
+feature with its state and how to change it. `maintain` creates
+`.cursor/rules/har-workflow.mdc` only on `--cursor-rule`; it refreshes one that
+exists.
 
 ### Plugins and stages
 
@@ -206,7 +252,10 @@ har env teardown 1 [--delete-branch]
 ```
 
 `complete` reuses the last passing full validation for the current tree. Pass
-`--verify` to re-run full verification if the worktree may have changed.
+`--verify` to re-run full verification if the worktree may have changed. When proofs
+are on and `.har/harness.env` sets `HAR_FACTORY_PROOF_PUSH=on`, a successful
+`complete` then runs [`har proof sync`](#har-proof) to push the factory notes; a
+failed sync is a warning, not a failed complete.
 `--skip-verify` is a deprecated no-op (skip is the default).
 
 Verify runs the harness definition of the tree it verifies: the slot work
@@ -543,7 +592,8 @@ merge; `--json` passes `git factory sync --json` through. Its exit code is
 `git factory`'s. It needs proofs enabled: with `HAR_FACTORY_PROOF` unset or `off` it
 says so, installs and runs nothing, and exits `1`; it exits `2` when no usable
 `git-factory` 0.4.0 or newer is available. If you installed factory-proof yourself,
-`git factory sync` does the same. See
+`git factory sync` does the same. With `HAR_FACTORY_PROOF_PUSH=on` in
+`.har/harness.env`, `har env complete` runs it after each session. See
 [Push and fetch notes](/docs/guides/factory-commits/#push-and-fetch-notes).
 
 `disable` sets `HAR_FACTORY_PROOF=off` in the main checkout's `.har/harness.env`

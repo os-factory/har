@@ -10,12 +10,12 @@ import {
   HAR_AGENT_SLOT_ONBOARD_MAX,
   getAgentSlotRange,
 } from '../../harness/stages';
-import { handleCommitGateOnboarding } from '../../core/commit-gate-onboarding';
 import {
-  ERROR_REPORTING_NOTICE,
   resolveErrorReporting,
   writeErrorReportingPreference,
 } from '../../core/error-reporting-config';
+import { readAgentHookConsent, type AgentHookConsent } from '../../core/agent-hook-consent';
+import { FACTORY_PROOF_MODES, type FactoryProofMode } from '../../core/proof';
 import {
   describeDockerStatus,
   detectDockerStatus,
@@ -51,6 +51,22 @@ import {
   hqTrajectoryQuestion,
   telemetryLevelChoices,
 } from '../telemetry-prompts';
+import {
+  COMMIT_GATE_FLAG_VALUES,
+  ERROR_REPORTING_EXPLANATION,
+  TELEMETRY_EXPLANATION,
+  describeErrorReportingLine,
+  describeGateLine,
+  describeProofLines,
+  describeTelemetryLine,
+  printTelemetryState,
+  prompter,
+  runRepoFeatureQuestions,
+  telemetryConsentPending,
+  applyTelemetryAnswer,
+  type CommitGateFlag,
+} from '../feature-questions';
+import type { CommitGateState, ProofState } from '../../core/feature-choices';
 import { applyAgentIntegrations, resolveOnboardingOptions } from './env';
 
 interface OnboardArgs {
@@ -67,9 +83,11 @@ interface OnboardArgs {
   force: boolean;
   cursorRule?: boolean;
   agents?: string | false;
-  commitGate?: 'prompt' | 'always' | 'never';
+  commitGate?: CommitGateFlag;
   gateMode?: 'block' | 'warn';
   gateScope?: 'worktrees' | 'all';
+  proofs?: FactoryProofMode;
+  proofsPush?: boolean;
   /** Parallel agent slot max (1–10). */
   agentSlots?: number;
   errorReporting?: 'on' | 'off';
@@ -149,16 +167,9 @@ export async function resolveErrorReportingChoice(
   const ask =
     options.ask ??
     (async (current: boolean) => {
-      info(ERROR_REPORTING_NOTICE[0]);
-      const answer = await inquirer.prompt<{ enabled: boolean }>([
-        {
-          type: 'confirm',
-          name: 'enabled',
-          message: 'Send anonymous crash reports to the HAR maintainers?',
-          default: current,
-        },
-      ]);
-      return answer.enabled;
+      process.stderr.write('\n');
+      for (const line of ERROR_REPORTING_EXPLANATION) info(line);
+      return prompter.confirm('errorReporting', 'Send crash reports to the HAR maintainers?', current);
     });
   return writeErrorReportingPreference(await ask(state.enabled)).enabled;
 }
@@ -190,9 +201,81 @@ export function coerceTelemetryFlag(raw: unknown): TelemetryChoice | undefined {
   return level;
 }
 
+export interface OnboardTelemetryChoice {
+  telemetry: TelemetryChoice;
+  hqTrajectory?: boolean;
+}
+
+/**
+ * Telemetry consent, asked before anything is installed: HAR writes no hook
+ * into an agent's global settings until the user agrees (#641). A
+ * `--telemetry` level answers (off declines); `--yes` grants it when nobody
+ * answered yet and keeps an earlier answer; a run without a terminal and
+ * without the flag records nothing, so no hook is installed.
+ */
+export async function resolveOnboardTelemetry(
+  args: Pick<OnboardArgs, 'yes' | 'telemetry' | 'hqTrajectory'>,
+  options: { interactive: boolean },
+): Promise<OnboardTelemetryChoice> {
+  const defaultLevel = defaultTelemetryLevel();
+  if (args.telemetry !== undefined) {
+    applyTelemetryAnswer({ consent: args.telemetry === 'off' ? 'declined' : 'granted', level: args.telemetry }, 'onboard');
+    return { telemetry: args.telemetry, hqTrajectory: args.hqTrajectory };
+  }
+  const consent = readAgentHookConsent();
+  if (args.yes) {
+    if (consent.state === 'declined') return { telemetry: 'off', hqTrajectory: args.hqTrajectory };
+    if (consent.state === 'unset') applyTelemetryAnswer({ consent: 'granted', level: defaultLevel === 'off' ? undefined : defaultLevel }, 'onboard');
+    return { telemetry: defaultLevel === 'off' ? DEFAULT_TELEMETRY_LEVEL : defaultLevel, hqTrajectory: args.hqTrajectory };
+  }
+  if (!options.interactive) {
+    return { telemetry: consent.state === 'declined' ? 'off' : defaultLevel, hqTrajectory: args.hqTrajectory };
+  }
+  if (!telemetryConsentPending(consent) && consent.state === 'declined') {
+    info('Telemetry: off on this machine (har telemetry enable to turn it on)');
+    return { telemetry: 'off', hqTrajectory: args.hqTrajectory };
+  }
+  process.stderr.write('\n');
+  for (const line of TELEMETRY_EXPLANATION) info(line);
+  printTelemetryState();
+  let granted = consent.state === 'granted' && !telemetryConsentPending(consent);
+  if (!granted) {
+    granted = await prompter.confirm(
+      'telemetry',
+      'Let HAR install its telemetry hooks in your agents’ global settings?',
+      true,
+    );
+  }
+  if (!granted) {
+    applyTelemetryAnswer({ consent: 'declined' }, 'onboard');
+    info('Telemetry off: no hook is installed. Turn it on later: har telemetry enable');
+    return { telemetry: 'off', hqTrajectory: args.hqTrajectory };
+  }
+  const level = await prompter.select<TelemetryChoice>(
+    'telemetryLevel',
+    TELEMETRY_LEVEL_QUESTION,
+    telemetryLevelChoices().filter((choice) => choice.value !== 'off'),
+    defaultLevel === 'off' ? DEFAULT_TELEMETRY_LEVEL : defaultLevel,
+  );
+  applyTelemetryAnswer({ consent: 'granted', level }, 'onboard');
+  let hqTrajectory = args.hqTrajectory;
+  const hqConnection = getActivePortalConnection();
+  if (hqConnection && hqTrajectory === undefined && level === 'full') {
+    const forward = await prompter.select<'yes' | 'no'>(
+      'hqTrajectory',
+      hqTrajectoryQuestion(displayPortalTargetLabel(hqConnection)),
+      HQ_TRAJECTORY_CHOICES.map((choice) => ({ name: choice.name, value: choice.value ? 'yes' : 'no' })),
+      hqConnection.trajectoryForwarding === true ? 'yes' : 'no',
+    );
+    hqTrajectory = forward === 'yes';
+  }
+  return { telemetry: level, hqTrajectory };
+}
+
 async function promptChoices(
   args: OnboardArgs,
   docker: DockerStatus,
+  telemetryChoice: OnboardTelemetryChoice,
 ): Promise<{
   profile: HarnessProfile;
   telemetry: TelemetryChoice;
@@ -203,14 +286,13 @@ async function promptChoices(
 }> {
   const flaggedSlots = parseAgentSlotsFlag(args.agentSlots);
   const shouldConfigureSlots = !args.skipInit;
-  const defaultLevel = defaultTelemetryLevel();
+  const { telemetry } = telemetryChoice;
 
   if (args.yes) {
-    const telemetry = args.telemetry ?? defaultLevel;
     return {
       profile: args.profile ?? 'default',
       telemetry,
-      hqTrajectory: args.hqTrajectory,
+      hqTrajectory: telemetryChoice.hqTrajectory,
       startControl: args.control ?? defaultStartControl(telemetry, docker),
       plugins: parsePluginsFlag(args.plugins) ?? [],
       agentSlotsMax: shouldConfigureSlots ? flaggedSlots : undefined,
@@ -230,11 +312,10 @@ async function promptChoices(
         'Interactive onboarding requires a TTY. Pass --yes or flags (--profile, --telemetry, --control/--no-control, --plugins, --agent-slots).',
       );
     }
-    const telemetry = args.telemetry ?? defaultLevel;
     return {
       profile: args.profile ?? 'default',
       telemetry,
-      hqTrajectory: args.hqTrajectory,
+      hqTrajectory: telemetryChoice.hqTrajectory,
       startControl: args.control ?? defaultStartControl(telemetry, docker),
       plugins: parsePluginsFlag(args.plugins) ?? [],
       agentSlotsMax: shouldConfigureSlots ? flaggedSlots : undefined,
@@ -242,7 +323,6 @@ async function promptChoices(
   }
 
   const pluginChoices = listPluginChoices();
-  const hqConnection = getActivePortalConnection();
   const repoPath = path.resolve(args.repo);
   const alreadyPresent = harnessExists(repoPath);
   const needProfile = !alreadyPresent && !args.skipInit && args.profile === undefined;
@@ -256,8 +336,6 @@ async function promptChoices(
 
   const answers = await inquirer.prompt<{
     profile?: HarnessProfile;
-    telemetry?: TelemetryChoice;
-    hqTrajectory?: boolean;
     startControl?: boolean;
     plugins?: PluginId[];
     agentSlotsMax?: number;
@@ -275,34 +353,13 @@ async function promptChoices(
       default: 'default',
     },
     {
-      type: 'list',
-      name: 'telemetry',
-      message: TELEMETRY_LEVEL_QUESTION,
-      when: () => args.telemetry === undefined,
-      choices: telemetryLevelChoices(),
-      default: defaultLevel,
-    },
-    {
-      // Only the Full level records text, so only then is forwarding a choice.
-      type: 'list',
-      name: 'hqTrajectory',
-      message: hqConnection ? hqTrajectoryQuestion(displayPortalTargetLabel(hqConnection)) : '',
-      when: (current: { telemetry?: TelemetryChoice }) =>
-        hqConnection !== null &&
-        args.hqTrajectory === undefined &&
-        (args.telemetry ?? current.telemetry) === 'full',
-      choices: [...HQ_TRAJECTORY_CHOICES],
-      default: hqConnection?.trajectoryForwarding === true ? 1 : 0,
-    },
-    {
       type: 'confirm',
       name: 'startControl',
       message: isDockerUsable(docker)
         ? 'Start Mission Control now?'
         : 'Start Mission Control now? (needs Docker — currently unavailable)',
       when: () => args.control === undefined,
-      default: (current: { telemetry?: TelemetryChoice }) =>
-        defaultStartControl(args.telemetry ?? current.telemetry ?? defaultLevel, docker),
+      default: defaultStartControl(telemetry, docker),
     },
     {
       type: 'checkbox',
@@ -339,7 +396,6 @@ async function promptChoices(
     },
   ]);
 
-  const telemetry = args.telemetry ?? answers.telemetry ?? defaultLevel;
   const profile = args.profile ?? answers.profile ?? 'default';
   let agentSlotsMax: number | undefined;
   if (shouldConfigureSlots) {
@@ -349,7 +405,7 @@ async function promptChoices(
   return {
     profile,
     telemetry,
-    hqTrajectory: args.hqTrajectory ?? answers.hqTrajectory,
+    hqTrajectory: telemetryChoice.hqTrajectory,
     startControl:
       args.control ?? answers.startControl ?? defaultStartControl(telemetry, docker),
     plugins: parsePluginsFlag(args.plugins) ?? answers.plugins ?? [],
@@ -371,6 +427,9 @@ function printSummary(result: {
   agentSlots: { min: number; max: number } | null;
   docker: DockerStatus;
   errorReporting?: boolean;
+  gate?: CommitGateState;
+  proofs?: ProofState;
+  consent: AgentHookConsent;
 }): void {
   divider();
   success('Onboarding complete');
@@ -385,7 +444,10 @@ function printSummary(result: {
     }`,
   );
   const level = describeTelemetryLevel(result.telemetry);
-  info(`Telemetry:      ${result.telemetry} — ${level.label}: ${level.summary}`);
+  info(`Telemetry level: ${result.telemetry} — ${level.label}: ${level.summary}`);
+  info(describeTelemetryLine(result.consent));
+  if (result.gate) info(describeGateLine(result.gate, 'har onboard'));
+  if (result.proofs) for (const line of describeProofLines(result.proofs, 'har onboard')) info(line);
   if (result.hqTrajectory !== null) {
     info(
       `HAR HQ:         ${
@@ -395,9 +457,7 @@ function printSummary(result: {
       }`,
     );
   }
-  if (result.errorReporting !== undefined) {
-    info(`Crash reports:  ${result.errorReporting ? 'on' : 'off'} (har error-reporting on|off)`);
-  }
+  info(describeErrorReportingLine());
   info(`Docker:         ${describeDockerStatus(result.docker)}`);
   info(
     `Mission Control:${
@@ -453,11 +513,19 @@ export async function handleOnboard(argv: OnboardArgs): Promise<void> {
     const docker = detectDockerStatus();
     warnIfDockerUnavailable(docker);
 
-    const choices = await promptChoices(argv, docker);
+    // Telemetry consent first: nothing below may write an agent's settings without it.
+    const telemetryChoice = await resolveOnboardTelemetry(argv, { interactive: prompter.interactive() });
+    const choices = await promptChoices(argv, docker, telemetryChoice);
     const errorReporting = await resolveErrorReportingChoice(argv, {
-      interactive: Boolean(process.stdin.isTTY && process.stdout.isTTY),
+      interactive: prompter.interactive(),
     });
-    const onboarding = resolveOnboardingOptions(argv);
+    const onboarding = resolveOnboardingOptions({
+      ...argv,
+      commitGate:
+        argv.commitGate === 'prompt' || argv.commitGate === 'always' || argv.commitGate === 'never'
+          ? argv.commitGate
+          : undefined,
+    });
 
     const result = await runOnboarding({
       repoPath,
@@ -474,12 +542,20 @@ export async function handleOnboard(argv: OnboardArgs): Promise<void> {
       agentSlotsMax: choices.agentSlotsMax,
     });
 
+    let gate: CommitGateState | undefined;
+    let proofs: ProofState | undefined;
     if (result.harnessInitialized || harnessExists(repoPath)) {
-      await handleCommitGateOnboarding({
+      const features = await runRepoFeatureQuestions({
         repoPath,
-        ...onboarding.commitGate,
-        autoYes: argv.yes,
+        flow: 'onboard',
+        yes: argv.yes,
+        flags: argv,
+        fresh: result.harnessInitialized,
+        preferredMode: onboarding.commitGate.mode,
+        preferredScope: onboarding.commitGate.scope,
       });
+      gate = features.gate;
+      proofs = features.proofs;
       await applyAgentIntegrations({
         repoPath,
         mode: result.harnessInitialized ? 'init' : 'maintain',
@@ -505,7 +581,7 @@ export async function handleOnboard(argv: OnboardArgs): Promise<void> {
       warn(warning);
     }
 
-    printSummary({ ...result, errorReporting });
+    printSummary({ ...result, errorReporting, gate, proofs, consent: readAgentHookConsent() });
   } catch (err: unknown) {
     return finishWithError(err);
   }
@@ -523,7 +599,7 @@ export const onboardCommand = {
         type: 'boolean',
         default: false,
         describe:
-          'Accept defaults without prompting (current telemetry level, else full; start Mission Control when Docker is available; no plugins)',
+          'Accept defaults without prompting: telemetry on (current level, else full; an earlier "no" is kept), proofs off, commit gate warn, crash reports on, Mission Control when Docker is available, no plugins',
       })
       .option('profile', {
         type: 'string',
@@ -533,7 +609,7 @@ export const onboardCommand = {
       .option('telemetry', {
         type: 'string',
         describe:
-          'How much agent activity to record: full (prompts, replies, tool I/O) · outline (steps, no text) · usage (tokens, cost) · off. Older on / on-no-prompts still work.',
+          'Telemetry consent and level: full (prompts, replies, tool I/O) · outline (steps, no text) · usage (tokens, cost) · off (no hooks installed). on = full. Older on-no-prompts still works.',
         coerce: coerceTelemetryFlag,
       })
       .option('hq-trajectory', {
@@ -585,8 +661,17 @@ export const onboardCommand = {
           'Scaffold agent skills for these targets (comma-separated: claude,cursor,codex); --no-agents to skip',
       })
       .option('commit-gate', {
-        choices: ['prompt', 'always', 'never'] as const,
-        describe: 'Install commit hooks during onboarding (defaults to user preferences)',
+        choices: COMMIT_GATE_FLAG_VALUES,
+        describe:
+          'Commit gate: off, warn or block (asked when omitted; --yes: warn on a new harness). The older prompt / always / never still work',
+      })
+      .option('proofs', {
+        choices: FACTORY_PROOF_MODES,
+        describe: 'Factory proofs: off, notes or notes+trailers (asked when omitted; --yes: off)',
+      })
+      .option('proofs-push', {
+        type: 'boolean',
+        describe: 'Push factory notes with the repository: har env complete runs har proof sync (--no-proofs-push: local only)',
       })
       .option('gate-mode', {
         choices: ['block', 'warn'] as const,

@@ -70,6 +70,53 @@ har telemetry destination add langfuse --preset langfuse --host <url> --public-k
 har telemetry destination add collector --preset otlp --endpoint <base OTLP/HTTP URL>
 ```
 
+## What `har env maintain` asks
+
+Run in a repository last maintained by 1.x (it reads `cliVersion` in
+`.har/manifest.json`), `har env maintain` starts with a short 2.0 announcement and
+the changes that apply to that repository: the verify changes (a 30-minute stage
+time limit, signal-killed stages fail, stdin closed), a stock
+`.har/lib/verify-runner.mjs` it deletes, every removed `HAR_*` variable still set in
+the environment or named in `.har/harness.env`, a CI workflow, `package.json` or a
+`Makefile` (with its replacement), `har control sync --full|--cloud` in those files,
+and the HAR HQ logout. It lists the questions it will ask, then, after the usual
+validation and drift report, asks each one once, explaining it in a few lines:
+
+| Question | Answers | Recorded in |
+| --- | --- | --- |
+| Commit gate | `off`, `warn`, `block` | `commitGate` in `.har/stages.json` (`recordedBy: maintain`) |
+| Proofs | `off`, `notes`, `notes+trailers` | `HAR_FACTORY_PROOF` in `.har/harness.env` |
+| Where proofs are stored (only when proofs are on) | local notes (always), pushed with the repository, HAR HQ | `HAR_FACTORY_PROOF_PUSH` (`on` or `off`) in `.har/harness.env`; HAR HQ's repository list |
+| Telemetry consent | yes, no | `agentHooks` in `~/.har/telemetry.json` (origin `maintain`) |
+| Crash reports | on (default), off | `~/.har/error-reporting.json` |
+
+Before the telemetry question it shows where telemetry goes today: each destination
+with the signals it receives (and, for HAR HQ, the repositories sent), the agents
+with HAR hooks, the otel-hook version, and that everything stays in local Mission
+Control until you add a destination. It lists what you can add (Langfuse, Datadog,
+Grafana, Honeycomb or an OpenTelemetry Collector, HAR HQ) and how to turn telemetry
+off or uninstall the hooks. A machine whose 1.x hooks were kept without a question
+(origin `grandfathered`) is asked once.
+
+With notes pushed, `har env complete` runs `har proof sync` after each session.
+
+Only open questions are asked. A recorded answer is never asked again and never
+changed, unless a flag names a new one; a gate you turned off stays off, and commit
+hooks you removed are not reinstalled. A later `har env maintain` on a repository
+where everything is recorded asks nothing.
+
+`--yes`, or a run without a terminal, asks nothing, keeps every feature as it is and
+turns on nothing new. Flags answer for scripts:
+
+```bash
+har env maintain --yes --commit-gate warn --proofs notes --proofs-push \
+  --telemetry on --error-reporting on
+```
+
+Every run ends with one line per feature, its state and the command that changes
+it; an upgrade from 1.x adds a checklist (commit `.har/`, the CI files to update,
+`har hq connect` when needed).
+
 ## What happens automatically
 
 You do not need to do anything for these; each happens once, on the first 2.0

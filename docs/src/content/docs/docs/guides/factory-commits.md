@@ -79,7 +79,8 @@ HAR_FACTORY_PROOF=notes            # off | notes | notes+trailers (unset: off)
 ```
 
 Proofs are off by default. They are on only when this line says `notes` or
-`notes+trailers`.
+`notes+trailers`. `har onboard` and `har env maintain` explain the modes, ask, and
+write the line (`--proofs off|notes|notes+trailers` answers without asking).
 
 HAR reads the mode from the main checkout's `.har/harness.env`, also inside slot
 worktrees. Set it there once: verify, the commit hooks and `har hooks status` in every
@@ -271,6 +272,18 @@ har proof sync --json           # git factory sync's JSON output
 needs proofs enabled: with `HAR_FACTORY_PROOF` unset or `off` it says so, exits `1` and
 installs nothing. If you installed factory-proof yourself, `git factory sync` does the
 same thing.
+
+To push notes after every session, record it once in `.har/harness.env`
+(`har onboard` and `har env maintain` ask, or `har env maintain --proofs-push`):
+
+```bash
+HAR_FACTORY_PROOF_PUSH=on          # har env complete runs har proof sync (unset or off: notes stay local)
+```
+
+With it, a successful `har env complete` runs `har proof sync`; a failed sync is a
+warning and the session still completes. Anyone with access to the repository can
+read pushed notes, teammates and CI see them only after their own sync, and hosts do
+not show notes in their web UI.
 
 `sync` fetches the remote's notes into the tracking ref
 `refs/notes/remotes/<remote>/factory`, merges them into your `refs/notes/factory`

@@ -61,8 +61,16 @@ export async function handleCommitGateOnboarding(
     return false;
   }
 
+  return installCommitHooksAndReport(options.repoPath);
+}
+
+/**
+ * Install (or refresh) HAR's commit hooks and say what happened. Returns
+ * whether git now runs them. Never throws: a failure is a warning.
+ */
+export function installCommitHooksAndReport(repoPath: string): boolean {
   try {
-    const result = installHooks({ repoPath: options.repoPath });
+    const result = installHooks({ repoPath });
     if (result.proofCleanup.length > 0) {
       info(`Removed proof setup the current mode does not use (notes kept): ${result.proofCleanup.join('; ')}`);
     }

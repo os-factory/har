@@ -19,11 +19,25 @@ The wizard starts with a Docker check — Docker is required for Mission Control
 containerized harness infrastructure, so a missing CLI or stopped daemon is reported
 before anything else (see [Installation](/docs/getting-started/installation/)).
 
-The guided wizard walks through how HAR works, then lets you:
+The guided wizard walks through how HAR works, then explains each optional feature
+in a few lines and asks before turning it on:
 
-- choose how much agent activity to record: `full` (prompts, replies, tool I/O), `outline`
-  (every step, no text), `usage` (tokens, cost) or `off` — and, when connected to HAR HQ,
-  whether HQ also gets the full trajectory
+- **telemetry**: it shows where telemetry goes today and what you can add, then asks
+  before installing HAR's hooks into the global settings of Claude Code, Codex and
+  Cursor. Nothing is written there until you agree. A yes asks how much agent activity
+  to record: `full` (prompts, replies, tool I/O), `outline` (every step, no text) or
+  `usage` (tokens, cost) — and, when connected to HAR HQ, whether HQ also gets the
+  full trajectory
+- **crash reports** to the HAR maintainers (on by default)
+- the **commit gate**: `off`, `warn` or `block` unverified commits
+- **proofs**: `off`, `notes` or `notes+trailers`, and, when on, whether notes are
+  pushed with the repository (`har env complete` runs `har proof sync`) or sent to
+  HAR HQ
+
+The answers are recorded (the gate in `.har/stages.json`, proofs in
+`.har/harness.env`, telemetry and crash reports in `~/.har/`), so `har env maintain`
+never asks again or overrides them. It also lets you:
+
 - start Mission Control
 - pick optional plugins (for example Playwright)
 - set how many agents may run in parallel (`--agent-slots`, or an interactive prompt)
@@ -32,11 +46,16 @@ The guided wizard walks through how HAR works, then lets you:
 It finishes by writing `.har/ADAPT-PROMPT.md` and offering to copy that prompt
 to the clipboard so you can paste it into your coding agent.
 
-Non-interactive defaults:
+Non-interactive defaults (telemetry on, proofs off, commit gate `warn`, crash
+reports on), printed one line per feature with how to change it:
 
 ```bash
 har onboard --yes --profile cli --no-control --no-plugins
 ```
+
+Answer any of them explicitly instead: `--telemetry off|on|full|outline|usage`,
+`--commit-gate off|warn|block`, `--proofs off|notes|notes+trailers`,
+`--proofs-push` / `--no-proofs-push`, `--error-reporting on|off`.
 
 The default profile targets web applications. Use `--profile cli` for libraries
 and command-line tools or `--profile ios` for an Xcode project.
