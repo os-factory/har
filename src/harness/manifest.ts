@@ -48,6 +48,24 @@ export function readManifest(repoPath: string): HarnessManifest | null {
   return result.success ? result.data : null;
 }
 
+/**
+ * How a scaffolded manifest's adaptation summary ends until the harness is
+ * adapted: `har env maintain --finalize` replaces the summary.
+ */
+export const SCAFFOLD_ADAPTATION_NOTE = 'adapt with your coding agent (see .har/ADAPT-PROMPT.md).';
+
+/**
+ * True while the harness is still the scaffold: no `har env maintain
+ * --finalize` has recorded an adaptation in the manifest yet.
+ */
+export function isHarnessAwaitingAdaptation(repoPath: string): boolean {
+  try {
+    return readManifest(repoPath)?.adaptationSummary?.endsWith(SCAFFOLD_ADAPTATION_NOTE) ?? false;
+  } catch {
+    return false;
+  }
+}
+
 export function writeManifest(repoPath: string, manifest: HarnessManifest): void {
   const stamped: HarnessManifest = {
     ...manifest,

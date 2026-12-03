@@ -121,6 +121,20 @@ export function workDirHeading(session: Pick<ResumedSession, 'useWorktree' | 'mo
 }
 
 /**
+ * The launch summary's first line. A slot whose health check never passed is
+ * up but its app is not healthy, and must not read as ready.
+ */
+export function launchReadyLines(agentId: number, pm: string, healthy: boolean): string[] {
+  if (!healthy) {
+    return [
+      `Agent ${agentId} is up, but the app is not healthy: its health check did not pass.`,
+      `  Logs:      har env agent ${agentId} logs`,
+    ];
+  }
+  return [pm === 'pm2' ? `Agent ${agentId} is ready!` : `Agent ${agentId} is ready.`];
+}
+
+/**
  * Which of the slot's frontend and API ports the app serves, judged from the
  * PM2 ecosystem template. Every slot is allocated both, but a single-process
  * app (an API only, the template's default) serves one. Conservative: a port
@@ -177,6 +191,8 @@ export async function launchSession(options: LaunchSessionOptions): Promise<Laun
     return { code: preflight.exitCode };
   }
   const appPorts = preflight.ports;
+  /** False once the slot's health check has timed out (pm2 only). */
+  let healthy = true;
   if (pm === 'pm2' && appPorts) {
     log(`Ports: frontend=${appPorts.frontend} api=${appPorts.api} debug=${appPorts.debug}`);
   }
@@ -432,7 +448,7 @@ export async function launchSession(options: LaunchSessionOptions): Promise<Laun
         workDir: session.workDir,
         ecosystemFile,
       });
-      await waitForHealthCheck({
+      healthy = await waitForHealthCheck({
         apiPort: appPorts.api,
         healthCheckPath: env.HARNESS_HEALTH_CHECK_PATH,
         agentId,
@@ -508,7 +524,7 @@ export async function launchSession(options: LaunchSessionOptions): Promise<Laun
 
     // ── Summary (script-parity closing block) ─────────────────────────────────
     if (pm === 'pm2') (options.log ?? stderrLine)('');
-    log(pm === 'pm2' ? `Agent ${agentId} is ready!` : `Agent ${agentId} is ready.`);
+    for (const line of launchReadyLines(agentId, pm, healthy)) log(line);
     log('');
     log(`  ${workDirHeading(session)}`);
     log(`    ${session.workDir}`);

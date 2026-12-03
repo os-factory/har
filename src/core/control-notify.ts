@@ -3,6 +3,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { spawn } from 'child_process';
 import { resolveHarnessRoot } from '../harness/manifest';
+import { isControlEnabled } from './control-config';
 
 /**
  * Resolve the har binary the way the shell runtime does: PATH first, then the
@@ -41,8 +42,13 @@ export function controlSyncLockPath(): string {
  * of slot changes leaves one sync going, then one more if needed. A failed
  * sync waits before that follow-up: an immediate retry is what piled more
  * writes onto a Mission Control that had just timed out.
+ *
+ * A no-op with `HAR_CONTROL_DISABLED=true`.
  */
 export function notifyControlSync(repoPath: string): void {
+  // Disabled: the sync it would start may recreate the shared container
+  // (upgradeStaleMissionControl), which belongs to another install.
+  if (!isControlEnabled()) return;
   let root: string;
   try {
     root = resolveHarnessRoot(repoPath);

@@ -24,6 +24,7 @@ import {
   stopMissionControl,
   syncReposAfterControlStart,
   upgradeStaleMissionControl,
+  newerControlImageHint,
 } from '../../core/control-lifecycle';
 import {
   confirmUnregister,
@@ -515,6 +516,18 @@ async function handleSync(argv: {
     return finishCommand(1);
   }
   const isTTY = Boolean(process.stdin.isTTY && process.stdout.isTTY);
+  // Disabled: no container is upgraded and nothing is sent to the default
+  // Mission Control, which may belong to another install on this machine.
+  if (!argv.apiUrl && !isControlEnabled()) {
+    if (argv.json) {
+      process.stdout.write(
+        JSON.stringify({ ok: true, disabled: true, synced: 0, failed: 0, results: [] }, null, 2) + '\n',
+      );
+    } else {
+      info('Mission Control is disabled (HAR_CONTROL_DISABLED=true); nothing to sync.');
+    }
+    return;
+  }
   if (!argv.apiUrl && !argv.dryRun) {
     const upgrade = await upgradeStaleMissionControl();
     if (upgrade.upgraded && !argv.json) {
@@ -523,6 +536,8 @@ async function handleSync(argv: {
       } else {
         warn(`Could not upgrade Mission Control from ${upgrade.from} to ${upgrade.to}; run har control up`);
       }
+    } else if (!upgrade.upgraded && upgrade.newer && !argv.json) {
+      info(newerControlImageHint(upgrade.newer.running, upgrade.newer.expected));
     }
   }
   const discovered = await discoverHarRepos({ apiUrl: argv.apiUrl, cwd: process.cwd() });

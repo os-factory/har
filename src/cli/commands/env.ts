@@ -33,11 +33,16 @@ import {
   runVerification,
   teardownEnvironment,
 } from '../../core/run-service';
-import { listRuns, getRun } from '../../core/runs';
+import { listRuns, getRun, resolveAgentWorkDir } from '../../core/runs';
 import { runAgentOp } from '../../runtime';
 import { addWorkUnitLinks, parseWorkLinkSpec } from '../../core/work-units';
 import { bindWorkUnit } from '../../core/work-bind';
-import { resolveCheckoutHarnessRoot, resolveHarnessRoot } from '../../harness/manifest';
+import {
+  getManifestPath,
+  isHarnessAwaitingAdaptation,
+  resolveCheckoutHarnessRoot,
+  resolveHarnessRoot,
+} from '../../harness/manifest';
 import { adoptHarness, ejectHarness } from '../../harness/eject';
 import { formatDoctorReport, runDoctor, summarizeDoctorReport } from '../../harness/doctor';
 import { collectTelemetryHealth, withTelemetryHealth } from '../../core/telemetry-health';
@@ -1466,6 +1471,11 @@ export async function handleVerify(argv: {
     dim('  verification trace queued for retry (next verify or `har telemetry destination flush`)');
   }
 
+  if (!passed) {
+    const hint = unadaptedHarnessHint(repo, agentId);
+    if (hint) warn(hint);
+  }
+
   const nextStep = renderLinesNextStep(lines);
   if (nextStep.length > 0) {
     console.error('');
@@ -1473,6 +1483,23 @@ export async function handleVerify(argv: {
   }
 
   return finishCommand(result.code);
+}
+
+/**
+ * A failed verify on a harness nobody has adapted yet is usually the scaffold
+ * not fitting the project, not the change. The slot's own copy of `.har/` is
+ * the one an agent adapts, so it is read first.
+ */
+export function unadaptedHarnessHint(repo: string, agentId: number): string | undefined {
+  let dir = repo;
+  try {
+    const workDir = resolveAgentWorkDir(repo, agentId);
+    if (workDir && fs.existsSync(getManifestPath(workDir))) dir = workDir;
+  } catch {
+    // fall back to the main checkout's manifest
+  }
+  if (!isHarnessAwaitingAdaptation(dir)) return undefined;
+  return 'This harness is not adapted to the project yet; its stages are the scaffold\'s. Adapt it with .har/ADAPT-PROMPT.md, then run: har env maintain --finalize';
 }
 
 export async function handleTeardown(argv: {
