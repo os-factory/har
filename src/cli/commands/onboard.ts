@@ -1,6 +1,7 @@
 import * as path from 'path';
 import inquirer from 'inquirer';
 import type { Argv } from 'yargs';
+import { finishWithError } from '../finish-command';
 import { harnessExists } from '../../harness/parser';
 import type { HarnessProfile } from '../../harness/generator';
 import { PluginId } from '../../harness/plugins';
@@ -10,6 +11,11 @@ import {
   getAgentSlotRange,
 } from '../../harness/stages';
 import { handleCommitGateOnboarding } from '../../core/commit-gate-onboarding';
+import {
+  ERROR_REPORTING_NOTICE,
+  resolveErrorReporting,
+  writeErrorReportingPreference,
+} from '../../core/error-reporting-config';
 import {
   describeDockerStatus,
   detectDockerStatus,
@@ -37,7 +43,7 @@ import {
   parseTelemetryLevel,
   readTelemetryPreference,
 } from '../../core/telemetry-config';
-import { divider, error, header, info, success, warn } from '../../utils/logging';
+import { divider, header, info, success, warn } from '../../utils/logging';
 import {
   HQ_TRAJECTORY_CHOICES,
   TELEMETRY_LEVEL_QUESTION,
@@ -65,6 +71,7 @@ interface OnboardArgs {
   gateScope?: 'worktrees' | 'all';
   /** Parallel agent slot max (1–10). */
   agentSlots?: number;
+  errorReporting?: 'on' | 'off';
 }
 
 function parsePluginsFlag(raw: string | false | undefined): PluginId[] | undefined {
@@ -119,6 +126,40 @@ async function pauseForGuide(autoYes: boolean): Promise<void> {
       message: 'Press Enter to continue',
     },
   ]);
+}
+
+/**
+ * Ask once whether crash reports may go to the HAR maintainers. Only builds with a Sentry DSN
+ * (the published package) ask; `--error-reporting` answers without a prompt, and `--yes` or a
+ * non-interactive run keeps the current state (on unless the user opted out).
+ */
+export async function resolveErrorReportingChoice(
+  args: Pick<OnboardArgs, 'yes' | 'errorReporting'>,
+  options: { interactive: boolean; ask?: (current: boolean) => Promise<boolean> },
+): Promise<boolean | undefined> {
+  const state = resolveErrorReporting();
+  if (!state.dsnConfigured) return undefined;
+  if (args.errorReporting !== undefined) {
+    return writeErrorReportingPreference(args.errorReporting === 'on').enabled;
+  }
+  if (args.yes || !options.interactive || state.source === 'do-not-track' || state.source === 'env') {
+    return state.enabled;
+  }
+  const ask =
+    options.ask ??
+    (async (current: boolean) => {
+      info(ERROR_REPORTING_NOTICE[0]);
+      const answer = await inquirer.prompt<{ enabled: boolean }>([
+        {
+          type: 'confirm',
+          name: 'enabled',
+          message: 'Send anonymous crash reports to the HAR maintainers?',
+          default: current,
+        },
+      ]);
+      return answer.enabled;
+    });
+  return writeErrorReportingPreference(await ask(state.enabled)).enabled;
 }
 
 /**
@@ -328,6 +369,7 @@ function printSummary(result: {
   adaptationPromptCopied: boolean;
   agentSlots: { min: number; max: number } | null;
   docker: DockerStatus;
+  errorReporting?: boolean;
 }): void {
   divider();
   success('Onboarding complete');
@@ -351,6 +393,9 @@ function printSummary(result: {
           : 'usage and step outline only (har control trajectory on to forward the text)'
       }`,
     );
+  }
+  if (result.errorReporting !== undefined) {
+    info(`Crash reports:  ${result.errorReporting ? 'on' : 'off'} (har error-reporting on|off)`);
   }
   info(`Docker:         ${describeDockerStatus(result.docker)}`);
   info(
@@ -407,6 +452,9 @@ export async function handleOnboard(argv: OnboardArgs): Promise<void> {
     warnIfDockerUnavailable(docker);
 
     const choices = await promptChoices(argv, docker);
+    const errorReporting = await resolveErrorReportingChoice(argv, {
+      interactive: Boolean(process.stdin.isTTY && process.stdout.isTTY),
+    });
     const onboarding = resolveOnboardingOptions(argv);
 
     const result = await runOnboarding({
@@ -455,10 +503,9 @@ export async function handleOnboard(argv: OnboardArgs): Promise<void> {
       warn(warning);
     }
 
-    printSummary(result);
+    printSummary({ ...result, errorReporting });
   } catch (err: unknown) {
-    error(err instanceof Error ? err.message : String(err));
-    process.exit(1);
+    return finishWithError(err);
   }
 }
 
@@ -500,6 +547,11 @@ export const onboardCommand = {
         type: 'string',
         describe:
           'Comma-separated plugins to install (e.g. playwright); --no-plugins to skip; interactive checkbox when omitted',
+      })
+      .option('error-reporting', {
+        type: 'string',
+        choices: ['on', 'off'] as const,
+        describe: 'Send anonymous crash reports to the HAR maintainers (published builds only)',
       })
       .option('agent-slots', {
         type: 'number',

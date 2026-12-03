@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import type { Argv } from 'yargs';
-import { finishCommand } from '../finish-command';
+import { finishCommand, finishWithError } from '../finish-command';
 import { initHarness, maintainHarness, addPlugin } from '../../core/harness';
 import type { MaintainMigrationInfo } from '../../core/harness';
 import {
@@ -666,8 +666,7 @@ export async function handleInit(argv: {
     });
     printNextSteps();
   } catch (err: unknown) {
-    error((err as Error).message);
-    return finishCommand(1);
+    return finishWithError(err);
   }
 }
 
@@ -779,8 +778,7 @@ export async function handleMaintain(argv: {
       ...onboarding.agentSkills,
     });
   } catch (err: unknown) {
-    error((err as Error).message);
-    return finishCommand(1);
+    return finishWithError(err);
   }
 }
 
@@ -984,8 +982,7 @@ export async function handleAddPlugin(argv: {
     const promptContent = fs.readFileSync(path.join(repoPath, result.adaptPromptPath), 'utf8');
     await offerAdaptationPromptClipboard(promptContent, { fileLabel: result.adaptPromptPath });
   } catch (err: unknown) {
-    error((err as Error).message);
-    return finishCommand(1);
+    return finishWithError(err);
   }
 }
 
@@ -1145,8 +1142,7 @@ export async function handleWorkLink(argv: {
     success(`Added link to work unit ${record.workUnitId}`);
     return finishCommand(0);
   } catch (err) {
-    error(err instanceof Error ? err.message : String(err));
-    return finishCommand(1);
+    return finishWithError(err);
   }
 }
 
@@ -1412,8 +1408,7 @@ export async function handleEject(argv: { repo: string; yes: boolean }): Promise
     info('  Recorded in .har/manifest.json (ejected: true) — commit .har/ to keep it.');
     info('  Return to the packaged runtime anytime: har env adopt');
   } catch (err) {
-    error(err instanceof Error ? err.message : String(err));
-    return finishCommand(1);
+    return finishWithError(err);
   }
   return finishCommand(0);
 }
@@ -1428,8 +1423,7 @@ export async function handleAdopt(argv: { repo: string }): Promise<void> {
     }
     info('  Config surface files (harness.env, stages.json, stages/, docs) were not touched.');
   } catch (err) {
-    error(err instanceof Error ? err.message : String(err));
-    return finishCommand(1);
+    return finishWithError(err);
   }
   return finishCommand(0);
 }
@@ -1498,8 +1492,7 @@ export async function handleRunStage(argv: {
     const code = result.code ?? (result.status === 'pass' ? 0 : 1);
     return finishCommand(code);
   } catch (err: unknown) {
-    error(err instanceof Error ? err.message : String(err));
-    return finishCommand(1);
+    return finishWithError(err);
   }
 }
 
@@ -1571,8 +1564,7 @@ export async function handleCleanup(argv: {
       const interactive = await confirmCleanupSelection(plan.candidates);
       selected = interactive;
     } catch (err: unknown) {
-      error(err instanceof Error ? err.message : String(err));
-      return finishCommand(1);
+      return finishWithError(err);
     }
   }
 

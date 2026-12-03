@@ -18,6 +18,7 @@ har onboard [--repo .] [--yes] [--skip-guide] [--skip-init]
             [--control|--no-control]
             [--plugins playwright,cypress,rocketsim,kerno,gitleaks,trivy,semgrep|--no-plugins]
             [--agent-slots <n>]
+            [--error-reporting on|off]
             [--force]
             [--agents claude,cursor,codex] [--no-agents]
             [--cursor-rule|--no-cursor-rule]
@@ -44,6 +45,10 @@ new repository — do not substitute `har env init` in user-facing copy.
 `.har/stages.json` as `agentSlots.max`. Interactive onboarding asks this when the
 flag is omitted (practical limit depends on machine resources and stack cost).
 With `--yes` and no `--agent-slots`, the profile template default is kept.
+
+Published builds also ask whether to send anonymous crash reports (see
+[`har error-reporting`](#har-error-reporting)); `--error-reporting on|off` answers without a
+prompt, and `--yes` keeps the current setting.
 
 ## `har env`
 
@@ -623,6 +628,29 @@ A launch resolves the mode once, highest first:
 print the effective mode and which of these decided it; `status --json` and the
 MCP launch result carry it as `worktreeMode`. `har env recover` keeps the mode
 the slot was launched with. There is no MCP tool for this setting.
+
+## `har error-reporting`
+
+```bash
+har error-reporting status [--json]
+har error-reporting on
+har error-reporting off
+```
+
+Anonymous crash reports from the CLI and MCP server to the HAR maintainers' Sentry project.
+This is a different thing from `har telemetry`, which only exports to your local Mission Control.
+
+- **Sent:** the error message and stack trace, the HAR command (at most two words, such as
+  `env verify`; never its arguments), the HAR, Node.js and OS versions, and a random install id
+  for counting affected installs. Your home directory is replaced with `~`, and the host name is
+  dropped.
+- **Not sent:** command arguments, file contents, prompts, environment variables.
+- **Default:** on in the published npm package. The first run says so once on stderr. Opt out
+  with `har error-reporting off`, `HAR_ERROR_REPORTING=0` or `DO_NOT_TRACK=1`. The choice is
+  stored in `~/.har/error-reporting.json`.
+- **Source builds:** the Sentry DSN is set at build time. `npm run build` without
+  `HAR_SENTRY_DSN` reports nothing, and `HAR_SENTRY_DSN=<your DSN> npm run build` reports to your
+  own Sentry project.
 
 ## `har mcp`
 

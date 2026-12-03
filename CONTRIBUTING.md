@@ -159,7 +159,7 @@ npm unlink -g @osfactory/har
 
 | Command | Purpose |
 |---------|---------|
-| `npm run build` | Bundle CLI to `dist/index.js` and copy templates + prompts |
+| `npm run build` | Bundle CLI to `dist/index.js` and copy templates + prompts. Set `HAR_SENTRY_DSN` to bake in crash reporting (the release workflow does; local builds normally leave it unset and report nothing) |
 | `npm run dev -- <args>` | Run CLI from source without building |
 | `npm test` | Run Jest tests |
 | `npm run test:watch` | Run tests in watch mode |

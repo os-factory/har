@@ -14,6 +14,11 @@ process.env.HAR_CONTROL_SYNC_SELECTION_PATH = path.join(harHome, 'sync-selection
 process.env.HAR_OBSERVATION_LEDGER_PATH = path.join(harHome, 'observation-ledger.json');
 // Nor read (or write) the developer's real HAR HQ connection.
 process.env.HAR_PORTAL_TARGETS_PATH = path.join(harHome, 'portal-targets.json');
+// Never report test failures to Sentry, and never touch the real ~/.har/error-reporting.json.
+// HAR_ERROR_REPORTING=0 also covers spawned `dist/` CLIs built locally with a DSN.
+delete process.env.HAR_SENTRY_DSN;
+process.env.HAR_ERROR_REPORTING = '0';
+process.env.HAR_ERROR_REPORTING_CONFIG_PATH = path.join(harHome, 'error-reporting.json');
 
 afterAll(() => {
   fs.rmSync(harHome, { recursive: true, force: true });

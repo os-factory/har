@@ -217,6 +217,10 @@ jobs:
           registry-url: https://registry.npmjs.org
 
       - name: Install and publish @osfactory/har
+        env:
+          # Baked into dist/ by `prepublishOnly` → scripts/build.mjs: the published CLI reports
+          # crashes to the har-cli Sentry project (users opt out with `har error-reporting off`).
+          HAR_SENTRY_DSN: ${{ vars.HAR_SENTRY_DSN }}
         run: |
           EXPECTED="${{ needs.release.outputs.version }}"
           ACTUAL="$(node -p "require('./package.json').version")"

@@ -17,7 +17,7 @@ import {
 import { describeTelemetryLevel, getTelemetryLevel } from '../../core/telemetry-config';
 import { promptHqTrajectory } from '../telemetry-prompts';
 import { error, header, info, success, warn } from '../../utils/logging';
-import { finishCommand } from '../finish-command';
+import { finishCommand, finishWithError } from '../finish-command';
 
 const PORTAL_SOURCE_LABEL: Record<PortalUrlSource, string> = {
   flag: '--portal',
@@ -237,8 +237,7 @@ export async function handleHqConnect(argv: {
     printHqTrajectorySummary();
     info('Sync: har control sync');
   } catch (err) {
-    error(`Connect failed: ${(err as Error).message}`);
-    return finishCommand(1);
+    return finishWithError(err, `Connect failed: ${(err as Error).message}`);
   }
 }
 

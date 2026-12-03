@@ -29,7 +29,7 @@
     "control/docker-compose.build.yml"
   ],
   "scripts": {
-    "build": "esbuild src/index.ts --bundle --platform=node --target=node20 --outfile=dist/index.js --banner:js='#!/usr/bin/env node' && rm -rf dist/templates && cp -r src/templates dist/templates",
+    "build": "node scripts/build.mjs",
     "dev": "tsx src/index.ts",
     "test": "jest",
     "test:watch": "jest --watch",
@@ -57,6 +57,7 @@
     "@semantic-release/git": "^11.0.1",
     "@semantic-release/github": "^11.0.1",
     "@semantic-release/npm": "^13.1.5",
+    "@sentry/core": "^11.23.0",
     "@types/jest": "^29.5.12",
     "@types/js-yaml": "^4.0.9",
     "@types/node": "^22.5.0",
