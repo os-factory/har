@@ -164,6 +164,18 @@ describe('verify-runner stage logs', () => {
     expect(readLog(logDir!, 'env').toString('utf8')).toBe('unset\n');
   });
 
+  it('does not pass HAR_DEFINITION_DIR to stages', () => {
+    const saved = process.env.HAR_DEFINITION_DIR;
+    process.env.HAR_DEFINITION_DIR = path.join(dir, '.har');
+    try {
+      const { logDir } = runStages([{ id: 'definition', command: 'echo "${HAR_DEFINITION_DIR:-unset}"' }]);
+      expect(readLog(logDir!, 'definition').toString('utf8')).toBe('unset\n');
+    } finally {
+      if (saved === undefined) delete process.env.HAR_DEFINITION_DIR;
+      else process.env.HAR_DEFINITION_DIR = saved;
+    }
+  });
+
   it('writes no logs without HAR_STAGE_LOG_DIR', () => {
     const { res } = runStages([{ id: 'quiet', command: 'echo hi' }], { logDir: null });
     expect(res.status).toBe(0);

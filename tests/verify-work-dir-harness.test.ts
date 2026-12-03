@@ -2,7 +2,7 @@ import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { execFileSync } from 'child_process';
+import { execFileSync, spawnSync } from 'child_process';
 
 // What verify hands the ingest publisher is under test, not the publisher itself.
 jest.mock('../src/core/ingest-publish', () => ({
@@ -216,6 +216,45 @@ describe("verify runs the work dir's harness definition (#611)", () => {
     expect(plan.shellCommand).toContain(`export HAR_DEFINITION_DIR=${JSON.stringify(path.join(slot, '.har'))}`);
     expect(resolveSlotDefinitionRoot(slot, main)).toBe(slot);
     expect(resolveSlotDefinitionRoot(undefined, main)).toBe(main);
+  });
+});
+
+describe('verify runner: HAR_DEFINITION_DIR (#611)', () => {
+  const RUNNER = path.join(__dirname, '..', 'src', 'templates', 'runtime', 'verify-runner.mjs');
+
+  it('reads stages.json and team scripts from HAR_DEFINITION_DIR, personal local/ scripts from HAR_HARNESS_DIR', () => {
+    const main = tempDir('har-611-runner-main-');
+    const slot = tempDir('har-611-runner-slot-');
+    const stages = {
+      verificationStages: ['team', 'personal'],
+      stages: [
+        { id: 'team', kind: 'test', tier: 'quick', script: 'stages/team.sh', requiresAgentId: false },
+        { id: 'personal', kind: 'test', tier: 'quick', script: 'local/stages/personal.sh', requiresAgentId: false },
+      ],
+    };
+    for (const root of [main, slot]) {
+      fs.mkdirSync(path.join(root, '.har', 'local', 'stages'), { recursive: true });
+      writeScript(root, 'team', `test "$(basename "$0")" = team.sh && test "$0" = ${JSON.stringify(path.join(slot, '.har', 'stages', 'team.sh'))}`);
+    }
+    fs.writeFileSync(path.join(main, '.har', 'stages.json'), JSON.stringify({ verificationStages: ['missing'], stages: [] }));
+    fs.writeFileSync(path.join(slot, '.har', 'stages.json'), JSON.stringify(stages));
+    fs.writeFileSync(path.join(main, '.har', 'local', 'stages', 'personal.sh'), 'echo "personal from main"\n', { mode: 0o755 });
+
+    const res = spawnSync('node', [RUNNER, '--agent', '1', '--full'], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        HAR_HARNESS_DIR: path.join(main, '.har'),
+        HAR_DEFINITION_DIR: path.join(slot, '.har'),
+        WORK_DIR: slot,
+      },
+    });
+
+    expect(res.stderr).not.toContain('missing');
+    expect(JSON.parse(res.stdout).stages.map((stage: { name: string; pass: boolean }) => [stage.name, stage.pass])).toEqual([
+      ['team', true],
+      ['personal', true],
+    ]);
   });
 });
 
