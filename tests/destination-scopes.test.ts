@@ -4,6 +4,7 @@ import * as os from 'os';
 import * as path from 'path';
 import {
   buildOtelHookScopes,
+  describeRepositoryEntry,
   destinationAcceptsRepository,
   destinationAcceptsSignal,
   otelScopesAllow,
@@ -15,6 +16,7 @@ import {
   chooseHqRepositories,
   defaultHqScope,
   hqRepositoryCandidates,
+  hqRepositoryCheckouts,
   listHqRepositories,
   removeHqRepositories,
 } from '../src/core/hq-repositories';
@@ -221,7 +223,7 @@ describe('choosing repositories', () => {
     expect(listHqRepositories()).toEqual([{ path: app, url: 'https://example.test/acme/app.git', scope: 'full', content: 'redacted' }]);
     chooseHqRepositories([{ reference, scope: 'usage' }]);
     expect(listHqRepositories()).toEqual([{ path: app, url: 'https://example.test/acme/app.git', scope: 'usage' }]);
-    expect(removeHqRepositories([{ url: 'https://example.test/acme/app' }])).toBe(1);
+    expect(removeHqRepositories([{ url: 'https://example.test/acme/app' }])).toHaveLength(1);
     expect(listHqRepositories()).toEqual([]);
   });
 
@@ -264,5 +266,91 @@ describe('choosing repositories', () => {
     expect(defaultHqScope(undefined)).toEqual({ scope: 'usage', content: 'none' });
     expect(defaultHqScope({ trajectoryForwarding: false })).toEqual({ scope: 'outline', content: 'none' });
     expect(defaultHqScope({ trajectoryForwarding: true })).toEqual({ scope: 'full', content: 'raw' });
+  });
+});
+
+describe('several checkouts of one remote (#612)', () => {
+  const remote = 'https://example.test/acme/app.git';
+  const hqEntry = () => readDestinations().destinations.find((d) => d.preset === 'hq')!;
+
+  it('adding a second checkout keeps the first one listed and sending, at the scope chosen last', () => {
+    const first = gitRepo('src/app', remote);
+    const second = gitRepo('test/app', remote);
+    chooseHqRepositories([{ reference: resolveRepositoryReference(first), scope: 'full', content: 'raw' }]);
+    const written = chooseHqRepositories([{ reference: resolveRepositoryReference(second), scope: 'usage' }]);
+
+    // One entry: the remote, with both checkouts; one scope for every checkout of it.
+    expect(listHqRepositories()).toEqual([{ path: first, paths: [second], url: remote, scope: 'usage' }]);
+    expect(written.previous).toEqual([{ path: first, url: remote, scope: 'full', content: 'raw' }]);
+    for (const checkout of [first, second]) {
+      expect(destinationAcceptsRepository(hqEntry(), { repoPath: checkout })).toBe(true);
+      expect(ingestReceiversFor('records', { repoPath: checkout }).map((d) => d.name)).toEqual(['hq']);
+    }
+    // Agent telemetry: the hook lists the remote once.
+    expect(buildOtelHookScopes(hqEntry())).toEqual([
+      { repositories: ['example.test/acme/app'], signals: ['traces', 'metrics'], contentMode: 'omit' },
+    ]);
+
+    // Adding a checkout already listed changes nothing but the scope.
+    chooseHqRepositories([{ reference: resolveRepositoryReference(first), scope: 'outline' }]);
+    expect(listHqRepositories()).toEqual([{ path: first, paths: [second], url: remote, scope: 'outline' }]);
+  });
+
+  it('lists every checkout of the remote: the ones added and the registered ones', () => {
+    const first = gitRepo('src/app', remote);
+    const second = gitRepo('test/app', remote);
+    const registered = gitRepo('other/app', 'git@example.test:acme/app.git');
+    const unrelated = gitRepo('web', 'https://example.test/acme/web.git');
+    chooseHqRepositories([{ reference: resolveRepositoryReference(first), scope: 'usage' }]);
+    chooseHqRepositories([{ reference: resolveRepositoryReference(second), scope: 'usage' }]);
+    const entries = listHqRepositories();
+    const checkouts = hqRepositoryCheckouts(entries, { registered: [registered, unrelated, first] });
+    expect(checkouts).toEqual([[first, second, registered]]);
+    expect(describeRepositoryEntry(entries[0], checkouts[0])).toBe(
+      `${first}  usage — same remote, also ${second}, ${registered}`,
+    );
+  });
+
+  it('removing one checkout removes the remote: every checkout of it stops', () => {
+    const first = gitRepo('src/app', remote);
+    const second = gitRepo('test/app', remote);
+    chooseHqRepositories([{ reference: resolveRepositoryReference(first), scope: 'usage' }]);
+    chooseHqRepositories([{ reference: resolveRepositoryReference(second), scope: 'usage' }]);
+    const removed = removeHqRepositories([resolveRepositoryReference(second)]);
+    expect(removed).toEqual([{ path: first, paths: [second], url: remote, scope: 'usage' }]);
+    expect(listHqRepositories()).toEqual([]);
+    for (const checkout of [first, second]) {
+      expect(destinationAcceptsRepository(hqEntry(), { repoPath: checkout })).toBe(false);
+    }
+  });
+
+  it('checkouts without an origin stay separate entries, matched by path', () => {
+    const a = gitRepo('a');
+    const b = gitRepo('b');
+    chooseHqRepositories([{ reference: resolveRepositoryReference(a), scope: 'usage' }]);
+    chooseHqRepositories([{ reference: resolveRepositoryReference(b), scope: 'outline' }]);
+    expect(listHqRepositories()).toEqual([
+      { path: a, scope: 'usage' },
+      { path: b, scope: 'outline' },
+    ]);
+    expect(removeHqRepositories([resolveRepositoryReference(a)])).toHaveLength(1);
+    expect(listHqRepositories()).toEqual([{ path: b, scope: 'outline' }]);
+  });
+
+  it('an entry written by an earlier version (one path, the other checkout evicted) keeps working and gets it back', () => {
+    const evicted = gitRepo('src/app', remote);
+    const kept = gitRepo('test/app', remote);
+    writeDestinations({ version: 2, destinations: [hq([{ path: kept, url: remote, scope: 'full', content: 'raw' }])] });
+
+    // The evicted checkout still sends: the entry is the remote.
+    expect(destinationAcceptsRepository(hqEntry(), { repoPath: evicted })).toBe(true);
+    // Status names it when it is a registered harness.
+    expect(hqRepositoryCheckouts(listHqRepositories(), { registered: [evicted] })).toEqual([[kept, evicted]]);
+    // Adding it again lists it beside the other, without changing the remote's scope.
+    chooseHqRepositories([{ reference: resolveRepositoryReference(evicted), scope: 'full', content: 'raw' }]);
+    expect(listHqRepositories()).toEqual([{ path: kept, paths: [evicted], url: remote, scope: 'full', content: 'raw' }]);
+    // The new field survives a read and a rewrite.
+    writeDestinations(readDestinations());
+    expect(listHqRepositories()[0].paths).toEqual([evicted]);
   });
 });

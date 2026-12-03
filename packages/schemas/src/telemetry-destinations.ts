@@ -239,11 +239,20 @@ export type DestinationRepositoryContent = (typeof DESTINATION_REPOSITORY_CONTEN
 export const OTEL_HOOK_CONTENT_MODES = ['omit', 'mask', 'redact', 'raw'] as const;
 export type OtelHookContentMode = (typeof OTEL_HOOK_CONTENT_MODES)[number];
 
-/** One repository a scoped destination receives, and at which scope. */
+/**
+ * One repository a scoped destination receives, and at which scope. With a
+ * `url` it is the remote, whatever checkout it was added from.
+ */
 export const destinationRepositorySchema = z
   .object({
     /** Canonical local path of the main checkout (matches records sent from it and its worktrees). */
     path: z.string().min(1).optional(),
+    /**
+     * Other checkouts of the same remote that were added (`har hq repos add` in
+     * another clone). The entry is the remote: `scope` and `content` apply to
+     * every checkout of it, listed or not.
+     */
+    paths: z.array(z.string().min(1)).optional(),
     /** Credential-free repository URL (`origin`); agent telemetry is matched by it. */
     url: z.string().min(1).max(2048).optional(),
     scope: z.enum(DESTINATION_REPOSITORY_SCOPES),

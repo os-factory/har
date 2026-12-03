@@ -4,7 +4,7 @@ import { createHash } from 'crypto';
 import { canonicalizeControlRepoPath } from './control-repo-path';
 import type { DestinationRepository } from '../harness/schema';
 import { listRegisteredRepos } from './control-registry';
-import { hqDestination } from './hq-repositories';
+import { hqDestination, hqRepositoryCheckouts } from './hq-repositories';
 import { hqStatusHint } from './hq-upgrade';
 import { detectOtelHookFeatures, refreshAgentTelemetryRoute } from './otel-hooks';
 import { isPortalApiKey, KERNO_INGEST_PREFIX, kernoApiUrlFor } from './portal-hosts';
@@ -145,8 +145,12 @@ export interface HqStatus {
   connection: PortalTargetRecord | null;
   /** `HAR_PORTAL_TOKEN` is set (CI): sends without a stored login. */
   envToken: boolean;
-  /** The chosen repositories and their scopes (the `hq` destination's). */
-  repositories: DestinationRepository[];
+  /**
+   * The chosen repositories and their scopes (the `hq` destination's), each
+   * with the checkouts on this machine that send at that scope: an entry with a
+   * remote covers every checkout of it.
+   */
+  repositories: (DestinationRepository & { checkouts: string[] })[];
   /** The `hq` destination exists and is enabled. */
   destinationEnabled: boolean;
   /** The local level caps what any destination can get. */
@@ -167,10 +171,12 @@ export function describeHqStatus(env: NodeJS.ProcessEnv = process.env): HqStatus
   }
   const features = detectOtelHookFeatures();
   const hint = hqStatusHint(env);
+  const entries = destination?.repositories ?? [];
+  const checkouts = hqRepositoryCheckouts(entries);
   return {
     connection,
     envToken: Boolean(env.HAR_PORTAL_TOKEN?.trim()),
-    repositories: destination?.repositories ?? [],
+    repositories: entries.map((entry, index) => ({ ...entry, checkouts: checkouts[index] })),
     destinationEnabled: destination?.enabled === true,
     telemetryLevel: getTelemetryLevel(),
     agentTelemetryScoped: features ? features.scopes : null,

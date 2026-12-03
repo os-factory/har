@@ -138,6 +138,11 @@ export function removeRegisteredRepo(repoPath: string): boolean {
   return true;
 }
 
+/** Registered paths as stored, without pruning or rewriting the registry (read-only callers). */
+export function readRegisteredRepoPaths(): string[] {
+  return readRegistry().repos;
+}
+
 /** Registered repos that still exist and have a harness manifest. */
 export function listRegisteredRepos(): string[] {
   const registry = readRegistry();

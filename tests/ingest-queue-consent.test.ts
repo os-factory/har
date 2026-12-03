@@ -362,7 +362,7 @@ describe('ingest queue: evidence a receiver cannot store, and HAR HQ consent at 
         spoolHqCopy({ identity, repositoryUrl: 'https://example.test/acme/other.git' });
         expect(summarizeIngestQueues().find((q) => q.destination === 'hq')?.depth).toBe(2);
 
-        expect(removeHqRepositories([{ path: tmp }])).toBe(1);
+        expect(removeHqRepositories([{ path: tmp }])).toHaveLength(1);
         const dir = path.join(tmp, 'queue', 'hq');
         const left = fs.readdirSync(dir).filter((file) => file.endsWith('.json') && file !== 'state.json');
         expect(left).toHaveLength(1);

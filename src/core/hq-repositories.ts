@@ -6,10 +6,12 @@ import type {
   DestinationRepositoryScope,
   HarDestination,
 } from '../harness/schema';
-import { listRegisteredRepos } from './control-registry';
+import { listRegisteredRepos, readRegisteredRepoPaths } from './control-registry';
 import {
+  entryCheckoutPaths,
   findRepositoryEntry,
   removeRepositories,
+  repositoryKey,
   repositoryRoot,
   upsertRepositories,
   type RepositoryReference,
@@ -30,6 +32,12 @@ import {
  * of the `hq` destination (see `destination-scopes.ts`). `har hq connect`
  * asks, `har hq repos add|remove` edits. A repository that is not listed is
  * not sent, including one registered after login.
+ *
+ * HAR HQ identifies a repository by its remote, and so does the choice: an
+ * entry with a `url` covers every checkout of that remote on this machine, at
+ * one scope. Adding another checkout keeps the ones already listed and sets
+ * the remote's scope for all of them; removing any checkout removes the remote.
+ * A checkout without an `origin` is its own entry, matched by path.
  */
 
 /** The `hq` destination: the enabled one first, else the first one. */
@@ -54,7 +62,10 @@ export interface HqRepositoriesWrite {
   destination: HarDestination;
   /** The destination did not exist and was added. */
   created: boolean;
+  /** What was chosen, one per choice. */
   entries: DestinationRepository[];
+  /** Each choice's entry before the write (same order as `entries`): the remote, when another checkout of it was listed. */
+  previous: (DestinationRepository | undefined)[];
 }
 
 function toEntry(choice: HqRepositoryChoice): DestinationRepository {
@@ -92,25 +103,62 @@ export function chooseHqRepositories(
     base = { ...buildHqDestination({ baseUrl }), repositories: [] };
   }
   const entries = choices.map(toEntry);
+  const previous = entries.map((entry) =>
+    findRepositoryEntry(base, { ...(entry.path ? { repoPath: entry.path } : {}), ...(entry.url ? { repositoryUrl: entry.url } : {}) }),
+  );
   const destination = { ...upsertRepositories(base, entries), enabled: true };
   writeHq(destination, env);
   // A repository HAR HQ now receives gets its factory lines (connect, repos add), not only after the next line change.
   for (const entry of entries) {
     if (entry.path && entry.scope !== 'off') queueFactoryLines(entry.path, { env, destinations: [destination] });
   }
-  return { destination, created: existing === undefined, entries };
+  return { destination, created: existing === undefined, entries, previous };
 }
 
-/** Remove repositories from the `hq` destination. Returns how many were listed. */
+/**
+ * Remove repositories from the `hq` destination. Returns the entries removed:
+ * a checkout of a remote removes the remote, so every checkout of it stops.
+ */
 export function removeHqRepositories(
   references: readonly RepositoryReference[],
   env: NodeJS.ProcessEnv = process.env,
-): number {
+): DestinationRepository[] {
   const existing = hqDestination(readDestinations(env).destinations);
-  if (!existing) return 0;
-  const { destination, removed } = removeRepositories(existing, references);
+  if (!existing) return [];
+  const { destination, removed, entries } = removeRepositories(existing, references);
   if (removed > 0) writeHq(destination, env);
-  return removed;
+  return entries;
+}
+
+/**
+ * The checkouts on this machine each entry covers (same order as `entries`):
+ * the ones it names, then the registered harnesses (`har control register`,
+ * `har env init`) whose `origin` is the entry's remote — they send too, since
+ * a remote is matched by URL. Read-only: the registry is not pruned or rewritten.
+ */
+export function hqRepositoryCheckouts(
+  entries: readonly DestinationRepository[],
+  options: { registered?: readonly string[] } = {},
+): string[][] {
+  const keys = new Set(entries.flatMap((entry) => repositoryKey(entry.url) ?? []));
+  const byRemote = new Map<string, string[]>();
+  if (keys.size > 0) {
+    for (const raw of options.registered ?? readRegisteredRepoPaths()) {
+      if (!fs.existsSync(raw)) continue;
+      const key = repositoryKey(sanitizeGitRemoteUrl(readGitRemote(raw)));
+      if (!key || !keys.has(key)) continue;
+      const root = repositoryRoot(raw) ?? path.resolve(raw);
+      const list = byRemote.get(key) ?? [];
+      if (!list.includes(root)) list.push(root);
+      byRemote.set(key, list);
+    }
+  }
+  return entries.map((entry) => {
+    const out = entryCheckoutPaths(entry);
+    const key = repositoryKey(entry.url);
+    for (const root of key ? (byRemote.get(key) ?? []) : []) if (!out.includes(root)) out.push(root);
+    return out;
+  });
 }
 
 /**
@@ -164,7 +212,7 @@ export function hqRepositoryCandidates(
     ...(current ? [current] : []),
     ...(options.registered ?? listRegisteredRepos()),
     ...attached,
-    ...(destination?.repositories ?? []).flatMap((entry) => (entry.path ? [entry.path] : [])),
+    ...(destination?.repositories ?? []).flatMap((entry) => entryCheckoutPaths(entry)),
   ];
   const seen = new Set<string>();
   const out: HqRepositoryCandidate[] = [];

@@ -10,6 +10,7 @@ import {
   CONTENT_LABELS,
   SCOPE_LABELS,
   describeRepositoryEntry,
+  findRepositoryEntry,
   isRepositoryContent,
   isRepositoryScope,
   resolveRepositoryReference,
@@ -20,10 +21,12 @@ import {
   chooseHqRepositories,
   defaultHqScope,
   hqRepositoryCandidates,
+  hqRepositoryCheckouts,
   listHqRepositories,
   removeHqRepositories,
   type HqRepositoryCandidate,
   type HqRepositoryChoice,
+  type HqRepositoriesWrite,
 } from '../../core/hq-repositories';
 import { purgeHqOutbox } from '../../core/hq-outbox';
 import { hqLoginDefaults } from '../../core/hq-upgrade';
@@ -347,11 +350,33 @@ function levelCapNote(entries: readonly DestinationRepository[]): string | undef
   return `This machine records agent activity at the ${describeTelemetryLevel(level).label} level, so HAR HQ gets at most that: har telemetry on --level ${highest}`;
 }
 
-function printChosen(entries: readonly DestinationRepository[], orgLabel: string): void {
+function scopeDetail(entry: Pick<DestinationRepository, 'scope' | 'content'>): string {
+  return entry.scope === 'full' ? `full (text: ${entry.content ?? 'none'})` : entry.scope;
+}
+
+function printChosen(written: HqRepositoriesWrite, orgLabel: string): void {
+  const { entries } = written;
   const sent = entries.filter((entry) => entry.scope !== 'off');
-  const off = entries.filter((entry) => entry.scope === 'off');
-  for (const entry of sent) success(`${orgLabel} receives ${describeRepositoryEntry(entry)}`);
-  for (const entry of off) info(`Not sent: ${entry.path ?? entry.url}`);
+  entries.forEach((entry, index) => {
+    if (entry.scope !== 'off') success(`${orgLabel} receives ${describeRepositoryEntry(entry)}`);
+    else info(`Not sent: ${entry.path ?? entry.url}`);
+    // The entry is the remote: every other checkout of it sends at the same scope.
+    const merged = findRepositoryEntry(written.destination, {
+      ...(entry.path ? { repoPath: entry.path } : {}),
+      ...(entry.url ? { repositoryUrl: entry.url } : {}),
+    });
+    if (!merged?.url) return;
+    const others = hqRepositoryCheckouts([merged])[0].filter((checkout) => checkout !== entry.path);
+    if (others.length === 0) return;
+    const previous = written.previous[index];
+    const changed = previous !== undefined && scopeDetail(previous) !== scopeDetail(entry);
+    const was = changed ? ` (was ${scopeDetail(previous)})` : '';
+    if (entry.scope === 'off') {
+      info(`  Same remote, so not sent either: ${others.join(', ')}${was}. One scope per remote.`);
+    } else {
+      info(`  Same remote, also sent at this scope: ${others.join(', ')}${was}. One scope per remote.`);
+    }
+  });
   const note = levelCapNote(sent);
   if (note) info(note);
 }
@@ -438,7 +463,7 @@ export async function handleHqConnect(argv: HqConnectArgs): Promise<void> {
     }
 
     if (written) {
-      printChosen(written.entries, label);
+      printChosen(written, label);
     } else if (!ask) {
       const chosen = listHqRepositories().filter((entry) => entry.scope !== 'off');
       if (chosen.length > 0) {
@@ -488,13 +513,33 @@ async function handleHqRepos(argv: HqReposArgs): Promise<void> {
   try {
     const references = (named.length > 0 ? named : ['.']).map((repo) => resolveRepositoryReference(repo));
     if (action === 'remove') {
-      const removed = removeHqRepositories(references);
+      const removedEntries = removeHqRepositories(references);
+      const removed = removedEntries.length;
+      // A checkout of a remote removes the remote: name every checkout that stops.
+      const checkouts = hqRepositoryCheckouts(removedEntries);
       if (argv.json) {
-        process.stdout.write(JSON.stringify({ removed, repositories: listHqRepositories() }, null, 2) + '\n');
+        process.stdout.write(
+          JSON.stringify(
+            {
+              removed,
+              removedRepositories: removedEntries.map((entry, index) => ({ ...entry, checkouts: checkouts[index] })),
+              repositories: listHqRepositories(),
+            },
+            null,
+            2,
+          ) + '\n',
+        );
         return;
       }
       if (removed === 0) info('None of these repositories was sent to HAR HQ.');
       else success(`HAR HQ no longer receives ${removed === 1 ? 'this repository' : `these ${removed} repositories`}.`);
+      removedEntries.forEach((entry, index) => {
+        const named = new Set(references.flatMap((reference) => (reference.path ? [reference.path] : [])));
+        const others = checkouts[index].filter((checkout) => !named.has(checkout));
+        if (entry.url && others.length > 0) {
+          info(`  Same remote (${entry.url}), so these stop sending too: ${others.join(', ')}`);
+        }
+      });
       return;
     }
 
@@ -515,7 +560,7 @@ async function handleHqRepos(argv: HqReposArgs): Promise<void> {
       process.stdout.write(JSON.stringify({ chosen: written.entries, repositories: written.destination.repositories ?? [] }, null, 2) + '\n');
       return;
     }
-    printChosen(written.entries, 'HAR HQ');
+    printChosen(written, 'HAR HQ');
     if (!describeHqStatus().connection && !process.env.HAR_PORTAL_TOKEN) {
       info('Not logged in: nothing is sent until you log in with har hq connect.');
     }
@@ -565,7 +610,7 @@ async function handleHqStatus(argv: { json: boolean }): Promise<void> {
     info('  repositories: none chosen — nothing is sent (har hq repos add <repo> --scope usage)');
   } else {
     info('  repositories:');
-    for (const entry of status.repositories) info(`    ${describeRepositoryEntry(entry)}`);
+    for (const entry of status.repositories) info(`    ${describeRepositoryEntry(entry, entry.checkouts)}`);
     if (!status.destinationEnabled) warn('  the hq destination is disabled: nothing is sent');
   }
   info(`  local telemetry: ${describeTelemetryLevel(status.telemetryLevel).label} (caps every destination — har telemetry on --level <level>)`);
