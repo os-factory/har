@@ -23,6 +23,11 @@ process.env.HAR_SESSIONS_DIR = path.join(harHome, 'sessions');
 process.env.HAR_OTEL_HOOKS_HOME = path.join(harHome, 'otel-hooks');
 // Nor run (or install) the git-factory HAR manages in the developer's ~/.har.
 process.env.HAR_FACTORY_PROOF_HOME = path.join(harHome, 'factory-proof');
+// Never report test failures to Sentry, and never touch the real ~/.har/error-reporting.json.
+// HAR_ERROR_REPORTING=0 also covers spawned `dist/` CLIs built locally with a DSN.
+delete process.env.HAR_SENTRY_DSN;
+process.env.HAR_ERROR_REPORTING = '0';
+process.env.HAR_ERROR_REPORTING_CONFIG_PATH = path.join(harHome, 'error-reporting.json');
 
 afterAll(() => {
   fs.rmSync(harHome, { recursive: true, force: true });

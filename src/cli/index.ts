@@ -2,11 +2,13 @@ import yargs from 'yargs';
 import { hideBin } from 'yargs/helpers';
 import { getHarPackageVersion } from '../core/package-version';
 import { ensureDefaultTelemetryPreference } from '../core/telemetry-config';
+import { commandPathFromArgs, initErrorReporting } from '../core/error-reporting';
 import { syncDirtyRepos } from '../core/sync-context';
 import { drainDueIngestQueues } from '../core/ingest-queue';
 import { agentsCommand } from './commands/agents';
 import { envCommand } from './commands/env';
 import { controlCommand } from './commands/control';
+import { errorReportingCommand } from './commands/error-reporting';
 import { hqCommand } from './commands/hq';
 import { hooksCommand } from './commands/hooks';
 import { mcpCommand } from './commands/mcp';
@@ -22,9 +24,12 @@ import { runHqUpgradeMigration } from '../core/hq-upgrade';
 
 export async function runCli(): Promise<void> {
   ensureDefaultTelemetryPreference();
+  const args = hideBin(process.argv);
+  const command = commandPathFromArgs(args);
+  initErrorReporting({ surface: command === 'mcp' ? 'mcp' : 'cli', command });
   // 1.x → 2.0: keep sending to the hosted receiver a connected machine used (once).
   runHqUpgradeMigration();
-  await yargs(hideBin(process.argv))
+  await yargs(args)
     .scriptName('har')
     .usage('$0 <command> [options]')
     .command(onboardCommand)
@@ -40,6 +45,7 @@ export async function runCli(): Promise<void> {
     .command(preferencesCommand)
     .command(telemetryCommand)
     .command(worktreeCommand)
+    .command(errorReportingCommand)
     .demandCommand(1, 'Please specify a command. Try: har onboard   or   har env --help')
     .epilog(HAR_ROOT_EPILOG)
     .strict()
