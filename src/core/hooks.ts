@@ -118,6 +118,54 @@ function blockCandidates(hooksDir: string, name: string, huskyDir: string | unde
   return files;
 }
 
+function isDirectory(dir: string): boolean {
+  try {
+    return fs.statSync(dir).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * True when core.hooksPath names a directory that does not exist. git then runs
+ * no hooks at all, silently: no HAR gate, proof note or trailers, and none of
+ * the repository's own hooks. Typical under husky v9, whose `.husky/_` only
+ * appears once the package install runs (`prepare`).
+ */
+export function hooksDirMissing(configuredHooksPath: string | undefined, hooksDir: string): boolean {
+  return Boolean(configuredHooksPath) && !isDirectory(hooksDir);
+}
+
+/** The package install that recreates husky's hooks dir, from the checkout's lockfile. */
+export function packageInstallCommand(checkoutDir: string): string {
+  const lockfiles: Array<[string, string]> = [
+    ['pnpm-lock.yaml', 'pnpm install'],
+    ['yarn.lock', 'yarn install'],
+    ['bun.lock', 'bun install'],
+    ['bun.lockb', 'bun install'],
+    ['package-lock.json', 'npm ci'],
+    ['npm-shrinkwrap.json', 'npm ci'],
+  ];
+  const found = lockfiles.find(([file]) => fs.existsSync(path.join(checkoutDir, file)));
+  return found ? found[1] : 'npm install';
+}
+
+/** The warning `har hooks status` and `har hooks install` print for {@link hooksDirMissing}. */
+export function missingHooksDirWarning(options: {
+  checkout: string;
+  configuredHooksPath: string;
+  huskyDir?: string;
+}): string {
+  const fix = options.huskyDir
+    ? `run the package install (\`${packageInstallCommand(options.checkout)}\`), which recreates it through husky`
+    : 'create it, or point core.hooksPath at a directory that exists';
+  return (
+    `core.hooksPath is "${options.configuredHooksPath}", which does not exist in this checkout: ` +
+    'git runs NO hooks here (no HAR commit gate, no factory note, no trailers, none of the repository\'s own hooks). ' +
+    `To fix: ${fix}.`
+  );
+}
+
 function getConfiguredHooksPath(checkoutDir: string): string | undefined {
   return tryGit(checkoutDir, 'config core.hooksPath') || undefined;
 }
@@ -240,6 +288,8 @@ export interface InstallHooksResult {
   commitMsg?: BlockOutcome;
   /** `manual` only: every hook the gate needs, with the block to add to it. */
   manualHooks?: Array<{ hook: GateHook; block: string }>;
+  /** core.hooksPath names a directory that does not exist, so git runs no hooks in this checkout. */
+  hooksDirMissing: boolean;
   factoryProof?: { mode: FactoryProofMode; setup?: FactoryProofOutcome };
 }
 
@@ -313,6 +363,7 @@ export function installHooks(options: InstallHooksOptions): InstallHooksResult {
     wiring,
     ...(configuredHooksPath ? { configuredHooksPath } : {}),
     ...(huskyDir ? { huskyDir } : {}),
+    hooksDirMissing: false,
   };
   if (targetDir) {
     fs.mkdirSync(targetDir, { recursive: true });
@@ -326,6 +377,8 @@ export function installHooks(options: InstallHooksOptions): InstallHooksResult {
   } else {
     result.manualHooks = gateHooks(trailers).map((hook) => ({ hook, block: GATE_BLOCKS[hook] }));
   }
+  // After the writes: --force creates the dir it writes into.
+  result.hooksDirMissing = hooksDirMissing(configuredHooksPath, gitHooksDir);
 
   // Fetch refspecs and notes rewrite config only on an explicit opt-in: the
   // 2.0 default (local notes) leaves git config untouched. It does not depend
@@ -384,6 +437,11 @@ export interface HooksStatus {
   huskyDir?: string;
   /** Where git runs the gate from: its hooks dir, husky's tracked hooks, or nowhere yet. */
   wiring: 'hooks-dir' | 'managed' | 'none';
+  /**
+   * core.hooksPath names a directory that does not exist: git runs no hooks in
+   * this checkout, so every installed hook below is inactive.
+   */
+  hooksDirMissing: boolean;
   preCommitInstalled: boolean;
   postCommitInstalled: boolean;
   /** Factory trailers commit-msg hook (only installed for HAR_FACTORY_PROOF=notes+trailers). */
@@ -465,6 +523,7 @@ export function getHooksStatus(repoPath: string): HooksStatus {
     configuredHooksPath,
     ...(anyHuskyDir ? { huskyDir: anyHuskyDir } : {}),
     wiring,
+    hooksDirMissing: hooksDirMissing(configuredHooksPath, hooksDir),
     preCommitInstalled: Boolean(hookFiles['pre-commit']),
     postCommitInstalled: Boolean(hookFiles['post-commit']),
     commitMsgInstalled: Boolean(hookFiles['commit-msg']),
