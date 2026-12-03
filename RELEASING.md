@@ -127,14 +127,64 @@ the page; `docs/check-drift.mjs` fails if it goes.
    `Deprecation` header), release it from `main` before the merge, or add a `1.x`
    maintenance branch to `release.config.cjs` first: after 2.0.0, `main` releases
    only 2.x.
-4. Dry-run the release on `next` (**Release → Run workflow → Dry run**).
-5. Merge `next` into `main` with a squash, the `feat!:` title and the
+4. Run the [upgrade test](#test-the-upgrade-from-1x) from 1.31.0 against the
+   commit you are about to release (`--to local`). No check may FAIL; update the
+   [breaking changes](docs/src/content/docs/docs/guides/upgrading-to-2-0.md#breaking-changes)
+   table for anything new it reports. Once 2.0.0 is on npm, run it again with
+   the default target (`@osfactory/har@latest`).
+5. Check that no user-facing install instruction targets a prerelease: this
+   must print nothing (`next` is a development channel; the docs, README,
+   skills and templates are written for the release):
+
+   ```bash
+   git grep -nE 'har@next|dist-tag next|next dist-tag' -- docs README.md src/templates .claude
+   ```
+6. Dry-run the release on `next` (**Release → Run workflow → Dry run**).
+7. Merge `next` into `main` with a squash, the `feat!:` title and the
    `BREAKING CHANGE:` footer above. Check that `2.0.0` reached npm (`latest`),
    Docker Hub (`theosfactory/har-control:2.0.0` and `latest`) and GitHub Releases.
-6. Check that the docs site serves `https://harproject.dev/docs/guides/upgrading-to-2-0/`.
-7. Only then may hosted receivers turn on the `Deprecation`, `Sunset` and `Link`
+8. Check that the docs site serves `https://harproject.dev/docs/guides/upgrading-to-2-0/`.
+9. Only then may hosted receivers turn on the `Deprecation`, `Sunset` and `Link`
    headers of their 1.x endpoints, pointing at that URL (ADR 0005, section 7). The
    sunset comes no earlier than six months after 2.0.0.
+
+### Test the upgrade from 1.x
+
+`scripts/upgrade-test/run.sh` plays a 1.x user upgrading, in a sandbox: it installs
+`@osfactory/har@1.31.0` (the last 1.x on npm), creates a small repository, onboards
+it with a slot, verifies, commits and tears down; then it installs the 2.0 CLI under
+test, runs `har env maintain --yes`, launches, verifies and commits.
+
+```bash
+scripts/upgrade-test/run.sh                       # 2.0 = @osfactory/har@latest (the release)
+scripts/upgrade-test/run.sh --to 2.0.0            # 2.0 = a published version
+scripts/upgrade-test/run.sh --to local            # 2.0 = a build of this checkout
+scripts/upgrade-test/run.sh --to ./osfactory-har-2.0.0.tgz --keep
+```
+
+Until 2.0.0 is on npm, `@latest` is still 1.31.0 and the run stops with a message:
+test a release candidate with `--to local` or a version.
+
+It needs Node, npm, git and network access to npm; it never needs Docker. Every
+command runs under `env -i` with a temp `HOME`, a private npm prefix and cache, a
+`PATH` of node, npm, git and a `docker` stub that only logs, and
+`HAR_CONTROL_DISABLED=true` with a dead `HAR_CONTROL_API_URL`; it checks that
+`os.homedir()` is the sandbox before it runs anything. It runs two scenarios: a 1.x
+user who turned telemetry off (no agent hooks) and one whose hooks 1.x registered.
+It checks that:
+
+- the upgrade works: verify and the commit gate pass on the 1.x harness;
+- the real `HOME` is untouched (agent settings, `~/.har`, `~/.gitconfig`);
+- no agent settings file is written without consent, every change made with
+  consent is printed, and the user's own keys and hooks are kept;
+- proofs stay off: no notes, trailers, attestation or `~/.har/factory-proof`;
+- the commit gate stays as the repository configured it;
+- each breaking change that applies to the repository shows up in the output.
+
+Each check prints PASS, FAIL, N/A or PENDING. PENDING marks a check that waits for a
+tracked change (`har env maintain` announcing 2.0 and asking before it turns
+anything on, #640): its failure is reported but does not fail the run. Logs stay in
+the sandbox directory it prints when a check fails, or with `--keep`.
 
 ## Maintainer secrets
 

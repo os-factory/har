@@ -1,7 +1,7 @@
 ---
 # STABLE URL: https://harproject.dev/docs/guides/upgrading-to-2-0/
 # Receivers put this URL in the `Link: <…>; rel="deprecation"` header of their 1.x
-# endpoints, and 1.x CLIs print it. Never rename or move this file, never change
+# endpoints (no 1.x CLI prints it). Never rename or move this file, never change
 # its slug, and never add a redirect from it (docs/check-drift.mjs enforces this).
 title: Upgrading to 2.0
 description: What HAR 2.0 changes, what the upgrade does by itself, what to run, what is no longer produced, how to roll back, and how to troubleshoot.
@@ -33,8 +33,14 @@ A few behaviors also change without breaking a command: every stage has a time
 limit, a stage killed by a signal fails, and every verify is its own factory run
 ([verification behavior changes](#verification-behavior-changes)).
 
-Commands, MCP tools and config keys keep their names. The few flags and variables
-that went away are listed in [What 2.0 no longer produces](#what-20-no-longer-produces).
+Most commands, MCP tools and config keys keep their names. Everything a 1.x user
+may have to act on, removed flags and variables included, is in one table:
+[Breaking changes](#breaking-changes).
+
+**Which 1.x you are on.** The newest 1.x on npm is **1.31.0**: versions 1.32.0 to
+1.43.0 were tagged on GitHub but never published to npm or Docker Hub. So if you
+installed HAR from npm, you upgrade from 1.31.0 or older, and the table includes
+what changed between 1.31 and 1.43 as well.
 
 ## Upgrade checklist
 
@@ -53,7 +59,80 @@ har env verify 1 --full
 Then start new agent sessions: a Claude Code session that was already running
 keeps the hook settings it started with.
 
-Optional, depending on what you want:
+### What `har env maintain` asks
+
+Run in a repository last maintained by 1.x (it reads `cliVersion` in
+`.har/manifest.json`), `har env maintain` starts with a short 2.0 announcement and
+the changes that apply to that repository: the verify changes (a 30-minute stage
+time limit, signal-killed stages fail, stdin closed), a `.har/lib/verify-runner.mjs`
+it deletes when it is the stock copy, every removed `HAR_*` variable still set in
+the environment or named in `.har/harness.env`, a CI workflow, `package.json` or a
+`Makefile`, `har control sync --full|--cloud` in those files, the HAR HQ logout, and
+that proofs are opt-in. It lists the questions it will ask, then, after the usual
+validation and drift report, asks each one once, explaining it in a few lines:
+
+| Question | Answers | Recorded in |
+| --- | --- | --- |
+| Commit gate | `off`, `warn`, `block` | `commitGate` in `.har/stages.json` (`recordedBy: maintain`) |
+| Proofs | `off` (default), `notes`, `notes+trailers` | `HAR_FACTORY_PROOF` in `.har/harness.env` |
+| Where proofs are stored (only when proofs are on) | local notes (always), pushed with the repository, HAR HQ | `HAR_FACTORY_PROOF_PUSH` (`on` or `off`) in `.har/harness.env`; HAR HQ's repository list |
+| Telemetry consent | yes, no | `agentHooks` in `~/.har/telemetry.json` (origin `maintain`) |
+| Crash reports | on (default), off | `~/.har/error-reporting.json` |
+
+- **Commit gate.** HAR's pre-commit hook checks that the change being committed
+  passed a full verify. `warn` lets an unverified commit through with a warning;
+  `block` refuses it in agent slots and warns in the main checkout (set
+  `commitGate.scope` to `all` to block there too). `HAR_SKIP_GATE=1` or
+  `git commit --no-verify` bypasses it.
+- **Proofs.** Turning them on installs a pinned `git factory` under
+  `~/.har/factory-proof` and adds a notes fetch refspec and `notes.rewriteRef` to
+  the repository's git config; each passing full verify then writes a git note on
+  the commit (`refs/notes/factory`), and `notes+trailers` also adds trailers to
+  commit messages. Answering `off` removes the git config and trailer hook HAR
+  added for proofs; notes are kept.
+- **Where proofs are stored.** Local notes are always written. With notes pushed,
+  `har env complete` runs `har proof sync` after each session (fetch, merge, push;
+  never forced, never deleting); a failed sync is a warning. HAR HQ adds this
+  repository to the hosted HAR HQ portal at scope `usage` when this machine is
+  connected; otherwise the checklist says to run `har hq connect`.
+- **Telemetry consent.** Before the question it shows where telemetry goes today:
+  each destination with the signals it receives (and, for HAR HQ, the repositories
+  sent), the agents with HAR hooks, the otel-hook version, the recorded consent,
+  and that everything stays in local Mission Control until you add a destination.
+  It lists what you can add (Langfuse, Datadog, Grafana, Honeycomb or an
+  OpenTelemetry Collector, HAR HQ) and how to turn telemetry off or uninstall the
+  hooks. Yes records consent; the next `har env launch` (or `har telemetry enable`)
+  installs the hooks. No sets the level to `off` and stops export; hooks already in
+  your agents' settings stay until `har telemetry uninstall`. A machine whose 1.x
+  hooks were kept without a question (origin `grandfathered`) is asked once.
+- **Crash reports.** The error, its stack trace, the command or tool name, the HAR
+  version and the OS go to the HAR maintainers; no arguments, repository content or
+  prompts. Only published builds ask, and `DO_NOT_TRACK` or `HAR_ERROR_REPORTING`
+  decide without a question. Change it later with `har error-reporting on|off`.
+
+Only open questions are asked. A recorded answer is never asked again and never
+changed, unless a flag names a new one; a gate you turned off stays off, and commit
+hooks you removed are not reinstalled. A later `har env maintain` on a repository
+where everything is recorded asks nothing.
+
+`--yes`, or a run without a terminal, asks nothing, keeps every feature as it is and
+turns on nothing new. Flags answer for scripts (`--telemetry` also takes a level:
+`full`, `outline` or `usage`):
+
+```bash
+har env maintain --yes --commit-gate warn --proofs notes --proofs-push \
+  --telemetry on --error-reporting on
+```
+
+Every run ends with one line per feature, its state and the command that changes
+it. An upgrade from 1.x adds a checklist: commit `.har/`, the files that still use
+removed variables or flags, `har hq connect` when needed, `har proof sync` for notes
+you already have when they are pushed, new agent sessions when telemetry changed,
+and one full verify on 2.0.
+
+### Optional steps
+
+Depending on what you want:
 
 ```bash
 # Record prompts, replies and tool input/output (the full trajectory) locally
@@ -62,60 +141,54 @@ har telemetry on --level full
 # Send chosen repositories to HAR HQ (the upgrade logs a 1.x login out; see below)
 har hq connect
 
-# Write each proof as a git note on the verified commit (opt-in)
-har telemetry destination add git-notes --preset git-notes
+# Write a proof of each full verify as a git note on the verified commit (opt-in):
+# sets HAR_FACTORY_PROOF=notes (or notes+trailers) in .har/harness.env
+har env maintain --proofs notes --proofs-push
+har proof sync                         # push and fetch the notes now; --proofs-push makes har env complete run it
 
 # Send a copy to Langfuse or any OTLP backend
 har telemetry destination add langfuse --preset langfuse --host <url> --public-key <pk> --secret-key <sk>
 har telemetry destination add collector --preset otlp --endpoint <base OTLP/HTTP URL>
 ```
 
-## What `har env maintain` asks
+## Breaking changes
 
-Run in a repository last maintained by 1.x (it reads `cliVersion` in
-`.har/manifest.json`), `har env maintain` starts with a short 2.0 announcement and
-the changes that apply to that repository: the verify changes (a 30-minute stage
-time limit, signal-killed stages fail, stdin closed), a stock
-`.har/lib/verify-runner.mjs` it deletes, every removed `HAR_*` variable still set in
-the environment or named in `.har/harness.env`, a CI workflow, `package.json` or a
-`Makefile` (with its replacement), `har control sync --full|--cloud` in those files,
-and the HAR HQ logout. It lists the questions it will ask, then, after the usual
-validation and drift report, asks each one once, explaining it in a few lines:
+Each row is something that behaves differently after `npm install` of 2.0 if you do
+nothing else. "1.x" means 1.31.0, the last 1.x on npm, unless a row says otherwise.
 
-| Question | Answers | Recorded in |
-| --- | --- | --- |
-| Commit gate | `off`, `warn`, `block` | `commitGate` in `.har/stages.json` (`recordedBy: maintain`) |
-| Proofs | `off`, `notes`, `notes+trailers` | `HAR_FACTORY_PROOF` in `.har/harness.env` |
-| Where proofs are stored (only when proofs are on) | local notes (always), pushed with the repository, HAR HQ | `HAR_FACTORY_PROOF_PUSH` (`on` or `off`) in `.har/harness.env`; HAR HQ's repository list |
-| Telemetry consent | yes, no | `agentHooks` in `~/.har/telemetry.json` (origin `maintain`) |
-| Crash reports | on (default), off | `~/.har/error-reporting.json` |
+| What changed | Who is affected | What to do |
+|---|---|---|
+| **`har control sync --full` is removed.** It exits 1 with `Unknown argument: full`. | Scripts and CI jobs that pass `--full`. | Drop the flag. Records no longer go through sync: the CLI sends them to Mission Control directly, and `har telemetry flush` sends what is queued now. See [`har control sync` sends only registration and slots](#har-control-sync-sends-only-registration-and-slots). |
+| **`har control sync --cloud` is removed.** It exits 1 and points at the replacement; `HAR_CLOUD_API_URL` and `HAR_CLOUD_API_KEY` are no longer read. | Anyone who uploaded to a hosted receiver with `--cloud`. | `har hq connect` for HAR HQ, or `har telemetry destination add` for another receiver. |
+| **14 `HAR_*` environment variables are gone**, and `.env.agent.<id>` no longer sets `HAR_SESSION_KEY`. A removed variable is ignored without a warning. | Anyone who sets one in a shell profile, `.har/harness.env`, CI or a script, or reads `HAR_SESSION_KEY`. | Remove them; the replacements are in [Removed environment variables](#removed-environment-variables). |
+| **`har line status` is now `har line describe`** (MCP: `har_line_status` is now `har_line_describe`). `har line status` exits 1. This changed in 1.32, which was never on npm. | 1.31 users, and agent prompts or scripts that call it. | Use `har line describe [id]`. |
+| **Every verify stage has a 30-minute time limit.** A stage that runs longer is stopped and fails with exit code 124 (reason `timeout`). 1.x waited forever. | Stages that legitimately run longer than 30 minutes. | Give the stage a `timeoutMs` in `.har/stages.json`, or set `HARNESS_STAGE_TIMEOUT_MS` in `.har/harness.env`. See [Verification behavior changes](#verification-behavior-changes). |
+| **A stage killed by a signal fails** (exit 128 + the signal number). 1.x recorded it as passing. | Verifies that passed on 1.x because a stage was killed (OOM killer, a crash, an external `kill`). | Fix the stage; there is nothing to configure. |
+| **Stages run with stdin closed**, in their own process group. | Stages that read from the terminal, for example a prompt. | Make the stage non-interactive (a flag, `CI=1`, a default answer). |
+| **`.har/lib/verify-runner.mjs` is no longer run.** Verify runs the stage runner in the package unless the harness is ejected. | Every repository set up by 1.x. A copy you edited loses its edits silently. | Run `har env maintain`: it deletes the stock copy (commit the deletion). `har env doctor` points at an edited copy: move the change into a stage or a hook, or run `har env eject` to own the runtime. |
+| **The `./.har/*.sh` lifecycle scripts stay retired.** Nothing new in 2.0: `agent-slot.sh`, `provision-toolchain.sh`, `simulator.sh`, `lib/infra.sh`, `lib/node-pm.sh` and the wrappers `launch.sh`, `verify.sh`, `teardown.sh`, `setup-infra.sh`, `preflight.sh`, `agent-cli.sh` and `attach.sh` were retired in 1.0, and 1.31 does not write them. | Harnesses set up before 1.0, and docs or agents that still call those scripts. | Call `har env launch`, `verify`, `teardown` and so on. `har env maintain` removes HAR's own leftover wrappers, and `har env maintain --migrate` the pre-1.0 scripts (backups in `.har/migrate/backup/`). |
+| **You are logged out of HAR HQ** on the first 2.0 command, once, with one `[har]` line. CI that sets only `HAR_PORTAL_TOKEN` sends nothing until repositories are chosen. | Machines and CI jobs that sent to HAR HQ with 1.x. | `har hq connect`, then choose repositories and a scope; in CI, `har hq connect --api-key "$HAR_PORTAL_TOKEN" --repo . --scope usage --yes`. See [HAR HQ is opt-in per repository](#har-hq-is-opt-in-per-repository-the-upgrade-logs-you-out). |
+| **`har hq connect --trajectory` no longer applies**: it is hidden and only warns. `har control trajectory` only points to `har hq repos`. | Anyone who forwarded the full trajectory to HAR HQ. | Choose the scope instead: `har hq connect --scope full --content raw` (or `redacted`, `masked`). |
+| **Proofs are opt-in.** Unset `HAR_FACTORY_PROOF` means off, and a `git-factory` found on the machine never turns proofs on or triggers an install. | No 1.x user (1.x had no proofs). Users of a 2.0 prerelease up to `2.0.0-next.19` with a `git-factory` installed, whose verifies wrote attestations. | Nothing, to keep proofs off. To turn them on: `har env maintain --proofs notes` (or `HAR_FACTORY_PROOF=notes` in `.har/harness.env`, then `har hooks install`). See [What changed by default](#what-changed-by-default). |
+| **HAR asks before it edits your agents' settings.** It writes `~/.claude/settings.json`, `~/.codex/hooks.json` and `~/.cursor/hooks.json` only with consent recorded in `~/.har/telemetry.json`. A machine where an earlier HAR registered its hooks counts as consent, and every change HAR makes to those files is printed. Without consent, launch writes nothing there and says how to enable. `har telemetry on` and `off` are now `enable` and `disable` (the old names still work). | Machines that never had HAR's agent hooks, for example with telemetry off in 1.x: they record no agent usage until you enable. | `har telemetry enable` to allow it. To stop: `har telemetry disable`; to remove HAR's hook entries and restore the files: `har telemetry uninstall`. |
+| **A running 1.x Mission Control is not upgraded by the CLI upgrade.** It cannot take 2.0 records, which wait in `~/.har/queue/`. `har env launch` warns and names the command, but never replaces the container itself. | Everyone who runs Mission Control. | `har control up`: it starts the 2.0 image, which migrates the database in place and keeps a backup. See [Rolling back](#rolling-back). |
+| **Every `har.*` telemetry attribute is removed**, with no dual emission. | Dashboards, alerts and queries on `har.*` keys. | Use the [2.0 names](#removed-telemetry-attributes). |
+| **HAR no longer turns on Claude Code's native OpenTelemetry export**, and removes the keys it wrote to `~/.claude/settings.json`. Mission Control ignores `claude_code.*` metrics. | Anyone who read Claude Code's native metrics or `api_request` events. | Nothing; usage comes from otel-hook. Start new Claude Code sessions. See [Claude Code usage and trajectory come from otel-hook only](#claude-code-usage-and-trajectory-come-from-otel-hook-only). |
 
-Before the telemetry question it shows where telemetry goes today: each destination
-with the signals it receives (and, for HAR HQ, the repositories sent), the agents
-with HAR hooks, the otel-hook version, and that everything stays in local Mission
-Control until you add a destination. It lists what you can add (Langfuse, Datadog,
-Grafana, Honeycomb or an OpenTelemetry Collector, HAR HQ) and how to turn telemetry
-off or uninstall the hooks. A machine whose 1.x hooks were kept without a question
-(origin `grandfathered`) is asked once.
+### Removed environment variables
 
-With notes pushed, `har env complete` runs `har proof sync` after each session.
+| Variable | Replacement |
+|---|---|
+| `HAR_CLOUD_API_URL`, `HAR_CLOUD_API_KEY` | `har hq connect`, or `har telemetry destination add` |
+| `HAR_SYNC_ALLOW_USAGE_VIOLATIONS` | None: `har control sync` no longer relays to HAR HQ |
+| `HAR_SYNC_MAX_BATCH_BYTES`, `HAR_SYNC_MAX_BATCH_ROWS` (1.32+), `HAR_SYNC_OVERLAP_MS` | None: `har control sync` no longer posts records |
+| `HAR_CONTROL_READ_PAGE_SIZE`, `HAR_CONTROL_READ_TIMEOUT_MS` | None: nothing reads records back from Mission Control |
+| `HAR_PORTAL_SYNC_STATE_PATH`, `HAR_OBSERVATION_LEDGER_PATH` | None. Records wait in per-destination queues instead: `~/.har/queue/`, moved with `HAR_INGEST_QUEUE_DIR` |
+| `HAR_CLAUDE_PROJECTS_DIR`, `HAR_CODEX_SESSIONS_DIR`, `HAR_TRANSCRIPT_CACHE_BYTES`, `HAR_TRANSCRIPT_INDEX_PATH` | None: the transcript and rollout harvest is gone, and usage comes from otel-hook |
+| `HAR_SESSION_KEY` (no longer written to `.env.agent.<id>`) | `session.id` in `OTEL_RESOURCE_ATTRIBUTES` |
 
-Only open questions are asked. A recorded answer is never asked again and never
-changed, unless a flag names a new one; a gate you turned off stays off, and commit
-hooks you removed are not reinstalled. A later `har env maintain` on a repository
-where everything is recorded asks nothing.
-
-`--yes`, or a run without a terminal, asks nothing, keeps every feature as it is and
-turns on nothing new. Flags answer for scripts:
-
-```bash
-har env maintain --yes --commit-gate warn --proofs notes --proofs-push \
-  --telemetry on --error-reporting on
-```
-
-Every run ends with one line per feature, its state and the command that changes
-it; an upgrade from 1.x adds a checklist (commit `.har/`, the CI files to update,
-`har hq connect` when needed).
+No `HARNESS_*` key was removed. New keys include `HARNESS_STAGE_TIMEOUT_MS` and
+`HAR_FACTORY_PROOF`.
 
 ## What happens automatically
 
@@ -129,8 +202,9 @@ command that needs it.
   login. Details in
   [HAR HQ is opt-in per repository](#har-hq-is-opt-in-per-repository-the-upgrade-logs-you-out).
 - **HAR's Claude Code native telemetry keys are removed.** The next time HAR
-  configures the agent hooks (`har telemetry install-hooks`, `har telemetry on`,
-  a slot launch, or a destination change), it deletes the
+  configures the agent hooks (`har telemetry install-hooks`, `har telemetry enable`,
+  or a slot launch on a machine whose hooks HAR may edit; see
+  [Breaking changes](#breaking-changes)), it deletes the
   `CLAUDE_CODE_ENABLE_TELEMETRY` and `OTEL_*` keys that an earlier HAR wrote into
   `~/.claude/settings.json`. It removes only the keys it recorded writing, and only
   while they still hold the value it wrote: a key you set or changed yourself is
@@ -605,6 +679,7 @@ the 1.x ones, so a 1.x CLI keeps working while you upgrade:
    ([RFC 8594](https://www.rfc-editor.org/rfc/rfc8594)) and a
    `Link: <https://harproject.dev/docs/guides/upgrading-to-2-0/>; rel="deprecation"`
    header pointing at this page.
+   A 1.x CLI does not print these headers: nothing on the machine announces 2.0.
 2. **The sunset** comes no earlier than six months after 2.0.0, and only once 1.x
    traffic is low. The 1.x endpoints then answer `410 Gone` with the upgrade
    command. Data sent through them stays readable.
@@ -640,7 +715,7 @@ commit or a launch.
 | Symptom | What to check | Fix |
 |---|---|---|
 | `har hq status` or doctor: "Logged out of HAR HQ by the upgrade to 2.0", or "repositories: none chosen" | 2.0 sends to HAR HQ only for repositories you choose | `har hq connect`, then `har hq repos add <repo> --scope usage` (scopes: off, usage, outline, full) |
-| doctor `ingest-destinations`: the receiver does not support ingest v2 | Mission Control (or another receiver) still runs a 1.x version | `har control up`. Records stay queued until the receiver answers v2 |
+| Launch or doctor `ingest-destinations`: Mission Control runs a 1.x version, or the receiver does not support ingest v2 | Mission Control (or another receiver) still runs a 1.x version | `har control up`. Records stay queued until the receiver answers v2 |
 | doctor `ingest-destinations`: entries queued, or a last failure | The receiver is down or rejected the key. Unknown routes (404, 405, 501) and rejected keys (401, 403) are retried, so nothing is lost before a receiver is upgraded. Evidence a receiver cannot store (501 on the evidence endpoints) is set aside in `dead/` instead, so it never holds back the records queued after it | Fix the receiver or the key, then `har telemetry flush`. Every `har` command also drains what is due |
 | doctor `ingest-destinations`: entries in `dead/` | The receiver rejected a batch as invalid, or it was older than 14 days | Inspect `~/.har/queue/<destination>/dead/`; those entries are not retried |
 | doctor `telemetry-destinations`: batches queued or dropped | An OTLP backend is unreachable | Check the backend, then `har telemetry destination flush` |
@@ -649,9 +724,8 @@ commit or a launch.
 
 ## Everything else is unchanged
 
-- No command, config key or MCP tool was renamed or removed, and the only
-  flags and variables removed are those under
-  [What 2.0 no longer produces](#what-20-no-longer-produces). MCP output
+- Commands, config keys and MCP tools not listed under
+  [Breaking changes](#breaking-changes) keep their names and flags. MCP output
   schemas only gained optional fields (for example `proof` on
   `har_run_verification`), and `har_doctor` gained `telemetry-destinations` and
   `ingest-destinations` checks that only ever warn. `har telemetry flush`,

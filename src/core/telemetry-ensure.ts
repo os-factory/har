@@ -1,4 +1,6 @@
+import { INGEST_V2_PATHS, ingestUrl } from '../harness/schema';
 import { getControlApiUrl, isControlEnabled } from './control-config';
+import { getControlImageRef } from './control-image';
 import { startMissionControl } from './control-lifecycle';
 import { isControlApiReachable, waitForControlApi } from './control-sync';
 import { ensureDefaultTelemetryPreference, isTelemetryEnabled } from './telemetry-config';
@@ -15,8 +17,42 @@ export interface EnsureTelemetryResult {
 }
 
 /**
+ * Whether a reachable Mission Control takes ingest v2 records: `v1` when it
+ * answers `GET /api/v2/capabilities` with 404, 405 or 501 (a 1.x Mission
+ * Control has no such route), `v2` on a 2xx, `unknown` otherwise. Never throws.
+ */
+export async function probeControlIngestV2(apiUrl: string, timeoutMs = 2000): Promise<'v1' | 'v2' | 'unknown'> {
+  try {
+    const response = await fetch(ingestUrl(`${apiUrl.replace(/\/+$/, '')}/api`, INGEST_V2_PATHS.capabilities), {
+      method: 'GET',
+      headers: { accept: 'application/json' },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (response.status === 404 || response.status === 405 || response.status === 501) return 'v1';
+    return response.ok ? 'v2' : 'unknown';
+  } catch {
+    return 'unknown';
+  }
+}
+
+/**
+ * What to run when a reachable Mission Control is 1.x. Launch reports it and
+ * never replaces it: recreating the container (`docker rm -f`) and the first
+ * start on the new image, which migrates the database, are the user's call,
+ * and parallel launches would race on them.
+ */
+export function outdatedControlWarning(apiUrl: string): string {
+  return (
+    `Mission Control at ${apiUrl} runs a 1.x version, which does not take HAR 2.0 records: ` +
+    'they wait in ~/.har/queue/ until it is upgraded. Run: har control up ' +
+    `(starts ${getControlImageRef()} and migrates its database in place, keeping a backup)`
+  );
+}
+
+/**
  * When telemetry is on, ensure Mission Control is reachable so agents can export OTLP.
- * Does not start MC when telemetry is off.
+ * Does not start MC when telemetry is off. A reachable 1.x Mission Control is
+ * reported in `warning`, never replaced.
  */
 export async function ensureTelemetryInfrastructure(options?: {
   startIfNeeded?: boolean;
@@ -53,6 +89,7 @@ export async function ensureTelemetryInfrastructure(options?: {
   }
 
   if (await isControlApiReachable(apiUrl)) {
+    const ingest = await probeControlIngestV2(apiUrl);
     return {
       telemetryEnabled: true,
       controlEnabled: true,
@@ -61,6 +98,7 @@ export async function ensureTelemetryInfrastructure(options?: {
       started: false,
       otelReady: true,
       message: `Telemetry on — Mission Control reachable at ${apiUrl}`,
+      ...(ingest === 'v1' ? { warning: outdatedControlWarning(apiUrl) } : {}),
     };
   }
 
