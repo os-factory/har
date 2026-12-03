@@ -14,6 +14,7 @@ import {
   rebindSlotSegments,
   setSessionContextLockOptions,
   computeSessionRefs,
+  joinSlotSegment,
   listSessionContexts,
   mergeSessionRefs,
   openSessionSegment,
@@ -146,7 +147,7 @@ afterEach(() => {
 });
 
 describe('session context files', () => {
-  it('launch writes a 0600 file with telemetry-profile attributes only, never paths', () => {
+  it('launch writes a 0600 file with a provisional segment, telemetry-profile attributes only, never paths', () => {
     bindAttempt();
     const context = recordLaunchSegment({
       harnessRoot: repo,
@@ -160,8 +161,9 @@ describe('session context files', () => {
     expect(fs.statSync(file).mode & 0o777).toBe(0o600);
     expect(context.segments).toEqual([
       {
+        // Provisional (#565): closed at the instant it opens, in force at no instant.
         from: '2026-11-12T10:05:00.000Z',
-        to: null,
+        to: '2026-11-12T10:05:00.000Z',
         reason: 'launch',
         attributes: {
           'factory.work_unit.id': '416',
@@ -365,7 +367,7 @@ describe('session refs', () => {
 });
 
 describe('run service: launch, teardown, complete, verify', () => {
-  it('launch opens a segment; a terminal teardown (no agent session) closes it, then ends the attempt', async () => {
+  it('launch records a provisional segment; a terminal teardown (no agent session) ends the attempt', async () => {
     mockSlotEntry.current = slotEntry();
     process.env.CLAUDE_CODE_SESSION_ID = 'agent-session';
     const launch = await launchEnvironment({ repoPath: repo, agentId: 1, capture: true, workUnitId: '416' });
@@ -374,10 +376,11 @@ describe('run service: launch, teardown, complete, verify', () => {
     const opened = contextOf('agent-session')!;
     expect(opened.segments).toHaveLength(1);
     expect(opened.segments[0]).toMatchObject({
-      to: null,
+      to: opened.segments[0].from,
       reason: 'launch',
       attributes: { 'factory.attempt.id': attemptId, 'factory.work_unit.id': '416', 'factory.slot.id': '1' },
     });
+    expect(segmentInForce(opened, Date.now())).toBeUndefined();
 
     delete process.env.CLAUDE_CODE_SESSION_ID;
     const teardown = await teardownEnvironment({ repoPath: repo, agentId: 1, capture: true });
@@ -482,6 +485,127 @@ describe('run service: launch, teardown, complete, verify', () => {
     await expect(
       runVerification({ repoPath: repo, agentId: 1, full: true, capture: true, station: 'nope' }),
     ).rejects.toThrow(/No factory line installed/);
+  });
+});
+
+describe('provisional launches (#565)', () => {
+  const SLOT_ATTEMPTS = [
+    '33333333-3333-4333-8333-333333333331',
+    '33333333-3333-4333-8333-333333333332',
+    '33333333-3333-4333-8333-333333333333',
+  ];
+  const ORCHESTRATOR = { CLAUDE_CODE_SESSION_ID: 'orchestrator' };
+
+  function slot(index: number) {
+    return {
+      agentId: index + 1,
+      attemptId: SLOT_ATTEMPTS[index],
+      workUnitId: `WU-${index + 1}`,
+      branch: `main-abcd-har-agent-${index + 1}-x1y2`,
+      workDir: repo,
+    };
+  }
+
+  function launch(index: number, env: Record<string, string>, at: string) {
+    upsertWorkUnit(repo, { workUnitId: `WU-${index + 1}`, source: 'github' });
+    createWorkAttempt(repo, { attemptId: SLOT_ATTEMPTS[index], workUnitId: `WU-${index + 1}`, agentId: index + 1, createdAt: at });
+    return recordLaunchSegment({ harnessRoot: repo, session: slot(index), env, at, home })!;
+  }
+
+  function refs(index: number, ranVerify?: { agentTool: string; sessionId: string }) {
+    return computeSessionRefs({
+      occupancy: { attemptId: SLOT_ATTEMPTS[index], slotId: String(index + 1) },
+      windowStart: '2026-11-12T09:00:00.000Z',
+      windowEnd: '2026-11-12T18:00:00.000Z',
+      ranVerify,
+      home,
+    });
+  }
+
+  it('an orchestrator launching 3 slots is bound to none of them; only their workers are', () => {
+    launch(0, ORCHESTRATOR, '2026-11-12T10:00:00.000Z');
+    launch(1, ORCHESTRATOR, '2026-11-12T10:10:00.000Z');
+    const context = launch(2, ORCHESTRATOR, '2026-11-12T10:20:00.000Z');
+    // A worker per slot, each working in its slot's work dir under the slot's attempt.
+    SLOT_ATTEMPTS.forEach((attemptId, index) =>
+      openSessionSegment({
+        agent: { agentTool: 'claude_code', sessionId: `worker-${index + 1}` },
+        attributes: { 'factory.attempt.id': attemptId, 'factory.slot.id': String(index + 1) },
+        at: `2026-11-12T10:${index + 1}5:00.000Z`,
+        home,
+      }),
+    );
+
+    expect(context.segments.map((s) => [s.from, s.to, s.attributes['factory.attempt.id']])).toEqual([
+      ['2026-11-12T10:00:00.000Z', '2026-11-12T10:00:00.000Z', SLOT_ATTEMPTS[0]],
+      ['2026-11-12T10:10:00.000Z', '2026-11-12T10:10:00.000Z', SLOT_ATTEMPTS[1]],
+      ['2026-11-12T10:20:00.000Z', '2026-11-12T10:20:00.000Z', SLOT_ATTEMPTS[2]],
+    ]);
+    // Nothing for an emitter to stamp, before, between or after the launches.
+    for (const at of ['2026-11-12T10:00:00.000Z', '2026-11-12T10:05:00.000Z', '2026-11-12T10:20:00.000Z', '2026-11-12T17:00:00.000Z']) {
+      expect(segmentInForce(context, at)).toBeUndefined();
+    }
+    // Each factory run lists its worker, never the orchestrator.
+    SLOT_ATTEMPTS.forEach((_, index) => {
+      expect(refs(index, { agentTool: 'claude_code', sessionId: `worker-${index + 1}` })).toEqual([
+        expect.objectContaining({ sessionId: `worker-${index + 1}`, ranVerify: true, to: null }),
+      ]);
+    });
+    // An orchestrator that verifies a slot itself is listed for that, and only that.
+    expect(refs(2, { agentTool: 'claude_code', sessionId: 'orchestrator' }).map((ref) => [ref.sessionId, ref.ranVerify])).toEqual([
+      ['worker-3', false],
+      ['orchestrator', true],
+    ]);
+  });
+
+  it('single agent: launch, then work-bind from the slot reopens the launch from its instant', () => {
+    launch(0, ORCHESTRATOR, '2026-11-12T10:00:00.000Z');
+    const joined = joinSlotSegment({
+      harnessRoot: repo,
+      session: slot(0),
+      env: ORCHESTRATOR,
+      at: '2026-11-12T10:30:00.000Z',
+      home,
+    });
+    expect(joined).toEqual({ agentTool: 'claude_code', sessionId: 'orchestrator' });
+    const context = contextOf('orchestrator')!;
+    expect(context.segments).toEqual([
+      expect.objectContaining({ from: '2026-11-12T10:00:00.000Z', to: null, reason: 'launch' }),
+    ]);
+    expect(segmentInForce(context, '2026-11-12T10:01:00.000Z')?.attributes['factory.attempt.id']).toBe(SLOT_ATTEMPTS[0]);
+    expect(refs(0)).toEqual([
+      expect.objectContaining({ sessionId: 'orchestrator', from: '2026-11-12T10:00:00.000Z', to: null }),
+    ]);
+    // Joining again changes nothing.
+    expect(
+      joinSlotSegment({ harnessRoot: repo, session: slot(0), env: ORCHESTRATOR, at: '2026-11-12T11:00:00.000Z', home }),
+    ).toBeUndefined();
+    expect(contextOf('orchestrator')!.segments).toHaveLength(1);
+  });
+
+  it('joining a slot launched before another one opens a new segment, never back over the other launch', () => {
+    launch(0, ORCHESTRATOR, '2026-11-12T10:00:00.000Z');
+    launch(1, ORCHESTRATOR, '2026-11-12T10:10:00.000Z');
+    joinSlotSegment({ harnessRoot: repo, session: slot(0), env: ORCHESTRATOR, at: '2026-11-12T10:30:00.000Z', home });
+    expect(contextOf('orchestrator')!.segments.map((s) => [s.from, s.to, s.reason])).toEqual([
+      ['2026-11-12T10:00:00.000Z', '2026-11-12T10:00:00.000Z', 'launch'],
+      ['2026-11-12T10:10:00.000Z', '2026-11-12T10:10:00.000Z', 'launch'],
+      ['2026-11-12T10:30:00.000Z', null, 'join'],
+    ]);
+  });
+
+  it('a subagent launching a slot (its commands carry the parent session id) binds the parent to nothing', () => {
+    // The parent works in slot 1; one of its subagents launches slot 2.
+    launch(0, ORCHESTRATOR, '2026-11-12T10:00:00.000Z');
+    joinSlotSegment({ harnessRoot: repo, session: slot(0), env: ORCHESTRATOR, at: '2026-11-12T10:01:00.000Z', home });
+    const context = launch(1, ORCHESTRATOR, '2026-11-12T10:30:00.000Z');
+    expect(context.segments.map((s) => [s.from, s.to, s.attributes['factory.attempt.id']])).toEqual([
+      ['2026-11-12T10:00:00.000Z', '2026-11-12T10:30:00.000Z', SLOT_ATTEMPTS[0]],
+      ['2026-11-12T10:30:00.000Z', '2026-11-12T10:30:00.000Z', SLOT_ATTEMPTS[1]],
+    ]);
+    // The parent is not stamped with slot 2's attempt, and slot 2's runs do not list it.
+    expect(segmentInForce(context, '2026-11-12T10:45:00.000Z')).toBeUndefined();
+    expect(refs(1)).toEqual([]);
   });
 });
 

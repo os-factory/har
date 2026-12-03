@@ -1,8 +1,9 @@
 import type { Attempt, FactoryRun, Prisma, StageResult, UsageObservation, WorkUnit } from '@prisma/client';
-import { GENAI_PRICES_LABEL } from '@har/schemas';
+import { GENAI_PRICES_LABEL, isProvisionalLaunch, occupancyKeyForAttempt } from '@har/schemas';
 import { prisma } from '@/lib/db';
 import { stagesOf } from '@/server/factory-runs';
 import { recordRepositoryKey } from '@/server/repository-key';
+import { findTimelinePoints } from '@/server/timeline-points';
 
 /**
  * The work unit view (ADR 0005 section 3): a fixed set of joins on the v2
@@ -302,21 +303,103 @@ const USAGE_SELECT = {
   pricedWith: true,
 } as const;
 
+interface SegmentRow {
+  agentTool: string;
+  sessionId: string;
+  from: Date;
+  to: Date | null;
+  reason: string | null;
+}
+
+/** A window of one session's unstamped usage that belongs to an attempt. */
+interface SessionWindow {
+  agentTool: string;
+  sessionId: string;
+  /** Only this subagent's units; absent for the whole session, its subagents included. */
+  subagentId?: string;
+  from: Date;
+  to: Date | null;
+  reason: string | null;
+}
+
+type AttemptScope = Pick<Attempt, 'attemptId' | 'agentId' | 'branch' | 'endedAt'>;
+
+/**
+ * The windows of a provisional launch (#565): `har env launch` recorded that a
+ * session launched the attempt, but launching proves nothing about where the
+ * session works (an orchestrator launches slots for other sessions, and a
+ * subagent's launch carries its parent's session id). The launch counts once
+ * the session's own tool events target the attempt's slot worktree, from the
+ * launch until the session's next segment or the attempt's end, as a launch
+ * segment did before:
+ *
+ * - evidence from the session itself confirms the whole session, subagents
+ *   included (the agent that launched works there);
+ * - evidence from a subagent only confirms that subagent's own units.
+ *
+ * With no such evidence the launcher's usage stays its own, unattributed.
+ */
+async function provisionalLaunchWindows(attempt: AttemptScope, launch: SegmentRow): Promise<SessionWindow[]> {
+  if (attempt.agentId == null) return [];
+  const next = await prisma.sessionSegment.findFirst({
+    where: { kind: 'segment', agentTool: launch.agentTool, sessionId: launch.sessionId, from: { gt: launch.from } },
+    orderBy: { from: 'asc' },
+    select: { from: true },
+  });
+  const ends = [next?.from, attempt.endedAt].filter((at): at is Date => at instanceof Date);
+  const to = ends.length ? new Date(Math.min(...ends.map((at) => at.getTime()))) : null;
+  if (to && to.getTime() <= launch.from.getTime()) return [];
+  const evidence = await findTimelinePoints({
+    agentTool: launch.agentTool,
+    sessionId: launch.sessionId,
+    kind: { in: ['observed', 'workspace'] },
+    slotId: attempt.agentId,
+    from: { gte: launch.from, ...(to ? { lt: to } : {}) },
+    OR: [
+      { occupancyKey: occupancyKeyForAttempt(attempt.attemptId) },
+      ...(attempt.branch ? [{ branch: attempt.branch }] : []),
+    ],
+  });
+  const contexts = new Set(evidence.map((point) => point.subagentId));
+  const window = { agentTool: launch.agentTool, sessionId: launch.sessionId, from: launch.from, to, reason: launch.reason };
+  if (contexts.has('')) return [window];
+  return [...contexts].map((subagentId) => ({ ...window, subagentId }));
+}
+
+/**
+ * The session windows that count for an attempt: its segments (ADR 0004
+ * section 2), and its provisional launches confirmed by the launcher's own
+ * work in the slot (#565).
+ */
+async function attemptSessionWindows(attempt: AttemptScope | null, segments: SegmentRow[]): Promise<SessionWindow[]> {
+  const windows: SessionWindow[] = [];
+  for (const segment of segments) {
+    if (!isProvisionalLaunch(segment)) {
+      const { agentTool, sessionId, from, to, reason } = segment;
+      windows.push({ agentTool, sessionId, from, to, reason });
+    } else if (attempt) {
+      windows.push(...(await provisionalLaunchWindows(attempt, segment)));
+    }
+  }
+  return windows;
+}
+
 /**
  * The usage units of an attempt: those stamped with `factory.attempt.id`, plus
- * unstamped units of a session while one of the attempt's segments was in
- * force (the CLI recorded that session context, ADR 0004 section 2).
+ * unstamped units of a session inside one of the attempt's session windows
+ * (the CLI recorded that session context, ADR 0004 section 2).
  */
-async function attemptUsageRows(attemptId: string, segments: Array<{ agentTool: string; sessionId: string; from: Date; to: Date | null }>) {
+async function attemptUsageRows(attemptId: string, windows: SessionWindow[]) {
   const stamped = await prisma.usageObservation.findMany({ where: { attemptId }, select: USAGE_SELECT });
-  const bySegment = segments.length
+  const bySegment = windows.length
     ? await prisma.usageObservation.findMany({
         where: {
           attemptId: null,
-          OR: segments.map((segment) => ({
-            agentTool: segment.agentTool,
-            sessionId: segment.sessionId,
-            observedAt: { gte: segment.from, ...(segment.to ? { lt: segment.to } : {}) },
+          OR: windows.map((window) => ({
+            agentTool: window.agentTool,
+            sessionId: window.sessionId,
+            ...(window.subagentId !== undefined ? { subagentId: window.subagentId } : {}),
+            observedAt: { gte: window.from, ...(window.to ? { lt: window.to } : {}) },
           })),
         },
         select: USAGE_SELECT,
@@ -328,8 +411,11 @@ async function attemptUsageRows(attemptId: string, segments: Array<{ agentTool: 
 
 /** An attempt's usage alone, without the rest of its view (the Work list, #557). */
 export async function attemptUsageOf(attemptId: string): Promise<UsageView> {
-  const segments = await prisma.sessionSegment.findMany({ where: { attemptId, kind: 'segment' } });
-  return summarizeUsage(await attemptUsageRows(attemptId, segments), null);
+  const [attempt, segments] = await Promise.all([
+    prisma.attempt.findUnique({ where: { attemptId } }),
+    prisma.sessionSegment.findMany({ where: { attemptId, kind: 'segment' } }),
+  ]);
+  return summarizeUsage(await attemptUsageRows(attemptId, await attemptSessionWindows(attempt, segments)), null);
 }
 
 export interface TrajectoryEventView {
@@ -375,6 +461,25 @@ export interface WorkUnitView {
   attempts: AttemptView[];
 }
 
+/** One entry per session window; a session confirmed only through subagents is listed once. */
+function sessionsOf(windows: SessionWindow[]): AttemptView['sessions'] {
+  const seen = new Set<string>();
+  const out: AttemptView['sessions'] = [];
+  for (const window of windows) {
+    const key = JSON.stringify([window.agentTool, window.sessionId, window.from.getTime()]);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      agentTool: window.agentTool,
+      sessionId: window.sessionId,
+      from: window.from.toISOString(),
+      to: iso(window.to),
+      reason: window.reason,
+    });
+  }
+  return out;
+}
+
 async function attemptView(attempt: Attempt): Promise<AttemptView> {
   const [segments, runs, trajectoryCount, trajectory] = await Promise.all([
     prisma.sessionSegment.findMany({ where: { attemptId: attempt.attemptId, kind: 'segment' }, orderBy: { from: 'asc' } }),
@@ -396,7 +501,8 @@ async function attemptView(attempt: Attempt): Promise<AttemptView> {
       },
     }),
   ]);
-  const [usageRows, runViews] = await Promise.all([attemptUsageRows(attempt.attemptId, segments), factoryRunViews(runs)]);
+  const windows = await attemptSessionWindows(attempt, segments);
+  const [usageRows, runViews] = await Promise.all([attemptUsageRows(attempt.attemptId, windows), factoryRunViews(runs)]);
   const runCounts = await Promise.all(
     runs.map((run) =>
       run.finishedAt
@@ -412,13 +518,8 @@ async function attemptView(attempt: Attempt): Promise<AttemptView> {
     startedAt: attempt.startedAt.toISOString(),
     endedAt: iso(attempt.endedAt),
     repositoryId: attempt.repositoryId,
-    sessions: segments.map((segment) => ({
-      agentTool: segment.agentTool,
-      sessionId: segment.sessionId,
-      from: segment.from.toISOString(),
-      to: iso(segment.to),
-      reason: segment.reason,
-    })),
+    // A launcher that never worked in the slot is not one of its sessions (#565).
+    sessions: sessionsOf(windows),
     factoryRuns: runViews.map((view, index) => ({
       ...view,
       usage: summarizeUsage(usageRows, runs[index].finishedAt),

@@ -305,7 +305,8 @@ open. Where the ADR was silent, Mission Control's behavior decided.
   repairs stale segments on its next write.
 - `har env work-bind` with the slot's own work unit opens a segment (reason
   `join`) for the calling session, so a second or resumed session can join a
-  running attempt.
+  running attempt. A session whose last segment is its provisional launch of
+  that slot (#565, ADR 0004 section 2) gets that segment reopened instead.
 - otel-hook has one global `includeSessionId` and no per-destination provider
   filter. HAR writes the AND of the per-destination settings. (Before the
   round-2 decisions below, Mission Control also dropped Claude Code's otel-hook
