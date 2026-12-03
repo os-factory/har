@@ -98,6 +98,28 @@ such as `--prefix` — use a subshell like `(cd docs && ${NPM_BIN:-npm} run buil
 - Remove stock stage commands that do not apply; keep every listed id resolvable.
 - Replace all TODO placeholders in both tiers.
 
+### Match the CI test environment (required)
+
+Read the project's CI config (GitHub Actions, GitLab CI, CircleCI, and the rest) before writing test and lint stages. A slot inherits the developer's machine, and a suite that depends on CI's environment fails there. Copy what those jobs set:
+
+- **Time zone.** CI often sets `TZ=UTC`. Date formatting and tests that cross midnight follow the host zone when the stage does not.
+- **Locale.** Copy `LANG` and `LC_ALL` when CI sets them (commonly `C.UTF-8`).
+- **Variables CI sets, and variables CI unsets or overrides** so a developer shell cannot leak into the run. An explicit empty value matches a workflow step that clears a variable.
+
+Put them on the stage with `env` in `.har/stages.json`. Stage `env` is merged over the slot environment:
+
+```json
+{
+  "id": "unit-tests",
+  "kind": "test",
+  "command": "npm test",
+  "tier": "full",
+  "env": { "TZ": "UTC", "LANG": "C.UTF-8" }
+}
+```
+
+A script stage can export the same variables. When CI sets nothing special, say so in `.har/README.md` and leave `env` off.
+
 ### Readiness vs liveness (required)
 Do not treat a passing health check as adaptation complete. Before finishing,
 make the harness explicit about the layers that apply to this repository:
@@ -242,6 +264,7 @@ Before finishing, confirm the harness describes this project truthfully — do
 not yours to trim, and wholesale deletion just manufactures drift):
 
 - [ ] No `TODO` placeholders remain anywhere in `.har/`
+- [ ] Test and lint stages copy CI's time zone, locale, and any env CI sets or unsets (`env` on the stage), or `.har/README.md` says CI sets none
 - [ ] `HARNESS_INFRA_SERVICES` lists exactly the services this project uses, each with a lane in `HARNESS_INFRA_PORT_LANES`
 - [ ] All per-slot data stores are provisioned, not just the primary database
 - [ ] If full seed/setup is skipped, `.har/` provides a minimal bootstrap or documents why none is needed

@@ -8,7 +8,10 @@ description: The safe lifecycle for parallel coding tasks.
 1. Read the repository's `AGENTS.md`, `.har/README.md`, and `.har/stages.json`.
 2. Check status before choosing a slot.
 3. On the **main checkout**, switch to the branch you want as the session base
-   (usually `main`) — every launch creates a worktree from that HEAD.
+   (usually `main`) — every launch creates a worktree from that HEAD. The
+   harness has to be on that HEAD already. An untracked `.har/` is missing from
+   the worktree; commit it first
+   ([Quick start](/docs/getting-started/quick-start/#2-adapt-then-commit-the-harness)).
 4. Launch once and record the returned work directory.
 5. Read `.har/README.md` in that worktree for resolved URLs and the
    repository-specific definition of done.

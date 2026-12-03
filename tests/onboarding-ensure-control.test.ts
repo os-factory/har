@@ -38,6 +38,28 @@ describe('defaultEnsureControl', () => {
     });
 
     expect(result.started).toBe(true);
+    expect(result.presence).toBe('started');
+    expect(ensureRepoRegisteredWithControl).toHaveBeenCalledWith(
+      '/repos/demo',
+      'http://127.0.0.1:3847',
+    );
+  });
+
+  it('reports already running when Mission Control was up before this onboard started it', async () => {
+    ensureTelemetryInfrastructure.mockResolvedValue({
+      started: false,
+      reachable: true,
+      apiUrl: 'http://127.0.0.1:3847',
+    });
+
+    const result = await defaultEnsureControl({
+      startControl: true,
+      telemetry: 'full',
+      cwd: '/repos/demo',
+    });
+
+    expect(result.started).toBe(true);
+    expect(result.presence).toBe('already-running');
     expect(ensureRepoRegisteredWithControl).toHaveBeenCalledWith(
       '/repos/demo',
       'http://127.0.0.1:3847',
@@ -61,18 +83,50 @@ describe('defaultEnsureControl', () => {
     ensureTelemetryInfrastructure.mockResolvedValue({ started: false, reachable: false });
     isControlApiReachable.mockResolvedValue(true);
 
-    await defaultEnsureControl({ startControl: false, telemetry: 'full', cwd: '/repos/demo' });
+    const result = await defaultEnsureControl({
+      startControl: false,
+      telemetry: 'full',
+      cwd: '/repos/demo',
+    });
 
+    expect(result.started).toBe(false);
+    expect(result.presence).toBe('already-running');
     expect(ensureRepoRegisteredWithControl).toHaveBeenCalledWith(
       '/repos/demo',
       'http://127.0.0.1:3847',
     );
   });
 
-  it('skips registration entirely when telemetry is off', async () => {
-    await defaultEnsureControl({ startControl: false, telemetry: 'off', cwd: '/repos/demo' });
+  it('skips registration when telemetry is off and still reports a server that is already up', async () => {
+    isControlApiReachable.mockResolvedValue(true);
 
+    const result = await defaultEnsureControl({ startControl: false, telemetry: 'off', cwd: '/repos/demo' });
+
+    expect(result.presence).toBe('already-running');
     expect(ensureTelemetryInfrastructure).not.toHaveBeenCalled();
     expect(ensureRepoRegisteredWithControl).not.toHaveBeenCalled();
+  });
+
+  it('skips registration when telemetry is off and Mission Control is down', async () => {
+    isControlApiReachable.mockResolvedValue(false);
+
+    const result = await defaultEnsureControl({ startControl: false, telemetry: 'off', cwd: '/repos/demo' });
+
+    expect(result.presence).toBe('not-started');
+    expect(result.warning).toBeUndefined();
+    expect(ensureTelemetryInfrastructure).not.toHaveBeenCalled();
+    expect(ensureRepoRegisteredWithControl).not.toHaveBeenCalled();
+  });
+
+  it('registers after starting Mission Control with telemetry off', async () => {
+    startControlAndSync.mockResolvedValue({ code: 0, apiUrl: 'http://127.0.0.1:3847' });
+
+    const result = await defaultEnsureControl({ startControl: true, telemetry: 'off', cwd: '/repos/demo' });
+
+    expect(result.presence).toBe('started');
+    expect(ensureRepoRegisteredWithControl).toHaveBeenCalledWith(
+      '/repos/demo',
+      'http://127.0.0.1:3847',
+    );
   });
 });

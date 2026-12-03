@@ -25,7 +25,12 @@ import {
   syncFetch,
   throwIfSyncAborted,
 } from './sync-request';
-import { readSyncSelection, resolveSyncSelection } from './control-sync-selection';
+import {
+  getSyncSelectionPath,
+  includeInSyncSelection,
+  readSyncSelection,
+  resolveSyncSelection,
+} from './control-sync-selection';
 import { snapshotMemo, withStatusSnapshot } from './status-snapshot';
 
 /**
@@ -338,6 +343,13 @@ export async function ensureRepoRegisteredWithControl(
 ): Promise<void> {
   const canonical = canonicalizeControlRepoPath(repoPath);
   recordRepoForControlSync(canonical);
+  // A saved selection is an allow-list. Registering without adding the repo
+  // makes every later command print "sync skipped" (#563, #614).
+  if (includeInSyncSelection(canonical)) {
+    process.stderr.write(
+      `[har control] added ${canonical} to the saved sync selection (${getSyncSelectionPath()})\n`,
+    );
+  }
   try {
     await registerRepoWithControl({ repoPath: canonical, apiUrl });
   } catch (err) {

@@ -99,8 +99,9 @@ terminal and saves the choice in `~/.har/sync-selection.json` (change it with
 all-repos sync after `har control up` or `har hq connect` — touches only those
 repositories. `har control
 register` and attaching a repository with `har hq connect` add it to a saved
-selection; an automatic sync that skips a repository outside the selection says
-so on one `[har control] sync skipped` line.
+selection. `har onboard` does the same when Mission Control is reachable, so a
+repository that just opted in is synced. An automatic sync that skips a
+repository outside the selection says so on one `[har control] sync skipped` line.
 
 An automatic sync that fails prints one `[har control] sync of <repo> failed`
 line and leaves the rest for the next sync; run `har control sync` to retry and
