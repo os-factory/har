@@ -126,6 +126,8 @@ export interface VerificationRunResult extends EnvironmentRunResult {
   proof?: FactoryProofOutcome;
   /** Factory note added to HEAD by this verify, when HEAD already had the verified tree (e.g. after a rebase). */
   proofNote?: FactoryProofOutcome;
+  /** One line when this verify wrote a proof that names no work unit (the slot is not bound to one, #581). */
+  proofHint?: string;
   /** Set only when verification spans were sent to at least one trace destination. */
   spanExport?: VerificationSpanExportResult;
   /** How the verification trace left the CLI (Mission Control or direct), and what was spooled for retry. */

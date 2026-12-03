@@ -186,8 +186,11 @@ Bind on launch when the task names a tracker issue or ticket. Use a repo-scoped
 pass the provider in `--work-source` and the canonical link in `--work-url`. Skip
 binding for ad-hoc work with no tracker identity.
 
-Every fresh launch creates an immutable attempt ID. Runs and telemetry inherit the
-work and attempt correlation. Full verification produces exact-tree proof, and
+Every fresh launch bound to a work unit creates an immutable attempt ID; so does
+`har env work-bind` on a running slot. Runs and telemetry inherit the work and
+attempt correlation, and so does the
+[Factory Commits proof](/docs/guides/factory-commits/#bind-a-work-unit): a slot that
+is never bound writes proofs with no work unit or attempt. Full verification produces exact-tree proof, and
 `har env complete 1` records the completed outcome before teardown.
 
 ```text

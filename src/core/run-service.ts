@@ -2,7 +2,12 @@ import { parseVerificationResult } from './results';
 import * as crypto from 'crypto';
 import { localScriptExecutor, stageDefinitionRoot } from './local-executor';
 import { createRun, finishRun, getRun, resolveAgentWorkDir } from './runs';
-import { buildFactoryRunStageResults, produceValidationProof } from './proof';
+import {
+  buildFactoryRunStageResults,
+  describeUnboundSlotTrailers,
+  factoryProofNoWorkUnitHint,
+  produceValidationProof,
+} from './proof';
 import {
   discardStageLogStaging,
   finalizeStageEvidence,
@@ -429,6 +434,13 @@ export class RunService {
         // ADR 0004 §6: WorkUnit, Attempt and SessionSegments straight to every receiver (fail-open).
         await publishSlotRecords({ harnessRoot, session });
       }
+      // #581: under notes+trailers an unbound slot commits without a Work-Unit trailer.
+      const unboundTrailers = describeUnboundSlotTrailers(
+        harnessRoot,
+        options.agentId,
+        session?.workUnitId ?? workUnitId,
+      );
+      if (unboundTrailers) launchNotices.push(unboundTrailers);
       if (launchNotices.length) {
         launchBanner += launchNotices.map((notice) => `NOTE: ${notice}\n`).join('');
       }
@@ -515,6 +527,7 @@ export class RunService {
     let validation: ValidationRecord | undefined;
     let proof: VerificationRunResult['proof'];
     let proofNote: VerificationRunResult['proofNote'];
+    let proofHint: VerificationRunResult['proofHint'];
     if (verification) {
       try {
         const registry = resolveSlotRegistryContext(options.repoPath, options.agentId);
@@ -582,6 +595,7 @@ export class RunService {
           validation = produced.validation;
           proof = produced.outcome;
           proofNote = produced.note;
+          if (produced.noWorkUnit) proofHint = factoryProofNoWorkUnitHint(options.agentId);
         }
         // ADR 0005 §§2-4: FactoryRun + StageResults, the proof, then (after a full
         // verify, passing or failing: a failed run's logs are the ones a reader needs)
@@ -614,6 +628,7 @@ export class RunService {
       ...(validation ? { validation } : {}),
       ...(proof ? { proof } : {}),
       ...(proofNote ? { proofNote } : {}),
+      ...(proofHint ? { proofHint } : {}),
     };
 
     // OTel CI/CD spans, after the result is final: fan-out at the producer,

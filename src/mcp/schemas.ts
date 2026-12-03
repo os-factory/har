@@ -223,6 +223,8 @@ export const RunVerificationOutputSchema = ShellRunOutputSchema.extend({
   proof: FactoryProofOutcomeSchema.optional(),
   /** Note added to HEAD when HEAD already had the verified tree (re-verify after a rebase). */
   proofNote: FactoryProofOutcomeSchema.optional(),
+  /** One line when the proof names no work unit: the slot is not bound to one (#581). */
+  proofHint: z.string().optional(),
   /**
    * After a pass: installed factory lines (never run by verify) with how to run
    * each one against this slot — an optional next step.
