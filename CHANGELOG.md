@@ -1,3 +1,10 @@
+## [2.0.0-next.19](https://github.com/os-factory/har/compare/v2.0.0-next.18...v2.0.0-next.19) (2026-12-03)
+
+### Bug Fixes
+
+* pin otel-hook 0.15.1 (forked sessions no longer double-count copied history) ([#637](https://github.com/os-factory/har/issues/637)) ([0e8adcf](https://github.com/os-factory/har/commit/0e8adcf188011bdc262ab00511c4a993e9e5cdc7))
+* print every launch banner line, not only the telemetry ones ([#636](https://github.com/os-factory/har/issues/636)) ([8264c51](https://github.com/os-factory/har/commit/8264c519c3aa5d6444fcd12ad09ddba2d9180300)), closes [#580](https://github.com/os-factory/har/issues/580) [#581](https://github.com/os-factory/har/issues/581) [#580](https://github.com/os-factory/har/issues/580) [#581](https://github.com/os-factory/har/issues/581)
+
 ## [2.0.0-next.18](https://github.com/os-factory/har/compare/v2.0.0-next.17...v2.0.0-next.18) (2026-12-03)
 
 ### Bug Fixes
