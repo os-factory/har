@@ -1,3 +1,9 @@
+## [2.0.0-next.21](https://github.com/os-factory/har/compare/v2.0.0-next.20...v2.0.0-next.21) (2026-12-03)
+
+### Features
+
+* ask before turning on the commit gate, proofs and telemetry in onboard and maintain ([#651](https://github.com/os-factory/har/issues/651)) ([490570f](https://github.com/os-factory/har/commit/490570faca823b81798ff7fb55b6f648c0070796)), closes [#640](https://github.com/os-factory/har/issues/640) [#641](https://github.com/os-factory/har/issues/641) [#588](https://github.com/os-factory/har/issues/588) [#588](https://github.com/os-factory/har/issues/588) [#650](https://github.com/os-factory/har/issues/650) [#650](https://github.com/os-factory/har/issues/650) [#650](https://github.com/os-factory/har/issues/650)
+
 ## [2.0.0-next.20](https://github.com/os-factory/har/compare/v2.0.0-next.19...v2.0.0-next.20) (2026-12-03)
 
 ### Bug Fixes
