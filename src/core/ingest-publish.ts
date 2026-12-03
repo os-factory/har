@@ -14,6 +14,8 @@ import {
   type IngestV2ExtensionRecord,
   type IngestV2Record,
   type LineGateRun,
+  type SessionContext,
+  type SessionSegment,
   type ValidationRecord,
 } from '../harness/schema';
 import { getArtifactsDir } from '../harness/stages';
@@ -325,19 +327,23 @@ export function buildAttemptRecord(harnessRoot: string, attemptId: string, repos
   };
 }
 
+/** One segment of a session context, as a `SessionSegment` record. */
+export function buildSegmentRecord(context: SessionContext, segment: SessionSegment): unknown {
+  return {
+    type: 'SessionSegment',
+    agentTool: context.agentTool,
+    sessionId: context.sessionId,
+    attemptId: segment.attributes[SEGMENT_ATTR.attemptId] ?? null,
+    ...segment,
+  };
+}
+
 /** Every session segment of an occupancy, from the session context files. */
 export function buildSegmentRecords(occupancy: SegmentOccupancy, home?: string): unknown[] {
   const out: unknown[] = [];
   for (const { context } of listSessionContexts(home)) {
     for (const segment of context.segments) {
-      if (!segmentBelongsTo(segment, occupancy)) continue;
-      out.push({
-        type: 'SessionSegment',
-        agentTool: context.agentTool,
-        sessionId: context.sessionId,
-        attemptId: segment.attributes[SEGMENT_ATTR.attemptId] ?? null,
-        ...segment,
-      });
+      if (segmentBelongsTo(segment, occupancy)) out.push(buildSegmentRecord(context, segment));
     }
   }
   return out;
@@ -446,71 +452,98 @@ export function queueSlotRecords(input: SlotRecordsInput, options: PublishOption
   return queueIngest(slotRecordsBatch(input), { repoPath: input.harnessRoot, ...options });
 }
 
+export interface FactoryRunBatchInput {
+  harnessRoot: string;
+  /** Where the verified `.har/stages.json` lives (#611); defaults to `harnessRoot`. */
+  definitionRoot?: string;
+  checkoutDir: string;
+  validation: ValidationRecord;
+  /** Slot work dir holding `.har/<artifactsDir>/` (default: the checkout). */
+  workDir?: string;
+  attemptId?: string;
+  /**
+   * Upload the evidence (ADR 0005 §4: after a full verify, passing or failing; each
+   * destination still gets it only at a scope that takes evidence). Default true.
+   */
+  evidence?: boolean;
+  /** Further places the attestation may be read from when the checkout's copy is gone. */
+  attestationDirs?: readonly string[];
+}
+
+/** The factory run and its stage results, the proof when one was attested, and the evidence it lists. */
+export function factoryRunBatch(input: FactoryRunBatchInput): IngestPublishBatch {
+  const records = buildFactoryRunRecords(input.validation, {
+    harnessRoot: input.harnessRoot,
+    definitionRoot: input.definitionRoot,
+    attemptId: input.attemptId,
+  });
+  const proofs: DsseEnvelope[] = [];
+  if (input.validation.attestationDigest) {
+    for (const dir of [input.checkoutDir, ...(input.attestationDirs ?? [])]) {
+      const entry = readAttestationEntry(attestationFilePath(dir, input.validation.treeHash));
+      const envelope = entry && entry.digest === input.validation.attestationDigest
+        ? DsseEnvelopeSchema.safeParse(entry.envelope)
+        : undefined;
+      if (!envelope?.success) continue;
+      proofs.push(envelope.data);
+      break;
+    }
+  }
+  let artifactsDir = 'artifacts';
+  try {
+    artifactsDir = getArtifactsDir(input.definitionRoot ?? input.harnessRoot);
+  } catch {
+    // no readable stage registry: the default directory
+  }
+  const artifactsRoot = slotArtifactsRoot(input.workDir ?? input.checkoutDir, artifactsDir);
+  const files = new Map<string, EvidenceFileRef>();
+  const sources = new Map<string, string>();
+  for (const stage of input.evidence === false ? [] : (input.validation.stageResults ?? [])) {
+    for (const artifact of stage.artifacts) {
+      if (files.has(artifact.sha256)) continue;
+      files.set(artifact.sha256, { sha256: artifact.sha256, size: artifact.size, mediaType: artifact.mediaType });
+      sources.set(artifact.sha256, path.join(artifactsRoot, artifact.name));
+    }
+  }
+  return {
+    records,
+    proofs,
+    ...(files.size > 0 ? { evidence: { files: [...files.values()], sources } } : {}),
+  };
+}
+
 /**
  * Verify: the factory run and its stage results, then the proof (DSSE) when
  * one was attested, then the evidence it lists. Evidence bytes are copied into
  * each destination's queue now: the slot work dir is deleted on teardown.
  */
 export async function publishFactoryRun(
-  input: {
-    harnessRoot: string;
-    /** Where the verified `.har/stages.json` lives (#611); defaults to `harnessRoot`. */
-    definitionRoot?: string;
-    checkoutDir: string;
-    validation: ValidationRecord;
-    /** Slot work dir holding `.har/<artifactsDir>/` (default: the checkout). */
-    workDir?: string;
-    attemptId?: string;
-    /**
-     * Upload the evidence (ADR 0005 §4: after a full verify, passing or failing; each
-     * destination still gets it only at a scope that takes evidence). Default true.
-     */
-    evidence?: boolean;
-  },
+  input: FactoryRunBatchInput,
   options: PublishOptions = {},
 ): Promise<PublishResult> {
   if (!getIngestQueueRoot(options.env)) return { queued: [] };
   try {
-    const records = buildFactoryRunRecords(input.validation, {
-      harnessRoot: input.harnessRoot,
-      definitionRoot: input.definitionRoot,
-      attemptId: input.attemptId,
-    });
-    const proofs: DsseEnvelope[] = [];
-    if (input.validation.attestationDigest) {
-      const entry = readAttestationEntry(attestationFilePath(input.checkoutDir, input.validation.treeHash));
-      const envelope = entry && entry.digest === input.validation.attestationDigest
-        ? DsseEnvelopeSchema.safeParse(entry.envelope)
-        : undefined;
-      if (envelope?.success) proofs.push(envelope.data);
-    }
-    let artifactsDir = 'artifacts';
-    try {
-      artifactsDir = getArtifactsDir(input.definitionRoot ?? input.harnessRoot);
-    } catch {
-      // no readable stage registry: the default directory
-    }
-    const artifactsRoot = slotArtifactsRoot(input.workDir ?? input.checkoutDir, artifactsDir);
-    const files = new Map<string, EvidenceFileRef>();
-    const sources = new Map<string, string>();
-    for (const stage of input.evidence === false ? [] : (input.validation.stageResults ?? [])) {
-      for (const artifact of stage.artifacts) {
-        if (files.has(artifact.sha256)) continue;
-        files.set(artifact.sha256, { sha256: artifact.sha256, size: artifact.size, mediaType: artifact.mediaType });
-        sources.set(artifact.sha256, path.join(artifactsRoot, artifact.name));
-      }
-    }
-    return await publishIngest(
-      {
-        records,
-        proofs,
-        ...(files.size > 0 ? { evidence: { files: [...files.values()], sources } } : {}),
-      },
-      { repoPath: input.harnessRoot, ...options },
-    );
+    return await publishIngest(factoryRunBatch(input), { repoPath: input.harnessRoot, ...options });
   } catch {
     return { queued: [] };
   }
+}
+
+/** The `CommitBinding` of a commit whose tree has a factory run. */
+export function buildCommitBindingRecord(input: {
+  commitSha: string;
+  treeHash: string;
+  validation: Pick<ValidationRecord, 'validationId' | 'attestationDigest'>;
+  branch?: string;
+}): unknown {
+  return {
+    type: 'CommitBinding',
+    commitSha: input.commitSha,
+    tree: input.treeHash,
+    factoryRunId: input.validation.validationId,
+    proofDigest: input.validation.attestationDigest ?? null,
+    branch: nullable(input.branch),
+  };
 }
 
 /** Commit hook: the commit binding of a commit whose tree has a factory run. */
@@ -525,21 +558,7 @@ export async function publishCommitBinding(
   options: PublishOptions = {},
 ): Promise<PublishResult> {
   if (!getIngestQueueRoot(options.env)) return { queued: [] };
-  return publishIngest(
-    {
-      records: [
-        {
-          type: 'CommitBinding',
-          commitSha: input.commitSha,
-          tree: input.treeHash,
-          factoryRunId: input.validation.validationId,
-          proofDigest: input.validation.attestationDigest ?? null,
-          branch: nullable(input.branch),
-        },
-      ],
-    },
-    { repoPath: input.harnessRoot, ...options },
-  );
+  return publishIngest({ records: [buildCommitBindingRecord(input)] }, { repoPath: input.harnessRoot, ...options });
 }
 
 // ---------------------------------------------------------------------------
