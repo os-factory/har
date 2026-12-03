@@ -92,6 +92,39 @@ describe('uncommitted harness inside worktree slots', () => {
     expect(getHarnessDir(main)).toBe(path.join(main, '.har'));
   });
 
+  it('never falls back to a committed harness from a worktree whose branch predates it', () => {
+    // Review of #551: a committed harness plus `git worktree add` on an older branch.
+    const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'har-committed-old-branch-')));
+    const main = path.join(base, 'main');
+    fs.mkdirSync(main);
+    fs.writeFileSync(path.join(main, 'package.json'), '{"name":"test-app","version":"1.0.0"}\n');
+    git(main, 'init', '-q', '-b', 'main');
+    git(main, 'config', 'user.email', 'test@example.com');
+    git(main, 'config', 'user.name', 'Test');
+    git(main, 'config', 'commit.gpgsign', 'false');
+    git(main, 'add', 'package.json');
+    git(main, 'commit', '-q', '-m', 'init');
+    git(main, 'branch', 'old-feature');
+    scaffoldHarnessBoilerplate(main, { force: true, profile: 'cli' });
+    git(main, 'add', '-A');
+    git(main, 'commit', '-q', '-m', 'harness');
+    const wt = path.join(base, 'wt');
+    git(main, 'worktree', 'add', '-q', wt, 'old-feature');
+
+    expect(fs.existsSync(path.join(wt, '.har'))).toBe(false);
+    expect(harnessHome(wt)).toBe(wt);
+    expect(harnessExists(wt)).toBe(false);
+    expect(() => applyPlugin(wt, 'playwright', { skipCi: true })).toThrow();
+    expect(git(main, 'status', '--porcelain')).toBe('');
+  });
+
+  it('stops falling back once the harness is staged in the main checkout', () => {
+    const { main, slot } = makeUncommittedHarness('har-uncommitted-staged');
+    expect(harnessHome(slot)).toBe(main);
+    git(main, 'add', '.har');
+    expect(harnessHome(slot)).toBe(slot);
+  });
+
   it('runs doctor in the slot against the main checkout harness', () => {
     const { main, slot } = makeUncommittedHarness('har-uncommitted-doctor');
     const inSlot = runDoctor(slot);
@@ -141,10 +174,20 @@ describe('uncommitted harness inside worktree slots', () => {
 
 describe('launch readiness for an uncommitted harness', () => {
   it('reports the harness directory as shared, not missing from the slot', () => {
-    const split = splitUncommittedHarnessDirs(['.har/', 'docs/.har/', 'notes.txt', '.har/stages/new.sh']);
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'har-split-'));
+    for (const dir of ['.har', 'docs/.har']) {
+      fs.mkdirSync(path.join(root, dir), { recursive: true });
+      fs.writeFileSync(path.join(root, dir, 'manifest.json'), '{}\n');
+    }
+    fs.mkdirSync(path.join(root, 'scratch/.har'), { recursive: true });
+    const split = splitUncommittedHarnessDirs(
+      ['.har/', 'docs/.har/', 'scratch/.har/', 'notes.txt', '.har/stages/new.sh'],
+      root,
+    );
     expect(split.harnessDirs).toEqual(['.har/', 'docs/.har/']);
-    // Untracked files inside a committed harness really are absent from the slot.
-    expect(split.paths).toEqual(['notes.txt', '.har/stages/new.sh']);
+    // A `.har/` without a manifest is not a harness slots would use, and untracked
+    // files inside a committed harness really are absent from the slot.
+    expect(split.paths).toEqual(['scratch/.har/', 'notes.txt', '.har/stages/new.sh']);
     expect(formatUncommittedHarnessNote(split.harnessDirs)).toContain("use the main checkout's copy");
     expect(formatUncommittedHarnessNote([])).toBeUndefined();
   });
@@ -164,9 +207,18 @@ describe('Claude worktree guard command', () => {
     }
   }
 
-  it('skips when the project has no guard script (slot of an uncommitted harness)', () => {
+  it('skips when neither the project nor its main checkout has a guard script', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'har-guard-none-'));
     expect(runGuard(dir)).toBe(0);
+  });
+
+  it("falls back to the main checkout's guard in a slot of an uncommitted harness", () => {
+    const { main, slot } = makeUncommittedHarness('har-guard-slot');
+    const script = path.join(main, '.har', 'hooks', 'claude-worktree-guard.sh');
+    fs.mkdirSync(path.dirname(script), { recursive: true });
+    fs.writeFileSync(script, '#!/usr/bin/env bash\nexit 3\n', { mode: 0o755 });
+    expect(fs.existsSync(path.join(slot, '.har'))).toBe(false);
+    expect(runGuard(slot)).toBe(3);
   });
 
   it('runs the guard script when present and keeps its exit code', () => {

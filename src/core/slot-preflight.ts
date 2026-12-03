@@ -30,6 +30,7 @@ import {
   listUntrackedAbsentFromWorktree,
   splitUncommittedHarnessDirs,
 } from './worktree-untracked';
+import { resolveCheckoutRoot } from './hooks';
 import { resolveWorktreeMode } from './worktree-mode';
 import { listPm2Processes, pm2Command, type Pm2Process } from '../utils/pm2';
 
@@ -367,6 +368,7 @@ export function inspectSlotReadiness(
   if (resolveWorktreeMode(repoPath, options.worktree).enabled) {
     const { paths: untracked, harnessDirs } = splitUncommittedHarnessDirs(
       options.untrackedPaths ?? listUntrackedAbsentFromWorktree(repoPath),
+      resolveCheckoutRoot(repoPath) ?? repoPath,
     );
     const harnessNote = formatUncommittedHarnessNote(harnessDirs);
     if (harnessNote) warnings.push(harnessNote);

@@ -37,10 +37,12 @@ function validationPath(checkoutDir: string, treeHash: string): string {
 function writeRecord(checkoutDir: string, record: ValidationRecord): void {
   const dir = getValidationsDir(checkoutDir);
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(
-    validationPath(checkoutDir, record.treeHash),
-    `${JSON.stringify(record, null, 2)}\n`,
-  );
+  // Slots of an uncommitted harness share one validations dir: write via
+  // temp + rename so a concurrent reader never sees a partial record.
+  const file = validationPath(checkoutDir, record.treeHash);
+  const temp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(temp, `${JSON.stringify(record, null, 2)}\n`);
+  fs.renameSync(temp, file);
 }
 
 /**

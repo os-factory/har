@@ -1,4 +1,6 @@
 import { execSync } from 'child_process';
+import * as fs from 'fs';
+import * as path from 'path';
 import { resolveCheckoutRoot } from './hooks';
 
 const MAX_LISTED = 8;
@@ -30,16 +32,21 @@ export function listUntrackedAbsentFromWorktree(repoPath: string): string[] {
 }
 
 /**
- * Split out whole uncommitted harness directories (`.har/`, `docs/.har/`):
- * slots read and write the main checkout's harness, so they are not missing
- * there. Untracked files inside a committed `.har/` stay in `paths` — those
- * really are absent from the slot.
+ * Split out whole uncommitted harness directories (`.har/`, `docs/.har/`)
+ * that hold a manifest: slots read and write the main checkout's harness, so
+ * they are not missing there. Paths are relative to `checkoutRoot`. Untracked
+ * files inside a committed `.har/`, and a `.har/` without a manifest, stay in
+ * `paths` — those really are absent from the slot.
  */
-export function splitUncommittedHarnessDirs(paths: string[]): {
+export function splitUncommittedHarnessDirs(
+  paths: string[],
+  checkoutRoot: string,
+): {
   paths: string[];
   harnessDirs: string[];
 } {
-  const isHarnessDir = (p: string) => /(^|\/)\.har\/$/.test(p);
+  const isHarnessDir = (p: string) =>
+    /(^|\/)\.har\/$/.test(p) && fs.existsSync(path.join(checkoutRoot, p, 'manifest.json'));
   return {
     paths: paths.filter((p) => !isHarnessDir(p)),
     harnessDirs: paths.filter(isHarnessDir),

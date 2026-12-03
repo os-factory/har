@@ -1,4 +1,4 @@
-import { execSync } from 'child_process';
+import { execFileSync, execSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -114,4 +114,39 @@ export function mainWorktreePath(p: string): string {
   } catch {
     return resolved;
   }
+}
+
+const trackedCache = new Map<string, { stamp: string; tracked: boolean }>();
+
+/**
+ * True when `relPath` is in the git index of the checkout at `checkoutDir`
+ * (committed or staged); false when untracked, ignored, or outside git.
+ * Memoized per index state, so repeated calls cost a `stat`.
+ */
+export function isTrackedPath(checkoutDir: string, relPath: string): boolean {
+  const common = gitCommonDir(checkoutDir);
+  let stamp = 'no-index';
+  if (common) {
+    try {
+      const st = fs.statSync(path.join(common, 'index'));
+      stamp = `${st.mtimeMs}:${st.size}`;
+    } catch {
+      // no index yet (fresh repo)
+    }
+  }
+  const key = `${path.resolve(checkoutDir)}\0${relPath}`;
+  const hit = trackedCache.get(key);
+  if (hit && hit.stamp === stamp) return hit.tracked;
+  let tracked = false;
+  try {
+    execFileSync('git', ['ls-files', '--error-unmatch', '--', relPath], {
+      cwd: checkoutDir,
+      stdio: 'ignore',
+    });
+    tracked = true;
+  } catch {
+    tracked = false;
+  }
+  trackedCache.set(key, { stamp, tracked });
+  return tracked;
 }

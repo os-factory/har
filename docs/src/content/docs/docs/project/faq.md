@@ -48,6 +48,10 @@ there: configuration, stage scripts, lines, validations and the commit gate. You
 code still runs in the worktree. `har env launch` and `har env preflight` note
 that the harness is uncommitted.
 
+This applies only while the main checkout's `.har/` is not in git (untracked or
+gitignored). Once you stage or commit it, each worktree uses its own `.har/`, and
+a worktree on a branch from before that commit has no harness.
+
 Two things to know while you try it:
 
 - Teammates and CI do not have the harness until you commit it. Commit `.har/`
