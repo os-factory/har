@@ -149,8 +149,14 @@ HAR_FACTORY_PROOF=notes            # off | notes | notes+trailers (unset: notes,
     tracking ref `refs/notes/remotes/<remote>/factory`, `notes.rewriteRef`), and
     `har hooks uninstall` undoes it. Publish notes with `git factory sync`.
 - `notes+trailers`: everything in `notes`, plus a managed commit-msg hook that
-  adds `Work-Unit`, `Factory-Run` and `Factory-Attestation` trailers for a
-  verified tree. Re-run `har hooks install` after changing the mode.
+  adds `Factory-Run` and `Factory-Attestation` trailers for a verified tree, and a
+  `Work-Unit` trailer when the slot was bound to a work unit (`--work-id` at
+  launch, or `har env work-bind`). Re-run `har hooks install` after changing the
+  mode.
+
+A proof names a work unit and an attempt only when the slot is bound to one. A full
+verify that writes a proof with no work unit says so in one line; see
+[Bind a work unit](/docs/guides/factory-commits/#bind-a-work-unit).
 
 Proofs never block verify or a commit. When `git-factory` fails, or is missing
 under an explicit mode, HAR prints one line and carries on. Predicates never contain absolute paths,

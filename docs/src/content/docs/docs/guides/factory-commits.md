@@ -95,10 +95,11 @@ checkout's copy is used only when the slot has no `.har/stages.json`).
   `refs/notes/remotes/<remote>/factory` (never over your own `refs/notes/factory`),
   and sets `notes.rewriteRef` so notes survive rebase and amend. When `git-factory` is missing, HAR prints a one-line hint.
 - **`notes+trailers`** does the same, and adds a `commit-msg` hook that writes
-  `Work-Unit`, `Factory-Run` and `Factory-Attestation` trailers on commits of a
-  verified tree. `Factory-Run` names the run and its verification trace:
-  `Factory-Run: <run-id>; trace=<trace-id>`. Trailers rewrite commit messages, so
-  they are never on by default.
+  `Factory-Run` and `Factory-Attestation` trailers on commits of a verified tree,
+  plus a `Work-Unit` trailer when the verify ran in a slot bound to a work unit
+  (see [Bind a work unit](#bind-a-work-unit)). `Factory-Run` names the run and its
+  verification trace: `Factory-Run: <run-id>; trace=<trace-id>`. Trailers rewrite
+  commit messages, so they are never on by default.
 
 The `post-commit` hook writes the notes, so install, or re-install, the commit hooks:
 
@@ -120,8 +121,9 @@ default.
 ## What happens on verify and commit
 
 1. `har env verify 1 --full` records the validation as usual. HAR then builds a
-   `factory-run` predicate from it (stage ids, statuses, durations, verdict, work
-   unit, attempt) and calls `git factory attest`. The attestation is stored next to
+   `factory-run` predicate from it (stage ids, statuses, durations, verdict, and the
+   work unit and attempt when the slot is bound to one) and calls
+   `git factory attest`. The attestation is stored next to
    the validation record, in `.har/validations/<tree>.attestation.json`.
 2. You commit the verified tree. With `notes+trailers`, the `commit-msg` hook adds
    the trailers first.
@@ -151,6 +153,61 @@ that tree.
 
 Only a passing full validation of the exact committed tree gets a note or trailers.
 Commit a different tree, or commit after a failed verify, and nothing is added.
+
+## Bind a work unit
+
+A proof names a work unit, and the attempt that worked on it, **only when the slot
+is bound to a work unit**. A slot launched without `--work-id` and never bound writes
+proofs with no `workUnit` in the predicate, and with `notes+trailers` its commits get
+no `Work-Unit` trailer. The proof is still valid, and a commit of the tree still
+reaches L1.
+
+Bind at launch:
+
+```bash
+har env launch 1 --work-id widget-123 --work-source github \
+  --work-url https://github.com/acme/widget/issues/123
+```
+
+Or bind a slot that is already running (from its work dir, or pass the slot id):
+
+```bash
+har env work-bind 1 --work-id widget-123 --work-source github
+```
+
+Each binding starts an attempt, and the attempt id goes into the predicate next to
+the work unit:
+
+```json
+"workUnit": { "id": "widget-123", "source": "github", "attemptId": "a09efc28-e0d4-499d-b971-33199910a125" }
+```
+
+The binding applies to the next verify, not to proofs already written: after
+`har env work-bind`, re-run `har env verify 1 --full` before you commit. With
+`notes+trailers`, the commit then carries a `Work-Unit` trailer, written
+`<source>:<id>` (or `<id>` alone when the unit has no source):
+
+```text
+feat: add saved filters
+
+Work-Unit: github:widget-123
+Factory-Run: c10994f4-c61c-482a-9e97-81909b92674c; trace=bd351a96de9020245482cb7e5eab946c
+Factory-Attestation: sha256:539c4170b4fcf72bdbf4d158c9e15a31df16bbddaa7b3f9e219d77793343d8dc
+```
+
+The trailer carries the work unit only. The attempt is in the attestation, in the
+note.
+
+HAR says when a proof will be unattributed. A full verify that writes a proof with no
+work unit prints one line:
+
+```text
+har: proof has no work unit — bind one with `har env work-bind 1 --work-id <id>`, then re-run `har env verify 1 --full`
+```
+
+Under `notes+trailers`, `har env launch` without `--work-id` also says that the slot's
+commits will carry no `Work-Unit` trailer. MCP agents get the verify line as
+`proofHint` from `har_run_verification`.
 
 ## Show and verify proofs
 
@@ -265,7 +322,8 @@ History is permanent and often public. A HAR proof contains:
 
 - the repository URL, with credentials stripped;
 - the tree hash, the HAR validation id and its start and end times;
-- the work unit id and tracker (for example `github`), and the attempt id;
+- when the slot is bound to a work unit: the work unit id and tracker (for example
+  `github`), and the attempt id;
 - the verify policy (`har-verify-full`), a hash of `.har/stages.json`, and each stage's
   id, kind, status and duration;
 - the HAR version and whether it ran locally or in CI.

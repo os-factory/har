@@ -646,6 +646,35 @@ export interface ProduceValidationProofResult {
    * (re-verify after a rebase or amend). Undefined when nothing was added.
    */
   note?: FactoryProofOutcome;
+  /**
+   * True when an attestation was written whose predicate names no work unit (#581):
+   * the slot is not bound to one, so the proof has no `workUnit` or attempt and a
+   * commit of the tree gets no `Work-Unit` trailer from this run.
+   */
+  noWorkUnit?: boolean;
+}
+
+/**
+ * One line for a full verify that wrote a proof with no work unit (#581). A proof names a
+ * work unit and its attempt only when the slot is bound to one: `har env launch --work-id`,
+ * or `har env work-bind` afterwards (the binding applies to the next verify).
+ */
+export function factoryProofNoWorkUnitHint(agentId?: number): string {
+  const slot = agentId === undefined ? '' : ` ${agentId}`;
+  return `har: proof has no work unit — bind one with \`har env work-bind${slot} --work-id <id>\`, then re-run \`har env verify${slot} --full\``;
+}
+
+/**
+ * Launch banner line (#581): under `notes+trailers`, a slot with no work unit commits
+ * without a `Work-Unit` trailer. Undefined when the slot is bound or trailers are off.
+ */
+export function describeUnboundSlotTrailers(
+  harnessRoot: string,
+  agentId: number,
+  workUnitId: string | undefined,
+): string | undefined {
+  if (workUnitId || readFactoryProofMode(harnessRoot) !== 'notes+trailers') return undefined;
+  return `slot ${agentId} has no work unit, so its commits will carry no Work-Unit trailer — bind one with \`har env work-bind ${agentId} --work-id <id>\` (or launch with --work-id <id>)`;
 }
 
 /**
@@ -707,7 +736,12 @@ export function produceValidationProof(input: ProduceValidationProofInput): Prod
           env: input.env,
         })
       : undefined;
-    return { outcome, validation: updated ?? input.validation, ...(note ? { note } : {}) };
+    return {
+      outcome,
+      validation: updated ?? input.validation,
+      ...(note ? { note } : {}),
+      ...(predicate.workUnit ? {} : { noWorkUnit: true }),
+    };
   } catch (err) {
     return {
       outcome: {
