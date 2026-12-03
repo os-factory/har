@@ -48,17 +48,13 @@ Upgrade the CLI and Mission Control together: Mission Control 2.0 reads only the
 2.0 attribute names and records.
 
 ```bash
-npm install -g @osfactory/har@next     # the CLI (2.0 is on the next dist-tag)
+npm install -g @osfactory/har@latest   # the CLI
 har control up                         # Mission Control on the same version; migrates its database
 har telemetry install-hooks            # re-register the agent hooks with otel-hook
 har env maintain                       # in each repository with a .har/ harness
 har env doctor                         # destinations, queues, receivers
 har env verify 1 --full
 ```
-
-While 2.0 is a prerelease it is published under the `next` dist-tag, and
-`@latest` still installs 1.31.0. At 2.0.0 the install command becomes
-`npm install -g @osfactory/har@latest`.
 
 Then start new agent sessions: a Claude Code session that was already running
 keeps the hook settings it started with.

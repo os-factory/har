@@ -2,8 +2,9 @@
 # Upgrade test: a 1.x user (default 1.31.0, the last 1.x on npm) upgrades to
 # the 2.0 CLI under test, in a sandbox that cannot reach the real machine.
 #
-#   scripts/upgrade-test/run.sh                        # 2.0 = a build of this checkout
-#   scripts/upgrade-test/run.sh --to 2.0.0-next.20     # 2.0 = a published version
+#   scripts/upgrade-test/run.sh                        # 2.0 = @osfactory/har@latest
+#   scripts/upgrade-test/run.sh --to 2.0.0             # 2.0 = a published version
+#   scripts/upgrade-test/run.sh --to local             # 2.0 = a build of this checkout
 #   scripts/upgrade-test/run.sh --to ./osfactory-har-2.0.0.tgz
 #   scripts/upgrade-test/run.sh --from 1.31.0 --scenario declined --keep
 #
@@ -29,7 +30,7 @@
 set -euo pipefail
 
 FROM=1.31.0
-TO=
+TO=latest
 SCENARIO=all
 KEEP=0
 INNER=0
@@ -158,6 +159,7 @@ JSON
   must install-20 npm install -g "$UPGRADE_TEST_TARBALL"
   must version-20 har --version
   echo "    2.0 under test: $(out version-20 | tail -1)"
+  case "$(out version-20 | tail -1)" in 1.*) fatal "the CLI under test is $(out version-20 | tail -1), not 2.x: pass --to local or --to <2.x version>" ;; esac
 
   # From here on, telemetry is on for the 2.0 commands: with consent unset
   # (declined), nothing may write the agents' settings.
@@ -294,7 +296,7 @@ sandbox_env() { # sandbox_env <sbx> <cmd…>
     "$@"
 }
 
-if [ -z "$TO" ]; then
+if [ "$TO" = local ]; then
   echo "building the 2.0 CLI under test from $REPO_ROOT"
   B=$ROOT/build; mkdir -p "$B/home" "$B/tmp" "$B/out"; mkbin "$B/bin" "$B/docker-calls.log"
   (cd "$REPO_ROOT" && sandbox_env "$B" node scripts/build.mjs >/dev/null)

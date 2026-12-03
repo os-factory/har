@@ -128,16 +128,23 @@ the page; `docs/check-drift.mjs` fails if it goes.
    maintenance branch to `release.config.cjs` first: after 2.0.0, `main` releases
    only 2.x.
 4. Run the [upgrade test](#test-the-upgrade-from-1x) from 1.31.0 against the
-   commit you are about to release, and again against the published
-   `2.0.0-next.N` it produced. No check may FAIL; update the
+   commit you are about to release (`--to local`). No check may FAIL; update the
    [breaking changes](docs/src/content/docs/docs/guides/upgrading-to-2-0.md#breaking-changes)
-   table for anything new it reports.
-5. Dry-run the release on `next` (**Release → Run workflow → Dry run**).
-6. Merge `next` into `main` with a squash, the `feat!:` title and the
+   table for anything new it reports. Once 2.0.0 is on npm, run it again with
+   the default target (`@osfactory/har@latest`).
+5. Check that no user-facing install instruction targets a prerelease: this
+   must print nothing (`next` is a development channel; the docs, README,
+   skills and templates are written for the release):
+
+   ```bash
+   git grep -nE 'har@next|dist-tag next|next dist-tag' -- docs README.md src/templates .claude
+   ```
+6. Dry-run the release on `next` (**Release → Run workflow → Dry run**).
+7. Merge `next` into `main` with a squash, the `feat!:` title and the
    `BREAKING CHANGE:` footer above. Check that `2.0.0` reached npm (`latest`),
    Docker Hub (`theosfactory/har-control:2.0.0` and `latest`) and GitHub Releases.
-7. Check that the docs site serves `https://harproject.dev/docs/guides/upgrading-to-2-0/`.
-8. Only then may hosted receivers turn on the `Deprecation`, `Sunset` and `Link`
+8. Check that the docs site serves `https://harproject.dev/docs/guides/upgrading-to-2-0/`.
+9. Only then may hosted receivers turn on the `Deprecation`, `Sunset` and `Link`
    headers of their 1.x endpoints, pointing at that URL (ADR 0005, section 7). The
    sunset comes no earlier than six months after 2.0.0.
 
@@ -149,10 +156,14 @@ it with a slot, verifies, commits and tears down; then it installs the 2.0 CLI u
 test, runs `har env maintain --yes`, launches, verifies and commits.
 
 ```bash
-scripts/upgrade-test/run.sh                       # 2.0 = a build of this checkout
-scripts/upgrade-test/run.sh --to 2.0.0-next.20    # 2.0 = a published version
+scripts/upgrade-test/run.sh                       # 2.0 = @osfactory/har@latest (the release)
+scripts/upgrade-test/run.sh --to 2.0.0            # 2.0 = a published version
+scripts/upgrade-test/run.sh --to local            # 2.0 = a build of this checkout
 scripts/upgrade-test/run.sh --to ./osfactory-har-2.0.0.tgz --keep
 ```
+
+Until 2.0.0 is on npm, `@latest` is still 1.31.0 and the run stops with a message:
+test a release candidate with `--to local` or a version.
 
 It needs Node, npm, git and network access to npm; it never needs Docker. Every
 command runs under `env -i` with a temp `HOME`, a private npm prefix and cache, a
