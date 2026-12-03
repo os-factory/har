@@ -252,6 +252,8 @@ function optionalPolicyDigest(harnessRoot: string): { policyDigest?: string } {
 export interface VerificationTraceContext {
   repoPath: string;
   harnessRoot?: string;
+  /** Where the verified `.har/stages.json` lives (#611); defaults to `harnessRoot`. */
+  definitionRoot?: string;
   checkoutDir?: string;
   full: boolean;
   verification: VerificationResult | null;
@@ -290,7 +292,7 @@ export function collectVerificationTraceInput(context: VerificationTraceContext)
     ...(context.attestationDigest ? { attestationDigest: context.attestationDigest } : {}),
     // The same policy the proof's predicate names: only a full verify runs it.
     ...(context.full ? { policyId: FACTORY_PROOF_POLICY_ID } : {}),
-    ...(context.full ? optionalPolicyDigest(context.harnessRoot ?? context.repoPath) : {}),
+    ...(context.full ? optionalPolicyDigest(context.definitionRoot ?? context.harnessRoot ?? context.repoPath) : {}),
     full: context.full,
     verification: context.verification,
     startedAtMs,

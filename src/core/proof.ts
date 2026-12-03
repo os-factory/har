@@ -614,7 +614,14 @@ export function attestFactoryRun(input: AttestValidationInput): FactoryProofOutc
 }
 
 export interface ProduceValidationProofInput {
+  /** Where the mode (`HAR_FACTORY_PROOF`) and the validation records are read. */
   harnessRoot: string;
+  /**
+   * Where the verified `.har/stages.json` lives — the policy's stage list and
+   * digest (#611): the slot work dir's own copy when it has one, so the proof
+   * describes the tree it attests. Defaults to `harnessRoot`.
+   */
+  definitionRoot?: string;
   checkoutDir: string;
   validation: ValidationRecord;
   verification: VerificationResult;
@@ -657,8 +664,8 @@ export function produceValidationProof(input: ProduceValidationProofInput): Prod
     const predicate = buildFactoryRunPredicate({
       validation: input.validation,
       verification: input.verification,
-      registry: readStageRegistry(input.harnessRoot),
-      policyDigest: readPolicyDigest(input.harnessRoot),
+      registry: readStageRegistry(input.definitionRoot ?? input.harnessRoot),
+      policyDigest: readPolicyDigest(input.definitionRoot ?? input.harnessRoot),
       run: input.run,
       workUnit: input.workUnit,
       producerVersion: getHarPackageVersion(),

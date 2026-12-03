@@ -7,7 +7,11 @@
 // passed as real environment entries instead of eval'd shell prefixes.
 //
 // Usage: verify-runner.mjs --agent <id> [--full]
-// Env:   HAR_HARNESS_DIR (the .har dir), WORK_DIR (step cwd)
+// Env:   HAR_HARNESS_DIR (the main checkout's .har dir), WORK_DIR (step cwd),
+//        HAR_DEFINITION_DIR (optional, #611: the .har dir whose stages.json and
+//        stage scripts run — the slot work dir's own when it has one; defaults
+//        to HAR_HARNESS_DIR). Personal scripts (`local/…`) are gitignored, so
+//        they always resolve under HAR_HARNESS_DIR.
 //
 // Contract (stdout): { status, agent_id, total_ms, stages: [{name, pass, ms, output?}] }
 // Quick mode stops at the first failing step; full mode runs the whole plan.
@@ -54,11 +58,13 @@ if (!harnessDir || !workDir) {
   process.exit(2);
 }
 
+const definitionDir = process.env.HAR_DEFINITION_DIR || harnessDir;
+
 let registry;
 try {
-  registry = JSON.parse(readFileSync(join(harnessDir, 'stages.json'), 'utf8'));
+  registry = JSON.parse(readFileSync(join(definitionDir, 'stages.json'), 'utf8'));
 } catch (err) {
-  process.stderr.write(`verify-runner: cannot read ${join(harnessDir, 'stages.json')}: ${err.message}\n`);
+  process.stderr.write(`verify-runner: cannot read ${join(definitionDir, 'stages.json')}: ${err.message}\n`);
   process.exit(2);
 }
 
@@ -85,7 +91,8 @@ for (const id of phantoms) {
 
 function stepCommand(stage) {
   if (stage.script) {
-    const script = resolve(harnessDir, stage.script);
+    const personal = stage.script.replace(/\\/g, '/').replace(/^\.\//, '').startsWith('local/');
+    const script = resolve(personal ? harnessDir : definitionDir, stage.script);
     const quoted = `'${script.replace(/'/g, "'\\''")}'`;
     return stage.requiresAgentId === false ? quoted : `${quoted} ${agentId}`;
   }

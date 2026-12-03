@@ -1,6 +1,6 @@
 import { parseVerificationResult } from './results';
 import * as crypto from 'crypto';
-import { localScriptExecutor } from './local-executor';
+import { localScriptExecutor, stageDefinitionRoot } from './local-executor';
 import { createRun, finishRun, getRun, resolveAgentWorkDir } from './runs';
 import { buildFactoryRunStageResults, produceValidationProof } from './proof';
 import {
@@ -13,6 +13,7 @@ import { resolveVerifyLineStation } from './line-programs';
 import {
   listSlotRegistryEntries,
   readSlotRegistry,
+  resolveSlotDefinitionRoot,
   resolveSlotRegistryContext,
 } from './slot-registry';
 import { checkLaunchGuard } from './slot-launch-guard';
@@ -152,7 +153,10 @@ export class RunService {
       throw new Error('Provide stageId or kind');
     }
 
-    const stage = resolveStage(options.repoPath, stageLookup);
+    const stage = resolveStage(
+      stageDefinitionRoot(options.repoPath, { agentId: options.agentId, kind: options.kind }),
+      stageLookup,
+    );
     if (!stage) {
       const hint = options.stageId
         ? `Stage id "${options.stageId}" not found in .har/stages.json`
@@ -449,21 +453,26 @@ export class RunService {
     /** Station of the line (ADR 0005 §3: `FactoryRun` factory line and station). */
     station?: string;
   }): Promise<VerificationRunResult> {
+    const slotBefore = resolveSlotRegistryContext(options.repoPath, options.agentId);
+    const stateRoot = slotBefore?.harnessRoot ?? resolveHarnessRoot(options.repoPath);
+    // The harness definition verify runs (#611): the slot work dir's own
+    // stages.json and scripts when it has them, the main checkout's otherwise.
+    // The stage list, the policy digest and the line programs all come from it;
+    // state (runs, validations, the slot registry) stays under stateRoot.
+    const definitionRoot = resolveSlotDefinitionRoot(slotBefore?.session.workDir, stateRoot);
     // Validate line/station before running anything: a typo must not cost a full verify.
-    const lineStation = resolveVerifyLineStation(resolveHarnessRoot(options.repoPath), {
+    const lineStation = resolveVerifyLineStation(definitionRoot, {
       line: options.line,
       station: options.station,
     });
     // Opportunistic retry of traces an earlier verify could not deliver; bounded, fail-open.
     await flushVerificationTraceSpool();
     const args = options.full ? ['--full'] : undefined;
-    const slotBefore = resolveSlotRegistryContext(options.repoPath, options.agentId);
     let staging: ReturnType<typeof prepareStageLogStaging>;
     try {
-      const root = slotBefore?.harnessRoot ?? resolveHarnessRoot(options.repoPath);
       staging = prepareStageLogStaging({
-        workDir: slotBefore?.session.workDir ?? resolveAgentWorkDir(root, options.agentId),
-        artifactsDirName: getArtifactsDir(root),
+        workDir: slotBefore?.session.workDir ?? resolveAgentWorkDir(stateRoot, options.agentId),
+        artifactsDirName: getArtifactsDir(definitionRoot),
       });
     } catch {
       staging = undefined;
@@ -540,6 +549,7 @@ export class RunService {
             staging,
             run: runRecord ? { startedAt: runRecord.startedAt, finishedAt: runRecord.finishedAt } : undefined,
             lineStation,
+            definitionRoot,
           }) ?? validation;
         if (options.full) {
           // Factory Commits proof (HAR_FACTORY_PROOF, default notes); a no-op when off, never throws.
@@ -547,6 +557,7 @@ export class RunService {
           const workUnitId = session?.workUnitId;
           const produced = produceValidationProof({
             harnessRoot,
+            definitionRoot,
             checkoutDir,
             validation,
             verification,
@@ -577,6 +588,7 @@ export class RunService {
         await publishFactoryRun(
           {
             harnessRoot,
+            definitionRoot,
             checkoutDir,
             validation,
             workDir: session?.workDir,
@@ -635,6 +647,8 @@ export class RunService {
     staging: ReturnType<typeof prepareStageLogStaging>;
     run?: { startedAt?: string; finishedAt?: string };
     lineStation: { factoryLine: string | null; station: string | null };
+    /** Where the verified stages.json lives (`resolveSlotDefinitionRoot`). */
+    definitionRoot: string;
   }): ValidationRecord | undefined {
     let evidence: StageEvidence[] | undefined;
     if (input.staging) {
@@ -671,7 +685,7 @@ export class RunService {
         ...(input.run?.startedAt ? { startedAt: input.run.startedAt } : {}),
         finishedAt,
         stageResults: buildFactoryRunStageResults(
-          readStageRegistry(input.harnessRoot),
+          readStageRegistry(input.definitionRoot),
           input.verification,
           evidence,
         ),
@@ -694,6 +708,7 @@ export class RunService {
     return collectVerificationTraceInput({
       repoPath: options.repoPath,
       harnessRoot,
+      definitionRoot: resolveSlotDefinitionRoot(session?.workDir, harnessRoot),
       checkoutDir: validation?.workDir ?? session?.worktreePath,
       full: options.full ?? false,
       verification,

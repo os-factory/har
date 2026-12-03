@@ -79,6 +79,9 @@ HAR_FACTORY_PROOF=notes            # off | notes | notes+trailers (unset: notes,
 HAR reads the mode from the main checkout's `.har/harness.env`, also inside slot
 worktrees. Set it there once: verify, the commit hooks and `har hooks status` in every
 slot use the same mode, even when a worktree's own copy of `harness.env` lacks the line.
+The stage list and the `.har/stages.json` digest in a slot's proof come from the slot's
+own tree instead, so the proof describes the configuration that tree carries (the main
+checkout's copy is used only when the slot has no `.har/stages.json`).
 
 - **Unset (the 2.0 default)** behaves like `notes`, but only locally and only when
   `git-factory` is installed. Without `git-factory`, HAR stays silent: no hint on

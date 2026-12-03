@@ -76,6 +76,16 @@ These paths are normally gitignored:
 Run history is written in the main checkout even when execution occurs in a session
 worktree. Each record includes `workDir` so the two locations remain traceable.
 
+The committed definition is read from the tree under test. `har env verify`,
+`har env run-stage` and `har line gate --agent <id>` take `.har/stages.json`,
+the stage scripts, `.har/hooks/pre-verify.sh` and the line programs from the
+slot's work dir when it has its own `.har/stages.json`, and from the main
+checkout only when it does not (a harness not committed yet). `harness.env`,
+the slot registry, run records, validations and `.har/local/` always come from
+the main checkout. Stages get both directories: `HAR_HARNESS_DIR` is the main
+checkout's `.har/` (state, shared infrastructure), `WORK_DIR` the tree under
+test.
+
 ## Where behavior lives
 
 Machinery (worktrees, ports, provisioning, slot registry) lives in the packaged

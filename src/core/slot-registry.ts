@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { getHarnessDir, resolveHarnessRoot } from '../harness/manifest';
 import { HarSlotMode, SlotRegistryEntry, SlotRegistryEntrySchema } from '../harness/schema';
+import { getStageRegistryPath } from '../harness/stages';
 import { canonicalizeControlRepoPath } from './control-repo-path';
 import { notifyControlSync } from './control-notify';
 
@@ -55,6 +56,37 @@ export function resolveSlotRegistryContext(
   }
 
   return undefined;
+}
+
+/**
+ * The root whose harness **definition** a slot runs: `.har/stages.json`, the
+ * stage scripts, the pre-verify hook, line programs (#611). That is the slot's
+ * work dir when it carries a `.har/stages.json` of its own — a committed
+ * harness, so verify, the proof and the line gate describe the tree under
+ * test, including harness changes made on the session branch. Otherwise
+ * (`fallback`): the harness is not committed yet, so the work dir has no
+ * `.har/` and the main checkout's copy is the only one (#598).
+ *
+ * State never comes from here: the slot registry, run records, validations,
+ * harness.env and the shared infrastructure stay in the main checkout
+ * ({@link resolveSlotRegistryContext}).
+ */
+export function resolveSlotDefinitionRoot(workDir: string | undefined, fallback: string): string {
+  if (workDir && fs.existsSync(getStageRegistryPath(workDir))) return path.resolve(workDir);
+  return fallback;
+}
+
+/**
+ * {@link resolveSlotDefinitionRoot} for a stage run against `repoPath` for
+ * `agentId`: the live slot's work dir when it has its own `.har/stages.json`,
+ * else `repoPath` itself (no slot, a completed one, or an uncommitted harness).
+ */
+export function resolveStageDefinitionRoot(repoPath: string, agentId: number | undefined): string {
+  const resolved = path.resolve(repoPath);
+  if (agentId === undefined) return resolved;
+  const session = resolveSlotRegistryContext(resolved, agentId)?.session;
+  if (!session || session.status === 'completed') return resolved;
+  return resolveSlotDefinitionRoot(session.workDir, resolved);
 }
 
 /** Read one slot's session entry; undefined when missing or invalid. */

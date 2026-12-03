@@ -204,6 +204,20 @@ har env teardown 1 [--delete-branch]
 `--verify` to re-run full verification if the worktree may have changed.
 `--skip-verify` is a deprecated no-op (skip is the default).
 
+Verify runs the harness definition of the tree it verifies: the slot work
+dir's own `.har/stages.json`, its stage scripts and its
+`.har/hooks/pre-verify.sh`, whichever checkout you run it from. A harness
+change committed (or just edited) on the session branch is the one verified,
+and the factory run and the Factory Commits proof list that file's stages and
+its digest. `run-stage` and `har line gate --agent <id>` (with the slot's line
+programs) do the same. Only when the work dir has no `.har/stages.json` — a
+harness not committed yet — do they read the main checkout's. What belongs to
+the machine rather than the tree stays in the main checkout: the slot registry,
+run records and validations, `harness.env` (ports, infrastructure,
+`HAR_FACTORY_PROOF`), shared infrastructure state under `HAR_HARNESS_DIR`, and
+personal `local/` scripts and overlay stages. The verify banner prints the
+`stages.json` it runs.
+
 Default verify output is the live progress lines on stderr (and a one-line
 summary). It does **not** reprint the machine JSON contract — that blob
 duplicates step logs already shown. Use `--json` when a script needs the

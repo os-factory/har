@@ -346,10 +346,12 @@ export function buildSegmentRecords(occupancy: SegmentOccupancy, home?: string):
 /** The factory run (validation record) and its stage results. */
 export function buildFactoryRunRecords(validation: ValidationRecord, options: {
   harnessRoot: string;
+  /** Where the verified `.har/stages.json` lives (#611); defaults to `harnessRoot`. */
+  definitionRoot?: string;
   attemptId?: string;
 }): unknown[] {
   const stages = validation.stageResults ?? [];
-  const digest = readPolicyDigest(options.harnessRoot);
+  const digest = readPolicyDigest(options.definitionRoot ?? options.harnessRoot);
   const factoryRun = {
     type: 'FactoryRun',
     factoryRunId: validation.validationId,
@@ -452,6 +454,8 @@ export function queueSlotRecords(input: SlotRecordsInput, options: PublishOption
 export async function publishFactoryRun(
   input: {
     harnessRoot: string;
+    /** Where the verified `.har/stages.json` lives (#611); defaults to `harnessRoot`. */
+    definitionRoot?: string;
     checkoutDir: string;
     validation: ValidationRecord;
     /** Slot work dir holding `.har/<artifactsDir>/` (default: the checkout). */
@@ -469,6 +473,7 @@ export async function publishFactoryRun(
   try {
     const records = buildFactoryRunRecords(input.validation, {
       harnessRoot: input.harnessRoot,
+      definitionRoot: input.definitionRoot,
       attemptId: input.attemptId,
     });
     const proofs: DsseEnvelope[] = [];
@@ -481,7 +486,7 @@ export async function publishFactoryRun(
     }
     let artifactsDir = 'artifacts';
     try {
-      artifactsDir = getArtifactsDir(input.harnessRoot);
+      artifactsDir = getArtifactsDir(input.definitionRoot ?? input.harnessRoot);
     } catch {
       // no readable stage registry: the default directory
     }
