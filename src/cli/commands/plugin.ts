@@ -1,6 +1,6 @@
 import * as path from 'path';
 import type { Argv } from 'yargs';
-import { finishCommand } from '../finish-command';
+import { finishCommand, finishWithError } from '../finish-command';
 import { createLocalPlugin } from '../../harness/plugin-create';
 import { listLocalPluginIds } from '../../harness/plugin-resolve';
 import { listPluginIds } from '../../harness/plugins';
@@ -48,8 +48,7 @@ export async function handlePluginCreate(argv: {
     console.error(`  Docs: .har/plugins/${result.pluginId}/README.md`);
     console.error('');
   } catch (err: unknown) {
-    error((err as Error).message);
-    return finishCommand(1);
+    return finishWithError(err);
   }
 }
 

@@ -46,7 +46,7 @@ import {
   type DestinationRepositoryScope,
 } from '../../harness/schema';
 import { error, header, info, success, warn } from '../../utils/logging';
-import { finishCommand } from '../finish-command';
+import { finishCommand, finishWithError } from '../finish-command';
 
 const PORTAL_SOURCE_LABEL: Record<PortalUrlSource, string> = {
   flag: '--portal',
@@ -514,8 +514,7 @@ export async function handleHqConnect(argv: HqConnectArgs): Promise<void> {
     }
     printAgentTelemetryNote(describeHqStatus());
   } catch (err) {
-    error(`Connect failed: ${(err as Error).message}`);
-    return finishCommand(1);
+    return finishWithError(err, `Connect failed: ${(err as Error).message}`);
   }
 }
 

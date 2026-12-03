@@ -39,6 +39,11 @@ missing. Record less with `har telemetry on --level outline` (every step, no tex
 first-run in a repository (including the telemetry level and Mission Control), use
 `har onboard`.
 
+Separately, the published package sends **anonymous crash reports** (error, stack trace,
+HAR command and versions; no arguments or file contents) to the HAR maintainers. Opt out
+with `har error-reporting off` or `DO_NOT_TRACK=1`; builds from source send nothing unless
+built with their own `HAR_SENTRY_DSN`. See [`har error-reporting`](/docs/reference/cli/#har-error-reporting).
+
 ## Install from source
 
 ```bash
