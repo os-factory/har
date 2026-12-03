@@ -1,3 +1,14 @@
+## [2.0.0-next.18](https://github.com/os-factory/har/compare/v2.0.0-next.17...v2.0.0-next.18) (2026-12-03)
+
+### Bug Fixes
+
+* add onboarded repos to the Mission Control sync selection ([#634](https://github.com/os-factory/har/issues/634)) ([1149a32](https://github.com/os-factory/har/commit/1149a329b9e86d596ce2839336c5adcaeab833c0)), closes [#563](https://github.com/os-factory/har/issues/563)
+* **hq:** send a repository's earlier runs when it is chosen for HAR HQ ([#632](https://github.com/os-factory/har/issues/632)) ([2178dca](https://github.com/os-factory/har/commit/2178dca5873ec675fb41f7ec242478ee762e6ffd))
+* scope unscoped agent logs to the slot ([#586](https://github.com/os-factory/har/issues/586)) ([#631](https://github.com/os-factory/har/issues/631)) ([b86eeac](https://github.com/os-factory/har/commit/b86eeac46e7663e5534f6e38751021a79db48e22))
+* stop pointing agents at removed harness scripts ([#633](https://github.com/os-factory/har/issues/633)) ([d5a7a1a](https://github.com/os-factory/har/commit/d5a7a1ab28638decaa22e4a131a8e6caf0618a31)), closes [#564](https://github.com/os-factory/har/issues/564) [#591](https://github.com/os-factory/har/issues/591) [#564](https://github.com/os-factory/har/issues/564) [#591](https://github.com/os-factory/har/issues/591)
+* stop retried telemetry writes from pinning Mission Control ([#630](https://github.com/os-factory/har/issues/630)) ([13d8f09](https://github.com/os-factory/har/commit/13d8f09500bcac16473870602ddc39f796baabf3))
+* unblock setting HAR up from a git worktree ([#598](https://github.com/os-factory/har/issues/598)) ([1fe6e29](https://github.com/os-factory/har/commit/1fe6e29cf836c05b3c145a08f0944993539939b8)), closes [#569](https://github.com/os-factory/har/issues/569) [#253](https://github.com/os-factory/har/issues/253) [#569](https://github.com/os-factory/har/issues/569) [#569](https://github.com/os-factory/har/issues/569) [#253](https://github.com/os-factory/har/issues/253) [#551](https://github.com/os-factory/har/issues/551) [#551](https://github.com/os-factory/har/issues/551) [#569](https://github.com/os-factory/har/issues/569)
+
 ## [2.0.0-next.17](https://github.com/os-factory/har/compare/v2.0.0-next.16...v2.0.0-next.17) (2026-12-03)
 
 ### Bug Fixes
