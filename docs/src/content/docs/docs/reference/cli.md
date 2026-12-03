@@ -718,6 +718,11 @@ removed in 2.0: passing it fails and points at `har hq connect` /
 factory runs, commit bindings, usage and the trajectory reach every receiver,
 Mission Control included, as ingest v2 records and otel-hook OTLP. The CLI sends records and telemetry to HAR HQ
 directly for the repositories chosen for it (`har hq repos add`).
+Before syncing, `sync` moves a default `har-control` container that runs an
+older released image up to this CLI's image. It never downgrades: a container
+on a newer release is left running, with a hint to upgrade the CLI. With
+`HAR_CONTROL_DISABLED=true`, `sync` (and the background sync a slot change
+starts) leaves the container alone and sends nothing.
 `trajectory` only points to `har hq repos` in 2.0.
 `check-usage` is read-only: Mission Control checks the usage invariants over
 everything it holds (I1 a request is stored in one repository,

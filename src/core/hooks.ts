@@ -13,6 +13,7 @@ import {
 } from './change-batch';
 import { attachCommit, ensureValidationsIgnored, findValidation } from './validations';
 import { markDirty } from './sync-context';
+import { renderSkillFiles } from '../harness/agent-skills';
 import {
   addFactoryNoteForCommit,
   addFactoryTrailers,
@@ -634,6 +635,38 @@ export function formatVerifiedTreeMessage(
   return `har: tree ${tree.slice(0, 8)} verified${ids.length > 0 ? ` — ${ids.join(', ')}` : ''} ✓`;
 }
 
+/** Repo-relative files HAR writes for the agents (skills, commands) at onboarding. */
+function harManagedAgentFiles(): Set<string> {
+  try {
+    return new Set(
+      renderSkillFiles(['claude', 'cursor'])
+        .filter((file) => file.scope === 'repo')
+        .map((file) => file.relPath.split(path.sep).join('/')),
+    );
+  } catch {
+    return new Set();
+  }
+}
+
+/**
+ * Whether a staged path is one onboarding writes: anything under `.har/`, the
+ * root `AGENTS.md` and `.gitignore`, and HAR's own agent skill files.
+ */
+export function isHarnessOnboardingPath(file: string, managed: Set<string> = harManagedAgentFiles()): boolean {
+  return file.startsWith('.har/') || file === 'AGENTS.md' || file === '.gitignore' || managed.has(file);
+}
+
+/** Paths that differ between HEAD and the index (both sides of a rename). */
+function stagedPaths(checkout: string): string[] | undefined {
+  const out = tryGit(checkout, 'diff --cached --name-only --no-renames HEAD');
+  if (out === undefined) return undefined;
+  return out.split('\n').filter(Boolean);
+}
+
+/** One line in place of the full warning for a harness-only commit in the main checkout. */
+export const HARNESS_ONLY_COMMIT_MESSAGE =
+  'har: harness files only (.har/, AGENTS.md, .gitignore, HAR skills) — not checked in the main checkout; a slot verifies the harness: har env verify <agentId> --full';
+
 /** Pre-commit gate: is the staged tree covered by a passing full verification? */
 export function checkCommitGate(cwd: string): GateCheckResult {
   if (process.env.HAR_SKIP_GATE === '1') {
@@ -674,6 +707,19 @@ export function checkCommitGate(cwd: string): GateCheckResult {
     return { exitCode: 0, messages: [formatVerifiedTreeMessage(stagedTree, record)] };
   }
 
+  // Committing what `har onboard` wrote, in the main checkout, is the step
+  // onboarding asks for before the first launch; nothing can verify it yet.
+  // Only a warning is shortened: block mode, and every slot, are unchanged.
+  if (mode === 'warn' && !isAgentWorktree(checkout)) {
+    const files = stagedPaths(checkout);
+    if (files && files.length > 0) {
+      const managed = harManagedAgentFiles();
+      if (files.every((file) => isHarnessOnboardingPath(file, managed))) {
+        return { exitCode: 0, messages: [HARNESS_ONLY_COMMIT_MESSAGE] };
+      }
+    }
+  }
+
   const messages: string[] = [];
   const verb = mode === 'block' ? 'commit blocked' : 'warning';
   messages.push(
@@ -693,7 +739,9 @@ export function checkCommitGate(cwd: string): GateCheckResult {
     '  Note: verify hashes the WORKING TREE — stage exactly what you verified (git add -A).',
   );
   messages.push('  Bypass (humans only):    HAR_SKIP_GATE=1 git commit …   or   git commit --no-verify');
-  messages.push('  Configure via commitGate { mode: block|warn, scope: worktrees|all } in .har/stages.json');
+  messages.push(
+    '  Configure via har onboard --commit-gate off|warn|block, or commitGate { enabled, mode: block|warn, scope: worktrees|all } in .har/stages.json',
+  );
 
   return { exitCode: mode === 'block' ? 1 : 0, messages };
 }

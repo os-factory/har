@@ -3,8 +3,10 @@ import * as os from 'os';
 import * as path from 'path';
 import { execSync } from 'child_process';
 import {
+  HARNESS_ONLY_COMMIT_MESSAGE,
   checkCommitGate,
   formatVerifiedTreeMessage,
+  isHarnessOnboardingPath,
   getHooksStatus,
   installHooks,
   isAgentWorktree,
@@ -186,6 +188,70 @@ describe('checkCommitGate', () => {
     const result = checkCommitGate(dir);
     expect(result.exitCode).toBe(0);
     expect(result.messages.join('\n')).toContain('merge/rebase');
+  });
+});
+
+describe('checkCommitGate on the harness-only commit onboarding asks for', () => {
+  function stageOnboardingFiles(dir: string, extra: Record<string, string> = {}): void {
+    fs.mkdirSync(path.join(dir, '.har', 'stages'), { recursive: true });
+    fs.writeFileSync(path.join(dir, '.har', 'harness.env'), 'HARNESS_PROJECT_NAME=demo\n');
+    fs.writeFileSync(path.join(dir, '.har', 'stages', 'api-health.sh'), '#!/bin/sh\n');
+    fs.writeFileSync(path.join(dir, 'AGENTS.md'), '# Agents\n');
+    fs.appendFileSync(path.join(dir, '.gitignore'), '.env.agent.*\n');
+    fs.mkdirSync(path.join(dir, '.claude', 'skills', 'har-wt'), { recursive: true });
+    fs.writeFileSync(path.join(dir, '.claude', 'skills', 'har-wt', 'SKILL.md'), 'skill\n');
+    for (const [file, content] of Object.entries(extra)) fs.writeFileSync(path.join(dir, file), content);
+    sh(dir, 'git add -A');
+  }
+
+  it('gives one short line instead of the full warning in the main checkout (warn)', () => {
+    const dir = initRepo({ mode: 'warn' });
+    stageOnboardingFiles(dir);
+    const result = checkCommitGate(dir);
+    expect(result.exitCode).toBe(0);
+    expect(result.messages).toEqual([HARNESS_ONLY_COMMIT_MESSAGE]);
+  });
+
+  it('keeps the full warning once the commit also changes project code', () => {
+    const dir = initRepo({ mode: 'warn' });
+    stageOnboardingFiles(dir, { 'a.txt': 'changed\n' });
+    const text = checkCommitGate(dir).messages.join('\n');
+    expect(text).toContain('no passing verification for this exact change batch');
+  });
+
+  it('does not change block mode: still blocked in a slot and with scope=all', () => {
+    const dir = initRepo();
+    const worktree = addAgentWorktree(dir);
+    stageOnboardingFiles(worktree);
+    expect(checkCommitGate(worktree).exitCode).toBe(1);
+
+    const all = initRepo({ scope: 'all' });
+    stageOnboardingFiles(all);
+    expect(checkCommitGate(all).exitCode).toBe(1);
+  });
+
+  it('still warns in full for a harness-only change in a warn-mode slot', () => {
+    const dir = initRepo({ mode: 'warn' });
+    const worktree = addAgentWorktree(dir);
+    stageOnboardingFiles(worktree);
+    expect(checkCommitGate(worktree).messages.join('\n')).toContain('no passing verification');
+  });
+
+  it('names off among the ways to configure the gate', () => {
+    const dir = initRepo();
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'changed\n');
+    sh(dir, 'git add -A');
+    expect(checkCommitGate(dir).messages.join('\n')).toContain('--commit-gate off|warn|block');
+  });
+
+  it('classifies only onboarding paths as harness files', () => {
+    const managed = new Set(['.claude/skills/har-wt/SKILL.md']);
+    for (const file of ['.har/stages.json', 'AGENTS.md', '.gitignore', '.claude/skills/har-wt/SKILL.md']) {
+      expect(isHarnessOnboardingPath(file, managed)).toBe(true);
+    }
+    for (const file of ['src/a.ts', 'docs/AGENTS.md', 'pkg/.gitignore', '.claude/skills/mine/SKILL.md', '.harness/x']) {
+      expect(isHarnessOnboardingPath(file, managed)).toBe(false);
+    }
   });
 });
 

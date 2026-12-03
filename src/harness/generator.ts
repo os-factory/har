@@ -5,7 +5,13 @@ import { info, success } from '../utils/logging';
 import { ensureRootGitignorePatterns } from '../core/gitignore';
 import { HARNESS_GITIGNORE_TEMPLATE, writeHarnessGitignore } from './gitignore-template';
 import { computeTemplateChecksums } from './drift';
-import { createManifest, writeManifest, DEFAULT_HAR_DIR, readManifest } from './manifest';
+import {
+  createManifest,
+  writeManifest,
+  DEFAULT_HAR_DIR,
+  readManifest,
+  SCAFFOLD_ADAPTATION_NOTE,
+} from './manifest';
 import { ensurePluginLedgerScaffold } from './plugin-ledger';
 import {
   HarnessProfile,
@@ -106,10 +112,10 @@ export function scaffoldHarnessBoilerplate(
   const manifest = createManifest(
     repoPath,
     profile === 'cli'
-      ? 'CLI profile copied — adapt with your coding agent (see .har/ADAPT-PROMPT.md).'
+      ? `CLI profile copied — ${SCAFFOLD_ADAPTATION_NOTE}`
       : profile === 'ios'
-        ? 'iOS profile copied — adapt with your coding agent (see .har/ADAPT-PROMPT.md).'
-        : 'Boilerplate copied — adapt with your coding agent (see .har/ADAPT-PROMPT.md).',
+        ? `iOS profile copied — ${SCAFFOLD_ADAPTATION_NOTE}`
+        : `Boilerplate copied — ${SCAFFOLD_ADAPTATION_NOTE}`,
     undefined,
     profile,
     computeTemplateChecksums(repoPath, profile),

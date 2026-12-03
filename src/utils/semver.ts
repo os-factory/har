@@ -12,6 +12,46 @@ export function compareSemver(a: string, b: string): number {
   return 0;
 }
 
+const SEMVER_RE = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/;
+
+/**
+ * Semver 2.0 precedence, prereleases included: 2.0.0-next.17 < 2.0.0-next.21
+ * < 2.0.0. Returns -1, 0 or 1, or null when either side is not a semver
+ * version (a custom tag such as `dev` or `latest`).
+ */
+export function compareSemverPrecedence(a: string, b: string): number | null {
+  const ma = SEMVER_RE.exec(a.trim());
+  const mb = SEMVER_RE.exec(b.trim());
+  if (!ma || !mb) return null;
+  for (let i = 1; i <= 3; i++) {
+    const d = Number(ma[i]) - Number(mb[i]);
+    if (d !== 0) return d < 0 ? -1 : 1;
+  }
+  const pa = ma[4];
+  const pb = mb[4];
+  if (pa === undefined || pb === undefined) {
+    if (pa === pb) return 0;
+    return pa === undefined ? 1 : -1; // a release outranks its prereleases
+  }
+  const ia = pa.split('.');
+  const ib = pb.split('.');
+  for (let i = 0; i < Math.max(ia.length, ib.length); i++) {
+    if (ia[i] === undefined) return -1;
+    if (ib[i] === undefined) return 1;
+    const na = /^\d+$/.test(ia[i]);
+    const nb = /^\d+$/.test(ib[i]);
+    if (na && nb) {
+      const d = Number(ia[i]) - Number(ib[i]);
+      if (d !== 0) return d < 0 ? -1 : 1;
+    } else if (na !== nb) {
+      return na ? -1 : 1; // numeric identifiers sort before alphanumeric ones
+    } else if (ia[i] !== ib[i]) {
+      return ia[i] < ib[i] ? -1 : 1;
+    }
+  }
+  return 0;
+}
+
 // ── Range matching ─────────────────────────────────────────────────────────────
 // A small npm-style range matcher, enough for `engines.node`, `.nvmrc` and
 // `.node-version` values: `>=`, `>`, `<`, `<=`, `=`, `^`, `~`, `x`/`*`

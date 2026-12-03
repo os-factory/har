@@ -9,6 +9,7 @@ import { DEFAULT_CONTROL_API_URL, getControlApiUrl, isControlEnabled } from './c
 import { parseControlHostPort } from './control-port';
 import { isPortInUse } from './slot-ports';
 import { syncAllKnownReposWithControl, waitForControlApi } from './control-sync';
+import { compareSemverPrecedence } from '../utils/semver';
 
 /** Mission Control runs as a single self-contained container (SQLite on a volume). */
 export const CONTROL_CONTAINER_NAME = 'har-control';
@@ -241,29 +242,74 @@ function isDefaultControlUrl(apiUrl: string): boolean {
   );
 }
 
-/** Only a released default image is replaced; overrides and custom tags are left alone. */
+/**
+ * What to do with the default container when its image is not the CLI's:
+ * `upgrade` recreates it on the CLI's image, `newer` means it already runs a
+ * newer release than this CLI (another, newer CLI on the machine started it),
+ * `keep` covers everything else. Upgrades only ever move forward.
+ */
+export type ControlImageUpgradeDecision = 'upgrade' | 'newer' | 'keep';
+
+/** Tag of a default-repository image ref, or null for any other image. */
+function defaultImageTag(ref: string): string | null {
+  const prefix = `${DEFAULT_CONTROL_IMAGE}:`;
+  return ref.startsWith(prefix) ? ref.slice(prefix.length) : null;
+}
+
+export function decideControlImageUpgrade(
+  running: string,
+  expected: string,
+  env: NodeJS.ProcessEnv = process.env,
+): ControlImageUpgradeDecision {
+  // Disabled: this CLI must not touch a container another install runs.
+  if (env.HAR_CONTROL_DISABLED === 'true') return 'keep';
+  if (env.HAR_CONTROL_IMAGE || env.HAR_CONTROL_IMAGE_TAG) return 'keep';
+  // The CLI talks to another Mission Control: the default container is not its
+  // own, and recreating it would publish it on that other instance's port.
+  if (env.HAR_CONTROL_API_URL && !isDefaultControlUrl(env.HAR_CONTROL_API_URL)) return 'keep';
+  if (running === expected) return 'keep';
+  const runningTag = defaultImageTag(running);
+  const expectedTag = defaultImageTag(expected);
+  if (runningTag === null || expectedTag === null) return 'keep';
+  // Only released (semver) tags are compared; a custom tag is left alone.
+  const order = compareSemverPrecedence(runningTag, expectedTag);
+  if (order === null || order === 0) return 'keep';
+  return order < 0 ? 'upgrade' : 'newer';
+}
+
+/** Only an older released default image is replaced; overrides, custom tags and newer images are left alone. */
 export function shouldUpgradeControlImage(
   running: string,
   expected: string,
   env: NodeJS.ProcessEnv = process.env,
 ): boolean {
-  if (env.HAR_CONTROL_IMAGE || env.HAR_CONTROL_IMAGE_TAG) return false;
-  // The CLI talks to another Mission Control: the default container is not its
-  // own, and recreating it would publish it on that other instance's port.
-  if (env.HAR_CONTROL_API_URL && !isDefaultControlUrl(env.HAR_CONTROL_API_URL)) return false;
-  if (running === expected) return false;
-  return new RegExp(`^${DEFAULT_CONTROL_IMAGE}:\\d+\\.\\d+\\.\\d+`).test(running);
+  return decideControlImageUpgrade(running, expected, env) === 'upgrade';
 }
 
-/** The container outlives CLI upgrades (`--restart unless-stopped`), so recreate it on the CLI's image. */
+/** One line for a container that runs a newer release than this CLI. */
+export function newerControlImageHint(running: string, expected: string): string {
+  const runningTag = defaultImageTag(running) ?? running;
+  const cliTag = defaultImageTag(expected) ?? expected;
+  return `Mission Control runs ${runningTag}, newer than this CLI (${cliTag}); left as is. Upgrade the CLI: npm install -g @osfactory/har@${runningTag}`;
+}
+
+/**
+ * The container outlives CLI upgrades (`--restart unless-stopped`), so
+ * recreate it on the CLI's image, but only when that image is newer. A
+ * container on a newer release is left running (`newer`), and with
+ * `HAR_CONTROL_DISABLED=true` nothing is inspected or touched.
+ */
 export async function upgradeStaleMissionControl(): Promise<
-  { upgraded: false } | { upgraded: true; from: string; to: string; code: number }
+  | { upgraded: false; newer?: { running: string; expected: string } }
+  | { upgraded: true; from: string; to: string; code: number }
 > {
+  if (!isControlEnabled()) return { upgraded: false };
   const running = controlContainerImage();
+  if (!running) return { upgraded: false };
   const expected = getControlImageRef();
-  if (!running || !shouldUpgradeControlImage(running, expected)) {
-    return { upgraded: false };
-  }
+  const decision = decideControlImageUpgrade(running, expected);
+  if (decision === 'newer') return { upgraded: false, newer: { running, expected } };
+  if (decision !== 'upgrade') return { upgraded: false };
   const { code, apiUrl } = await startMissionControl({ detach: true, quiet: true });
   if (code === 0) {
     await waitForControlApi(apiUrl);
