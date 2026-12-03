@@ -17,7 +17,6 @@ import { resolveVerificationPlan } from '../harness/verification';
 import { canonicalizeControlRepoPath } from './control-repo-path';
 import { FACTORY_PROOF_PACKAGE, installManagedFactoryProof, managedFactoryProofBin } from './factory-proof-install';
 import { describeManagedToolVersion, PrefixInstallChange } from './prefix-package';
-import { gitNotesDestinationEnabled } from './telemetry-destinations';
 import { getHarPackageVersion } from './package-version';
 import { findValidation, setValidationAttestationDigest } from './validations';
 import { findWorkUnit, listValidationBindings } from './work-units';
@@ -68,11 +67,12 @@ const TOKEN_RE = /^[^\s;]+$/;
 const CALL_TIMEOUT_MS = 60_000;
 
 /**
- * Mode used when `HAR_FACTORY_PROOF` is unset (HAR 2.0.0): local notes, written
- * only when `git factory` is installed. Under the default HAR never prints a
- * hint about a missing binary and `har hooks install` leaves git config alone.
+ * Mode used when `HAR_FACTORY_PROOF` is unset: off. Proofs are strictly opt-in
+ * (#643): only `HAR_FACTORY_PROOF=notes|notes+trailers` in the repository's
+ * `.har/harness.env` turns them on. A `git-factory` found on the machine never
+ * does, and never makes HAR install one.
  */
-export const DEFAULT_FACTORY_PROOF_MODE: FactoryProofMode = 'notes';
+export const DEFAULT_FACTORY_PROOF_MODE: FactoryProofMode = 'off';
 
 export interface FactoryProofModeResolution {
   mode: FactoryProofMode;
@@ -99,7 +99,7 @@ export function resolveFactoryProofModeRoot(dir: string): string {
 
 /**
  * Resolve the per-repo mode from the main checkout's harness.env (see
- * `resolveFactoryProofModeRoot`). Unset or empty → the default (`notes`, not
+ * `resolveFactoryProofModeRoot`). Unset or empty → the default (`off`, not
  * explicit). A set value that is not a known mode means `off`, as in 1.x. An
  * unreadable harness.env means `off`.
  */
@@ -231,6 +231,26 @@ export const FACTORY_PROOF_UNAVAILABLE_HINT =
   `git-factory ${FACTORY_PROOF_MIN_VERSION} or newer not found — ` +
   `run \`har hooks install\` to install ${FACTORY_PROOF_PACKAGE}, or set ${FACTORY_PROOF_BIN_ENV}`;
 
+/**
+ * What to do about a missing or too old `git-factory` in `repoPath`. Under an
+ * opt-in, `har hooks install` installs the pinned one; with proofs off it does
+ * not (#643), so the hint says how to turn them on instead.
+ */
+export function factoryProofInstallHint(repoPath: string | undefined): string {
+  if (repoPath === undefined || resolveFactoryProofMode(repoPath).mode !== 'off') {
+    return `run \`har hooks install\` to install ${FACTORY_PROOF_PACKAGE}, or set ${FACTORY_PROOF_BIN_ENV}`;
+  }
+  return (
+    `proofs are not enabled in this repository: set ${FACTORY_PROOF_ENV_KEY}=notes ` +
+    `in .har/harness.env and run \`har hooks install\`, or set ${FACTORY_PROOF_BIN_ENV}`
+  );
+}
+
+/** {@link FACTORY_PROOF_UNAVAILABLE_HINT}, for `repoPath`'s mode. */
+export function factoryProofUnavailableHint(repoPath: string | undefined): string {
+  return `git-factory ${FACTORY_PROOF_MIN_VERSION} or newer not found — ${factoryProofInstallHint(repoPath)}`;
+}
+
 export type EnsureFactoryProofSkipReason = 'off' | 'explicit-bin' | 'not-opted-in';
 
 export type EnsureFactoryProofResult =
@@ -258,22 +278,21 @@ function unmanagedFactoryProofVersion(env: NodeJS.ProcessEnv): string | undefine
 
 /**
  * Install the pinned factory-proof under `~/.har/factory-proof` when this
- * repository uses proofs and it is not there yet. A repository uses them when
- * `HAR_FACTORY_PROOF` is set to a mode other than `off`, or, under the default,
- * when a `git-factory` is already installed (the default writes notes only
- * then, so HAR never turns proofs on by installing one). An explicit
- * `HAR_FACTORY_PROOF_BIN` wins and is left alone. Never throws.
+ * repository uses proofs and it is not there yet. A repository uses them only
+ * when `HAR_FACTORY_PROOF` is set to `notes` or `notes+trailers` (#643): unset
+ * or `off`, nothing is looked up, run or installed, whatever `git-factory` is on
+ * the machine. An explicit `HAR_FACTORY_PROOF_BIN` wins and is left alone.
+ * Never throws.
  */
 export function ensureFactoryProof(harnessRoot: string, env: NodeJS.ProcessEnv = process.env): EnsureFactoryProofResult {
   try {
-    const skipped = (reason: EnsureFactoryProofSkipReason): EnsureFactoryProofResult => {
-      const version = unmanagedFactoryProofVersion(env);
-      return version ? { status: 'skipped', reason, version } : { status: 'skipped', reason };
-    };
     const mode = resolveFactoryProofMode(harnessRoot);
-    if (mode.mode === 'off') return skipped('off');
-    if (env[FACTORY_PROOF_BIN_ENV]?.trim()) return skipped('explicit-bin');
-    if (!mode.explicit && !findFactoryProofExecutable(env)) return { status: 'skipped', reason: 'not-opted-in' };
+    if (!mode.explicit) return { status: 'skipped', reason: 'not-opted-in' };
+    if (mode.mode === 'off') return { status: 'skipped', reason: 'off' };
+    if (env[FACTORY_PROOF_BIN_ENV]?.trim()) {
+      const version = unmanagedFactoryProofVersion(env);
+      return version ? { status: 'skipped', reason: 'explicit-bin', version } : { status: 'skipped', reason: 'explicit-bin' };
+    }
     const installed = installManagedFactoryProof(env);
     if (installed.status === 'failed') return installed;
     versionCache.delete(installed.bin);
@@ -292,21 +311,26 @@ export function ensureFactoryProof(harnessRoot: string, env: NodeJS.ProcessEnv =
   }
 }
 
+/** How to turn proofs on, for every message that says they are not. */
+export const FACTORY_PROOF_ENABLE_HINT = `enable with ${FACTORY_PROOF_ENV_KEY}=notes in .har/harness.env`;
+
 const FACTORY_PROOF_SKIP_REASONS: Record<EnsureFactoryProofSkipReason, string> = {
   off: `${FACTORY_PROOF_ENV_KEY}=off`,
   'explicit-bin': `${FACTORY_PROOF_BIN_ENV} is set`,
-  'not-opted-in': `proofs not enabled; set ${FACTORY_PROOF_ENV_KEY} in .har/harness.env to use them`,
+  'not-opted-in': `proofs not enabled; ${FACTORY_PROOF_ENABLE_HINT}`,
 };
 
 /**
  * One line for a launch banner or CLI output, whatever happened:
- * `git factory: 0.4.0 (current | installed | upgraded from 0.3.0 | skipped: <reason>)`.
+ * `git factory: 0.4.0 (current | installed | upgraded from 0.3.0)`, or `git factory: skipped (<reason>)`.
  */
 export function describeEnsureFactoryProof(result: EnsureFactoryProofResult): string {
   const label = 'git factory';
   if (result.status === 'failed') return `${label}: could not install ${FACTORY_PROOF_PACKAGE}: ${result.detail}`;
   if (result.status === 'skipped') {
-    return `${label}: ${result.version ?? 'not installed'} (skipped: ${FACTORY_PROOF_SKIP_REASONS[result.reason]})`;
+    // Only an explicit HAR_FACTORY_PROOF_BIN names a version: with proofs off nothing is looked up.
+    const reason = FACTORY_PROOF_SKIP_REASONS[result.reason];
+    return result.version ? `${label}: ${result.version} (skipped: ${reason})` : `${label}: skipped (${reason})`;
   }
   if (result.status === 'current') return describeManagedToolVersion(label, { change: 'current', version: result.version });
   return describeManagedToolVersion(label, result);
@@ -322,7 +346,7 @@ export interface FactoryProofCall {
 export function callFactoryProof(
   bin: string,
   args: string[],
-  options: { cwd: string; input?: string; env?: NodeJS.ProcessEnv },
+  options: { cwd: string; input?: string; env?: NodeJS.ProcessEnv; timeoutMs?: number },
 ): FactoryProofCall {
   try {
     const child = spawnSync(bin, args, {
@@ -330,7 +354,7 @@ export function callFactoryProof(
       input: options.input,
       env: { ...process.env, ...options.env },
       encoding: 'utf8',
-      timeout: CALL_TIMEOUT_MS,
+      timeout: options.timeoutMs ?? CALL_TIMEOUT_MS,
       maxBuffer: 16 * 1024 * 1024,
     });
     if (child.error) {
@@ -728,16 +752,14 @@ export function describeUnboundSlotTrailers(
 
 /**
  * After a full validation is recorded: build the predicate, attest it and store
- * the digest on the record. Mode `off` is a no-op that touches nothing, and so
- * is the default mode when `git-factory` is not installed. Never throws.
+ * the digest on the record. Mode `off` (the default, when `HAR_FACTORY_PROOF` is
+ * unset) is a no-op that touches nothing. Never throws.
  */
 export function produceValidationProof(input: ProduceValidationProofInput): ProduceValidationProofResult {
   try {
-    const { mode, explicit } = resolveFactoryProofMode(input.harnessRoot);
+    const { mode } = resolveFactoryProofMode(input.harnessRoot);
     if (mode === 'off') return { validation: input.validation };
     const bin = input.bin ?? resolveFactoryProofBin(input.env);
-    // Under the default, a missing binary is not worth a line on every verify.
-    if (!bin && !explicit) return { validation: input.validation };
 
     const predicate = buildFactoryRunPredicate({
       validation: input.validation,
@@ -771,7 +793,7 @@ export function produceValidationProof(input: ProduceValidationProofInput): Prod
     );
     // Only a passing full validation gets a note, as on commit (findPassingAttestation).
     const noteable =
-      writesFactoryNotes(mode, explicit) &&
+      writesFactoryNotes(mode) &&
       input.validation.status === 'pass' &&
       input.validation.full &&
       predicate.verdict === 'pass';
@@ -811,15 +833,12 @@ export function proofModeIncludesNotes(mode: FactoryProofMode): boolean {
 }
 
 /**
- * Whether proofs are written as factory notes. Notes are one proof destination
- * among the others (ADR 0005 section 6) and opt-in: a `git-notes` entry in the
- * destination list, or `HAR_FACTORY_PROOF=notes|notes+trailers` set explicitly
- * in the repo's harness.env. Unset, the attestation is still produced (and
- * sent to the receivers that take proofs), but no note is written.
+ * Whether proofs are written as factory notes: only when the repository sets
+ * `HAR_FACTORY_PROOF=notes|notes+trailers` in its harness.env (#643). Unset
+ * means off: no attestation and no note, whatever destinations are configured.
  */
-export function writesFactoryNotes(mode: FactoryProofMode, explicit: boolean): boolean {
-  if (!proofModeIncludesNotes(mode)) return false;
-  return explicit || gitNotesDestinationEnabled();
+export function writesFactoryNotes(mode: FactoryProofMode): boolean {
+  return proofModeIncludesNotes(mode);
 }
 
 /**
@@ -850,16 +869,12 @@ export function addFactoryNoteForCommit(
   options: { bin?: string; env?: NodeJS.ProcessEnv } = {},
 ): FactoryProofOutcome | undefined {
   try {
-    const { mode, explicit } = resolveFactoryProofMode(checkoutDir);
-    if (!writesFactoryNotes(mode, explicit)) return undefined;
+    const { mode } = resolveFactoryProofMode(checkoutDir);
+    if (!writesFactoryNotes(mode)) return undefined;
     const attestation = findPassingAttestation(checkoutDir, treeHash);
     if (!attestation) return undefined;
     const bin = options.bin ?? resolveFactoryProofBin(options.env);
-    if (!bin) {
-      return explicit
-        ? { status: 'skipped', message: `har: factory note skipped: ${FACTORY_PROOF_UNAVAILABLE_HINT}` }
-        : undefined;
-    }
+    if (!bin) return { status: 'skipped', message: `har: factory note skipped: ${FACTORY_PROOF_UNAVAILABLE_HINT}` };
     const call = callFactoryProof(bin, ['note', 'add', 'HEAD', '--attestation', attestation.file, '--json'], {
       cwd: checkoutDir,
       env: options.env,
@@ -1065,6 +1080,120 @@ export function runFactoryProofSetup(
   return { status: 'attested', message: `${label}: done` };
 }
 
+function gitConfigValues(cwd: string, key: string): string[] {
+  return (gitOutput(cwd, ['config', '--get-all', key]) ?? '').split('\n').filter(Boolean);
+}
+
+/** True for the fetch refspecs `git factory setup` writes: into `refs/notes/factory` or a remote's tracking ref. */
+function isFactoryNotesRefspec(remote: string, refspec: string): boolean {
+  const [src, dst] = refspec.trim().replace(/^\+/, '').split(':');
+  if (dst === FACTORY_NOTES_REF) return true;
+  return src === FACTORY_NOTES_REF && dst === `refs/notes/remotes/${remote}/factory`;
+}
+
+/**
+ * The git config `git factory setup` adds (what `har hooks install` runs under
+ * an opt-in): the notes fetch refspec of each remote and `notes.rewriteRef`
+ * for `refs/notes/factory`. One line per entry, `<key> <value>`.
+ */
+export function listFactoryProofGitConfig(checkoutDir: string): Array<{ key: string; value: string }> {
+  const entries: Array<{ key: string; value: string }> = [];
+  const remotes = (gitOutput(checkoutDir, ['remote']) ?? '').split('\n').filter(Boolean);
+  for (const remote of remotes) {
+    const key = `remote.${remote}.fetch`;
+    for (const value of new Set(gitConfigValues(checkoutDir, key))) {
+      if (isFactoryNotesRefspec(remote, value)) entries.push({ key, value });
+    }
+  }
+  if (gitConfigValues(checkoutDir, 'notes.rewriteRef').includes(FACTORY_NOTES_REF)) {
+    entries.push({ key: 'notes.rewriteRef', value: FACTORY_NOTES_REF });
+  }
+  return entries;
+}
+
+/**
+ * Remove that git config (#643: turning proofs off removes what HAR added),
+ * without `git-factory`, which may not be installed. Never touches
+ * `refs/notes/factory` or any note. Returns what was removed (`<key> <value>`).
+ * Never throws.
+ */
+export function removeFactoryProofGitConfig(checkoutDir: string): string[] {
+  const removed: string[] = [];
+  try {
+    for (const { key, value } of listFactoryProofGitConfig(checkoutDir)) {
+      const pattern = `^${value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`;
+      if (gitOutput(checkoutDir, ['config', '--unset-all', key, pattern]) !== undefined) removed.push(`${key} ${value}`);
+    }
+  } catch {
+    // best effort: report what was removed so far
+  }
+  return removed;
+}
+
+/** Oldest factory-proof with `git factory sync`. */
+export const FACTORY_PROOF_SYNC_MIN_VERSION = '0.4.0';
+const SYNC_TIMEOUT_MS = 5 * 60_000;
+
+export interface FactoryProofSyncInput {
+  repoPath: string;
+  /** Remote to sync with (git-factory's default: origin). */
+  remote?: string;
+  /** False for `--no-push`: fetch and merge only. */
+  push?: boolean;
+  json?: boolean;
+  env?: NodeJS.ProcessEnv;
+}
+
+export type FactoryProofSyncResult =
+  /** Proofs are not enabled here: nothing was installed or run. */
+  | { status: 'disabled'; message: string }
+  /** No usable git-factory, even after the install an opt-in allows. */
+  | { status: 'unavailable'; message: string; install?: EnsureFactoryProofResult }
+  | { status: 'ran'; bin: string; code: number; stdout: string; stderr: string; install: EnsureFactoryProofResult };
+
+/**
+ * `har proof sync`: run `git factory sync` with the git-factory HAR manages, so
+ * nobody needs factory-proof on PATH. Only under an opt-in: with proofs off
+ * it installs and runs nothing. Never throws.
+ */
+export function runFactoryProofSync(input: FactoryProofSyncInput): FactoryProofSyncResult {
+  const env = input.env ?? process.env;
+  const { mode, explicit } = resolveFactoryProofMode(input.repoPath);
+  if (mode === 'off') {
+    return {
+      status: 'disabled',
+      message:
+        `proofs are not enabled in this repository (${FACTORY_PROOF_ENV_KEY} is ${explicit ? 'off' : 'not set'} ` +
+        `in .har/harness.env), so there are no factory notes to sync — ${FACTORY_PROOF_ENABLE_HINT}`,
+    };
+  }
+  if (input.remote !== undefined && (!input.remote || input.remote.startsWith('-'))) {
+    return { status: 'unavailable', message: `invalid remote: ${input.remote}` };
+  }
+  const install = ensureFactoryProof(input.repoPath, env);
+  if (install.status === 'failed') {
+    return { status: 'unavailable', message: describeEnsureFactoryProof(install), install };
+  }
+  const bin = resolveFactoryProofBin(env);
+  if (!bin) return { status: 'unavailable', message: factoryProofUnavailableHint(input.repoPath), install };
+  const version = readFactoryProofVersion(bin);
+  if (!isFactoryProofVersionAtLeast(version, FACTORY_PROOF_SYNC_MIN_VERSION)) {
+    return {
+      status: 'unavailable',
+      message:
+        `git factory sync needs git-factory ${FACTORY_PROOF_SYNC_MIN_VERSION} or newer ` +
+        `(found ${version ?? 'an unknown version'} at ${bin}) — ${factoryProofInstallHint(input.repoPath)}`,
+      install,
+    };
+  }
+  const args = ['sync'];
+  if (input.remote) args.push(input.remote);
+  if (input.push === false) args.push('--no-push');
+  if (input.json) args.push('--json');
+  const call = callFactoryProof(bin, args, { cwd: input.repoPath, env: input.env, timeoutMs: SYNC_TIMEOUT_MS });
+  return { status: 'ran', bin, code: call.code, stdout: call.stdout, stderr: call.stderr, install };
+}
+
 // ---------------------------------------------------------------------------
 // Read-only queries: `har proof show|verify` and the matching MCP tools
 // ---------------------------------------------------------------------------
@@ -1111,13 +1240,13 @@ export interface FactoryProofQueryResult {
 export function runFactoryProofQuery(input: FactoryProofQueryInput): FactoryProofQueryResult {
   const bin = input.bin ?? resolveFactoryProofBin(input.env);
   if (!bin) {
-    return { available: false, code: 2, stdout: '', stderr: FACTORY_PROOF_UNAVAILABLE_HINT, result: null };
+    return { available: false, code: 2, stdout: '', stderr: factoryProofUnavailableHint(input.repoPath), result: null };
   }
   if (input.rev?.startsWith('-')) {
     return { available: true, code: 2, stdout: '', stderr: `invalid revision: ${input.rev}`, result: null };
   }
   const acceptCarried = input.command === 'verify' && input.acceptCarried === true;
-  const tooOld = acceptCarried ? carriedProofsUnsupported(bin) : null;
+  const tooOld = acceptCarried ? carriedProofsUnsupported(bin, input.repoPath) : null;
   if (tooOld) return { available: true, code: 2, stdout: '', stderr: tooOld, result: null };
   const args: string[] = [input.command];
   if (input.rev) args.push(input.rev);
@@ -1146,12 +1275,12 @@ function passThrough(
 }
 
 /** A one-line error when `bin` is older than {@link FACTORY_PROOF_CARRY_MIN_VERSION}, else null. */
-export function carriedProofsUnsupported(bin: string): string | null {
+export function carriedProofsUnsupported(bin: string, repoPath?: string): string | null {
   const version = readFactoryProofVersion(bin);
   if (isFactoryProofVersionAtLeast(version, FACTORY_PROOF_CARRY_MIN_VERSION)) return null;
   return (
     `carried proofs need git-factory ${FACTORY_PROOF_CARRY_MIN_VERSION} or newer (found ${version ?? 'an unknown version'}) — ` +
-    `run \`har hooks install\` to install ${FACTORY_PROOF_PACKAGE}, or set ${FACTORY_PROOF_BIN_ENV}`
+    factoryProofInstallHint(repoPath)
   );
 }
 
@@ -1181,14 +1310,14 @@ export interface FactoryProofCarryInput {
 export function runFactoryProofCarry(input: FactoryProofCarryInput): FactoryProofQueryResult {
   const bin = input.bin ?? resolveFactoryProofBin(input.env);
   if (!bin) {
-    return { available: false, code: 2, stdout: '', stderr: FACTORY_PROOF_UNAVAILABLE_HINT, result: null };
+    return { available: false, code: 2, stdout: '', stderr: factoryProofUnavailableHint(input.repoPath), result: null };
   }
   for (const rev of [input.original, input.rebased, input.base, input.oldBase]) {
     if (rev !== undefined && (!rev || rev.startsWith('-'))) {
       return { available: true, code: 2, stdout: '', stderr: `invalid revision: ${rev}`, result: null };
     }
   }
-  const tooOld = carriedProofsUnsupported(bin);
+  const tooOld = carriedProofsUnsupported(bin, input.repoPath);
   if (tooOld) return { available: true, code: 2, stdout: '', stderr: tooOld, result: null };
   const args = ['carry', input.original, input.rebased ?? 'HEAD', '--base', input.base];
   if (input.oldBase) args.push('--old-base', input.oldBase);

@@ -1,13 +1,22 @@
+import * as fs from 'fs';
 import * as path from 'path';
 import type { Argv } from 'yargs';
 import { z } from 'zod';
 import {
+  describeEnsureFactoryProof,
+  FACTORY_PROOF_ENV_KEY,
   FACTORY_PROOF_LEVELS,
   FactoryProofQueryResult,
+  resolveFactoryProofModeRoot,
   runFactoryProofCarry,
   runFactoryProofQuery,
+  runFactoryProofSync,
 } from '../../core/proof';
-import { error, info, warn } from '../../utils/logging';
+import { removeUnusedProofPieces, resolveCheckoutRoot } from '../../core/hooks';
+import { getHarnessDir } from '../../harness/manifest';
+import { setHarnessEnvValue } from '../../harness/env';
+import { error, info, success, warn } from '../../utils/logging';
+import { reportProofCleanup } from './hooks';
 
 const ProofArgsSchema = z.object({
   repo: z.string().default('.'),
@@ -128,6 +137,53 @@ function handleCarry(raw: unknown): void {
   process.exitCode = result.code;
 }
 
+const ProofSyncArgsSchema = z.object({
+  repo: z.string().default('.'),
+  remote: z.string().optional(),
+  push: z.boolean().default(true),
+  json: z.boolean().default(false),
+});
+
+/** `har proof sync`: HAR's managed `git factory sync`, only when proofs are enabled. */
+function handleSync(raw: unknown): void {
+  const argv = ProofSyncArgsSchema.parse(raw);
+  const result = runFactoryProofSync({
+    repoPath: path.resolve(argv.repo),
+    remote: argv.remote,
+    push: argv.push,
+    json: argv.json,
+  });
+  if (result.status !== 'ran') {
+    error(`har proof sync: ${result.message}`);
+    process.exitCode = result.status === 'disabled' ? 1 : 2;
+    return;
+  }
+  // Say which git-factory runs when HAR just installed or upgraded it.
+  if (result.install.status === 'installed' && !argv.json) info(describeEnsureFactoryProof(result.install));
+  if (result.stdout) process.stdout.write(result.stdout.endsWith('\n') ? result.stdout : `${result.stdout}\n`);
+  if (result.stderr.trim()) process.stderr.write(result.stderr.endsWith('\n') ? result.stderr : `${result.stderr}\n`);
+  process.exitCode = result.code;
+}
+
+/** `har proof disable`: HAR_FACTORY_PROOF=off, and what HAR added for proofs removed. */
+function handleDisable(raw: unknown): void {
+  const argv = z.object({ repo: z.string().default('.') }).parse(raw);
+  try {
+    const checkout = resolveCheckoutRoot(path.resolve(argv.repo));
+    if (!checkout) throw new Error(`Not a git repository: ${argv.repo}`);
+    const root = resolveFactoryProofModeRoot(checkout);
+    if (!fs.existsSync(getHarnessDir(root))) throw new Error(`No .har/ in ${root}: nothing to disable`);
+    const file = setHarnessEnvValue(root, FACTORY_PROOF_ENV_KEY, 'off');
+    success(`Factory Commits proofs disabled: ${FACTORY_PROOF_ENV_KEY}=off in ${path.relative(root, file) || file} (commit it)`);
+    const removed = removeUnusedProofPieces(checkout, 'off');
+    if (removed.length > 0) reportProofCleanup(removed);
+    else info('No proof git config or trailer hook to remove. Notes in refs/notes/factory are kept.');
+  } catch (err) {
+    error(err instanceof Error ? err.message : String(err));
+    process.exitCode = 1;
+  }
+}
+
 function common(y: Argv) {
   return y
     .option('repo', { type: 'string', default: '.', describe: 'Path to the repository' })
@@ -136,7 +192,7 @@ function common(y: Argv) {
 
 export const proofCommand = {
   command: 'proof <subcommand>',
-  describe: 'Factory Commits proofs: show, verify or carry them (wraps the git-factory executable)',
+  describe: 'Factory Commits proofs: show, verify, carry or sync them, or turn them off (wraps the git-factory executable)',
   builder: (yargs: Argv) =>
     yargs
       .command(
@@ -166,6 +222,23 @@ export const proofCommand = {
             .option('base', { type: 'string', demandOption: true, describe: 'Branch or commit the rebased commit is based on (e.g. origin/main)' })
             .option('old-base', { type: 'string', describe: 'Branch or commit the original was based on (default: --base)' }),
         (argv) => handleCarry(argv),
+      )
+      .command(
+        'sync [remote]',
+        "Fetch the remote's factory notes, merge them into yours and push (HAR's managed git factory sync; needs HAR_FACTORY_PROOF=notes|notes+trailers)",
+        (y: Argv) =>
+          y
+            .option('repo', { type: 'string', default: '.', describe: 'Path to the repository' })
+            .positional('remote', { type: 'string', describe: 'Remote (default origin)' })
+            .option('push', { type: 'boolean', default: true, describe: 'Push the merged notes (--no-push: fetch and merge only)' })
+            .option('json', { type: 'boolean', default: false, describe: 'Pass git factory sync --json output through' }),
+        (argv) => handleSync(argv),
+      )
+      .command(
+        'disable',
+        'Turn proofs off: set HAR_FACTORY_PROOF=off and remove the git config and trailer hook HAR added (notes are kept)',
+        (y: Argv) => y.option('repo', { type: 'string', default: '.', describe: 'Path to the repository' }),
+        (argv) => handleDisable(argv),
       )
       .demandCommand(1, 'Specify a subcommand. Try: har proof verify'),
   handler: () => {},

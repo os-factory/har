@@ -585,7 +585,7 @@ export class RunService {
             definitionRoot,
           }) ?? validation;
         if (options.full) {
-          // Factory Commits proof (HAR_FACTORY_PROOF, default notes); a no-op when off, never throws.
+          // Factory Commits proof (HAR_FACTORY_PROOF=notes|notes+trailers; unset means off); a no-op when off, never throws.
           // The predicate lists each stage's log and artifacts from validation.stageResults.
           const workUnitId = session?.workUnitId;
           const produced = produceValidationProof({

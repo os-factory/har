@@ -130,10 +130,18 @@ describe('carried proofs (factory-proof >= 0.3.0)', () => {
     const verify = runFactoryProofQuery({ repoPath: dir, command: 'verify', acceptCarried: true, bin: FAKE_BIN, env });
     for (const result of [carry, verify]) {
       expect(result.code).toBe(2);
+      // Proofs are off in this repository, so `har hooks install` would install nothing (#643).
       expect(result.stderr).toBe(
-        'carried proofs need git-factory 0.3.0 or newer (found 0.2.0) — run `har hooks install` to install @osfactory/factory-proof@0.4.0, or set HAR_FACTORY_PROOF_BIN',
+        'carried proofs need git-factory 0.3.0 or newer (found 0.2.0) — proofs are not enabled in this repository: ' +
+          'set HAR_FACTORY_PROOF=notes in .har/harness.env and run `har hooks install`, or set HAR_FACTORY_PROOF_BIN',
       );
     }
+    // Under an opt-in it would.
+    fs.mkdirSync(path.join(dir, '.har'), { recursive: true });
+    fs.writeFileSync(path.join(dir, '.har', 'harness.env'), 'HAR_FACTORY_PROOF=notes\n');
+    expect(runFactoryProofCarry({ repoPath: dir, original: 'old', base: 'main', bin: FAKE_BIN, env }).stderr).toBe(
+      'carried proofs need git-factory 0.3.0 or newer (found 0.2.0) — run `har hooks install` to install @osfactory/factory-proof@0.4.0, or set HAR_FACTORY_PROOF_BIN',
+    );
     expect(fs.existsSync(log)).toBe(false);
     // Plain verify keeps working with 0.2.0.
     expect(runFactoryProofQuery({ repoPath: dir, command: 'verify', bin: FAKE_BIN }).code).toBe(0);

@@ -22,9 +22,17 @@ import {
   describeEnsureFactoryProof,
   describeFactoryProofBin,
   ensureFactoryProof,
+  FACTORY_PROOF_BIN_ENV,
+  FACTORY_PROOF_ENABLE_HINT,
   FACTORY_PROOF_MIN_VERSION,
   FACTORY_PROOF_UNAVAILABLE_HINT,
 } from '../../core/proof';
+
+/** What `har hooks install` (or `har proof disable`) took out because the proof mode no longer uses it. */
+export function reportProofCleanup(removed: readonly string[]): void {
+  if (removed.length === 0) return;
+  info(`Removed proof setup the current mode does not use (notes in refs/notes/factory kept): ${removed.join('; ')}`);
+}
 
 interface RepoArgs {
   repo: string;
@@ -81,7 +89,8 @@ function handleInstall(argv: RepoArgs & { force: boolean; claude: boolean; manag
       return;
     }
     if (process.env.NODE_ENV !== 'test') {
-      // Before the hooks: the proof setup below runs the git-factory HAR installs.
+      // Before the hooks: the proof setup below runs the git-factory HAR installs
+      // (only under HAR_FACTORY_PROOF=notes|notes+trailers; otherwise a one-line skip).
       const factoryProof = ensureFactoryProof(path.resolve(argv.repo));
       (factoryProof.status === 'failed' ? warn : info)(describeEnsureFactoryProof(factoryProof));
     }
@@ -115,6 +124,7 @@ function handleInstall(argv: RepoArgs & { force: boolean; claude: boolean; manag
         }),
       );
     }
+    reportProofCleanup(result.proofCleanup);
     if (result.factoryProof) {
       info(`Factory Commits proofs: ${result.factoryProof.mode}`);
       if (result.factoryProof.setup) {
@@ -156,8 +166,8 @@ function handleUninstall(argv: RepoArgs & { claude: boolean }): void {
     } else {
       info('No har hooks were installed.');
     }
-    if (result.factoryProof?.setup) {
-      (result.factoryProof.setup.status === 'attested' ? info : warn)(result.factoryProof.setup.message);
+    if (result.proofConfigRemoved.length > 0) {
+      info(`Removed proof git config (notes in refs/notes/factory kept): ${result.proofConfigRemoved.join('; ')}`);
     }
   } catch (err) {
     error(err instanceof Error ? err.message : String(err));
@@ -214,10 +224,18 @@ function handleStatus(argv: RepoArgs & { json: boolean }): void {
     if (status.factoryProofMode === 'notes+trailers' || status.commitMsgInstalled) {
       hookLine('commit-msg', `commit-msg:    ${where('commit-msg')} (factory trailers)`);
     }
-    if (status.factoryProofModeSource === 'harness.env' && status.factoryProofMode !== 'off') {
+    if (status.factoryProofMode !== 'off') {
       info(`Factory proof: ${status.factoryProofMode} (HAR_FACTORY_PROOF in .har/harness.env)`);
-    } else if (status.factoryProofModeSource === 'default') {
-      info(`Factory proof: ${status.factoryProofMode} (default: local notes when git factory is installed)`);
+    } else {
+      const why = status.factoryProofModeSource === 'default' ? 'not enabled' : 'HAR_FACTORY_PROOF=off';
+      info(`Factory proof: off (${why}; ${FACTORY_PROOF_ENABLE_HINT})`);
+    }
+    if (status.unusedProofPieces.length > 0) {
+      // `har hooks install` removes exactly these: the one command that does something here.
+      warn(
+        `Proof setup left from an earlier mode: ${status.unusedProofPieces.join('; ')} — ` +
+          '`har hooks install` removes it (notes are kept)',
+      );
     }
     if (status.factoryProofMode !== 'off') {
       const factoryBin = describeFactoryProofBin();
@@ -227,6 +245,12 @@ function handleStatus(argv: RepoArgs & { json: boolean }): void {
         warn(
           `git factory:   ${factoryBin.version ?? 'unknown version'} at ${factoryBin.bin} is too old — ` +
             `no proofs are written until it is ${FACTORY_PROOF_MIN_VERSION} or newer`,
+        );
+      } else if (process.env[FACTORY_PROOF_BIN_ENV]?.trim()) {
+        // `har hooks install` leaves an explicit binary alone, so it would not help here.
+        warn(
+          `git factory:   ${FACTORY_PROOF_BIN_ENV}=${process.env[FACTORY_PROOF_BIN_ENV]} is not executable; ` +
+            'fix or unset it — no proofs are written',
         );
       } else {
         warn(`git factory:   ${FACTORY_PROOF_UNAVAILABLE_HINT}; no proofs are written`);

@@ -500,12 +500,23 @@ are internal hook workers invoked by Git, not day-to-day commands. So is
 `har hooks commit-msg <file>`, which is installed only when `.har/harness.env`
 (in the main checkout) sets `HAR_FACTORY_PROOF=notes+trailers`.
 
+Proofs are opt-in: `install` installs `git-factory` and runs `git factory setup` only
+when `HAR_FACTORY_PROOF` is `notes` or `notes+trailers`; unset means off, whatever
+`git-factory` is on the machine. When the mode no longer uses them, `install`
+removes, and prints, what HAR added for proofs: the notes fetch refspec and
+`notes.rewriteRef` (mode off), and the trailer `commit-msg` worker and HAR's block in
+the `commit-msg` git runs or in husky's (any mode but `notes+trailers`). It never
+touches `refs/notes/factory`. `uninstall` also removes that git config. `status`
+shows the mode, and lists what is left from an earlier mode.
+
 ## `har proof`
 
 ```bash
 har proof show [rev] [--repo .] [--json]
 har proof verify [rev|A..B] [--min-level L0|L1|L2|L3] [--allowed-signers <file>] [--accept-carried] [--repo .] [--json]
 har proof carry <original> [rebased] --base <rev> [--old-base <rev>] [--repo .] [--json]
+har proof sync [remote] [--no-push] [--repo .] [--json]
+har proof disable [--repo .]
 ```
 
 `show` and `verify` are read-only wrappers around the `git-factory` executable (`HAR_FACTORY_PROOF_BIN`,
@@ -523,6 +534,22 @@ the branch the rebased commit is based on. `--old-base` is the one the original 
 based on (default: `--base`). `carry` exits `2` when it refuses. Both need
 `git-factory` 0.3.0 or newer. See
 [Rebases and stacked pull requests](/docs/guides/factory-commits/#rebases-and-stacked-pull-requests).
+
+`sync` runs `git factory sync` with the `git-factory` HAR manages (installing it
+first if needed), so factory-proof need not be on `PATH`: it fetches the remote's
+factory notes (default `origin`) into `refs/notes/remotes/<remote>/factory`, merges
+them into `refs/notes/factory` and pushes without force. `--no-push` stops after the
+merge; `--json` passes `git factory sync --json` through. Its exit code is
+`git factory`'s. It needs proofs enabled: with `HAR_FACTORY_PROOF` unset or `off` it
+says so, installs and runs nothing, and exits `1`; it exits `2` when no usable
+`git-factory` 0.4.0 or newer is available. If you installed factory-proof yourself,
+`git factory sync` does the same. See
+[Push and fetch notes](/docs/guides/factory-commits/#push-and-fetch-notes).
+
+`disable` sets `HAR_FACTORY_PROOF=off` in the main checkout's `.har/harness.env`
+(commit it) and removes the notes fetch refspec, `notes.rewriteRef` and the trailer
+`commit-msg` hook HAR added, printing each. Existing notes are kept. See
+[Turn proofs off](/docs/guides/factory-commits/#turn-proofs-off).
 
 ## `har hq`
 
@@ -753,12 +780,13 @@ keeps its entry, disabled, so it does not come back. A 2.0 prerelease
   otherwise. Logs are opt-in: name `logs` in `--signals` to receive them. At the
   `full` level they carry prompts, replies and tool input/output verbatim, and `add`
   prints a warning.
-- `--preset git-notes` writes each passing proof as a factory note
-  (`refs/notes/factory`) on the commit. `HAR_FACTORY_PROOF=notes|notes+trailers` set
-  in a repository's `harness.env` still writes notes there without it. Notes stay
-  local: `git factory sync` fetches the remote's notes, merges them with yours and
+- `--preset git-notes` names factory notes (`refs/notes/factory`) as a proof
+  destination. Notes are written only in a repository whose `harness.env` sets
+  `HAR_FACTORY_PROOF=notes|notes+trailers`: the destination alone does not turn
+  proofs on. Notes stay
+  local: `har proof sync` fetches the remote's notes, merges them with yours and
   pushes, and never deletes or rewinds `refs/notes/factory`; in a fresh clone,
-  `git factory sync --no-push` brings them in before `har proof verify`. See
+  `har proof sync --no-push` brings them in before `har proof verify`. See
   [Push and fetch notes](/docs/guides/factory-commits/#push-and-fetch-notes).
 - Attributes that hold absolute local paths (every `factory.local.*` key,
   `process.cwd`, `code.filepath`, …) are stripped for every destination, Mission

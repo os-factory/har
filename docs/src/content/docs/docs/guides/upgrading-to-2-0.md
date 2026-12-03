@@ -92,11 +92,12 @@ command that needs it.
   an older copy on the next launch or `har telemetry on`, and registers the Claude
   Code hook with `--claude-transcript-usage --logs --metrics` and the Codex hook
   with `--codex-rollout-usage`.
-- **HAR installs `git factory`.** In a repository that writes Factory Commits proofs
-  (`HAR_FACTORY_PROOF` set, or a `git-factory` already installed), `har env launch` and
-  `har hooks install` put `@osfactory/factory-proof@0.4.0` in `~/.har/factory-proof`
-  and use it ahead of `PATH`. A global install is no longer needed;
-  `HAR_FACTORY_PROOF_BIN` still wins.
+- **HAR installs `git factory`, only for a repository that enables proofs.** When
+  `.har/harness.env` sets `HAR_FACTORY_PROOF=notes` or `notes+trailers`,
+  `har env launch` and `har hooks install` put `@osfactory/factory-proof@0.4.0` in
+  `~/.har/factory-proof` and use it ahead of `PATH`. A global install is no longer
+  needed: `har proof sync` runs that copy. `HAR_FACTORY_PROOF_BIN` still wins. A
+  `git-factory` found on the machine never enables proofs or triggers an install.
 - **Verify runs the packaged stage runner.** A repository set up by 1.x has a copy
   of the stage runner committed in `.har/lib/verify-runner.mjs`; 2.0 no longer runs
   it (it captures no stage logs), and runs the one in the package instead, unless
@@ -211,33 +212,44 @@ here. The generated list of every change is in the
 
 ## What changed by default
 
-**Proofs are produced locally when `git factory` is installed; notes are opt-in.**
-When `HAR_FACTORY_PROOF` is not set in `.har/harness.env`, the mode is now `notes`:
-
-- with `git-factory` on `PATH` (or `HAR_FACTORY_PROOF_BIN`), each full verify
-  writes an attestation next to the validation record, and the CLI sends it to every
-  destination that takes proofs (Mission Control, HAR HQ);
-- **factory notes are opt-in.** A note is one more proof destination: the
-  `post-commit` hook adds the attestation to the new commit's note in
-  `refs/notes/factory` only with a `git-notes` destination
-  (`har telemetry destination add git-notes --preset git-notes`) or an explicit
-  `HAR_FACTORY_PROOF=notes` / `notes+trailers` in `harness.env`. Notes stay local
-  until you run `git factory sync`, which fetches the remote's notes, merges yours
-  into them and pushes, without ever deleting or rewinding `refs/notes/factory`. In
-  a fresh clone, `git factory sync --no-push` brings them in before you verify. See
-  [Push and fetch notes](/docs/guides/factory-commits/#push-and-fetch-notes);
-- without `git-factory`, nothing happens and nothing is printed;
-- `har hooks install` does **not** run `git factory setup` under the default, so
-  your git config and fetch refspecs are unchanged;
-- trailers are never on by default, because they rewrite commit messages.
-
-To keep the 1.x behavior, set the mode explicitly:
+**Proofs are off unless the repository enables them.** As in 1.x, nothing is
+attested, noted or installed while `HAR_FACTORY_PROOF` is unset in
+`.har/harness.env`, whatever `git-factory` is on the machine. To turn proofs on:
 
 ```bash
-HAR_FACTORY_PROOF=off              # in .har/harness.env
+HAR_FACTORY_PROOF=notes            # in .har/harness.env; or notes+trailers
 ```
 
-An explicit `off`, `notes` or `notes+trailers` behaves exactly as before.
+then run `har hooks install`. With proofs on:
+
+- each full verify writes an attestation next to the validation record, and the CLI
+  sends it to every destination that takes proofs (Mission Control, HAR HQ);
+- the `post-commit` hook adds it to the new commit's note in `refs/notes/factory`.
+  Notes stay local until you run `har proof sync`, which fetches the remote's notes,
+  merges yours into them and pushes, without ever deleting or rewinding
+  `refs/notes/factory`. In a fresh clone, `har proof sync --no-push` brings them in
+  before you verify. See
+  [Push and fetch notes](/docs/guides/factory-commits/#push-and-fetch-notes);
+- `har hooks install` runs `git factory setup` (a notes fetch refspec and
+  `notes.rewriteRef`);
+- trailers are added only under `notes+trailers`, because they rewrite commit
+  messages.
+
+`har proof disable` turns proofs off again and removes that git config and the
+trailer hook; your notes stay.
+
+**Coming from an earlier 2.0 prerelease?** Up to `2.0.0-next.19`, an unset
+`HAR_FACTORY_PROOF` meant `notes` whenever a `git-factory` was installed: launch and
+`har hooks install` installed or upgraded `~/.har/factory-proof`, every full verify
+wrote an attestation (and warned "proof has no work unit"), and a `git-notes`
+destination wrote notes. Now unset means off, and a `git-notes` destination no
+longer turns proofs on by itself. To keep proofs, set `HAR_FACTORY_PROOF=notes` in
+`.har/harness.env`. If you do not want them, run `har hooks install` (or
+`har proof disable`) once: it removes the fetch refspec, `notes.rewriteRef` and the
+`commit-msg` trailer hook an earlier mode added, and keeps your notes.
+
+An explicit `off`, `notes` or `notes+trailers` behaves as before, except that `off`
+now also removes the proof setup HAR added (see above).
 
 ### Verification behavior changes
 
@@ -531,8 +543,8 @@ relaunch the slot to get the new variable.
   removed, and those variables no longer configure a HAR HQ target. Passing
   `--cloud` fails with a pointer: send to a hosted receiver with `har hq connect` or
   `har telemetry destination add`.
-- **Factory notes by default.** A note is written only with a `git-notes`
-  destination or an explicit `HAR_FACTORY_PROOF=notes…` (see
+- **Factory proofs by default.** Proofs, and notes, are written only under an
+  explicit `HAR_FACTORY_PROOF=notes…` (see
   [What changed by default](#what-changed-by-default)).
 
 ## HAR HQ: 1.x endpoints and their sunset

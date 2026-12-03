@@ -214,7 +214,7 @@ describe("managed tool versions in the launch banner", () => {
     ).toBe("git factory: 0.4.0 (upgraded from 0.3.0)");
     expect(
       describeEnsureFactoryProof({ status: "skipped", reason: "off" }),
-    ).toBe("git factory: not installed (skipped: HAR_FACTORY_PROOF=off)");
+    ).toBe("git factory: skipped (HAR_FACTORY_PROOF=off)");
     expect(
       describeEnsureFactoryProof({
         status: "skipped",
@@ -224,8 +224,8 @@ describe("managed tool versions in the launch banner", () => {
     ).toBe("git factory: 0.3.0 (skipped: HAR_FACTORY_PROOF_BIN is set)");
     expect(
       describeEnsureFactoryProof({ status: "skipped", reason: "not-opted-in" }),
-    ).toMatch(
-      /^git factory: not installed \(skipped: proofs not enabled; set HAR_FACTORY_PROOF/,
+    ).toBe(
+      "git factory: skipped (proofs not enabled; enable with HAR_FACTORY_PROOF=notes in .har/harness.env)",
     );
     expect(
       describeEnsureFactoryProof({ status: "failed", detail: "boom" }),

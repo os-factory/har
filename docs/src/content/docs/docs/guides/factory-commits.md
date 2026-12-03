@@ -52,13 +52,14 @@ The spec lists these limits, and optional mitigations, in
 HAR builds the predicate. The `git-factory` executable does everything else: the
 statement, the envelope, notes, trailers and verification. HAR installs it:
 `har env launch` and `har hooks install` put `@osfactory/factory-proof@0.4.0` in
-`~/.har/factory-proof`, and replace a different version there. They install it when the
-repository sets `HAR_FACTORY_PROOF` to `notes` or `notes+trailers`, or when a
-`git-factory` is already installed. Under the default, with none installed, they
-install nothing, so HAR does not turn proofs on by itself.
+`~/.har/factory-proof`, and replace a different version there. They install it only
+when the repository sets `HAR_FACTORY_PROOF` to `notes` or `notes+trailers`. A
+`git-factory` already on your machine (on `PATH`, or an older copy in
+`~/.har/factory-proof`) never turns proofs on and never makes HAR install or upgrade
+one.
 
 HAR needs **factory-proof 0.2.0 or newer**, 0.3.0 for carried proofs, and 0.4.0 for
-`git factory sync`. 0.2.0
+`har proof sync`. 0.2.0
 renamed the trust values, and older and newer versions reject each other's
 statements, so HAR treats an older `git-factory` as missing. `har hooks status`
 shows the version HAR found.
@@ -74,8 +75,11 @@ HAR uses, in order: `HAR_FACTORY_PROOF_BIN`, the copy in `~/.har/factory-proof`,
 The mode is set per repository in `.har/harness.env`:
 
 ```bash
-HAR_FACTORY_PROOF=notes            # off | notes | notes+trailers (unset: notes, local only)
+HAR_FACTORY_PROOF=notes            # off | notes | notes+trailers (unset: off)
 ```
+
+Proofs are off by default. They are on only when this line says `notes` or
+`notes+trailers`.
 
 HAR reads the mode from the main checkout's `.har/harness.env`, also inside slot
 worktrees. Set it there once: verify, the commit hooks and `har hooks status` in every
@@ -84,12 +88,13 @@ The stage list and the `.har/stages.json` digest in a slot's proof come from the
 own tree instead, so the proof describes the configuration that tree carries (the main
 checkout's copy is used only when the slot has no `.har/stages.json`).
 
-- **Unset (the 2.0 default)** behaves like `notes`, but only locally and only when
-  `git-factory` is installed. Without `git-factory`, HAR stays silent: no hint on
-  verify or commit. `har hooks install` does not run `git factory setup`, so your
-  git config and fetch refspecs are unchanged.
-- **`off`** turns proofs off: no attestation, no note.
-- **`notes`**, set explicitly, writes a note for each commit of a verified tree.
+- **Unset (the default)** is `off`, whatever is installed on the machine. The launch
+  banner says `git factory: skipped (proofs not enabled; enable with
+  HAR_FACTORY_PROOF=notes in .har/harness.env)`.
+- **`off`** turns proofs off: no attestation, no note, and nothing installed.
+  `har hooks install` removes the proof setup HAR added under an earlier mode (see
+  [Turn proofs off](#turn-proofs-off)).
+- **`notes`** writes a note for each commit of a verified tree.
   `har hooks install` also runs `git factory setup`, which adds a fetch refspec that
   brings the remote's notes into the tracking ref
   `refs/notes/remotes/<remote>/factory` (never over your own `refs/notes/factory`),
@@ -108,7 +113,27 @@ har hooks install
 ```
 
 Re-run `har hooks install` after changing the mode. `har hooks uninstall` removes the
-hooks, and undoes `git factory setup` when the mode was set explicitly.
+hooks and the git config `git factory setup` added.
+
+### Turn proofs off
+
+```bash
+har proof disable
+```
+
+This sets `HAR_FACTORY_PROOF=off` in `.har/harness.env` (commit that change) and
+removes what HAR added for proofs, printing each item:
+
+- the notes fetch refspec of each remote (`+refs/notes/factory:refs/notes/remotes/<remote>/factory`,
+  or an older one into `refs/notes/factory`);
+- `notes.rewriteRef` for `refs/notes/factory`;
+- the `commit-msg` trailer hook: HAR's worker, and HAR's block in the `commit-msg` git
+  runs or in husky's `.husky/commit-msg` (the rest of that file is kept).
+
+It never touches `refs/notes/factory` or any note. Setting `HAR_FACTORY_PROOF=off`, or
+removing the line, and re-running `har hooks install` (or `har env maintain`, when it
+reinstalls the hooks) does the same; `har hooks status` lists what is left until then.
+Going from `notes+trailers` to `notes` removes only the trailer hook.
 
 With husky or another manager that sets `core.hooksPath`, `har hooks install` still
 runs `git factory setup`, but the hooks that write proofs (`post-commit`, and
@@ -116,7 +141,7 @@ runs `git factory setup`, but the hooks that write proofs (`post-commit`, and
 workers. Run `har hooks install --managed` for husky, or add the printed blocks; see
 [Husky and other managed hooks](/docs/guides/verification/#husky-and-other-managed-hooks-corehookspath).
 `har hooks status` shows the mode and whether it comes from `harness.env` or the
-default.
+default (off).
 
 ## What happens on verify and commit
 
@@ -231,14 +256,21 @@ MCP agents use `har_proof_show` and `har_proof_verify`.
 
 ## Push and fetch notes
 
-Git does not push or fetch notes by default. Use `git factory sync` (factory-proof
-0.4.0 or newer) rather than pushing `refs/notes/factory` yourself:
+Git does not push or fetch notes by default. Use `har proof sync` rather than
+pushing `refs/notes/factory` yourself:
 
 ```bash
-git factory sync                # fetch the remote's notes, merge them into yours, push
-git factory sync --no-push      # fetch and merge only
-git factory sync upstream       # another remote (default: origin)
+har proof sync                  # fetch the remote's notes, merge them into yours, push
+har proof sync --no-push        # fetch and merge only
+har proof sync upstream         # another remote (default: origin)
+har proof sync --json           # git factory sync's JSON output
 ```
+
+`har proof sync` runs `git factory sync` with the `git-factory` HAR manages
+(factory-proof 0.4.0 or newer), so you do not need factory-proof on your `PATH`. It
+needs proofs enabled: with `HAR_FACTORY_PROOF` unset or `off` it says so, exits `1` and
+installs nothing. If you installed factory-proof yourself, `git factory sync` does the
+same thing.
 
 `sync` fetches the remote's notes into the tracking ref
 `refs/notes/remotes/<remote>/factory`, merges them into your `refs/notes/factory`
@@ -251,7 +283,7 @@ note document, it stops before changing anything and names the commit.
 
 A plain `git fetch` brings the remote's notes into the tracking ref only, so it no
 longer touches your local notes. Verifiers read `refs/notes/factory` alone: in a
-fresh clone, run `git factory sync --no-push` before `har proof verify`.
+fresh clone, run `har proof sync --no-push` before `har proof verify`.
 `git factory verify` and `show` name that command when a commit's note is only in
 the tracking ref.
 
