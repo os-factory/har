@@ -45,9 +45,11 @@ import {
 } from './prefix-package';
 
 /**
- * The otel-hook version HAR installs: the one place to change it. 0.15.0 exports
- * Claude Code transcript usage per model request, at the time it ran, so a
- * run that ends mid-turn keeps the tokens spent inside it; 0.14.2 starts
+ * The otel-hook version HAR installs: the one place to change it. 0.15.1 stops a
+ * forked Claude Code session (`claude --resume --fork-session`) from counting
+ * the history it copied a second time; 0.15.0 exports Claude Code transcript
+ * usage per model request, at the time it ran, so a run that ends mid-turn
+ * keeps the tokens spent inside it; 0.14.2 starts
  * a Claude Code turn's generation span at its prompt rather than at Stop, so a
  * turn's duration and the run it belongs to are right; 0.14.1 routes
  * events that carry no repository by their session's repository, so a scoped
@@ -58,14 +60,14 @@ import {
  * 0004 section 3), 0.11.0 per-destination metrics, 0.10.0 Claude Code
  * transcript usage.
  */
-export const OTEL_HOOKS_VERSION = '0.15.0';
+export const OTEL_HOOKS_VERSION = '0.15.1';
 
 /** Pinned npm package for reproducible installs (replaces Python opentelemetry-hooks). */
 export const OTEL_HOOKS_PACKAGE = `@osfactory/otel-hook@${OTEL_HOOKS_VERSION}`;
 
 /**
  * Environment override for the package spec HAR installs: any spec the package
- * manager accepts (`@osfactory/otel-hook@0.15.0`, a local `.tgz`, a directory).
+ * manager accepts (`@osfactory/otel-hook@0.15.1`, a local `.tgz`, a directory).
  * For testing an unreleased otel-hook build; unset, HAR installs the pin.
  */
 export const OTEL_HOOKS_PACKAGE_ENV = 'HAR_OTEL_HOOKS_PACKAGE';
@@ -505,7 +507,7 @@ function tryInstallPackage(hooksHome: string, spec: string): PrefixInstallResult
 }
 
 /**
- * `otel-hook: 0.15.0 (current | installed | upgraded from 0.14.2)` for a
+ * `otel-hook: 0.15.1 (current | installed | upgraded from 0.14.2)` for a
  * launch banner, or null when the package is not in place.
  */
 export function describeOtelHookVersion(result: Pick<EnsureOtelHooksResult, 'install'>): string | null {

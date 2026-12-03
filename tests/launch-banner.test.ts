@@ -43,7 +43,7 @@ describe("managed tool versions in the launch banner", () => {
   it("pins the exact version with every prefix installer", () => {
     const [npm, bun, pnpm] = prefixInstallerCandidates(
       "/h",
-      "@osfactory/otel-hook@0.15.0",
+      "@osfactory/otel-hook@0.15.1",
     );
     expect(npm.command).toBe("npm");
     expect(npm.args).toContain("--save-exact");
@@ -53,7 +53,7 @@ describe("managed tool versions in the launch banner", () => {
     expect(pnpm.args).toContain("--save-exact");
     for (const candidate of [npm, bun, pnpm]) {
       expect(candidate.args[candidate.args.length - 1]).toBe(
-        "@osfactory/otel-hook@0.15.0",
+        "@osfactory/otel-hook@0.15.1",
       );
     }
   });
@@ -156,27 +156,27 @@ describe("managed tool versions in the launch banner", () => {
   it("prints one otel-hook line: current, installed, or upgraded from the old version", () => {
     expect(
       describeOtelHookVersion({
-        install: { change: "current", version: "0.15.0" },
+        install: { change: "current", version: "0.15.1" },
       }),
-    ).toBe("otel-hook: 0.15.0 (current)");
+    ).toBe("otel-hook: 0.15.1 (current)");
     expect(
       describeOtelHookVersion({
         install: {
           change: "installed",
-          version: "0.15.0",
+          version: "0.15.1",
           previousVersion: null,
         },
       }),
-    ).toBe("otel-hook: 0.15.0 (installed)");
+    ).toBe("otel-hook: 0.15.1 (installed)");
     expect(
       describeOtelHookVersion({
         install: {
           change: "upgraded",
-          version: "0.15.0",
+          version: "0.15.1",
           previousVersion: "0.14.2",
         },
       }),
-    ).toBe("otel-hook: 0.15.0 (upgraded from 0.14.2)");
+    ).toBe("otel-hook: 0.15.1 (upgraded from 0.14.2)");
     expect(describeOtelHookVersion({})).toBeNull();
     expect(
       describeManagedToolVersion("otel-hook", {
