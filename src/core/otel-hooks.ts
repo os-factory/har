@@ -7,6 +7,7 @@ import { resolveAgentHookConsent, type AgentHookConsent } from './agent-hook-con
 import {
   agentHome,
   agentSettingsFiles,
+  isAgentInstalled,
   isHarHookCommand,
   recordRemovedClaudeEnv,
   trackAgentSettingsEdit,
@@ -235,6 +236,12 @@ export interface EnsureOtelHooksResult {
   consent?: AgentHookConsent;
   /** The global agent settings files this call changed, with their content before and after. */
   settingsChanges: AgentSettingsChange[];
+  /**
+   * Agents not registered because they are not installed on this machine (no
+   * `~/.claude`, `~/.codex` or `~/.cursor`, see `detectInstalledAgents`). The
+   * next launch or `har telemetry enable` registers one installed later.
+   */
+  agentsNotInstalled?: OtelHooksAgent[];
 }
 
 /**
@@ -859,6 +866,11 @@ function providerLabel(id: OtelHooksProviderId): OtelHooksAgent {
   return 'codex';
 }
 
+/** Whether the agent a provider registers with is installed on this machine. */
+function providerAgentInstalled(id: OtelHooksProviderId): boolean {
+  return isAgentInstalled(id === 'claude-code' ? 'claude' : id);
+}
+
 /**
  * Install @osfactory/otel-hook (if needed), write HAR config, register Cursor/Claude/Codex.
  * Replaces the legacy Python opentelemetry-hooks install path.
@@ -979,6 +991,7 @@ export function ensureOtelHooks(options?: {
 
   const signals = getTelemetrySignals();
   let settingsChanges: AgentSettingsChange[] = [];
+  const agentsNotInstalled: OtelHooksAgent[] = [];
   if (setupAgents) {
     let removedEnv: Record<string, string> = {};
     const tracked = trackAgentSettingsEdit(
@@ -987,6 +1000,12 @@ export function ensureOtelHooks(options?: {
           // Hooks export from Usage up: they are the only source of agent usage.
           if (signals.traces) {
             for (const provider of OTEL_HOOKS_PROVIDERS) {
+              // Never create an agent's settings (and its home directory) on a
+              // machine without that agent.
+              if (!providerAgentInstalled(provider.id)) {
+                agentsNotInstalled.push(providerLabel(provider.id));
+                continue;
+              }
               const setup = runSetupProvider(provider.id, resolvedCommand, wrapperPath);
               if (setup.ok) providersSetup.push(provider.id);
               else errors.push(setup.detail);
@@ -1014,7 +1033,11 @@ export function ensureOtelHooks(options?: {
     wrapperPath,
     otelHookCommand: resolvedCommand,
     message: ok
-      ? `@osfactory/otel-hook ready (${agentsSetup.join(', ') || 'config only'}) → ${configPath}`
+      ? `@osfactory/otel-hook ready (${agentsSetup.join(', ') || 'config only'}) → ${configPath}${
+          agentsNotInstalled.length > 0
+            ? `; not installed here, so skipped: ${agentsNotInstalled.join(', ')} (hooked at the next har env launch once installed)`
+            : ''
+        }`
       : undefined,
     warning: errors.length ? errors.join('; ') : undefined,
     agentsSetup,
@@ -1024,6 +1047,7 @@ export function ensureOtelHooks(options?: {
     routeHint: decision.hint,
     ...(consent ? { consent } : {}),
     settingsChanges,
+    ...(agentsNotInstalled.length > 0 ? { agentsNotInstalled } : {}),
   };
 }
 

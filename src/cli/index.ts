@@ -1,7 +1,6 @@
 import yargs from 'yargs';
 import { hideBin } from 'yargs/helpers';
 import { getHarPackageVersion } from '../core/package-version';
-import { ensureDefaultTelemetryPreference } from '../core/telemetry-config';
 import { commandPathFromArgs, initErrorReporting } from '../core/error-reporting';
 import { syncDirtyRepos } from '../core/sync-context';
 import { drainDueIngestQueues } from '../core/ingest-queue';
@@ -23,7 +22,6 @@ import { HAR_ROOT_EPILOG } from './help-text';
 import { runHqUpgradeMigration } from '../core/hq-upgrade';
 
 export async function runCli(): Promise<void> {
-  ensureDefaultTelemetryPreference();
   const args = hideBin(process.argv);
   const command = commandPathFromArgs(args);
   initErrorReporting({ surface: command === 'mcp' ? 'mcp' : 'cli', command });

@@ -35,14 +35,19 @@ function writeHarnessManifest(repoPath: string): void {
 describe('agent-skills', () => {
   let tmpDir: string;
   let tmpHome: string;
+  let originalAgentHome: string | undefined;
 
   beforeEach(() => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'har-agent-skills-'));
     tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'har-agent-skills-home-'));
     (os.homedir as jest.Mock).mockReturnValue(tmpHome);
+    originalAgentHome = process.env.HAR_AGENT_HOME;
+    process.env.HAR_AGENT_HOME = tmpHome;
   });
 
   afterEach(() => {
+    if (originalAgentHome === undefined) delete process.env.HAR_AGENT_HOME;
+    else process.env.HAR_AGENT_HOME = originalAgentHome;
     fs.rmSync(tmpDir, { recursive: true, force: true });
     fs.rmSync(tmpHome, { recursive: true, force: true });
   });
@@ -144,6 +149,13 @@ describe('agent-skills', () => {
 
     fs.mkdirSync(path.join(tmpHome, '.codex'));
     expect(detectAgentTargets(tmpDir)).toEqual(['claude', 'codex']);
+  });
+
+  it('pre-selects the agents installed on this machine, as the telemetry hooks do', () => {
+    fs.mkdirSync(path.join(tmpHome, '.cursor'));
+    expect(detectAgentTargets(tmpDir)).toEqual(['cursor']);
+    fs.mkdirSync(path.join(tmpHome, '.claude'));
+    expect(detectAgentTargets(tmpDir)).toEqual(['claude', 'cursor']);
   });
 
   it('parses and validates --agents values', () => {

@@ -32,9 +32,10 @@ har --version
 HAR's CLI, MCP server, bundled harness profiles, and Mission Control launcher ship
 in the same `@osfactory/har` package.
 
-Install records agent telemetry at the **`full` level by default** (prompts, replies and
-tool I/O → local Mission Control). The level is written to `~/.har/telemetry.json` when
-missing. Record less with `har telemetry on --level outline` (every step, no text) or
+Agent telemetry defaults to the **`full` level** (prompts, replies and tool I/O → local
+Mission Control), but nothing is recorded from your agents until you agree: `har onboard`
+asks, or `har telemetry enable`. No command writes `~/.har/telemetry.json` before such an
+answer. Record less with `har telemetry on --level outline` (every step, no text) or
 `--level usage` (tokens and cost), or nothing with `har telemetry off`. For a guided
 first-run in a repository (including the telemetry level and Mission Control), use
 `har onboard`.

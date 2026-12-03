@@ -515,7 +515,14 @@ describe('har onboard', () => {
     const output = await onboard(repo, '--yes');
 
     expect(asked).toEqual([]);
-    expect(telemetryJson().agentHooks).toMatchObject({ consent: 'granted', origin: 'onboard' });
+    // Nobody was asked: the consent says --yes gave it, and the output says so with the undo.
+    expect(telemetryJson().agentHooks).toMatchObject({ consent: 'granted', origin: 'onboard-yes' });
+    expect(telemetryJson().level).toBe('full');
+    expect(output).toContain('granted by --yes (not by a question)');
+    expect(output).toContain('Undo: har telemetry disable');
+    // No terminal on stdin and no --telemetry: a warning says --yes chose for this machine.
+    expect(output).toContain('No terminal and no --telemetry flag: --yes turned agent telemetry on');
+    expect(output).toContain('Telemetry:     granted (by har onboard --yes, without a question');
     expect(consentWhenHooksRan[0]).toMatchObject({ state: 'granted' });
     expect(readJson(stagesFile(repo)).commitGate).toMatchObject({ enabled: true, mode: 'warn', recordedBy: 'onboard' });
     expect(harnessEnv(repo)).toMatch(/^HAR_FACTORY_PROOF=off$/m);

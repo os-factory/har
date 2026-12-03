@@ -3,7 +3,7 @@ import { getControlApiUrl, isControlEnabled } from './control-config';
 import { getControlImageRef } from './control-image';
 import { startMissionControl } from './control-lifecycle';
 import { isControlApiReachable, waitForControlApi } from './control-sync';
-import { ensureDefaultTelemetryPreference, isTelemetryEnabled } from './telemetry-config';
+import { isTelemetryEnabled } from './telemetry-config';
 
 export interface EnsureTelemetryResult {
   telemetryEnabled: boolean;
@@ -58,7 +58,6 @@ export async function ensureTelemetryInfrastructure(options?: {
   startIfNeeded?: boolean;
 }): Promise<EnsureTelemetryResult> {
   const apiUrl = getControlApiUrl();
-  ensureDefaultTelemetryPreference();
   const telemetryEnabled = isTelemetryEnabled();
   const controlEnabled = isControlEnabled();
   const startIfNeeded = options?.startIfNeeded !== false;

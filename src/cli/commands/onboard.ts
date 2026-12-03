@@ -15,6 +15,7 @@ import {
   writeErrorReportingPreference,
 } from '../../core/error-reporting-config';
 import { readAgentHookConsent, type AgentHookConsent } from '../../core/agent-hook-consent';
+import { detectInstalledAgents, tildePath } from '../../core/agent-settings';
 import { FACTORY_PROOF_MODES, type FactoryProofMode } from '../../core/proof';
 import {
   describeDockerStatus,
@@ -54,11 +55,12 @@ import {
 import {
   COMMIT_GATE_FLAG_VALUES,
   ERROR_REPORTING_EXPLANATION,
-  TELEMETRY_EXPLANATION,
+  telemetryExplanation,
   describeErrorReportingLine,
   describeGateLine,
   describeProofLines,
   describeTelemetryLine,
+  describeTelemetryNowhereLine,
   printTelemetryState,
   prompter,
   runRepoFeatureQuestions,
@@ -207,15 +209,45 @@ export interface OnboardTelemetryChoice {
 }
 
 /**
+ * What `har onboard --yes` prints when it turned telemetry on for a machine
+ * where nobody had answered: that it did, and how to undo it. Without a
+ * terminal (CI, a script, an agent) a warning says so too, since nobody is
+ * there to have read the documentation of `--yes`.
+ */
+export function describeYesTelemetryGrant(level: TelemetryChoice, options: { stdinIsTTY: boolean }): {
+  info: string[];
+  warn: string[];
+} {
+  const agents = detectInstalledAgents();
+  const where =
+    agents.length > 0
+      ? agents.map((file) => `${file.label} (${tildePath(file.path)})`).join(', ')
+      : 'no coding agent found on this machine yet';
+  return {
+    info: [
+      `Telemetry: on at level ${level}, granted by --yes (not by a question): HAR installs its hooks in ${where}.`,
+      'Undo: har telemetry disable (record nothing)   •   har telemetry uninstall (remove the hooks, restore the files)',
+    ],
+    warn: options.stdinIsTTY
+      ? []
+      : [
+          'No terminal and no --telemetry flag: --yes turned agent telemetry on for this machine. ' +
+            'Pass --telemetry off (or a level) to choose explicitly in scripts and CI.',
+        ],
+  };
+}
+
+/**
  * Telemetry consent, asked before anything is installed: HAR writes no hook
  * into an agent's global settings until the user agrees (#641). A
  * `--telemetry` level answers (off declines); `--yes` grants it when nobody
- * answered yet and keeps an earlier answer; a run without a terminal and
- * without the flag records nothing, so no hook is installed.
+ * answered yet (recorded as `onboard-yes`, and said so) and keeps an earlier
+ * answer; a run without a terminal and without the flag records nothing, so
+ * no hook is installed.
  */
 export async function resolveOnboardTelemetry(
   args: Pick<OnboardArgs, 'yes' | 'telemetry' | 'hqTrajectory'>,
-  options: { interactive: boolean },
+  options: { interactive: boolean; stdinIsTTY?: boolean },
 ): Promise<OnboardTelemetryChoice> {
   const defaultLevel = defaultTelemetryLevel();
   if (args.telemetry !== undefined) {
@@ -225,8 +257,16 @@ export async function resolveOnboardTelemetry(
   const consent = readAgentHookConsent();
   if (args.yes) {
     if (consent.state === 'declined') return { telemetry: 'off', hqTrajectory: args.hqTrajectory };
-    if (consent.state === 'unset') applyTelemetryAnswer({ consent: 'granted', level: defaultLevel === 'off' ? undefined : defaultLevel }, 'onboard');
-    return { telemetry: defaultLevel === 'off' ? DEFAULT_TELEMETRY_LEVEL : defaultLevel, hqTrajectory: args.hqTrajectory };
+    const level = defaultLevel === 'off' ? DEFAULT_TELEMETRY_LEVEL : defaultLevel;
+    if (consent.state === 'unset') {
+      applyTelemetryAnswer({ consent: 'granted', level: defaultLevel === 'off' ? undefined : defaultLevel }, 'onboard-yes');
+      const notice = describeYesTelemetryGrant(level, {
+        stdinIsTTY: options.stdinIsTTY ?? Boolean(process.stdin.isTTY),
+      });
+      for (const line of notice.info) info(line);
+      for (const line of notice.warn) warn(line);
+    }
+    return { telemetry: level, hqTrajectory: args.hqTrajectory };
   }
   if (!options.interactive) {
     return { telemetry: consent.state === 'declined' ? 'off' : defaultLevel, hqTrajectory: args.hqTrajectory };
@@ -236,7 +276,7 @@ export async function resolveOnboardTelemetry(
     return { telemetry: 'off', hqTrajectory: args.hqTrajectory };
   }
   process.stderr.write('\n');
-  for (const line of TELEMETRY_EXPLANATION) info(line);
+  for (const line of telemetryExplanation()) info(line);
   printTelemetryState();
   let granted = consent.state === 'granted' && !telemetryConsentPending(consent);
   if (!granted) {
@@ -446,6 +486,12 @@ function printSummary(result: {
   const level = describeTelemetryLevel(result.telemetry);
   info(`Telemetry level: ${result.telemetry} — ${level.label}: ${level.summary}`);
   info(describeTelemetryLine(result.consent));
+  const nowhere = describeTelemetryNowhereLine({
+    consent: result.consent,
+    level: result.telemetry,
+    controlStarted: result.controlStarted,
+  });
+  if (nowhere) warn(nowhere);
   if (result.gate) info(describeGateLine(result.gate, 'har onboard'));
   if (result.proofs) for (const line of describeProofLines(result.proofs, 'har onboard')) info(line);
   if (result.hqTrajectory !== null) {
@@ -599,7 +645,7 @@ export const onboardCommand = {
         type: 'boolean',
         default: false,
         describe:
-          'Accept defaults without prompting: telemetry on (current level, else full; an earlier "no" is kept), proofs off, commit gate warn, crash reports on, Mission Control when Docker is available, no plugins',
+          'Accept defaults without prompting: telemetry on (current level, else full; an earlier "no" is kept; recorded as granted by --yes, and said so), proofs off, commit gate warn, crash reports on, Mission Control when Docker is available, no plugins',
       })
       .option('profile', {
         type: 'string',

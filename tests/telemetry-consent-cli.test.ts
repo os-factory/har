@@ -187,7 +187,9 @@ function writeFixtures(): void {
   fs.writeFileSync(claudeFile(), CLAUDE_BEFORE);
   fs.mkdirSync(path.dirname(codexFile()), { recursive: true });
   fs.writeFileSync(codexFile(), CODEX_BEFORE);
-  // No ~/.cursor at all: HAR creates it, and must take it away again.
+  // Cursor installed (its ~/.cursor exists) but no hooks file yet: HAR creates
+  // the file, and must take it away again.
+  fs.mkdirSync(path.join(home, '.cursor'), { recursive: true });
 }
 
 function makeRepo(): string {
@@ -286,7 +288,7 @@ describe('telemetry consent (#642)', () => {
     expect(output.split('\n').filter((line) => line.includes(AGENT_HOOKS_NOT_INSTALLED_NOTICE))).toHaveLength(1);
     expect(read(claudeFile())).toBe(CLAUDE_BEFORE);
     expect(read(codexFile())).toBe(CODEX_BEFORE);
-    expect(fs.existsSync(path.join(home, '.cursor'))).toBe(false);
+    expect(fs.existsSync(cursorFile())).toBe(false);
     expect(fs.existsSync(path.join(home, '.har', 'agent-settings'))).toBe(false);
     expect(output).not.toContain('Changed ~/');
   });
@@ -329,13 +331,32 @@ describe('telemetry consent (#642)', () => {
     expect(again).not.toContain('Changed ~/');
   });
 
+  it('enable writes hooks only for agents installed on this machine, and never creates an agent home', async () => {
+    fs.rmSync(path.join(home, '.cursor'), { recursive: true, force: true });
+    fs.rmSync(path.join(home, '.codex'), { recursive: true, force: true });
+
+    const output = await telemetry('enable');
+
+    expect(JSON.stringify(readJson(claudeFile()))).toContain('run-otel-hook.sh --provider claude-code');
+    expect(fs.existsSync(path.join(home, '.cursor'))).toBe(false);
+    expect(fs.existsSync(path.join(home, '.codex'))).toBe(false);
+    expect(output).toContain('not installed here, so skipped: cursor, codex');
+    expect(output).not.toContain('Changed ~/.cursor');
+
+    // Cursor installed later: the consent stands, the next enable (or launch) hooks it.
+    fs.mkdirSync(path.join(home, '.cursor'));
+    const later = await telemetry('enable');
+    expect(later).toContain('Changed ~/.cursor/hooks.json (Cursor):');
+    expect(fs.existsSync(path.join(home, '.codex'))).toBe(false);
+  });
+
   it('uninstall returns every file to its state before HAR, byte for byte, and turns telemetry off', async () => {
     await telemetry('enable');
     const output = await telemetry('uninstall');
 
     expect(read(claudeFile())).toBe(CLAUDE_BEFORE);
     expect(read(codexFile())).toBe(CODEX_BEFORE);
-    expect(fs.existsSync(path.join(home, '.cursor'))).toBe(false);
+    expect(fs.existsSync(cursorFile())).toBe(false);
     expect(output).toContain('~/.claude/settings.json (Claude Code): restored byte for byte to its state before HAR');
     expect(output).toContain('~/.cursor/hooks.json (Cursor): deleted (HAR created it and nothing else is in it)');
     expect(output).toMatch(/- hook on Stop, SessionStart, UserPromptSubmit: ~\/\.har\/otel-hooks\/run-otel-hook\.sh/);

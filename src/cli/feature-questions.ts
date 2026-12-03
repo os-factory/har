@@ -7,7 +7,12 @@ import {
   recordAgentHookConsent,
   type AgentHookConsent,
 } from '../core/agent-hook-consent';
-import { inspectAgentSettings, tildePath } from '../core/agent-settings';
+import {
+  detectInstalledAgents,
+  inspectAgentSettings,
+  tildePath,
+  type AgentSettingsFile,
+} from '../core/agent-settings';
 import { installCommitHooksAndReport } from '../core/commit-gate-onboarding';
 import { describeRepositoryEntry, findRepositoryEntry, resolveRepositoryReference } from '../core/destination-scopes';
 import {
@@ -47,11 +52,13 @@ import {
 import {
   DEFAULT_TELEMETRY_LEVEL,
   getTelemetryLevel,
+  hasTelemetryPreference,
   parseTelemetryLevel,
   writeTelemetryLevel,
   type TelemetryLevel,
 } from '../core/telemetry-config';
 import { getDestinationsPath, readDestinations } from '../core/telemetry-destinations';
+import { resolveAgentTelemetryRoute, routeDestinationNames } from '../core/telemetry-route';
 import type { HarDestination } from '../harness/schema';
 import { info, success, warn } from '../utils/logging';
 
@@ -173,14 +180,31 @@ export const PROOF_STORAGE_EXPLANATION = [
   '    har hq repos add . --scope …). Stop: har hq repos remove .',
 ] as const;
 
-export const TELEMETRY_EXPLANATION = [
-  'Telemetry — HAR’s hooks record your coding agents’ sessions: usage per request (tokens, cost), each',
-  'step and tool call, and at level full the prompt, reply and tool text. It goes to Mission Control on',
-  'this machine, and to HAR HQ only if you connect it.',
-  'Turning it on adds hook entries to the global settings of Claude Code (~/.claude/settings.json),',
-  'Codex (~/.codex/hooks.json) and Cursor (~/.cursor/hooks.json). HAR keeps a backup of each file.',
-  'Turn it off: har telemetry disable   •   remove the hooks and restore the files: har telemetry uninstall',
-] as const;
+/**
+ * The telemetry consent explanation. It names only the agents installed on
+ * this machine (`detectInstalledAgents`), which are the only ones HAR writes
+ * hooks for; one installed later is hooked by the next `har env launch` or
+ * `har telemetry enable`, under the same consent.
+ */
+export function telemetryExplanation(agents: readonly AgentSettingsFile[] = detectInstalledAgents()): string[] {
+  const named = agents.map((file) => `${file.label} (${tildePath(file.path)})`);
+  const list = named.length > 1 ? `${named.slice(0, -1).join(', ')} and ${named[named.length - 1]}` : named[0];
+  return [
+    'Telemetry — HAR’s hooks record your coding agents’ sessions: usage per request (tokens, cost), each',
+    'step and tool call, and at level full the prompt, reply and tool text. It goes to Mission Control on',
+    'this machine, and to HAR HQ only if you connect it.',
+    ...(list
+      ? [
+          `Turning it on adds hook entries to the global settings of ${list}.`,
+          'HAR keeps a backup of each file. An agent you install later gets its hooks at the next har env launch.',
+        ]
+      : [
+          'No coding agent was found on this machine (~/.claude, ~/.codex, ~/.cursor): turning it on writes no',
+          'agent settings now. An agent you install later gets its hooks at the next har env launch.',
+        ]),
+    'Turn it off: har telemetry disable   •   remove the hooks and restore the files: har telemetry uninstall',
+  ];
+}
 
 export const ERROR_REPORTING_EXPLANATION = [
   'Crash reports — when the HAR CLI or MCP server crashes or a command fails, HAR sends the error,',
@@ -523,9 +547,12 @@ export function parseTelemetryFlag(
   return level === 'off' ? { consent: 'declined', level } : { consent: 'granted', level };
 }
 
-/** The consent needs asking: nobody answered, or it was inferred from an earlier install. */
+/**
+ * The consent needs asking: nobody answered, it was inferred from an earlier
+ * install, or `har onboard --yes` took the default without asking anyone.
+ */
 export function telemetryConsentPending(consent: AgentHookConsent = readAgentHookConsent()): boolean {
-  return consent.state === 'unset' || consent.origin === 'grandfathered';
+  return consent.state === 'unset' || consent.origin === 'grandfathered' || consent.origin === 'onboard-yes';
 }
 
 /**
@@ -536,7 +563,7 @@ export function telemetryConsentPending(consent: AgentHookConsent = readAgentHoo
  */
 export function applyTelemetryAnswer(
   answer: { consent: 'granted' | 'declined'; level?: TelemetryLevel },
-  flow: FeatureFlow,
+  flow: FeatureFlow | 'onboard-yes',
 ): TelemetryLevel {
   recordAgentHookConsent(answer.consent, flow);
   if (answer.consent === 'declined') {
@@ -550,7 +577,8 @@ export function applyTelemetryAnswer(
   }
   const current = getTelemetryLevel();
   const level = answer.level ?? (current === 'off' ? DEFAULT_TELEMETRY_LEVEL : current);
-  if (answer.level !== undefined || current === 'off') writeTelemetryLevel(level);
+  // A machine where nobody chose a level gets the one this answer implies.
+  if (answer.level !== undefined || current === 'off' || !hasTelemetryPreference()) writeTelemetryLevel(level);
   return level;
 }
 
@@ -572,7 +600,7 @@ export async function runMaintainTelemetryQuestion(options: {
   if (!telemetryConsentPending(consent) || options.yes || !prompter.interactive()) {
     return { consent, changed: false };
   }
-  explain(TELEMETRY_EXPLANATION);
+  explain(telemetryExplanation());
   printTelemetryState();
   const granted = await prompter.confirm(
     'telemetry',
@@ -668,6 +696,30 @@ export function describeTelemetryLine(consent: AgentHookConsent): string {
     state = describeAgentHookConsent(consent);
   }
   return `Telemetry:     ${state} (change: ${how})`;
+}
+
+/**
+ * The summary line for telemetry that is on but reaches nothing: Mission
+ * Control not running (nor set up to start), no other destination and no HAR
+ * HQ. Undefined when something receives the traces, or telemetry is off.
+ */
+export function describeTelemetryNowhereLine(options: {
+  consent: AgentHookConsent;
+  level: TelemetryLevel;
+  controlStarted: boolean;
+}): string | undefined {
+  if (options.consent.state !== 'granted' || options.level === 'off' || options.controlStarted) return undefined;
+  let names: string[];
+  try {
+    names = routeDestinationNames(resolveAgentTelemetryRoute(getOtelHooksHome()).route);
+  } catch {
+    return undefined;
+  }
+  if (names.length > 0) return undefined;
+  return (
+    'Traces go:     nowhere yet — Mission Control is not running and no other destination is set. ' +
+    'Fix: har control up   •   or: har telemetry destination add <name> …   •   or: har hq connect'
+  );
 }
 
 export function describeErrorReportingLine(): string {
