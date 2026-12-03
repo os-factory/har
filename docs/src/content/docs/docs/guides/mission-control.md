@@ -325,6 +325,8 @@ with `npm install -g @osfactory/otel-hook`.
 When telemetry is on:
 
 1. `har env launch` auto-starts Mission Control if it is not reachable (`har control up`).
+   It never replaces a running one: when the Mission Control it reaches is a 1.x version,
+   launch warns that records wait in `~/.har/queue/` and tells you to run `har control up`.
 2. `har telemetry on` (and launch) install `@osfactory/otel-hook` and register Cursor / Claude / Codex hooks
    to export OTLP `http/protobuf` to `{HAR_CONTROL_API_URL}/api/otel` and to each of your
    [destinations](/docs/guides/otlp-backends/#agent-session-traces), as one destination list
