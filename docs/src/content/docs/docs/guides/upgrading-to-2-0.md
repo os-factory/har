@@ -76,7 +76,7 @@ validation and drift report, asks each one once, explaining it in a few lines:
 | Commit gate | `off`, `warn`, `block` | `commitGate` in `.har/stages.json` (`recordedBy: maintain`) |
 | Proofs | `off` (default), `notes`, `notes+trailers` | `HAR_FACTORY_PROOF` in `.har/harness.env` |
 | Where proofs are stored (only when proofs are on) | local notes (always), pushed with the repository, HAR HQ | `HAR_FACTORY_PROOF_PUSH` (`on` or `off`) in `.har/harness.env`; HAR HQ's repository list |
-| Telemetry consent | yes, no | `agentHooks` in `~/.har/telemetry.json` (origin `maintain`) |
+| Telemetry consent | yes, no | `agentHooks` in `~/.har/telemetry.json` (origin `maintain`; `har onboard --yes` records `onboard-yes`) |
 | Crash reports | on (default), off | `~/.har/error-reporting.json` |
 
 - **Commit gate.** HAR's pre-commit hook checks that the change being committed
@@ -104,7 +104,8 @@ validation and drift report, asks each one once, explaining it in a few lines:
   hooks. Yes records consent; the next `har env launch` (or `har telemetry enable`)
   installs the hooks. No sets the level to `off` and stops export; hooks already in
   your agents' settings stay until `har telemetry uninstall`. A machine whose 1.x
-  hooks were kept without a question (origin `grandfathered`) is asked once.
+  hooks were kept without a question (origin `grandfathered`), or whose consent
+  `har onboard --yes` recorded without asking (origin `onboard-yes`), is asked once.
 - **Crash reports.** The error, its stack trace, the command or tool name, the HAR
   version and the OS go to the HAR maintainers; no arguments, repository content or
   prompts. Only published builds ask, and `DO_NOT_TRACK` or `HAR_ERROR_REPORTING`

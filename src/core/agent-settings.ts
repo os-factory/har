@@ -59,6 +59,23 @@ export function agentSettingsFiles(home = agentHome()): AgentSettingsFile[] {
   ];
 }
 
+/**
+ * The agents installed on this machine: those whose home directory
+ * (`~/.claude`, `~/.codex`, `~/.cursor`) exists. Each agent creates it on its
+ * first run, so an agent installed later is found by the next `har env
+ * launch` or `har telemetry enable`. HAR writes global hooks only for these
+ * (so it never creates `~/.cursor` on a machine without Cursor), and the
+ * provider question of `har onboard` pre-selects from the same list.
+ */
+export function detectInstalledAgents(home = agentHome()): AgentSettingsFile[] {
+  return agentSettingsFiles(home).filter((file) => fs.existsSync(path.dirname(file.path)));
+}
+
+/** Whether one agent is installed on this machine (see `detectInstalledAgents`). */
+export function isAgentInstalled(agent: AgentSettingsAgent, home = agentHome()): boolean {
+  return detectInstalledAgents(home).some((file) => file.agent === agent);
+}
+
 export function getAgentSettingsHome(): string {
   if (process.env.HAR_AGENT_SETTINGS_HOME) return path.resolve(process.env.HAR_AGENT_SETTINGS_HOME);
   return path.join(os.homedir(), '.har', 'agent-settings');

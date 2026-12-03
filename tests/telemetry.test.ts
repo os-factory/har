@@ -3,8 +3,8 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import {
-  ensureDefaultTelemetryPreference,
   getTelemetryPreferencePath,
+  hasTelemetryPreference,
   isPortalTrajectoryEnabled,
   isTelemetryEnabled,
   getTelemetryLevel,
@@ -12,6 +12,7 @@ import {
   parseTelemetryLevel,
   readTelemetryPreference,
   signalsForLevel,
+  writeAgentHooksRecord,
   writePortalTrajectoryPreference,
   writeTelemetryLevel,
 } from '../src/core/telemetry-config';
@@ -120,13 +121,28 @@ describe('telemetry preference', () => {
     expect(isTelemetryEnabled()).toBe(true);
   });
 
-  it('persists the default on first ensure without overwriting later', () => {
-    const first = ensureDefaultTelemetryPreference();
-    expect(first.level).toBe('full');
-    expect(fs.existsSync(getTelemetryPreferencePath())).toBe(true);
+  it('never persists the default: reading leaves no file and no chosen level', () => {
+    expect(readTelemetryPreference().level).toBe('full');
+    expect(isTelemetryEnabled()).toBe(true);
+    expect(hasTelemetryPreference()).toBe(false);
+    expect(fs.existsSync(getTelemetryPreferencePath())).toBe(false);
 
     writeTelemetryLevel('outline');
-    expect(ensureDefaultTelemetryPreference().level).toBe('outline');
+    expect(hasTelemetryPreference()).toBe(true);
+    expect(readTelemetryPreference().level).toBe('outline');
+  });
+
+  it('records the hook consent without choosing a level for anyone', () => {
+    writeAgentHooksRecord({ consent: 'granted', origin: 'grandfathered' });
+    const stored = JSON.parse(fs.readFileSync(getTelemetryPreferencePath(), 'utf8'));
+    expect(stored).toEqual({ agentHooks: { consent: 'granted', origin: 'grandfathered' } });
+    expect(stored.enabled).toBeUndefined();
+    expect(hasTelemetryPreference()).toBe(false);
+    expect(readTelemetryPreference().agentHooks).toEqual({ consent: 'granted', origin: 'grandfathered' });
+
+    writeTelemetryLevel('usage');
+    expect(readTelemetryPreference().agentHooks).toEqual({ consent: 'granted', origin: 'grandfathered' });
+    expect(hasTelemetryPreference()).toBe(true);
   });
 
   it('derives every signal from the level', () => {

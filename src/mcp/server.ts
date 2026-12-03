@@ -11,7 +11,6 @@ import { addPlugin, describeProject, initHarness, maintainHarness } from '../cor
 import { controlOtlpEndpoints, startControlAndSync } from '../core/control-lifecycle';
 import { getHarPackageVersion } from '../core/package-version';
 import { detectDockerStatus, formatDockerRequirementWarning } from '../core/docker-status';
-import { ensureDefaultTelemetryPreference } from '../core/telemetry-config';
 import {
   completeEnvironment,
   getEnvironmentLogs,
@@ -1086,7 +1085,6 @@ export async function handleMcpToolCall(
 }
 
 export async function runHarMcpServer(defaultRepo = '.'): Promise<void> {
-  ensureDefaultTelemetryPreference();
   // Same one-time 1.x → 2.0 migration as the CLI; its notice goes to stderr, never the protocol stream.
   runHqUpgradeMigration();
   const server = new Server(

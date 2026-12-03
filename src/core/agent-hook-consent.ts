@@ -29,9 +29,13 @@ export type AgentHookConsentState = (typeof AGENT_HOOK_CONSENT_STATES)[number];
  * Who recorded the answer:
  * - `command`: `har telemetry enable|disable|uninstall` (or their old names).
  * - `grandfathered`: inferred from hooks a HAR without consent installed.
- * - `onboard` / `maintain`: the questions in `har onboard` and `har env maintain`.
+ * - `onboard` / `maintain`: the questions in `har onboard` and `har env maintain`,
+ *   or their `--telemetry` flag.
+ * - `onboard-yes`: `har onboard --yes` took the documented default (on) for a
+ *   machine where nobody had answered. Nobody was asked, so a later
+ *   interactive `har onboard` / `har env maintain` asks again.
  */
-export const AGENT_HOOK_CONSENT_ORIGINS = ['command', 'grandfathered', 'onboard', 'maintain'] as const;
+export const AGENT_HOOK_CONSENT_ORIGINS = ['command', 'grandfathered', 'onboard', 'onboard-yes', 'maintain'] as const;
 export type AgentHookConsentOrigin = (typeof AGENT_HOOK_CONSENT_ORIGINS)[number];
 
 export interface AgentHookConsent {
@@ -128,8 +132,10 @@ export function describeAgentHookConsent(consent: AgentHookConsent): string {
   const by =
     consent.origin === 'command'
       ? 'har telemetry'
-      : consent.origin
-        ? `har ${consent.origin === 'maintain' ? 'env maintain' : consent.origin}`
-        : 'unknown';
+      : consent.origin === 'onboard-yes'
+        ? 'har onboard --yes, without a question'
+        : consent.origin
+          ? `har ${consent.origin === 'maintain' ? 'env maintain' : consent.origin}`
+          : 'unknown';
   return `${consent.state} (by ${by}${when ? `,${when}` : ''})`;
 }

@@ -35,10 +35,10 @@ import {
   TELEMETRY_LEVELS,
   TELEMETRY_LEVEL_DESCRIPTIONS,
   describeTelemetryLevel,
-  ensureDefaultTelemetryPreference,
   getTelemetryLevel,
   getTelemetryPreferencePath,
   getTelemetrySignals,
+  hasTelemetryPreference,
   isTelemetryEnabled,
   readTelemetryPreference,
   writeTelemetryLevel,
@@ -152,6 +152,8 @@ async function handleStatus(argv: { json: boolean }): Promise<void> {
     signals,
     hookConfigDrift: drift.mismatches,
     preferencePath: getTelemetryPreferencePath(),
+    /** False while nobody chose a level: `level` is then the default, and nothing is stored. */
+    preferenceChosen: hasTelemetryPreference(),
     updatedAt: preference.updatedAt ?? null,
     envOverride: process.env.HAR_TELEMETRY ?? null,
     controlApiUrl: apiUrl,
@@ -197,7 +199,15 @@ async function handleStatus(argv: { json: boolean }): Promise<void> {
   info(
     `Level:         ${level} — ${described.label}: ${described.summary}${process.env.HAR_TELEMETRY ? ' (HAR_TELEMETRY override)' : ''}`,
   );
-  info(`Preference:    ${getTelemetryPreferencePath()}${preference.updatedAt ? ` (updated ${preference.updatedAt})` : ` (default ${DEFAULT_TELEMETRY_LEVEL})`}`);
+  info(
+    `Preference:    ${getTelemetryPreferencePath()}${
+      !hasTelemetryPreference()
+        ? ` (not chosen yet — reads as the default ${DEFAULT_TELEMETRY_LEVEL}; no hook is installed without consent)`
+        : preference.updatedAt
+          ? ` (updated ${preference.updatedAt})`
+          : ''
+    }`,
+  );
   info(`Mission Control: ${apiUrl} (${reachable ? 'reachable' : 'not reachable'})`);
   const earlierInstall = consent.state === 'unset' ? detectExistingHarHooks() : [];
   info(
@@ -496,10 +506,11 @@ async function handleInstallHooks(): Promise<void> {
   header('har telemetry install-hooks');
   // Installing the hooks is the request: record it as consent.
   recordAgentHookConsent('granted', 'command');
-  ensureDefaultTelemetryPreference();
   if (!isTelemetryEnabled()) {
     warn(`Telemetry is off — setting level ${DEFAULT_TELEMETRY_LEVEL} so hooks can export.`);
     writeTelemetryLevel(DEFAULT_TELEMETRY_LEVEL);
+  } else if (!hasTelemetryPreference()) {
+    writeTelemetryLevel(getTelemetryLevel());
   }
   const result = await ensureTelemetryInfrastructure({ startIfNeeded: true });
   if (result.message) success(result.message);

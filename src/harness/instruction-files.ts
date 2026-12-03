@@ -1,7 +1,7 @@
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 import inquirer from 'inquirer';
+import { isAgentInstalled } from '../core/agent-settings';
 import { writeFileSafe } from '../utils/file-ops';
 import { divider, info, success, warn } from '../utils/logging';
 import { resolveTemplateFile } from '../utils/paths';
@@ -27,6 +27,9 @@ export interface InstructionFileDetection {
   cursorDir: boolean;
   claudeDir: boolean;
   codexHome: boolean;
+  /** `~/.claude` / `~/.cursor`: the agent is installed on this machine (`detectInstalledAgents`). */
+  claudeHome?: boolean;
+  cursorHome?: boolean;
 }
 
 export interface InstructionInstallPlan {
@@ -173,7 +176,9 @@ export function detectInstructionFiles(repoPath: string): InstructionFileDetecti
     claudeMd: fs.existsSync(path.join(repoPath, CLAUDE_MD)),
     cursorDir: fs.existsSync(path.join(repoPath, '.cursor')),
     claudeDir: fs.existsSync(path.join(repoPath, '.claude')),
-    codexHome: fs.existsSync(path.join(os.homedir(), '.codex')),
+    codexHome: isAgentInstalled('codex'),
+    claudeHome: isAgentInstalled('claude'),
+    cursorHome: isAgentInstalled('cursor'),
   };
 }
 
@@ -186,6 +191,12 @@ export function formatDetectionReport(detection: InstructionFileDetection): stri
   lines.push(`  - ${CLAUDE_MD} (${detection.claudeMd ? 'exists' : 'missing'})`);
   lines.push(`  - .cursor/ (${detection.cursorDir ? 'exists' : 'missing'})`);
   lines.push(`  - .claude/ (${detection.claudeDir ? 'exists' : 'missing'})`);
+  if (detection.claudeHome !== undefined) {
+    lines.push(`  - ~/.claude (${detection.claudeHome ? 'exists — Claude Code installed' : 'missing'})`);
+  }
+  if (detection.cursorHome !== undefined) {
+    lines.push(`  - ~/.cursor (${detection.cursorHome ? 'exists — Cursor installed' : 'missing'})`);
+  }
   lines.push(`  - ~/.codex (${detection.codexHome ? 'exists' : 'missing'})`);
   return lines.join('\n');
 }

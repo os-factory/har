@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import * as readline from 'readline';
+import { detectInstalledAgents } from '../core/agent-settings';
 import { writeFileSafe } from '../utils/file-ops';
 import { info, warn } from '../utils/logging';
 import { resolveTemplatesDir } from '../utils/paths';
@@ -201,7 +202,12 @@ export function removeAgentSkills(repoPath: string, agents: AgentSkillTarget[]):
   return removed;
 }
 
-/** Agents already scaffolded (per manifest) or plausibly in use (config dir present). */
+/**
+ * Agents already scaffolded (per manifest) or plausibly in use: a config dir
+ * in the repository, or the agent installed on this machine — the same
+ * detection that decides which agents get HAR's telemetry hooks
+ * (`detectInstalledAgents`).
+ */
 export function detectAgentTargets(repoPath: string): AgentSkillTarget[] {
   const manifest = readManifest(repoPath);
   const scaffolded = new Set((manifest?.scaffoldedAgentFiles ?? []).map((entry) => entry.agent));
@@ -209,7 +215,7 @@ export function detectAgentTargets(repoPath: string): AgentSkillTarget[] {
 
   if (fs.existsSync(path.join(repoPath, '.claude'))) detected.add('claude');
   if (fs.existsSync(path.join(repoPath, '.cursor'))) detected.add('cursor');
-  if (fs.existsSync(path.join(os.homedir(), '.codex'))) detected.add('codex');
+  for (const file of detectInstalledAgents()) detected.add(file.agent);
   return AGENT_SKILL_TARGETS.filter((agent) => detected.has(agent));
 }
 

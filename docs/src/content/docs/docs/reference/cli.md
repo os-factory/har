@@ -39,8 +39,11 @@ records the answer, so `har env maintain` and `har env launch` follow it:
   in `~/.har/destinations/destinations.json` with the signals it receives, the agents
   with HAR hooks, the otel-hook version) and what you can add (Langfuse, an OTLP
   backend, HAR HQ), then asks for consent to install HAR's hooks into the global
-  settings of Claude Code, Codex and Cursor. Nothing is written to those files before
-  you agree. A yes asks **how much agent activity to record** — the levels of
+  settings of the coding agents installed on this machine — Claude Code, Codex and
+  Cursor, each counted as installed when its `~/.claude`, `~/.codex` or `~/.cursor`
+  directory exists. Nothing is written to those files before you agree, and nothing
+  at all for an agent that is not installed: one installed later gets its hooks at
+  the next `har env launch` (or `har telemetry enable`), under the same consent. A yes asks **how much agent activity to record** — the levels of
   [`har telemetry`](#har-telemetry) — and, when logged in to HAR HQ at the `full`
   level, whether HQ receives this repository's full trajectory (`--hq-trajectory`).
   A no records `declined` and installs nothing. The answer is machine-wide
@@ -59,9 +62,16 @@ records the answer, so `har env maintain` and `har env launch` follow it:
 `--yes` asks nothing and applies the documented defaults: telemetry on (the level
 already chosen on this machine, else `full`; a `declined` recorded earlier is kept),
 proofs `off`, commit gate `warn` on a newly scaffolded harness, crash reports on;
-Mission Control starts when Docker is available; no plugins. Without a terminal and
-without `--telemetry`, onboarding records no consent and installs no hooks. The
-summary prints one line per feature with the command that changes it.
+Mission Control starts when Docker is available; no plugins. When nobody had answered
+the telemetry question yet, `--yes` records the consent with origin `onboard-yes`
+(not `onboard`), prints that `--yes` granted it with the commands that undo it, and —
+when stdin is not a terminal — adds a warning that `--telemetry off` (or a level)
+chooses explicitly. A later interactive `har onboard` or `har env maintain` asks the
+question again. Without `--yes`, without a terminal and without `--telemetry`,
+onboarding records no consent and installs no hooks. The summary prints one line per
+feature with the command that changes it; when telemetry is on but nothing receives
+the traces (Mission Control not running, no destination, no HAR HQ) it says so, with
+`har control up` / `har telemetry destination add` as the fix.
 
 This is the first-run command for a new repository — do not substitute `har env
 init` in user-facing copy.
@@ -788,7 +798,9 @@ One **level** is stored; each includes the ones below it:
 only with consent recorded on this machine (`agentHooks` in `~/.har/telemetry.json`). Until
 then `har env launch` writes none of those files and prints one line saying how to enable
 telemetry. A machine where an earlier HAR already installed its hooks is recorded as granted
-(origin `grandfathered`) and keeps working. Each time HAR changes one of those files it prints
+(origin `grandfathered`) and keeps working. Hooks go only into the settings of agents
+installed on this machine (their `~/.claude`, `~/.codex` or `~/.cursor` exists); HAR never
+creates those directories. Each time HAR changes one of those files it prints
 what changed, diff-style, and before its first change it keeps a copy of the file under
 `~/.har/agent-settings/backups/`.
 

@@ -160,32 +160,58 @@ function preferenceFor(
   };
 }
 
-export function readTelemetryPreference(): TelemetryPreference {
+type StoredPreferenceFile = {
+  enabled?: unknown;
+  level?: unknown;
+  signals?: Partial<TelemetrySignals>;
+  portalTrajectory?: unknown;
+  agentHooks?: unknown;
+  updatedAt?: unknown;
+};
+
+/** The preference file as stored, or undefined when there is none (or it does not parse). */
+function readStoredFile(): StoredPreferenceFile | undefined {
   const preferencePath = getPreferencePath();
   try {
-    if (!fs.existsSync(preferencePath)) return preferenceFor(DEFAULT_TELEMETRY_LEVEL);
-    const parsed = JSON.parse(fs.readFileSync(preferencePath, 'utf8')) as {
-      enabled?: unknown;
-      level?: unknown;
-      signals?: Partial<TelemetrySignals>;
-      portalTrajectory?: unknown;
-      agentHooks?: unknown;
-      updatedAt?: unknown;
-    };
-    const level = isTelemetryLevel(parsed.level)
-      ? parsed.level
-      : levelFromLegacySignals(parsed.enabled !== false, parsed.signals);
-    return preferenceFor(level, {
-      portalTrajectory: parsed.portalTrajectory === true,
-      agentHooks:
-        parsed.agentHooks && typeof parsed.agentHooks === 'object' && !Array.isArray(parsed.agentHooks)
-          ? (parsed.agentHooks as Record<string, unknown>)
-          : undefined,
-      updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : undefined,
-    });
+    if (!fs.existsSync(preferencePath)) return undefined;
+    const parsed = JSON.parse(fs.readFileSync(preferencePath, 'utf8')) as unknown;
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as StoredPreferenceFile) : undefined;
   } catch {
-    return preferenceFor(DEFAULT_TELEMETRY_LEVEL);
+    return undefined;
   }
+}
+
+/** Whether a stored file holds a level choice (a level, or the older `enabled` / `signals`). */
+function storesLevel(stored: StoredPreferenceFile | undefined): boolean {
+  return (
+    stored !== undefined &&
+    (isTelemetryLevel(stored.level) ||
+      typeof stored.enabled === 'boolean' ||
+      (typeof stored.signals === 'object' && stored.signals !== null))
+  );
+}
+
+/**
+ * The preference in effect. While nobody chose a level (no file, or a file
+ * holding only the agent-hook consent), the level reads as the default:
+ * nothing is persisted for it, and `hasTelemetryPreference()` stays false.
+ */
+export function readTelemetryPreference(): TelemetryPreference {
+  const parsed = readStoredFile();
+  if (!parsed) return preferenceFor(DEFAULT_TELEMETRY_LEVEL);
+  const level = isTelemetryLevel(parsed.level)
+    ? parsed.level
+    : storesLevel(parsed)
+      ? levelFromLegacySignals(parsed.enabled !== false, parsed.signals)
+      : DEFAULT_TELEMETRY_LEVEL;
+  return preferenceFor(level, {
+    portalTrajectory: parsed.portalTrajectory === true,
+    agentHooks:
+      parsed.agentHooks && typeof parsed.agentHooks === 'object' && !Array.isArray(parsed.agentHooks)
+        ? (parsed.agentHooks as Record<string, unknown>)
+        : undefined,
+    updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : undefined,
+  });
 }
 
 function persist(preference: TelemetryPreference): TelemetryPreference {
@@ -193,6 +219,28 @@ function persist(preference: TelemetryPreference): TelemetryPreference {
   fs.mkdirSync(path.dirname(preferencePath), { recursive: true });
   fs.writeFileSync(preferencePath, JSON.stringify(preference, null, 2) + '\n');
   return preference;
+}
+
+/**
+ * Store fields other than the level. While no level was chosen the file gets
+ * only those fields, never `enabled` / `level` / `signals`: recording the
+ * hook consent (or a grandfathered one) is no telemetry choice.
+ */
+function persistKeepingLevel(
+  rest: Pick<TelemetryPreference, 'portalTrajectory' | 'agentHooks' | 'updatedAt'>,
+): TelemetryPreference {
+  const current = readTelemetryPreference();
+  const next = preferenceFor(current.level, rest);
+  if (hasTelemetryPreference()) return persist(next);
+  const withoutLevel = {
+    ...(next.portalTrajectory ? { portalTrajectory: true } : {}),
+    ...(next.agentHooks ? { agentHooks: next.agentHooks } : {}),
+    ...(next.updatedAt ? { updatedAt: next.updatedAt } : {}),
+  };
+  const preferencePath = getPreferencePath();
+  fs.mkdirSync(path.dirname(preferencePath), { recursive: true });
+  fs.writeFileSync(preferencePath, JSON.stringify(withoutLevel, null, 2) + '\n');
+  return next;
 }
 
 /**
@@ -211,34 +259,25 @@ export function writeTelemetryLevel(level: TelemetryLevel): TelemetryPreference 
 }
 
 /**
- * Store the agent-hook consent record next to the level, keeping the level
- * (or the default, when no preference file exists yet) as it is.
+ * Store the agent-hook consent record next to the level, keeping the level as
+ * it is. With no level chosen yet, none is written (see `persistKeepingLevel`).
  */
 export function writeAgentHooksRecord(record: Record<string, unknown>): TelemetryPreference {
   const current = readTelemetryPreference();
-  return persist(
-    preferenceFor(current.level, {
-      portalTrajectory: current.portalTrajectory,
-      agentHooks: record,
-      updatedAt: current.updatedAt,
-    }),
-  );
+  return persistKeepingLevel({
+    portalTrajectory: current.portalTrajectory,
+    agentHooks: record,
+    updatedAt: current.updatedAt,
+  });
 }
 
 /**
- * Persist the default level when no preference file exists.
- * Does not overwrite an existing choice. Skips writing when HAR_TELEMETRY
- * explicitly disables telemetry.
+ * True when someone chose a level: onboarding, `har env maintain`, `har
+ * telemetry enable|disable`, or a `--telemetry` flag. Reading the preference
+ * never persists the default, so a machine where nobody answered has none.
  */
-export function ensureDefaultTelemetryPreference(): TelemetryPreference {
-  if (fs.existsSync(getPreferencePath())) return readTelemetryPreference();
-  if (parseBoolean(process.env.HAR_TELEMETRY) === false) return preferenceFor('off');
-  return writeTelemetryLevel(DEFAULT_TELEMETRY_LEVEL);
-}
-
-/** True when a preference file exists (the user, or onboarding, chose a level). */
 export function hasTelemetryPreference(): boolean {
-  return fs.existsSync(getPreferencePath());
+  return storesLevel(readStoredFile());
 }
 
 /**
@@ -280,11 +319,9 @@ export function isPortalTrajectoryEnabled(): boolean {
 
 export function writePortalTrajectoryPreference(enabled: boolean): TelemetryPreference {
   const current = readTelemetryPreference();
-  return persist(
-    preferenceFor(current.level, {
-      portalTrajectory: enabled,
-      agentHooks: current.agentHooks,
-      updatedAt: new Date().toISOString(),
-    }),
-  );
+  return persistKeepingLevel({
+    portalTrajectory: enabled,
+    agentHooks: current.agentHooks,
+    updatedAt: new Date().toISOString(),
+  });
 }
