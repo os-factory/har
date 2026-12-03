@@ -1,3 +1,9 @@
+## [1.43.0](https://github.com/os-factory/har/compare/v1.42.0...v1.43.0) (2026-12-03)
+
+### Features
+
+* **cli:** report CLI and MCP errors to Sentry (FE-2181) ([#597](https://github.com/os-factory/har/issues/597)) ([cf7f173](https://github.com/os-factory/har/commit/cf7f17389482635350b243adc7c71c5a1df2bc12))
+
 ## [1.42.0](https://github.com/os-factory/har/compare/v1.41.0...v1.42.0) (2026-11-30)
 
 ### Features
