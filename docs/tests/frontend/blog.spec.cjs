@@ -32,6 +32,48 @@ test.describe('Blog', () => {
     await expect(page.locator('.site-footer').getByRole('link', { name: 'Blog' })).toBeVisible();
   });
 
+  test('index lists the 2.0.0 announcement first', async ({ page }) => {
+    await page.goto('/blog/');
+    const hrefs = await page.locator('.blog-index-list a.blog-post-card').evaluateAll((els) =>
+      els.map((el) => el.getAttribute('href')),
+    );
+    expect(hrefs[0]).toBe('/blog/har-2-0-0/');
+    expect(hrefs.indexOf('/blog/har-2-0-0/')).toBeLessThan(hrefs.indexOf('/blog/har-1-0-0/'));
+  });
+
+  test('2.0.0 announcement covers the standards and points at the upgrade guide', async ({ page }) => {
+    await page.goto('/blog/har-2-0-0/');
+    await expect(page.locator('h1')).toContainText('HAR 2.0.0');
+    await expect(page.locator('.blog-article-head .eyebrow')).toHaveText(/Release/i);
+    await expect(page.locator('.blog-prose')).toContainText('open standards instead of HAR-specific records');
+    await expect(page.locator('h2', { hasText: 'Factory Commits' })).toBeVisible();
+    await expect(page.locator('h2', { hasText: 'What changes for a 1.x user' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'upgrade guide' }).first()).toHaveAttribute(
+      'href',
+      '/docs/guides/upgrading-to-2-0/',
+    );
+    await expect(page.getByRole('link', { name: 'Factory Commits' }).first()).toHaveAttribute(
+      'href',
+      'https://github.com/os-factory/factory-commits',
+    );
+    await expect(page.getByRole('button', { name: /Copy v1\.0\.0 migration prompt/i })).toHaveCount(0);
+    await expect(page.locator('.blog-prose')).toHaveCSS('opacity', '1');
+  });
+
+  test('getting-started docs pages carry the 2.0.0 banner', async ({ page }) => {
+    await page.goto('/docs/getting-started/introduction/');
+    const banner = page.locator('.sl-banner');
+    await expect(banner).toContainText('HAR 2.0.0 is here');
+    await expect(banner.getByRole('link', { name: 'Read the announcement' })).toHaveAttribute(
+      'href',
+      '/blog/har-2-0-0/',
+    );
+    await expect(banner.getByRole('link', { name: 'Upgrade from 1.x' })).toHaveAttribute(
+      'href',
+      '/docs/guides/upgrading-to-2-0/',
+    );
+  });
+
   test('1.0.0 announcement covers the change and points at migration', async ({ page }) => {
     await page.goto('/blog/har-1-0-0/');
     await expect(page.locator('h1')).toContainText('HAR 1.0.0');
