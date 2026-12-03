@@ -34,6 +34,8 @@ Keep this accurate — it is the harness index. Update whenever scripts, stages,
 ### `.har/harness.env`, `stages.json`, `ecosystem.agent.template.cjs`, `README.md`
 Align commands and instructions with the current stack. Verify steps must use toolchain paths from `.env.agent.<id>` (`PYTHON_BIN`, `NPM_BIN`, `XCODEBUILD_BIN`, …) — never hardcoded venv or interpreter paths. `NPM_BIN` may be bun, pnpm, or yarn, so Node steps must use `${NPM_BIN:-npm} run <script>` and avoid npm-only flags such as `--prefix`. Replace stock ecosystem conventions that do not match the repository; do not leave npm/pytest/go/cargo/maven/gradle examples in place by accident.
 
+Re-read CI for the test environment and mirror it on the test and lint stages: time zone (`TZ`, often `UTC`), locale (`LANG`, `LC_ALL`), and variables the job sets or unsets. Put them in the stage `env` object in `.har/stages.json` so a slot does not inherit the developer's machine. A suite that formats dates or crosses midnight fails when the host zone differs from CI. When CI sets nothing special, say so in `.har/README.md`.
+
 ### `.har/env.template`, `docker-compose.agent.yml`
 Update only if infra changed.
 

@@ -33,6 +33,15 @@ summary, and Mission Control is not started by default until Docker works.
 `--yes` accepts defaults (the telemetry level already chosen on this machine, else
 `full`; start Mission Control when Docker is available; no plugins) without prompts.
 
+Opting into Mission Control during onboarding adds the repository to a saved
+sync selection. `--no-control` does not start a server and does not add the
+repository; the summary still says `already running` when one is up, and
+`not started` when none is.
+Commit `.har/` in this checkout before the first `har env launch` — a worktree
+is cut from HEAD, and that setup commit has proof level `none` until a full
+verify of the same tree adds a note. See
+[Quick start](/docs/getting-started/quick-start/).
+
 Onboarding asks **how much agent activity to record** — the same four levels as
 [`har telemetry`](#har-telemetry) — and, when logged in to HAR HQ at the `full` level,
 whether HQ receives this repository's full trajectory (`--hq-trajectory`: scope `full`

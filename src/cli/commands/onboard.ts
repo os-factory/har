@@ -18,11 +18,13 @@ import {
   type DockerStatus,
 } from '../../core/docker-status';
 import {
+  describeMissionControlStatus,
   finalizeOnboardingAdaptation,
   listPluginChoices,
   ONBOARDING_GUIDE_STEPS,
   printOnboardingGuide,
   runOnboarding,
+  type MissionControlPresence,
   TelemetryChoice,
 } from '../../core/onboarding';
 import {
@@ -322,7 +324,7 @@ function printSummary(result: {
   harnessAlreadyPresent: boolean;
   telemetry: TelemetryChoice;
   hqTrajectory: boolean | null;
-  controlStarted: boolean;
+  controlPresence: MissionControlPresence;
   controlApiUrl: string;
   pluginsApplied: PluginId[];
   adaptationPromptPath: string | null;
@@ -354,13 +356,7 @@ function printSummary(result: {
     );
   }
   info(`Docker:         ${describeDockerStatus(result.docker)}`);
-  info(
-    `Mission Control:${
-      result.controlStarted
-        ? ` started (${result.controlApiUrl})`
-        : ` not started (${result.controlApiUrl})`
-    }`,
-  );
+  info(`Mission Control:${describeMissionControlStatus(result.controlPresence, result.controlApiUrl)}`);
   info(
     `Plugins:        ${
       result.pluginsApplied.length > 0 ? result.pluginsApplied.join(', ') : 'none'
@@ -385,10 +381,16 @@ function printSummary(result: {
     console.error('    Docker:  install / start Docker — required for Mission Control and harness infra');
   }
   console.error('    Adapt:   paste the prompt into your coding agent');
-  for (const note of harnessSetupNotes(result.repoPath)) warn(note);
+  const setupNotes = harnessSetupNotes(result.repoPath);
+  for (const note of setupNotes) warn(note);
+  if (setupNotes.some((note) => note.includes('Commit .har/'))) {
+    console.error('    Proof:   that setup commit has no proof yet — level none');
+  }
   console.error('    Launch:  har env launch 1');
   console.error('    Verify:  har env verify 1 --full');
-  console.error('    Control: har control up   # if you skipped Mission Control');
+  if (result.controlPresence === 'not-started') {
+    console.error('    Control: har control up && har control register');
+  }
   console.error('');
 }
 

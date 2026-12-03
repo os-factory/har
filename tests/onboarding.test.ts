@@ -3,6 +3,7 @@ import * as os from 'os';
 import * as path from 'path';
 import {
   applyOnboardingTelemetry,
+  describeMissionControlStatus,
   finalizeOnboardingAdaptation,
   listPluginChoices,
   ONBOARDING_GUIDE_STEPS,
@@ -35,6 +36,7 @@ describe('onboarding guide', () => {
     ]);
     const body = ONBOARDING_GUIDE_STEPS.map((step) => step.body).join('\n');
     expect(body).toContain('har env launch');
+    expect(body).toContain('Commit `.har/` before that first launch');
     expect(body).toContain('complete');
     expect(body).toContain('Mission Control');
     expect(body).toContain('add-plugin');
@@ -183,6 +185,16 @@ describe('telemetry level defaults and flags', () => {
 
 const DOCKER_OK: DockerStatus = { cliInstalled: true, daemonRunning: true, version: '27.3.1' };
 const DOCKER_MISSING: DockerStatus = { cliInstalled: false, daemonRunning: false };
+
+describe('Mission Control summary line', () => {
+  const apiUrl = 'http://127.0.0.1:3847';
+
+  it('reports a server that is already running when this onboard did not start it', () => {
+    expect(describeMissionControlStatus('already-running', apiUrl)).toBe(` already running (${apiUrl})`);
+    expect(describeMissionControlStatus('started', apiUrl)).toBe(` started (${apiUrl})`);
+    expect(describeMissionControlStatus('not-started', apiUrl)).toBe(` not started (${apiUrl})`);
+  });
+});
 
 describe('Mission Control start default', () => {
   it('is on when telemetry is on and Docker is usable', () => {

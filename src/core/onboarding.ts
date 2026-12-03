@@ -48,6 +48,21 @@ import { divider, info, success, warn } from '../utils/logging';
 /** The telemetry depth onboarding asks for — a {@link TelemetryLevel}. */
 export type TelemetryChoice = TelemetryLevel;
 
+/** How Mission Control stood at the end of onboarding, for the summary line. */
+export type MissionControlPresence = 'started' | 'already-running' | 'not-started';
+
+/** Text after the `Mission Control:` label. `--no-control` still reports a server that is already up. */
+export function describeMissionControlStatus(presence: MissionControlPresence, apiUrl: string): string {
+  switch (presence) {
+    case 'started':
+      return ` started (${apiUrl})`;
+    case 'already-running':
+      return ` already running (${apiUrl})`;
+    case 'not-started':
+      return ` not started (${apiUrl})`;
+  }
+}
+
 export interface PluginChoice {
   id: PluginId;
   label: string;
@@ -76,6 +91,7 @@ export const ONBOARDING_GUIDE_STEPS: readonly { title: string; body: string }[] 
     title: 'Sessions and slots',
     body: [
       'Each `har env launch <id>` creates a fresh session worktree from your main checkout HEAD.',
+      'Commit `.har/` before that first launch: a worktree only contains what is already on HEAD.',
       'Edit only under the printed work dir — never the main checkout while a slot is active.',
       'Use separate slot ids for parallel tasks. Prefer `complete` / `teardown` before starting unrelated work.',
     ].join('\n'),
@@ -137,6 +153,8 @@ export interface OnboardResult {
   /** HQ trajectory forwarding after onboarding; null when not connected to HQ. */
   hqTrajectory: boolean | null;
   controlStarted: boolean;
+  /** Whether Mission Control is up, including when this run did not start it. */
+  controlPresence: MissionControlPresence;
   controlApiUrl: string;
   pluginsApplied: PluginId[];
   pluginWarnings: string[];
@@ -157,7 +175,12 @@ export interface OnboardingDeps {
     startControl: boolean;
     telemetry: TelemetryChoice;
     cwd: string;
-  }) => Promise<{ started: boolean; apiUrl: string; warning?: string }>;
+  }) => Promise<{
+    started: boolean;
+    presence?: MissionControlPresence;
+    apiUrl: string;
+    warning?: string;
+  }>;
   initHarness?: typeof initHarness;
   addPlugin?: typeof addPlugin;
   offerClipboard?: typeof offerAdaptationPromptClipboard;
@@ -254,27 +277,35 @@ export async function defaultEnsureControl(options: {
   startControl: boolean;
   telemetry: TelemetryChoice;
   cwd: string;
-}): Promise<{ started: boolean; apiUrl: string; warning?: string }> {
+}): Promise<{ started: boolean; presence: MissionControlPresence; apiUrl: string; warning?: string }> {
   const apiUrl = getControlApiUrl();
 
   if (!options.startControl) {
     if (options.telemetry !== 'off') {
       // Keep hooks/preference wired, but do not auto-start Mission Control.
       await ensureTelemetryInfrastructure({ startIfNeeded: false });
-      const reachable = await isControlApiReachable(apiUrl);
-      if (!reachable) {
-        return {
-          started: false,
-          apiUrl,
-          warning:
-            'Telemetry is on but Mission Control is not running. Start later with: har control up',
-        };
-      }
-      // MC is already reachable — register now so OTLP ingest from otel-hook
-      // doesn't drop events waiting for the next sync.
+    }
+    const reachable = await isControlApiReachable(apiUrl);
+    if (!reachable) {
+      return {
+        started: false,
+        presence: 'not-started',
+        apiUrl,
+        ...(options.telemetry !== 'off'
+          ? {
+              warning:
+                'Telemetry is on but Mission Control is not running. Start later with: har control up',
+            }
+          : {}),
+      };
+    }
+    // Already running. With telemetry on, register now so OTLP ingest from
+    // otel-hook doesn't drop events waiting for the next sync. --no-control
+    // does not add the repo to a saved sync selection.
+    if (options.telemetry !== 'off') {
       await ensureRepoRegisteredWithControl(options.cwd, apiUrl);
     }
-    return { started: false, apiUrl };
+    return { started: false, presence: 'already-running', apiUrl };
   }
 
   // Opting in names this repo. A saved selection would otherwise keep
@@ -290,8 +321,13 @@ export async function defaultEnsureControl(options: {
     if (ensured.reachable) {
       await ensureRepoRegisteredWithControl(options.cwd, ensured.apiUrl);
     }
+    const running = ensured.started || ensured.reachable;
+    let presence: MissionControlPresence = 'not-started';
+    if (ensured.started) presence = 'started';
+    else if (ensured.reachable) presence = 'already-running';
     return {
-      started: ensured.started || ensured.reachable,
+      started: running,
+      presence,
       apiUrl: ensured.apiUrl,
       warning: ensured.warning,
     };
@@ -301,12 +337,14 @@ export async function defaultEnsureControl(options: {
   if (result.code !== 0) {
     return {
       started: false,
+      presence: 'not-started',
       apiUrl: result.apiUrl,
       warning: 'Failed to start Mission Control (is Docker available?)',
     };
   }
   success(`Mission Control started at ${result.apiUrl}`);
-  return { started: true, apiUrl: result.apiUrl };
+  await ensureRepoRegisteredWithControl(options.cwd, result.apiUrl);
+  return { started: true, presence: 'started', apiUrl: result.apiUrl };
 }
 
 /**
@@ -426,6 +464,7 @@ export async function runOnboarding(
     telemetry: options.telemetry,
     hqTrajectory,
     controlStarted: control.started,
+    controlPresence: control.presence ?? (control.started ? 'started' : 'not-started'),
     controlApiUrl: control.apiUrl,
     pluginsApplied,
     pluginWarnings,

@@ -139,6 +139,14 @@ note already holds a passing attestation for that tree, HAR leaves it alone, so 
 verifies (for example `har env complete --verify`) do not grow the note. A working tree that differs from
 HEAD gets no note until you commit it.
 
+The first harness commit is the same shape. [Quick start](/docs/getting-started/quick-start/)
+commits `.har/` before any full verify, because a session worktree is cut from HEAD
+and would otherwise miss an untracked harness. That setup commit is made in the
+main checkout, where the commit gate only warns, so it gets no trailers and
+`har proof verify` reports level **none**. A later full verify of that exact tree
+adds the note to HEAD through the path above, which can raise the commit to L1.
+Trailers stay absent.
+
 If you [send telemetry to a backend](/docs/guides/otlp-backends/), the same verify
 also emits a verification trace whose `factory.run.id` and `factory.git.tree` match
 the proof's run id and tree.
