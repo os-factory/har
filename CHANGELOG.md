@@ -168,6 +168,12 @@
 
 * **control:** read slot status once per sync and skip the usage check when nothing is sent ([#452](https://github.com/os-factory/har/issues/452)) ([fd0784d](https://github.com/os-factory/har/commit/fd0784d32266c6fd2f30f0ab2bd41d66e1b6b8ca))
 
+## [1.43.0](https://github.com/os-factory/har/compare/v1.42.0...v1.43.0) (2026-12-03)
+
+### Features
+
+* **cli:** report CLI and MCP errors to Sentry (FE-2181) ([#597](https://github.com/os-factory/har/issues/597)) ([cf7f173](https://github.com/os-factory/har/commit/cf7f17389482635350b243adc7c71c5a1df2bc12))
+
 ## [1.42.0](https://github.com/os-factory/har/compare/v1.41.0...v1.42.0) (2026-11-30)
 
 ### Features

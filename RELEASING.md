@@ -69,31 +69,40 @@ squash.
   *Features* / *Bug Fixes*, and *⚠ BREAKING CHANGES* when a title had `!`
   (only `2.0.0-next.1` so far). The GitHub prereleases carry the same text.
 - **2.0.0.** On `main`, semantic-release lists the commits since the last release
-  reachable from `main` (the latest 1.x). Prerelease notes do not roll up by
-  themselves: what 2.0.0 lists depends on how `next` lands on `main`. The repository
-  allows squash and rebase merges only:
-  - **squash** (the usual path): `main` gets one commit, so the 2.0.0 notes have one
-    entry, the squash title. The `next.N` sections come along in `CHANGELOG.md`,
-    below the new 2.0.0 section;
-  - **rebase**: every commit of `next` is replayed onto `main`, and the 2.0.0 notes
-    list all of them (the `chore(release)` commits are not listed).
+  reachable from `main` (the latest 1.x). `next` lands on `main` with a **merge
+  commit**, never a squash or a rebase, so `main` gets every commit of `next` with
+  the same SHAs:
+  - the 2.0.0 notes list every `feat` / `fix` of `next`, and the `feat!:` commits
+    make it a major (the `chore(release)` commits are not listed);
+  - `git blame` and `git bisect` keep pointing at the PR that made each change;
+  - factory proofs are git notes on commit SHAs: a squash or a rebase gives
+    `main` new SHAs that carry no proof.
 
-  Either way the generated notes are an index, not an explanation. Use a squash
-  with the title `feat!: HAR 2.0.0 …` and put the upgrade pointer in a
-  `BREAKING CHANGE:` footer of the squash message itself (it is the commit on
-  `main`, so the footer is kept and appears under *⚠ BREAKING CHANGES*):
+  The generated notes are an index, not an explanation. After the release is cut,
+  edit the GitHub release body to point at the upgrade guide:
 
   ```text
-  feat!: HAR 2.0.0, one ingest contract and otel-hook as the only agent source
-
-  BREAKING CHANGE: see https://harproject.dev/docs/guides/upgrading-to-2-0/
+  Upgrading from 1.x: https://harproject.dev/docs/guides/upgrading-to-2-0/
   (what changes, what the upgrade does by itself, rollback). Requires
   @osfactory/otel-hook <pinned version> or newer; Mission Control image
   theosfactory/har-control:2.0.0.
   ```
 
-  `next` misses the `1.x` entries released on `main` after it branched: keep both
-  sides of `CHANGELOG.md` when resolving the merge.
+### Merging between `main` and `next`
+
+Squash a PR **into** a branch; never squash **between** long-lived branches.
+
+| Merge | Method |
+| --- | --- |
+| A feature or fix PR into `next` or `main` | Squash, with a conventional title |
+| `main` into `next` (bring 1.x fixes forward) | Merge commit |
+| `next` into `main` (the 2.0.0 release) | Merge commit |
+
+A squash between the two branches copies the content but leaves no merge link, so
+git still sees them as diverged and the next merge reports conflicts on files that
+are already identical. That happened twice before 2.0 (#549 and #646); a merge of
+`main` with `git merge -s ours` recorded them as merged without changing `next`.
+The repository must allow merge commits for these PRs.
 
 ### Human changelog
 
@@ -140,8 +149,9 @@ the page; `docs/check-drift.mjs` fails if it goes.
    git grep -nE 'har@next|dist-tag next|next dist-tag' -- docs README.md src/templates .claude
    ```
 6. Dry-run the release on `next` (**Release → Run workflow → Dry run**).
-7. Merge `next` into `main` with a squash, the `feat!:` title and the
-   `BREAKING CHANGE:` footer above. Check that `2.0.0` reached npm (`latest`),
+7. Merge `next` into `main` with a **merge commit** (see
+   [Merging between `main` and `next`](#merging-between-main-and-next)), then
+   edit the GitHub release body as above. Check that `2.0.0` reached npm (`latest`),
    Docker Hub (`theosfactory/har-control:2.0.0` and `latest`) and GitHub Releases.
 8. Check that the docs site serves `https://harproject.dev/docs/guides/upgrading-to-2-0/`.
 9. Only then may hosted receivers turn on the `Deprecation`, `Sunset` and `Link`
