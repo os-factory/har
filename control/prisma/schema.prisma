@@ -232,6 +232,8 @@ model AgentSessionSpan {
   @@index([sessionId])
   @@index([repositoryId, agentId, startTime])
   @@index([repositoryId, createdAt, id])
+  /// Provider-session place lookup. Attribute-only matches stay a fallback scan.
+  @@index([sessionKey, startTime])
 }
 
 model AgentTrajectoryRecord {

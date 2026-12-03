@@ -211,7 +211,123 @@ function toBigInt(value: number | undefined): bigint {
 
 export { mergeRepeatedObservation };
 
-const STORED_OBSERVATION = { id: true, producer: true, source: true, costUsd: true, costSource: true } as const;
+const STORED_OBSERVATION = {
+  id: true,
+  producer: true,
+  source: true,
+  costUsd: true,
+  costSource: true,
+  model: true,
+  granularity: true,
+  subagentId: true,
+  observedAt: true,
+  tokensInput: true,
+  tokensOutput: true,
+  tokensCacheRead: true,
+  tokensCacheCreation: true,
+  attemptId: true,
+  workUnitId: true,
+  factoryRunId: true,
+} as const;
+
+type StoredObservation = {
+  id: string;
+  producer: string;
+  source: string;
+  costUsd: Prisma.Decimal | number | null;
+  costSource: string | null;
+  model: string | null;
+  granularity: string;
+  subagentId: string;
+  observedAt: Date;
+  tokensInput: bigint | number;
+  tokensOutput: bigint | number;
+  tokensCacheRead: bigint | number;
+  tokensCacheCreation: bigint | number;
+  attemptId: string | null;
+  workUnitId: string | null;
+  factoryRunId: string | null;
+};
+
+function observationIdentity(observation: Pick<ObservationInput, 'agentTool' | 'sessionId' | 'observationKey'>): string {
+  return `${observation.agentTool}\0${observation.sessionId}\0${observation.observationKey}`;
+}
+
+function sameToken(stored: bigint | number, incoming: bigint): boolean {
+  return BigInt(stored) === incoming;
+}
+
+/**
+ * A repeat that already matches, including a cost that was priced on the way
+ * in. A running total is never treated as unchanged: its reported total is
+ * what the next unit's delta is taken from.
+ */
+function observationUnchanged(
+  existing: StoredObservation,
+  data: {
+    producer: string;
+    source: string;
+    model: string | null;
+    granularity: string;
+    subagentId: string;
+    observedAt: Date;
+    tokensInput: bigint;
+    tokensOutput: bigint;
+    tokensCacheRead: bigint;
+    tokensCacheCreation: bigint;
+  },
+  observation: ObservationInput,
+  mergeCost: number | null,
+): boolean {
+  if (existing.costSource !== 'reported' && existing.costSource !== 'estimated') return false;
+  const storedCost = existing.costUsd == null ? null : Number(existing.costUsd);
+  // A reported cost is part of the fact. An estimate stays only while the
+  // repeat still carries no cost of its own — that repeat would otherwise
+  // wipe the estimate and price the row again.
+  if (existing.costSource === 'reported' ? storedCost !== mergeCost : mergeCost != null) return false;
+  if (observation.attemptId && !existing.attemptId) return false;
+  if (observation.workUnitId && !existing.workUnitId) return false;
+  if (observation.factoryRunId && !existing.factoryRunId) return false;
+  return (
+    existing.producer === data.producer &&
+    existing.source === data.source &&
+    existing.model === data.model &&
+    existing.granularity === data.granularity &&
+    existing.subagentId === data.subagentId &&
+    existing.observedAt.getTime() === data.observedAt.getTime() &&
+    sameToken(existing.tokensInput, data.tokensInput) &&
+    sameToken(existing.tokensOutput, data.tokensOutput) &&
+    sameToken(existing.tokensCacheRead, data.tokensCacheRead) &&
+    sameToken(existing.tokensCacheCreation, data.tokensCacheCreation)
+  );
+}
+
+const PREFETCH_CHUNK = 400;
+
+async function prefetchObservations(
+  repositoryId: string,
+  observations: ObservationInput[],
+): Promise<Map<string, StoredObservation>> {
+  const found = new Map<string, StoredObservation>();
+  if (observations.length === 0) return found;
+  const sessions = new Map<string, { agentTool: string; sessionId: string }>();
+  for (const row of observations) {
+    sessions.set(`${row.agentTool}\0${row.sessionId}`, { agentTool: row.agentTool, sessionId: row.sessionId });
+  }
+  const keys = [...new Set(observations.map((row) => row.observationKey))];
+  for (let offset = 0; offset < keys.length; offset += PREFETCH_CHUNK) {
+    const rows = await prisma.usageObservation.findMany({
+      where: {
+        repositoryId,
+        OR: [...sessions.values()],
+        observationKey: { in: keys.slice(offset, offset + PREFETCH_CHUNK) },
+      },
+      select: { ...STORED_OBSERVATION, agentTool: true, sessionId: true, observationKey: true },
+    });
+    for (const row of rows) found.set(observationIdentity(row), row);
+  }
+  return found;
+}
 
 /**
  * Price a stored observation at ingest (ADR 0005 section 5): a cost the
@@ -308,10 +424,14 @@ async function storedElsewhere(repositoryId: string, observation: ObservationInp
 export async function recordObservations(
   repositoryId: string,
   observations: ObservationInput[],
-  { placed = true }: { placed?: boolean } = {},
+  { placed = true, signal }: { placed?: boolean; signal?: AbortSignal } = {},
 ): Promise<{ synced: number; created: number }> {
+  const known = await prefetchObservations(repositoryId, observations);
   let created = 0;
+  let processed = 0;
   for (const observation of observations) {
+    if (signal?.aborted) break;
+    processed += 1;
     const incomingCost =
       observation.costUsd == null || !Number.isFinite(observation.costUsd) ? null : observation.costUsd;
     const data = {
@@ -344,12 +464,14 @@ export async function recordObservations(
         observationKey: observation.observationKey,
       },
     };
-    if (observation.runningTotal) {
-      Object.assign(data, tokenColumns(await runningTotalUnit(observation, observation.runningTotal)));
+    const identity = observationIdentity(observation);
+    let existing = known.get(identity) ?? null;
+    if (!existing) {
+      existing =
+        ((await prisma.usageObservation.findUnique({ where, select: STORED_OBSERVATION })) as StoredObservation | null) ??
+        (await storedElsewhere(repositoryId, observation, placed));
+      if (existing) known.set(identity, existing);
     }
-    const existing =
-      (await prisma.usageObservation.findUnique({ where, select: STORED_OBSERVATION })) ??
-      (await storedElsewhere(repositoryId, observation, placed));
     if (existing) {
       // Only a reported cost takes part in the merge; an estimate is recomputed from the merged tokens.
       const reported = existing.costSource === 'reported' && existing.costUsd != null ? Number(existing.costUsd) : null;
@@ -358,16 +480,25 @@ export async function recordObservations(
         { producer: observation.producer, source: observation.source, costUsd: incomingCost },
       );
       if (merge) {
-        const cost = {
-          costUsd: merge.costUsd == null ? null : new Prisma.Decimal(merge.costUsd),
-          costSource: merge.costUsd == null ? null : 'reported',
-          pricedWith: null,
-        };
-        await prisma.usageObservation.update({
-          where: { id: existing.id },
-          data: merge.replace ? { ...data, ...cost } : cost,
-        });
-        await priceStoredObservation(existing.id);
+        if (merge.replace && observation.runningTotal) {
+          Object.assign(data, tokenColumns(await runningTotalUnit(observation, observation.runningTotal)));
+        }
+        const unchanged =
+          merge.replace &&
+          !observation.runningTotal &&
+          observationUnchanged(existing, data, observation, merge.costUsd);
+        if (!unchanged) {
+          const cost = {
+            costUsd: merge.costUsd == null ? null : new Prisma.Decimal(merge.costUsd),
+            costSource: merge.costUsd == null ? null : 'reported',
+            pricedWith: null,
+          };
+          await prisma.usageObservation.update({
+            where: { id: existing.id },
+            data: merge.replace ? { ...data, ...cost } : cost,
+          });
+          await priceStoredObservation(existing.id);
+        }
       } else if (observation.attemptId || observation.workUnitId || observation.factoryRunId) {
         await prisma.usageObservation.updateMany({
           where: { id: existing.id, attemptId: null },
@@ -379,6 +510,9 @@ export async function recordObservations(
         });
       }
       continue;
+    }
+    if (observation.runningTotal) {
+      Object.assign(data, tokenColumns(await runningTotalUnit(observation, observation.runningTotal)));
     }
     try {
       const createdRow = await prisma.usageObservation.create({
@@ -398,7 +532,7 @@ export async function recordObservations(
     }
     await refreshNextRunningTotalUnit(observation);
   }
-  return { synced: observations.length, created };
+  return { synced: signal?.aborted ? processed : observations.length, created };
 }
 
 function tokenColumns(totals: TokenTotals) {
