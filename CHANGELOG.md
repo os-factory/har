@@ -1,3 +1,10 @@
+## [2.0.0-next.16](https://github.com/os-factory/har/compare/v2.0.0-next.15...v2.0.0-next.16) (2026-12-03)
+
+### Bug Fixes
+
+* **hq:** keep every checkout of a remote registered with HAR HQ ([#619](https://github.com/os-factory/har/issues/619)) ([53ce91a](https://github.com/os-factory/har/commit/53ce91aaf72c357f4b5873fd67a4660f5cc6ab63)), closes [#612](https://github.com/os-factory/har/issues/612)
+* **verify:** run the work dir's harness definition, so the proof describes the tree it attests ([#620](https://github.com/os-factory/har/issues/620)) ([50becee](https://github.com/os-factory/har/commit/50becee940f6f67b80fe20189ca228245fd234b9)), closes [#611](https://github.com/os-factory/har/issues/611) [#598](https://github.com/os-factory/har/issues/598)
+
 ## [2.0.0-next.15](https://github.com/os-factory/har/compare/v2.0.0-next.14...v2.0.0-next.15) (2026-12-02)
 
 ### Bug Fixes
