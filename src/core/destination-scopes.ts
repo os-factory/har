@@ -145,10 +145,26 @@ export function resolveRepositoryReference(reference: string, cwd = process.cwd(
   return { url };
 }
 
-function sameRepository(entry: RepositoryReference, target: RepositoryReference): boolean {
-  if (entry.path && target.path && canonicalizeControlRepoPath(entry.path) === canonicalizeControlRepoPath(target.path)) {
-    return true;
+/**
+ * The checkouts an entry names: the one it was added from, then the other
+ * checkouts of the same remote added since (`paths`). An entry with a `url` is
+ * the remote, so it also covers checkouts it does not name.
+ */
+export function entryCheckoutPaths(entry: Pick<DestinationRepository, 'path' | 'paths'>): string[] {
+  const out: string[] = [];
+  for (const candidate of [entry.path, ...(entry.paths ?? [])]) {
+    if (candidate && !out.includes(candidate)) out.push(candidate);
   }
+  return out;
+}
+
+function samePath(a: string, b: string): boolean {
+  return a === b || canonicalizeControlRepoPath(a) === canonicalizeControlRepoPath(b);
+}
+
+function sameRepository(entry: RepositoryReference & Pick<DestinationRepository, 'paths'>, target: RepositoryReference): boolean {
+  const targetPath = target.path;
+  if (targetPath && entryCheckoutPaths(entry).some((checkout) => samePath(checkout, targetPath))) return true;
   const a = repositoryKey(entry.url);
   return a !== undefined && a === repositoryKey(target.url);
 }
@@ -158,6 +174,10 @@ function containsPath(root: string | undefined, child: string | undefined): bool
   if (!root || !child) return false;
   const relative = path.relative(canonicalizeControlRepoPath(root), child);
   return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative);
+}
+
+function containsAnyPath(entry: Pick<DestinationRepository, 'path' | 'paths'>, child: string | undefined): boolean {
+  return entryCheckoutPaths(entry).some((root) => containsPath(root, child));
 }
 
 /** What a send is about: a local checkout, a repository URL, or both. */
@@ -180,7 +200,7 @@ export function findRepositoryEntry(
   const entries = destination.repositories ?? [];
   if (entries.length === 0 || (!target.repoPath && !target.repositoryUrl)) return undefined;
   const reference = targetReference(target);
-  return entries.find((entry) => sameRepository(entry, reference) || containsPath(entry.path, reference.path));
+  return entries.find((entry) => sameRepository(entry, reference) || containsAnyPath(entry, reference.path));
 }
 
 /**
@@ -279,7 +299,12 @@ export function buildOtelHookScopes(
   return [...groups.values()].map((group) => ({ repositories: group.repositories, ...group.scope }));
 }
 
-/** Add or update repositories (matched by path or URL). Returns the updated destination. */
+/**
+ * Add or update repositories (matched by path or URL). An entry with a URL is
+ * the remote: adding another checkout of it keeps the checkouts already listed
+ * (the new one joins `paths`) and sets the scope of the remote, which every
+ * checkout of it shares. Returns the updated destination.
+ */
 export function upsertRepositories(
   destination: HarDestination,
   entries: readonly DestinationRepository[],
@@ -287,9 +312,19 @@ export function upsertRepositories(
   const next = [...(destination.repositories ?? [])];
   for (const entry of entries) {
     const index = next.findIndex((existing) => sameRepository(existing, entry));
+    const existing = index >= 0 ? next[index] : undefined;
+    const checkouts = entryCheckoutPaths({
+      path: existing?.path ?? entry.path,
+      paths: [...(existing ? entryCheckoutPaths(existing) : []), ...entryCheckoutPaths(entry)],
+    }).filter((checkout, position, all) => all.findIndex((other) => samePath(other, checkout)) === position);
+    const url = entry.url ?? existing?.url;
+    const content = entry.content ?? existing?.content;
     const merged: DestinationRepository = {
-      ...(index >= 0 ? next[index] : {}),
-      ...entry,
+      ...(checkouts[0] ? { path: checkouts[0] } : {}),
+      ...(checkouts.length > 1 ? { paths: checkouts.slice(1) } : {}),
+      ...(url ? { url } : {}),
+      scope: entry.scope,
+      ...(content ? { content } : {}),
     };
     if (merged.scope !== 'full') delete merged.content;
     if (index >= 0) next[index] = merged;
@@ -298,23 +333,37 @@ export function upsertRepositories(
   return { ...destination, repositories: next };
 }
 
-/** Remove repositories (matched by path or URL). Returns the destination and how many were removed. */
+/**
+ * Remove repositories (matched by path or URL). A checkout of a remote removes
+ * the remote, so every checkout of it stops sending. Returns the destination,
+ * how many entries were removed, and those entries.
+ */
 export function removeRepositories(
   destination: HarDestination,
   references: readonly RepositoryReference[],
-): { destination: HarDestination; removed: number } {
+): { destination: HarDestination; removed: number; entries: DestinationRepository[] } {
   const before = destination.repositories ?? [];
-  const after = before.filter((entry) => !references.some((reference) => sameRepository(entry, reference)));
-  return { destination: { ...destination, repositories: after }, removed: before.length - after.length };
+  const matches = (entry: DestinationRepository) => references.some((reference) => sameRepository(entry, reference));
+  const after = before.filter((entry) => !matches(entry));
+  return {
+    destination: { ...destination, repositories: after },
+    removed: before.length - after.length,
+    entries: before.filter(matches),
+  };
 }
 
-/** One line per repository: `<path or url>  <scope>[, text <content>]`. */
-export function describeRepositoryEntry(entry: DestinationRepository): string {
-  const name = entry.path ?? entry.url ?? '?';
+/**
+ * One line per repository: `<path or url>  <scope>[, text <content>]`, then the
+ * other checkouts of the same remote (`checkouts`, default the ones it names).
+ */
+export function describeRepositoryEntry(entry: DestinationRepository, checkouts: readonly string[] = entryCheckoutPaths(entry)): string {
+  const name = entry.path ?? checkouts[0] ?? entry.url ?? '?';
   const detail =
     entry.scope === 'full' ? `full (text: ${entry.content ?? 'none'})` : entry.scope;
   const noUrl = !entry.url && entry.scope !== 'off' ? ' — no origin remote: records only, no agent telemetry' : '';
-  return `${name}  ${detail}${noUrl}`;
+  const others = checkouts.filter((checkout) => checkout !== name);
+  const also = others.length > 0 ? ` — same remote, also ${others.join(', ')}` : '';
+  return `${name}  ${detail}${noUrl}${also}`;
 }
 
 /**

@@ -429,7 +429,9 @@ HAR HQ is opt-in per repository. `har hq connect` opens browser SSO (or stores
 artifacts), `outline` (plus every step, stage logs and artifacts; no agent text) or
 `full` (plus the text: `none`, `redacted`, `masked` or `raw`). Nothing
 else is sent: a repository registered later waits until you add it with
-`har hq repos add <path|url> --scope …`. Without a terminal, pass `--repo`,
+`har hq repos add <path|url> --scope …`. A repository is its remote: every
+clone of it on the machine is sent at the scope chosen last, and removing it from
+one clone stops them all. Without a terminal, pass `--repo`,
 `--scope` and `--content`; without them `connect` only logs in and prints the
 command to choose.
 With `--api-key <portal API key>` there is no browser: the key decides the org,

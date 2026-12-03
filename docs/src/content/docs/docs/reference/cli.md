@@ -541,6 +541,16 @@ subdirectory included) and by its `origin`; a URL by host and path. Agent teleme
 is matched by the repository URL only, so a repository without an `origin` sends
 records and verification only.
 
+HAR HQ identifies a repository by its remote, and so does the choice: **every
+checkout of a remote on the machine is sent, at one scope**. `repos add` in a second
+clone of a repository already chosen keeps the first clone and lists both; if it
+names a different scope (or `--content`), that scope becomes the remote's, for every
+checkout, and the command names the other checkouts and the scope they had. `repos
+remove` in any checkout removes the remote, so every checkout of it stops sending,
+and the command names them. `status` lists each remote once, with its checkouts: the
+ones added and the registered harnesses with the same `origin`. A checkout without an
+`origin` is its own entry, matched by path.
+
 The CLI holds **one HAR HQ org login at a time**. Logging in to a different org
 removes the previous org's credentials and forgets the repositories chosen for it.
 `status` shows the login (org + portal host, never tokens), the chosen repositories
