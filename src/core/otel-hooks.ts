@@ -2,7 +2,16 @@ import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { removeClaudeNativeTelemetry } from './claude-native-telemetry';
+import { claudeManagedKeysPath, claudeSettingsPath, readClaudeManagedEnv, removeClaudeNativeTelemetry } from './claude-native-telemetry';
+import { resolveAgentHookConsent, type AgentHookConsent } from './agent-hook-consent';
+import {
+  agentHome,
+  agentSettingsFiles,
+  isHarHookCommand,
+  recordRemovedClaudeEnv,
+  trackAgentSettingsEdit,
+  type AgentSettingsChange,
+} from './agent-settings';
 import { getControlApiUrl } from './control-config';
 import {
   getTelemetryLevel,
@@ -30,6 +39,7 @@ import {
 } from './telemetry-route';
 import { LOCAL_ATTR_PREFIX, type OtelHookScope } from '../harness/schema';
 import { sessionContextRoot } from './session-context';
+import { renderJsonLike } from '../utils/json-document';
 import {
   commandExists,
   describeManagedToolVersion,
@@ -217,6 +227,14 @@ export interface EnsureOtelHooksResult {
   route: AgentTelemetryRoute;
   /** Why the route is narrower than might be expected. */
   routeHint?: string;
+  /**
+   * The agent-hook consent that applied (see `agent-hook-consent.ts`), when
+   * this call was asked to register the agents. Anything but `granted` means
+   * no agent settings file was read for writing, let alone written.
+   */
+  consent?: AgentHookConsent;
+  /** The global agent settings files this call changed, with their content before and after. */
+  settingsChanges: AgentSettingsChange[];
 }
 
 /**
@@ -551,16 +569,7 @@ function removeLegacyPythonArtifacts(hooksHome: string): void {
   }
 }
 
-function isOtelHookCommand(command: string, wrapperPath?: string): boolean {
-  if (
-    command.includes('otel-hook') ||
-    command.includes('otel_hook.py') ||
-    command.includes('opentelemetry-hooks')
-  ) {
-    return true;
-  }
-  return wrapperPath !== undefined && command.includes(wrapperPath);
-}
+const isOtelHookCommand = isHarHookCommand;
 
 function normalizeLegacyProviderFlagsInCommand(command: string): string {
   return command
@@ -593,6 +602,8 @@ export const LEGACY_CURSOR_ONLY_HOOK_EVENTS = [
 export function buildOtelHookSetupArgs(
   providerId: OtelHooksProviderId,
   hookCommand: string,
+  /** The home whose global settings to register in; set only when HAR_AGENT_HOME moves it. */
+  homeDir?: string,
 ): string[] {
   return [
     'setup',
@@ -609,6 +620,7 @@ export function buildOtelHookSetupArgs(
     // collector stalls the session before its first model request.
     '--timeout-seconds',
     String(HOOK_TIMEOUT_SECONDS),
+    ...(homeDir ? ['--home-dir', homeDir] : []),
   ];
 }
 
@@ -650,7 +662,7 @@ export function buildProviderHookCommand(providerId: OtelHooksProviderId, wrappe
  * Registered hook commands that miss a flag HAR passes today (e.g. hooks
  * registered by HAR 1.x, before `--codex-rollout-usage`): one line each.
  */
-export function inspectHookCommandFlags(home = os.homedir()): string[] {
+export function inspectHookCommandFlags(home = agentHome()): string[] {
   const files: Array<[OtelHooksProviderId, string]> = [
     ['claude-code', path.join(home, '.claude', 'settings.json')],
     ['codex', path.join(home, '.codex', 'hooks.json')],
@@ -693,7 +705,9 @@ function runSetupProvider(
   wrapperPath: string,
 ): { ok: boolean; detail: string } {
   const hookCommand = buildProviderHookCommand(providerId, wrapperPath);
-  const result = spawnSync(otelHookCommand, buildOtelHookSetupArgs(providerId, hookCommand), {
+  // otel-hook resolves the home itself; tell it when HAR_AGENT_HOME moved it.
+  const homeDir = process.env.HAR_AGENT_HOME ? agentHome() : undefined;
+  const result = spawnSync(otelHookCommand, buildOtelHookSetupArgs(providerId, hookCommand, homeDir), {
     encoding: 'utf8',
     timeout: 60_000,
   });
@@ -769,7 +783,7 @@ export function rewriteHookCommandsToWrapper(
   };
 
   if (!walk(parsed)) return false;
-  fs.writeFileSync(filePath, `${JSON.stringify(parsed, null, 2)}\n`);
+  fs.writeFileSync(filePath, renderJsonLike(raw, parsed));
   return true;
 }
 
@@ -822,18 +836,12 @@ export function pruneLegacyCursorHookEvents(
   }
 
   if (!changed) return false;
-  fs.writeFileSync(filePath, `${JSON.stringify(parsed, null, 2)}\n`);
+  fs.writeFileSync(filePath, renderJsonLike(raw, parsed));
   return true;
 }
 
 function rewriteKnownHookRegistrations(wrapperPath: string): void {
-  const home = os.homedir();
-  const candidates = [
-    path.join(home, '.cursor', 'hooks.json'),
-    path.join(home, '.claude', 'settings.json'),
-    path.join(home, '.codex', 'hooks.json'),
-  ];
-  for (const filePath of candidates) {
+  for (const { path: filePath } of agentSettingsFiles()) {
     try {
       rewriteHookCommandsToWrapper(filePath, wrapperPath);
       if (filePath.endsWith(`${path.sep}.cursor${path.sep}hooks.json`)) {
@@ -862,6 +870,26 @@ export function ensureOtelHooks(options?: {
   const hooksHome = getOtelHooksHome();
   const errors: string[] = [];
   const providersSetup: OtelHooksProviderId[] = [];
+
+  // Registering the agents writes their global settings: never without
+  // recorded consent. Nothing is installed either, since nothing would run it.
+  const setupAgents = options?.setupAgents !== false;
+  const consent = setupAgents ? resolveAgentHookConsent(hooksHome) : undefined;
+  if (consent && consent.state !== 'granted') {
+    return {
+      ok: true,
+      hooksHome,
+      configPath: getOtelHooksConfigPath(hooksHome),
+      wrapperPath: getOtelHooksWrapperPath(hooksHome),
+      otelHookCommand: resolveOtelHookCommand(hooksHome),
+      agentsSetup: [],
+      providersSetup,
+      errors,
+      route: { mode: 'off' },
+      consent,
+      settingsChanges: [],
+    };
+  }
 
   fs.mkdirSync(hooksHome, { recursive: true });
 
@@ -896,6 +924,8 @@ export function ensureOtelHooks(options?: {
         errors,
         route: decision.route,
         routeHint: decision.hint,
+        ...(consent ? { consent } : {}),
+        settingsChanges: [],
       };
     }
     otelHookCommand = resolveOtelHookCommand(hooksHome);
@@ -914,6 +944,8 @@ export function ensureOtelHooks(options?: {
         errors,
         route: decision.route,
         routeHint: decision.hint,
+        ...(consent ? { consent } : {}),
+        settingsChanges: [],
       };
     }
   }
@@ -934,6 +966,8 @@ export function ensureOtelHooks(options?: {
       errors,
       route: decision.route,
       routeHint: decision.hint,
+      ...(consent ? { consent } : {}),
+      settingsChanges: [],
     };
   }
 
@@ -944,21 +978,30 @@ export function ensureOtelHooks(options?: {
   uninstallLegacyPythonHooks(hooksHome);
 
   const signals = getTelemetrySignals();
-  if (options?.setupAgents !== false && isTelemetryEnabled()) {
-    // Hooks export from Usage up: they are the only source of agent usage.
-    if (signals.traces) {
-      for (const provider of OTEL_HOOKS_PROVIDERS) {
-        const setup = runSetupProvider(provider.id, resolvedCommand, wrapperPath);
-        if (setup.ok) providersSetup.push(provider.id);
-        else errors.push(setup.detail);
-      }
-    }
-    rewriteKnownHookRegistrations(wrapperPath);
-  }
-  if (options?.setupAgents !== false) {
-    // Claude Code usage comes from otel-hook only: drop the native telemetry
-    // keys an earlier HAR wrote into the Claude settings.
-    removeOldClaudeNativeTelemetry(hooksHome);
+  let settingsChanges: AgentSettingsChange[] = [];
+  if (setupAgents) {
+    let removedEnv: Record<string, string> = {};
+    const tracked = trackAgentSettingsEdit(
+      () => {
+        if (isTelemetryEnabled()) {
+          // Hooks export from Usage up: they are the only source of agent usage.
+          if (signals.traces) {
+            for (const provider of OTEL_HOOKS_PROVIDERS) {
+              const setup = runSetupProvider(provider.id, resolvedCommand, wrapperPath);
+              if (setup.ok) providersSetup.push(provider.id);
+              else errors.push(setup.detail);
+            }
+          }
+          rewriteKnownHookRegistrations(wrapperPath);
+        }
+        // Claude Code usage comes from otel-hook only: drop the native telemetry
+        // keys an earlier HAR wrote into the Claude settings.
+        removedEnv = removeOldClaudeNativeTelemetry(hooksHome);
+      },
+      { legacyClaudeEnv: fs.existsSync(claudeManagedKeysPath(hooksHome)) },
+    );
+    recordRemovedClaudeEnv(claudeSettingsPath(), removedEnv);
+    settingsChanges = tracked.changes;
   }
 
   const agentsSetup = providersSetup.map(providerLabel);
@@ -979,16 +1022,40 @@ export function ensureOtelHooks(options?: {
     errors,
     route: decision.route,
     routeHint: decision.hint,
+    ...(consent ? { consent } : {}),
+    settingsChanges,
   };
 }
 
-/** Best-effort: a malformed Claude settings file must never block telemetry. */
-function removeOldClaudeNativeTelemetry(hooksHome: string): void {
+/**
+ * Best-effort: a malformed Claude settings file must never block telemetry.
+ * Returns the keys removed, with the values HAR had written.
+ */
+function removeOldClaudeNativeTelemetry(hooksHome: string): Record<string, string> {
   try {
-    removeClaudeNativeTelemetry({ hooksHome });
+    const managed = readClaudeManagedEnv(hooksHome);
+    const removed = removeClaudeNativeTelemetry({ hooksHome });
+    return Object.fromEntries(removed.map((key) => [key, managed[key]]));
   } catch {
-    // best-effort
+    return {};
   }
+}
+
+/**
+ * Remove the Claude Code native telemetry keys HAR 1.x wrote, recording the
+ * edit like every other HAR edit of the agent settings.
+ */
+export function removeLegacyClaudeNativeTelemetry(hooksHome = getOtelHooksHome()): AgentSettingsChange[] {
+  if (!fs.existsSync(claudeManagedKeysPath(hooksHome))) return [];
+  let removedEnv: Record<string, string> = {};
+  const { changes } = trackAgentSettingsEdit(
+    () => {
+      removedEnv = removeOldClaudeNativeTelemetry(hooksHome);
+    },
+    { legacyClaudeEnv: true },
+  );
+  recordRemovedClaudeEnv(claudeSettingsPath(), removedEnv);
+  return changes;
 }
 
 /**
@@ -1035,22 +1102,27 @@ export function refreshAgentTelemetryRoute(): AgentTelemetryRouteDecision | unde
     const { decision } = applyAgentTelemetryRoute(hooksHome);
     // Wrappers written before 2.0 do not source direct.env.
     writeOtelHooksWrapper(command, hooksHome);
-    removeOldClaudeNativeTelemetry(hooksHome);
+    // The agent settings are left to launch and `har telemetry enable`, which
+    // check consent and say what they change.
     return decision;
   } catch {
     return undefined;
   }
 }
 
-/** Refresh config for telemetry off (exporter disabled) without uninstalling hooks. */
-export function disableOtelHooksExport(): string {
+/**
+ * Refresh config for telemetry off (exporter disabled) without uninstalling
+ * hooks. Also removes the Claude Code native telemetry keys HAR 1.x wrote;
+ * `settingsChanges` says whether that changed the Claude settings.
+ */
+export function disableOtelHooksExport(): { configPath: string; settingsChanges: AgentSettingsChange[] } {
   try {
     writeRouteEnv({ mode: 'off' }, getOtelHooksHome());
   } catch {
     // best-effort
   }
-  removeOldClaudeNativeTelemetry(getOtelHooksHome());
-  return writeOtelHooksConfig(buildOtelHooksConfig({ enabled: false }));
+  const settingsChanges = removeLegacyClaudeNativeTelemetry(getOtelHooksHome());
+  return { configPath: writeOtelHooksConfig(buildOtelHooksConfig({ enabled: false })), settingsChanges };
 }
 
 export interface TelemetryDrift {
@@ -1069,7 +1141,7 @@ export interface TelemetryDrift {
 export function inspectTelemetryDrift(
   hooksHome = getOtelHooksHome(),
   /** Whose agent hook registrations to check; null skips them (default: the user's, for the default hooks home only). */
-  agentHome: string | null = path.resolve(hooksHome) === path.join(os.homedir(), '.har', 'otel-hooks') ? os.homedir() : null,
+  agentHomeDir: string | null = path.resolve(hooksHome) === path.join(os.homedir(), '.har', 'otel-hooks') ? agentHome() : null,
 ): TelemetryDrift {
   const level = getTelemetryLevel();
   const configPath = getOtelHooksConfigPath(hooksHome);
@@ -1103,6 +1175,6 @@ export function inspectTelemetryDrift(
   check('event records export', expected.exporter.logs.enabled, actual.exporter?.logs?.enabled ?? false);
   check('text capture', expected.exporter.logs.includeContent, actual.exporter?.logs?.includeContent ?? false);
   check('content mode', expected.privacy.contentMode, actual.privacy?.contentMode ?? 'omit');
-  if (expected.exporter.enabled && agentHome !== null) mismatches.push(...inspectHookCommandFlags(agentHome));
+  if (expected.exporter.enabled && agentHomeDir !== null) mismatches.push(...inspectHookCommandFlags(agentHomeDir));
   return { level, configPath, mismatches };
 }

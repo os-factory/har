@@ -39,6 +39,12 @@ export interface TelemetryPreference {
   level: TelemetryLevel;
   signals: TelemetrySignals;
   portalTrajectory?: boolean;
+  /**
+   * The recorded answer to "may HAR install hooks into the global settings of
+   * Claude Code, Codex and Cursor" (see `agent-hook-consent.ts`). Stored here
+   * as written; that module validates it.
+   */
+  agentHooks?: Record<string, unknown>;
   updatedAt?: string;
 }
 
@@ -142,13 +148,14 @@ function getPreferencePath(): string {
 
 function preferenceFor(
   level: TelemetryLevel,
-  rest: Pick<TelemetryPreference, 'portalTrajectory' | 'updatedAt'> = {},
+  rest: Pick<TelemetryPreference, 'portalTrajectory' | 'agentHooks' | 'updatedAt'> = {},
 ): TelemetryPreference {
   return {
     enabled: level !== 'off',
     level,
     signals: signalsForLevel(level),
     ...(rest.portalTrajectory ? { portalTrajectory: true } : {}),
+    ...(rest.agentHooks ? { agentHooks: rest.agentHooks } : {}),
     ...(rest.updatedAt ? { updatedAt: rest.updatedAt } : {}),
   };
 }
@@ -162,6 +169,7 @@ export function readTelemetryPreference(): TelemetryPreference {
       level?: unknown;
       signals?: Partial<TelemetrySignals>;
       portalTrajectory?: unknown;
+      agentHooks?: unknown;
       updatedAt?: unknown;
     };
     const level = isTelemetryLevel(parsed.level)
@@ -169,6 +177,10 @@ export function readTelemetryPreference(): TelemetryPreference {
       : levelFromLegacySignals(parsed.enabled !== false, parsed.signals);
     return preferenceFor(level, {
       portalTrajectory: parsed.portalTrajectory === true,
+      agentHooks:
+        parsed.agentHooks && typeof parsed.agentHooks === 'object' && !Array.isArray(parsed.agentHooks)
+          ? (parsed.agentHooks as Record<string, unknown>)
+          : undefined,
       updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : undefined,
     });
   } catch {
@@ -192,7 +204,23 @@ export function writeTelemetryLevel(level: TelemetryLevel): TelemetryPreference 
   return persist(
     preferenceFor(level, {
       portalTrajectory: current.portalTrajectory,
+      agentHooks: current.agentHooks,
       updatedAt: new Date().toISOString(),
+    }),
+  );
+}
+
+/**
+ * Store the agent-hook consent record next to the level, keeping the level
+ * (or the default, when no preference file exists yet) as it is.
+ */
+export function writeAgentHooksRecord(record: Record<string, unknown>): TelemetryPreference {
+  const current = readTelemetryPreference();
+  return persist(
+    preferenceFor(current.level, {
+      portalTrajectory: current.portalTrajectory,
+      agentHooks: record,
+      updatedAt: current.updatedAt,
     }),
   );
 }
@@ -255,6 +283,7 @@ export function writePortalTrajectoryPreference(enabled: boolean): TelemetryPref
   return persist(
     preferenceFor(current.level, {
       portalTrajectory: enabled,
+      agentHooks: current.agentHooks,
       updatedAt: new Date().toISOString(),
     }),
   );

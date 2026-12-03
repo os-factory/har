@@ -21,6 +21,10 @@ process.env.HAR_DESTINATIONS_DIR = path.join(harHome, 'destinations');
 process.env.HAR_SESSIONS_DIR = path.join(harHome, 'sessions');
 // Nor rewrite the developer's real otel-hook config when a destination changes.
 process.env.HAR_OTEL_HOOKS_HOME = path.join(harHome, 'otel-hooks');
+// Nor record edits of agent settings files in the developer's real ~/.har.
+process.env.HAR_AGENT_SETTINGS_HOME = path.join(harHome, 'agent-settings');
+// Nor read or write the developer's real ~/.claude, ~/.codex or ~/.cursor settings.
+process.env.HAR_AGENT_HOME = path.join(harHome, 'agent-home');
 // Nor run (or install) the git-factory HAR manages in the developer's ~/.har.
 process.env.HAR_FACTORY_PROOF_HOME = path.join(harHome, 'factory-proof');
 // Never report test failures to Sentry, and never touch the real ~/.har/error-reporting.json.
@@ -39,6 +43,8 @@ afterAll(() => {
   delete process.env.HAR_SESSIONS_DIR;
   delete process.env.HAR_OTEL_HOOKS_HOME;
   delete process.env.HAR_FACTORY_PROOF_HOME;
+  delete process.env.HAR_AGENT_SETTINGS_HOME;
+  delete process.env.HAR_AGENT_HOME;
 });
 
 // Tests run inside coding agents: never let the developer's own agent session

@@ -1,3 +1,5 @@
+import { AGENT_HOOKS_NOT_INSTALLED_NOTICE } from './agent-hook-consent';
+import { describeAgentSettingsChanges } from './agent-settings';
 import * as path from 'path';
 import { addPlugin, initHarness } from './harness';
 import { startControlAndSync } from './control-lifecycle';
@@ -219,6 +221,8 @@ export async function applyOnboardingTelemetry(
   success(`Telemetry level: ${choice} — ${described.label}: ${described.summary}`);
   if (setupHooks) {
     const hooks = ensureOtelHooks({ setupAgents: true });
+    if (hooks.consent?.state === 'unset') info(AGENT_HOOKS_NOT_INSTALLED_NOTICE);
+    for (const line of describeAgentSettingsChanges(hooks.settingsChanges)) info(line);
     if (hooks.message) success(hooks.message);
     if (hooks.warning) warn(hooks.warning);
   }

@@ -1,5 +1,20 @@
+import inquirer from 'inquirer';
 import * as path from 'path';
 import type { Argv } from 'yargs';
+import {
+  describeAgentHookConsent,
+  readAgentHookConsent,
+  recordAgentHookConsent,
+  detectExistingHarHooks,
+} from '../../core/agent-hook-consent';
+import {
+  describeAgentSettingsChanges,
+  inspectAgentSettings,
+  tildePath,
+  uninstallAgentHooks,
+  type AgentSettingsChange,
+  type AgentSettingsUninstallResult,
+} from '../../core/agent-settings';
 import { getControlApiUrl } from '../../core/control-config';
 import { ensureRepoRegisteredWithControl, isControlApiReachable } from '../../core/control-sync';
 import { resolveHarnessRoot } from '../../harness/manifest';
@@ -10,7 +25,10 @@ import {
   getOtelHooksConfigPath,
   getOtelHooksHome,
   inspectTelemetryDrift,
+  OTEL_HOOKS_PACKAGE_NAME,
+  OTEL_HOOKS_VERSION,
 } from '../../core/otel-hooks';
+import { installedPrefixPackageVersion } from '../../core/prefix-package';
 import { readSlotRegistry } from '../../core/slot-registry';
 import {
   DEFAULT_TELEMETRY_LEVEL,
@@ -57,7 +75,7 @@ function printLevels(current: TelemetryLevel): void {
     const marker = entry.level === current ? '❯' : ' ';
     info(`  ${marker} ${entry.level.padEnd(7)} ${entry.label} — ${entry.detail}`);
   }
-  info('Change: har telemetry on --level <full|outline|usage>   •   har telemetry off');
+  info('Change: har telemetry enable --level <full|outline|usage>   •   har telemetry disable   •   har telemetry uninstall');
   info('A destination gets the text (logs) only when it subscribes to logs: har telemetry destination list.');
 }
 
@@ -112,6 +130,10 @@ async function handleStatus(argv: { json: boolean }): Promise<void> {
   const health = collectTelemetryHealth();
   const ingest = await collectIngestHealth();
   const localPaths = route.mode === 'off' ? null : routeStripsLocalPaths(route) ? 'stripped' : 'kept';
+  // Read-only: status records nothing, not even a grandfathered consent.
+  const consent = readAgentHookConsent();
+  const settingsFiles = inspectAgentSettings();
+  const otelHookVersion = installedPrefixPackageVersion(getOtelHooksHome(), OTEL_HOOKS_PACKAGE_NAME);
   // Names and endpoints only: a destination's header values never reach this output.
   const agentTraces = {
     mode: route.mode,
@@ -143,6 +165,25 @@ async function handleStatus(argv: { json: boolean }): Promise<void> {
     otelEndpoint: `${apiUrl.replace(/\/$/, '')}/api/otel`,
     otelHooksHome: getOtelHooksHome(),
     otelHooksConfig: getOtelHooksConfigPath(),
+    /** Consent to edit the agents' global settings, and every such file with what HAR has in it. */
+    agentHooks: {
+      consent,
+      otelHook: { installed: otelHookVersion, pinned: OTEL_HOOKS_VERSION },
+      files: settingsFiles.map((file) => ({
+        agent: file.agent,
+        path: file.path,
+        exists: file.exists,
+        harHookEvents: file.harHookEvents,
+        touchedByHar: Boolean(file.touched) || file.harHookEvents.length > 0,
+        ...(file.touched
+          ? {
+              firstTouchedAt: file.touched.firstTouchedAt,
+              lastTouchedAt: file.touched.lastTouchedAt,
+              backup: file.touched.backup ?? null,
+            }
+          : {}),
+      })),
+    },
     levels: TELEMETRY_LEVEL_DESCRIPTIONS.map((entry) => ({ ...entry })),
   };
 
@@ -158,6 +199,28 @@ async function handleStatus(argv: { json: boolean }): Promise<void> {
   );
   info(`Preference:    ${getTelemetryPreferencePath()}${preference.updatedAt ? ` (updated ${preference.updatedAt})` : ` (default ${DEFAULT_TELEMETRY_LEVEL})`}`);
   info(`Mission Control: ${apiUrl} (${reachable ? 'reachable' : 'not reachable'})`);
+  const earlierInstall = consent.state === 'unset' ? detectExistingHarHooks() : [];
+  info(
+    `Agent hooks:   ${
+      earlierInstall.length > 0
+        ? `not recorded yet — hooks from an earlier HAR found in ${earlierInstall.map(tildePath).join(', ')}; the next launch keeps them`
+        : describeAgentHookConsent(consent)
+    }`,
+  );
+  info(
+    `otel-hook:     ${otelHookVersion ? `${otelHookVersion}${otelHookVersion === OTEL_HOOKS_VERSION ? '' : ` (HAR pins ${OTEL_HOOKS_VERSION})`}` : 'not installed'}`,
+  );
+  const touched = settingsFiles.filter((file) => file.touched || file.harHookEvents.length > 0);
+  if (touched.length === 0) {
+    info('Settings files HAR has touched: none');
+  } else {
+    info('Settings files HAR has touched:');
+    for (const file of touched) {
+      const hooks = file.harHookEvents.length > 0 ? `HAR hooks on ${file.harHookEvents.length} event(s)` : 'no HAR hooks now';
+      const backup = file.touched?.backup ? `, original at ${tildePath(file.touched.backup)}` : '';
+      info(`  ${tildePath(file.path)} (${file.label}): ${hooks}${backup}`);
+    }
+  }
   info(`Agent traces:  ${agentTraces.label}`);
   const width = Math.max(0, ...targets.map((target) => target.name.length));
   for (const target of targets) {
@@ -213,17 +276,24 @@ async function handleStatus(argv: { json: boolean }): Promise<void> {
 
   // The hook config agents read disagrees with the level: they record
   // something other than what this command just claimed.
-  if (drift.mismatches.length > 0) {
+  // Without consent HAR wrote no hook config on purpose: that is not drift.
+  if (drift.mismatches.length > 0 && (consent.state === 'granted' || earlierInstall.length > 0)) {
     warn(`Agents are not recording at level ${level} — ${drift.configPath} is out of date:`);
     for (const mismatch of drift.mismatches) warn(`  • ${mismatch}`);
-    info(`Fix: har telemetry on --level ${level === 'off' ? DEFAULT_TELEMETRY_LEVEL : level}   (then start a new agent session)`);
+    info(`Fix: har telemetry enable --level ${level === 'off' ? DEFAULT_TELEMETRY_LEVEL : level}   (then start a new agent session)`);
   }
 
   printLevels(level);
 }
 
-async function handleOn(argv: { level: TelemetryLevel }): Promise<void> {
-  header('har telemetry on');
+/** Print HAR's edits of the agents' global settings, diff-style. */
+export function printSettingsChanges(changes: AgentSettingsChange[]): void {
+  for (const line of describeAgentSettingsChanges(changes)) info(line);
+}
+
+async function handleEnable(argv: { level: TelemetryLevel }): Promise<void> {
+  header('har telemetry enable');
+  recordAgentHookConsent('granted', 'command');
   const preference = writeTelemetryLevel(argv.level);
   const described = describeTelemetryLevel(preference.level);
   success(`Telemetry level: ${preference.level} — ${described.label}: ${described.summary}.`);
@@ -238,13 +308,16 @@ async function handleOn(argv: { level: TelemetryLevel }): Promise<void> {
   if (result.warning) warn(result.warning);
   if (hooks.message) success(hooks.message);
   if (hooks.warning) warn(hooks.warning);
+  if (hooks.settingsChanges.length > 0) printSettingsChanges(hooks.settingsChanges);
+  else if (hooks.ok) info('Agent settings already up to date — no file changed.');
   if (hooks.route.mode === 'fanout') success(`Agent traces: ${describeAgentTelemetryRoute(hooks.route)}`);
   if (hooks.routeHint) info(hooks.routeHint);
   if (result.otelReady) {
     await ensureRepoRegisteredWithControl(process.cwd(), result.apiUrl);
     info(`OTLP ingest: ${result.apiUrl.replace(/\/$/, '')}/api/otel`);
-    info('Usage appears under Mission Control → Worktrees / Usage. Disable: har telemetry off');
+    info('Usage appears under Mission Control → Worktrees / Usage.');
   }
+  info('Turn off: har telemetry disable   •   remove the hooks: har telemetry uninstall');
   info('Agent sessions already running keep their old settings — start a new session to pick this up.');
   printLevels(preference.level);
 }
@@ -259,17 +332,87 @@ export function resolveOnLevel(argv: { level?: string; prompts?: boolean }): Tel
   return DEFAULT_TELEMETRY_LEVEL;
 }
 
-async function handleOff(): Promise<void> {
-  header('har telemetry off');
+/** Stop export and record the refusal: nothing exports, and launch never writes the agent settings. */
+function stopTelemetry(): void {
+  recordAgentHookConsent('declined', 'command');
   writeTelemetryLevel('off');
   try {
-    disableOtelHooksExport();
+    const { settingsChanges } = disableOtelHooksExport();
+    printSettingsChanges(settingsChanges);
   } catch (err) {
     warn(`Could not refresh hooks config: ${err instanceof Error ? err.message : String(err)}`);
   }
-  success('Telemetry disabled.');
-  info('Hooks stay registered but OTLP export is cleared in ~/.har/otel-hooks/otel_config.json.');
-  info('Mission Control will not auto-start. Existing usage rows are kept.');
+}
+
+const UNINSTALL_STATUS: Record<AgentSettingsUninstallResult['status'], string> = {
+  restored: 'restored byte for byte to its state before HAR',
+  deleted: 'deleted (HAR created it and nothing else is in it)',
+  cleaned: "HAR's hooks removed, everything else kept",
+  unchanged: 'no HAR hooks — unchanged',
+  absent: 'not present',
+  skipped: 'not valid JSON — left untouched',
+};
+
+function printUninstallResults(results: AgentSettingsUninstallResult[]): void {
+  for (const result of results) {
+    const line = `${tildePath(result.file.path)} (${result.file.label}): ${UNINSTALL_STATUS[result.status]}`;
+    if (result.status === 'skipped') {
+      warn(line);
+      info("  Remove the entries whose command mentions otel-hook by hand.");
+    } else if (result.status === 'restored' || result.status === 'deleted' || result.status === 'cleaned') {
+      success(line);
+    } else {
+      info(line);
+    }
+    for (const diff of result.diff) info(`  ${diff}`);
+    if (result.notRestored && Object.keys(result.notRestored).length > 0) {
+      info(`  Not restored: env ${Object.keys(result.notRestored).join(', ')}`);
+      info(
+        "  HAR 1.x set these to send Claude Code's own metrics to Mission Control; HAR 2.0 removed them and reads Claude Code usage from its hooks instead.",
+      );
+      info('  Putting them back would keep sending telemetry after an uninstall. Add them by hand only if you want that export:');
+      for (const [key, value] of Object.entries(result.notRestored)) info(`    ${key}=${value}`);
+    }
+  }
+}
+
+async function handleUninstall(): Promise<void> {
+  header('har telemetry uninstall');
+  stopTelemetry();
+  const results = uninstallAgentHooks();
+  printUninstallResults(results);
+  const changed = results.some((result) => ['restored', 'deleted', 'cleaned'].includes(result.status));
+  if (!changed) info('No agent settings file had HAR hooks.');
+  info(`Telemetry is off and HAR will not register hooks again until: har telemetry enable`);
+  info(`otel-hook stays under ${tildePath(getOtelHooksHome())}; no agent runs it now.`);
+  info('Agent sessions already running keep the hooks they loaded — start a new session.');
+  if (results.some((result) => result.status === 'skipped')) process.exitCode = 1;
+}
+
+async function handleDisable(argv: { uninstall?: boolean }): Promise<void> {
+  header('har telemetry disable');
+  stopTelemetry();
+  success('Telemetry disabled: hooks export nothing, and Mission Control will not auto-start. Existing usage rows are kept.');
+  const installed = inspectAgentSettings().filter((file) => file.harHookEvents.length > 0);
+  if (installed.length === 0) return;
+  const where = installed.map((file) => tildePath(file.path)).join(', ');
+  let uninstall = argv.uninstall;
+  if (uninstall === undefined && process.stdin.isTTY && process.stdout.isTTY) {
+    const answer = await inquirer.prompt<{ uninstall: boolean }>([
+      {
+        type: 'confirm',
+        name: 'uninstall',
+        message: `Also remove HAR's hooks from ${where}? (kept, they stay registered but export nothing)`,
+        default: false,
+      },
+    ]);
+    uninstall = answer.uninstall;
+  }
+  if (uninstall) {
+    printUninstallResults(uninstallAgentHooks());
+    return;
+  }
+  info(`HAR's hooks stay registered in ${where} and export nothing. Remove them: har telemetry uninstall`);
 }
 
 async function handleWriteEnv(argv: {
@@ -351,6 +494,8 @@ function handlePrintEnv(argv: {
 
 async function handleInstallHooks(): Promise<void> {
   header('har telemetry install-hooks');
+  // Installing the hooks is the request: record it as consent.
+  recordAgentHookConsent('granted', 'command');
   ensureDefaultTelemetryPreference();
   if (!isTelemetryEnabled()) {
     warn(`Telemetry is off — setting level ${DEFAULT_TELEMETRY_LEVEL} so hooks can export.`);
@@ -363,6 +508,7 @@ async function handleInstallHooks(): Promise<void> {
     await ensureRepoRegisteredWithControl(process.cwd(), result.apiUrl);
   }
   const hooks = ensureOtelHooks({ setupAgents: true });
+  printSettingsChanges(hooks.settingsChanges);
   if (hooks.ok) {
     success(hooks.message ?? '@osfactory/otel-hook installed and agents registered');
     info(`Config: ${hooks.configPath}`);
@@ -380,15 +526,17 @@ export const telemetryCommand = {
     yargs
       .command(
         'status',
-        'Show telemetry preference and Mission Control reachability',
+        'Show the telemetry level, hook consent, the agent settings files HAR touched, otel-hook version and destinations',
         (y: Argv) => y.option('json', { type: 'boolean', default: false }),
-        (argv) => {
-          void handleStatus({ json: argv.json as boolean });
-        },
+        (argv) =>
+          handleStatus({ json: argv.json as boolean }).catch((err) => {
+            error(err instanceof Error ? err.message : String(err));
+            process.exitCode = 1;
+          }),
       )
       .command(
-        'on',
-        'Turn telemetry on at a level (default full), ensure Mission Control, install/configure @osfactory/otel-hook',
+        ['enable', 'on'],
+        'Allow HAR to install its hooks into Claude Code / Codex / Cursor settings, turn telemetry on at a level (default full), ensure Mission Control',
         (y: Argv) =>
           y
             .option('level', {
@@ -401,22 +549,40 @@ export const telemetryCommand = {
               type: 'boolean',
               describe: 'Older spelling: --prompts = --level full, --no-prompts = --level outline',
             }),
-        (argv) => {
-          void handleOn({
+        (argv) =>
+          handleEnable({
             level: resolveOnLevel({
               level: argv.level as string | undefined,
               prompts: argv.prompts as boolean | undefined,
             }),
-          });
-        },
+          }).catch((err) => {
+            error(err instanceof Error ? err.message : String(err));
+            process.exitCode = 1;
+          }),
       )
       .command(
-        'off',
-        'Disable telemetry (clear hooks OTLP endpoint, no MC auto-start)',
+        ['disable', 'off'],
+        'Turn telemetry off: hooks export nothing, launch stops registering them; asks whether to remove them',
+        (y: Argv) =>
+          y.option('uninstall', {
+            type: 'boolean',
+            describe: "Also remove HAR's hooks from the agent settings (--no-uninstall keeps them without asking)",
+          }),
+        (argv) =>
+          handleDisable({ uninstall: argv.uninstall as boolean | undefined }).catch((err) => {
+            error(err instanceof Error ? err.message : String(err));
+            process.exitCode = 1;
+          }),
+      )
+      .command(
+        'uninstall',
+        "Remove HAR's hook entries (only those) from Claude Code / Codex / Cursor settings, restore what it changed, turn telemetry off",
         () => {},
-        () => {
-          void handleOff();
-        },
+        () =>
+          handleUninstall().catch((err) => {
+            error(err instanceof Error ? err.message : String(err));
+            process.exitCode = 1;
+          }),
       )
       .command(
         'install-hooks',
@@ -485,6 +651,9 @@ export const telemetryCommand = {
           }),
       )
       .command(telemetryDestinationCommand)
-      .demandCommand(1, 'Please specify a subcommand: status, on, off, install-hooks, write-env, print-env, flush, destination'),
+      .demandCommand(
+        1,
+        'Please specify a subcommand: status, enable (on), disable (off), uninstall, install-hooks, write-env, print-env, flush, destination',
+      ),
   handler: () => {},
 };

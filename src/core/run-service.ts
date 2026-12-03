@@ -1,3 +1,5 @@
+import { AGENT_HOOKS_NOT_INSTALLED_NOTICE, resolveAgentHookConsent } from './agent-hook-consent';
+import { describeAgentSettingsChanges } from './agent-settings';
 import { parseVerificationResult } from './results';
 import * as crypto from 'crypto';
 import { localScriptExecutor, stageDefinitionRoot } from './local-executor';
@@ -286,27 +288,37 @@ export class RunService {
     // Advisory notices produced while binding work (#352); rendered like warnings.
     const launchNotices: string[] = [];
     if (isTelemetryEnabled() && process.env.NODE_ENV !== 'test') {
+      // The agents' global settings are written only with recorded consent
+      // (a machine an earlier HAR already set up counts, see agent-hook-consent.ts).
+      const consent = resolveAgentHookConsent();
       const ensured = await ensureTelemetryInfrastructure({ startIfNeeded: true });
       if (ensured.message) {
         addBanner(ensured.message);
-        addBanner('Usage from Cursor / Claude / Codex (@osfactory/otel-hook) will appear under Worktrees. Disable: har telemetry off');
+        if (consent.state === 'granted') {
+          addBanner('Usage from Cursor / Claude / Codex (@osfactory/otel-hook) will appear under Worktrees. Disable: har telemetry disable');
+        }
       }
       if (ensured.warning) {
         addBanner(ensured.warning);
       }
-      try {
-        const { describeOtelHookVersion, ensureOtelHooks } = await import('./otel-hooks');
-        const hooks = ensureOtelHooks({ setupAgents: true });
-        const hookVersion = describeOtelHookVersion(hooks);
-        if (hookVersion) addBanner(hookVersion);
-        if (hooks.message) addBanner(hooks.message);
-        if (hooks.warning) addBanner(hooks.warning);
-        if (hooks.route.mode === 'fanout') {
-          addBanner(`Agent traces: ${describeAgentTelemetryRoute(hooks.route)}`);
+      if (consent.state === 'unset') {
+        addBanner(AGENT_HOOKS_NOT_INSTALLED_NOTICE);
+      } else if (consent.state === 'granted') {
+        try {
+          const { describeOtelHookVersion, ensureOtelHooks } = await import('./otel-hooks');
+          const hooks = ensureOtelHooks({ setupAgents: true });
+          const hookVersion = describeOtelHookVersion(hooks);
+          if (hookVersion) addBanner(hookVersion);
+          if (hooks.message) addBanner(hooks.message);
+          if (hooks.warning) addBanner(hooks.warning);
+          for (const line of describeAgentSettingsChanges(hooks.settingsChanges)) addBanner(line);
+          if (hooks.route.mode === 'fanout') {
+            addBanner(`Agent traces: ${describeAgentTelemetryRoute(hooks.route)}`);
+          }
+          if (hooks.routeHint) addBanner(hooks.routeHint);
+        } catch (err) {
+          addBanner(`@osfactory/otel-hook setup skipped: ${err instanceof Error ? err.message : String(err)}`);
         }
-        if (hooks.routeHint) addBanner(hooks.routeHint);
-      } catch (err) {
-        addBanner(`@osfactory/otel-hook setup skipped: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
 

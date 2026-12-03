@@ -1,6 +1,7 @@
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
+import { renderJsonLike } from '../utils/json-document';
+import { agentHome } from './agent-settings';
 
 /**
  * Cleanup of Claude Code's native telemetry settings written by HAR before 2.0.
@@ -16,7 +17,7 @@ import * as path from 'path';
  * by the user and is left alone, as is every key HAR never wrote.
  */
 
-export function claudeSettingsPath(home = os.homedir()): string {
+export function claudeSettingsPath(home = agentHome()): string {
   return path.join(home, '.claude', 'settings.json');
 }
 
@@ -31,6 +32,11 @@ function readJson(filePath: string): Record<string, unknown> | null {
   return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
     ? (parsed as Record<string, unknown>)
     : null;
+}
+
+/** The `env` keys and values an earlier HAR recorded writing into the Claude settings. */
+export function readClaudeManagedEnv(hooksHome: string): Record<string, string> {
+  return readManaged(hooksHome);
 }
 
 function readManaged(hooksHome: string): Record<string, string> {
@@ -56,6 +62,7 @@ export function removeClaudeNativeTelemetry(options: {
   const keysPath = claudeManagedKeysPath(options.hooksHome);
   if (!fs.existsSync(keysPath)) return [];
   const managed = readManaged(options.hooksHome);
+  const raw = fs.existsSync(settingsPath) ? fs.readFileSync(settingsPath, 'utf8') : '';
   const settings = readJson(settingsPath);
   const removed: string[] = [];
   if (settings && settings.env && typeof settings.env === 'object') {
@@ -70,7 +77,7 @@ export function removeClaudeNativeTelemetry(options: {
       const next: Record<string, unknown> = { ...settings };
       if (Object.keys(env).length > 0) next.env = env;
       else delete next.env;
-      fs.writeFileSync(settingsPath, `${JSON.stringify(next, null, 2)}\n`);
+      fs.writeFileSync(settingsPath, renderJsonLike(raw, next));
     }
   }
   fs.rmSync(keysPath, { force: true });
