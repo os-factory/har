@@ -97,13 +97,13 @@ describe('formatUntrackedWorktreeWarning', () => {
     const warning = formatUntrackedWorktreeWarning(['CLAUDE.md', '.claude/']);
     expect(warning).toContain('2 untracked paths will not appear in the session worktree');
     expect(warning).toContain('CLAUDE.md, .claude/');
-    expect(warning).toContain('They are only in the main checkout');
+    expect(warning).toContain('They are only in this checkout');
     expect(warning).toContain('--no-worktree');
   });
 
   it('stays singular for one path and caps the listed remainder', () => {
     expect(formatUntrackedWorktreeWarning(['.env'])).toContain('1 untracked path will not appear');
-    expect(formatUntrackedWorktreeWarning(['.env'])).toContain('It is only in the main checkout');
+    expect(formatUntrackedWorktreeWarning(['.env'])).toContain('It is only in this checkout');
     const many = Array.from({ length: 10 }, (_, i) => `note-${i}.txt`);
     const warning = formatUntrackedWorktreeWarning(many, 8);
     expect(warning).toContain('10 untracked paths');

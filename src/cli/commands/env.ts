@@ -42,6 +42,7 @@ import { formatDoctorReport, runDoctor, summarizeDoctorReport } from '../../harn
 import { collectTelemetryHealth, withTelemetryHealth } from '../../core/telemetry-health';
 import { collectIngestHealth, withIngestHealth } from '../../core/ingest-health';
 import { describeWorktreeMode, resolveWorktreeMode } from '../../core/worktree-mode';
+import { harnessSetupNotes } from '../../core/worktree-untracked';
 import {
   confirmCleanupSelection,
   discoverCleanupCandidates,
@@ -678,7 +679,7 @@ export async function handleInit(argv: {
       cursorRule: onboarding.cursorRule,
       ...onboarding.agentSkills,
     });
-    printNextSteps();
+    printNextSteps(repoPath);
   } catch (err: unknown) {
     error((err as Error).message);
     return finishCommand(1);
@@ -1805,11 +1806,12 @@ function printMigrationSummary(migration: MaintainMigrationInfo): void {
   }
 }
 
-function printNextSteps(): void {
+function printNextSteps(repoPath: string): void {
   console.error('');
   console.error('  Read:         .har/README.md');
   console.error('  Adapt:        paste clipboard / prompt above into your coding agent');
   console.error('  Prompt file:  .har/ADAPT-PROMPT.md');
+  for (const note of harnessSetupNotes(repoPath)) warn(note);
   console.error('  Setup infra:  har env setup-infra      # when Docker infra is enabled');
   console.error('  Launch:       har env launch 1');
   console.error('  Verify:       har env verify 1 --full');

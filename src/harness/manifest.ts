@@ -8,7 +8,7 @@ import {
   SlotRegistryEntry,
   SlotRegistryEntrySchema,
 } from './schema';
-import { mainWorktreePath } from '../utils/git-checkout';
+import { checkoutRoot as gitCheckoutRoot, listWorkingTrees } from '../utils/git-checkout';
 import { writeFileSafe } from '../utils/file-ops';
 
 const MANIFEST_VERSION = '1';
@@ -139,10 +139,11 @@ export function updateManifest(
  *
  * A HAR session worktree carries a full copy of the committed `.har/`, so the
  * nearest `.har/manifest.json` above a path inside it is the worktree's own.
- * Its state does not live there: launch writes the slot registry in the main
- * checkout, and status, complete and the commit gate read it from there. So a
- * path inside a worktree that HAR created for a slot resolves to the same
- * harness path in the main checkout (#558, #331) — `<worktree>/control/.har`
+ * Its state does not live there: launch writes the slot registry in the
+ * checkout it ran from — the main checkout, or a linked worktree of the
+ * user's own — and status, complete and the commit gate read it from there.
+ * So a path inside a worktree that HAR created for a slot resolves to the same
+ * harness path in that checkout (#558, #331) — `<worktree>/control/.har`
  * maps to `<main>/control/.har`. The code under test still runs in the
  * worktree: callers take the slot's `workDir` from the registry.
  *
@@ -174,10 +175,12 @@ export function resolveCheckoutHarnessRoot(inputPath: string): string {
   return path.resolve(inputPath);
 }
 
-/** The main checkout's harness that owns a HAR session worktree, and the slot it belongs to. */
+/** The harness that owns a HAR session worktree's state, and the slot it belongs to. */
 export interface SessionWorktreeOwner {
-  /** Same harness path in the main checkout — where the slot's state lives. */
+  /** Same harness path in the checkout that launched the slot — where the slot's state lives. */
   harnessRoot: string;
+  /** Root of that checkout: the main checkout, or a linked worktree of the user's own. */
+  checkout: string;
   agentId: number;
 }
 
@@ -194,27 +197,15 @@ function isInsideDir(child: string, parent: string): boolean {
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
 }
 
-/**
- * When `inputPath` is inside a worktree HAR created for a slot (a `worktree`
- * mode entry in the main checkout's slot registry), that main-checkout harness
- * and the slot id; undefined otherwise. Filesystem only — no `git` process —
- * and a no-op outside linked worktrees, so it is cheap on every resolve.
- */
-export function findSessionWorktreeOwner(inputPath: string): SessionWorktreeOwner | undefined {
-  const local = path.resolve(inputPath);
-  const main = mainWorktreePath(local);
-  if (main === local) return undefined;
-  if (!fs.existsSync(getManifestPath(main))) return undefined;
-
-  const slotsDir = path.join(getHarnessDir(main), 'slots');
+/** Id of the `worktree`-mode slot in `harnessRoot`'s registry whose worktree contains `target`. */
+function slotContaining(harnessRoot: string, target: string): number | undefined {
+  const slotsDir = path.join(harnessRoot, DEFAULT_HAR_DIR, 'slots');
   let files: string[];
   try {
     files = fs.readdirSync(slotsDir).filter((name) => /^agent-\d+\.json$/.test(name));
   } catch {
     return undefined;
   }
-
-  const target = realpathOrResolved(local);
   for (const file of files) {
     let entry: SlotRegistryEntry;
     try {
@@ -229,10 +220,41 @@ export function findSessionWorktreeOwner(inputPath: string): SessionWorktreeOwne
     // Only worktrees HAR created; an externally-owned one keeps its own state (#253).
     if (entry.mode !== 'worktree') continue;
     for (const dir of [entry.worktreePath, entry.workDir]) {
-      if (dir && isInsideDir(target, realpathOrResolved(dir))) {
-        return { harnessRoot: main, agentId: entry.agentId };
-      }
+      if (dir && isInsideDir(target, realpathOrResolved(dir))) return entry.agentId;
     }
+  }
+  return undefined;
+}
+
+/**
+ * When `inputPath` is inside a worktree HAR created for a slot, the harness at
+ * the same path in the checkout whose registry holds that slot (a `worktree`
+ * mode entry), and the slot id; undefined otherwise.
+ *
+ * The launching checkout is usually the main one, but not when HAR runs from a
+ * linked worktree of the user's own (`git worktree add ../feature`): the
+ * slot's registry, runs and `.har/local/` are there, so every working tree of
+ * the repository is a candidate. Filesystem only — no `git` process — and a
+ * no-op in a main working tree, so it is cheap on every resolve.
+ */
+export function findSessionWorktreeOwner(inputPath: string): SessionWorktreeOwner | undefined {
+  const local = path.resolve(inputPath);
+  const top = gitCheckoutRoot(local);
+  if (!top) return undefined;
+  try {
+    if (fs.statSync(path.join(top, '.git')).isDirectory()) return undefined;
+  } catch {
+    return undefined;
+  }
+  const self = realpathOrResolved(top);
+  const rel = path.relative(top, local);
+  const target = realpathOrResolved(local);
+  for (const tree of listWorkingTrees(top)) {
+    if (tree === self) continue;
+    const harnessRoot = path.join(tree, rel);
+    if (!fs.existsSync(getManifestPath(harnessRoot))) continue;
+    const agentId = slotContaining(harnessRoot, target);
+    if (agentId !== undefined) return { harnessRoot, checkout: tree, agentId };
   }
   return undefined;
 }
