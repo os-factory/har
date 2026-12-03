@@ -8,6 +8,7 @@ jest.mock('../src/core/control-repo-path', () => ({
 }));
 
 import {
+  claimUnselectedSyncNotice,
   getSyncSelectionPath,
   includeInSyncSelection,
   readSyncSelection,
@@ -59,6 +60,17 @@ describe('sync selection persistence', () => {
     fs.mkdirSync(path.dirname(getSyncSelectionPath()), { recursive: true });
     fs.writeFileSync(getSyncSelectionPath(), 'not json');
     expect(readSyncSelection()).toBeNull();
+  });
+
+  it('claims the unselected-sync notice once per saved selection', () => {
+    writeSyncSelection(['/repos/a']);
+    expect(claimUnselectedSyncNotice('/repos/b')).toBe(true);
+    expect(claimUnselectedSyncNotice('/repos/b')).toBe(false);
+    expect(claimUnselectedSyncNotice('/repos/c')).toBe(true);
+    expect(claimUnselectedSyncNotice('/repos/c')).toBe(false);
+
+    writeSyncSelection(['/repos/a', '/repos/d']);
+    expect(claimUnselectedSyncNotice('/repos/b')).toBe(true);
   });
 });
 

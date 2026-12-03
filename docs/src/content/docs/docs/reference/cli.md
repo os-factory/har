@@ -612,7 +612,10 @@ har control trajectory [on|off]
 `login` is a deprecated alias for `har hq connect`. Prefer `har hq connect`.
 `sync --select` interactively chooses repositories, saved in
 `~/.har/sync-selection.json`; once saved, automatic syncs also touch only those
-repositories. `register` adds its repository to a saved selection.
+repositories. `register` and opting into Mission Control during `har onboard`
+add the repository to a saved selection. A repository left out is named once
+(`har control register` or `har control sync --select`), and only while Mission
+Control is running.
 `sync` registers each repository with local Mission Control and sends its live slot
 view, Mission Control's two local endpoints outside the ingest contract; it no longer
 sends anything to HAR HQ. `--cloud` (the 1.x upload to `HAR_CLOUD_API_URL`) was

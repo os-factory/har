@@ -3,6 +3,7 @@
 // saved selection.
 jest.mock('../src/core/control-repo-path', () => ({
   canonicalizeControlRepoPath: (p: string) => p,
+  resolveMainWorkingTree: () => null,
   listLinkedWorktrees: () => [],
 }));
 jest.mock('../src/core/control-registry', () => ({
@@ -36,7 +37,7 @@ jest.mock('../src/harness/stages', () => ({ readStageRegistry: () => null }));
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { syncAllKnownReposWithControl } from '../src/core/control-sync';
+import { syncAllKnownReposWithControl, syncRepoWithControlAsync } from '../src/core/control-sync';
 import { writeSyncSelection } from '../src/core/control-sync-selection';
 import { runWithDeadline, SyncDeadlineError, syncFetch } from '../src/core/sync-request';
 
@@ -60,9 +61,11 @@ function ok(json: unknown = {}): Partial<Response> {
 
 beforeEach(() => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'har-sync-resilience-'));
+  process.env.HAR_CONTROL_SYNC_SELECTION_PATH = path.join(tmp, 'sync-selection.json');
 });
 afterEach(() => {
   (global as unknown as { fetch: unknown }).fetch = realFetch;
+  delete process.env.HAR_CONTROL_SYNC_SELECTION_PATH;
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
@@ -125,5 +128,101 @@ describe('unattended all-repos sync', () => {
       .map(([, init]) => JSON.parse(String(init.body)).path);
     expect(registered).toEqual(['/repo/selected']);
     expect(result).toEqual({ synced: 1, failed: 0, repoPaths: ['/repo/selected'] });
+  });
+});
+
+describe('automatic sync skip hint', () => {
+  const repo = '/repo/other';
+  let stderr: string[];
+  let writeSpy: jest.SpyInstance;
+  let nodeEnv: string | undefined;
+
+  beforeEach(() => {
+    nodeEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'development';
+    process.env.HAR_CONTROL_API_URL = 'http://mc';
+    delete process.env.HAR_CONTROL_DISABLED;
+    delete process.env.HAR_CONTROL_VERBOSE;
+    writeSyncSelection(['/repo/selected']);
+    stderr = [];
+    writeSpy = jest.spyOn(process.stderr, 'write').mockImplementation((chunk: string | Uint8Array) => {
+      stderr.push(String(chunk));
+      return true;
+    });
+  });
+
+  afterEach(() => {
+    writeSpy.mockRestore();
+    if (nodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = nodeEnv;
+    delete process.env.HAR_CONTROL_API_URL;
+    delete process.env.HAR_CONTROL_DISABLED;
+    delete process.env.HAR_CONTROL_VERBOSE;
+  });
+
+  function health(up: boolean): jest.Mock {
+    return setFetch(
+      jest.fn(async (url: string) => {
+        if (String(url).endsWith('/api/health')) {
+          return {
+            ok: up,
+            status: up ? 200 : 503,
+            statusText: up ? 'OK' : 'Unavailable',
+            text: async () => '',
+            json: async () => ({ ok: up }),
+          };
+        }
+        return ok({ id: 'repo-1' });
+      }),
+    );
+  }
+
+  it('stays quiet when Mission Control is disabled', async () => {
+    process.env.HAR_CONTROL_DISABLED = 'true';
+    const fetchMock = health(true);
+
+    await syncRepoWithControlAsync(repo);
+
+    expect(stderr.join('')).not.toContain('sync skipped');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('stays quiet when Mission Control is not running', async () => {
+    health(false);
+
+    await syncRepoWithControlAsync(repo);
+
+    expect(stderr.join('')).not.toContain('sync skipped');
+  });
+
+  it('names the command once while Mission Control is up', async () => {
+    health(true);
+
+    await syncRepoWithControlAsync(repo);
+    await syncRepoWithControlAsync(repo);
+
+    expect(stderr.filter((line) => line.includes('sync skipped'))).toEqual([
+      '[har control] sync skipped: /repo/other is not in the Mission Control sync selection — ' +
+        'turn it on with har control register (or har control sync --select)\n',
+    ]);
+  });
+
+  it('says it again after the saved selection changes', async () => {
+    health(true);
+
+    await syncRepoWithControlAsync(repo);
+    writeSyncSelection(['/repo/selected', '/repo/elsewhere']);
+    await syncRepoWithControlAsync(repo);
+
+    expect(stderr.filter((line) => line.includes('sync skipped'))).toHaveLength(2);
+  });
+
+  it('reports an unreachable Mission Control only when verbose', async () => {
+    process.env.HAR_CONTROL_VERBOSE = 'true';
+    health(false);
+
+    await syncRepoWithControlAsync(repo);
+
+    expect(stderr.join('')).toContain('[har control] sync skipped: not reachable at http://mc\n');
   });
 });

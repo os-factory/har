@@ -25,7 +25,11 @@ import {
   syncFetch,
   throwIfSyncAborted,
 } from './sync-request';
-import { readSyncSelection, resolveSyncSelection } from './control-sync-selection';
+import {
+  claimUnselectedSyncNotice,
+  readSyncSelection,
+  resolveSyncSelection,
+} from './control-sync-selection';
 import { snapshotMemo, withStatusSnapshot } from './status-snapshot';
 
 /**
@@ -424,8 +428,11 @@ const EXPLICIT_SYNC_TIMEOUT_MS = 120_000;
  * Best-effort sync after harness operations. Never rejects.
  *
  * Only a repo in the saved `har control sync` selection is synced (every repo
- * when there is none). A failure is reported on one stderr line — silently
- * dropping it left Mission Control stale with no sign of why.
+ * when there is none). Mission Control has to be enabled and reachable before
+ * that is mentioned: a machine that never started it should stay quiet (#563).
+ * A repo left out on purpose is named once, with the command that turns sync
+ * on, until the selection changes. A failure is reported on one stderr line —
+ * silently dropping it left Mission Control stale with no sign of why.
  *
  * Callers MUST await this before returning control to the CLI: commands call
  * process.exit() as soon as their work resolves, which kills any still-pending
@@ -438,24 +445,28 @@ export async function syncRepoWithControlAsync(repoPath: string): Promise<void> 
   const canonical = canonicalizeControlRepoPath(repoPath);
   try {
     recordRepoForControlSync(repoPath);
-    if (selectedRepos([canonical]).length === 0) {
-      // Not verbose-only: Mission Control silently missing a repo's slots is
-      // what this line exists to explain.
-      process.stderr.write(
-        `[har control] sync skipped: ${canonical} is not in the saved sync selection — ` +
-          'add it with har control register (or har control sync --select)\n',
-      );
-      return;
-    }
+    // Off or down: nothing is listening, so the selection hint would print on
+    // every command of a machine that never started Mission Control.
+    if (!isControlEnabled()) return;
 
     const apiUrl = getControlApiUrl();
-    const controlEnabled = isControlEnabled();
-    if (!controlEnabled || !(await isControlApiReachable(apiUrl))) {
-      if (verbose && controlEnabled) {
+    if (!(await isControlApiReachable(apiUrl))) {
+      if (verbose) {
         process.stderr.write(`[har control] sync skipped: not reachable at ${apiUrl}\n`);
       }
       return;
     }
+
+    if (selectedRepos([canonical]).length === 0) {
+      if (claimUnselectedSyncNotice(canonical)) {
+        process.stderr.write(
+          `[har control] sync skipped: ${canonical} is not in the Mission Control sync selection — ` +
+            'turn it on with har control register (or har control sync --select)\n',
+        );
+      }
+      return;
+    }
+
     await runWithDeadline(
       () => syncRepoWithControl({ repoPath: canonical }),
       SYNC_TIMEOUT_MS,

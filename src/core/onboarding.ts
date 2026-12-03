@@ -3,6 +3,7 @@ import { addPlugin, initHarness } from './harness';
 import { startControlAndSync } from './control-lifecycle';
 import { getControlApiUrl } from './control-config';
 import { ensureRepoRegisteredWithControl, isControlApiReachable } from './control-sync';
+import { includeInSyncSelection } from './control-sync-selection';
 import {
   disableOtelHooksExport,
   ensureOtelHooks,
@@ -275,6 +276,12 @@ export async function defaultEnsureControl(options: {
     }
     return { started: false, apiUrl };
   }
+
+  // Opting in names this repo. A saved selection would otherwise keep
+  // excluding it, and every later command would skip the sync (#563).
+  // With no saved selection every repo already syncs. Do this before
+  // start so the sync that follows startup includes the repo.
+  includeInSyncSelection(options.cwd);
 
   if (options.telemetry !== 'off') {
     const ensured = await ensureTelemetryInfrastructure({ startIfNeeded: true });
