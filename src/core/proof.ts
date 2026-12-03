@@ -15,6 +15,7 @@ import { readStageRegistry } from '../harness/stages';
 import { resolveVerificationPlan } from '../harness/verification';
 import { canonicalizeControlRepoPath } from './control-repo-path';
 import { FACTORY_PROOF_PACKAGE, installManagedFactoryProof, managedFactoryProofBin } from './factory-proof-install';
+import { describeManagedToolVersion, PrefixInstallChange } from './prefix-package';
 import { gitNotesDestinationEnabled } from './telemetry-destinations';
 import { getHarPackageVersion } from './package-version';
 import { findValidation, setValidationAttestationDigest } from './validations';
@@ -228,10 +229,30 @@ export const FACTORY_PROOF_UNAVAILABLE_HINT =
   `git-factory ${FACTORY_PROOF_MIN_VERSION} or newer not found — ` +
   `run \`har hooks install\` to install ${FACTORY_PROOF_PACKAGE}, or set ${FACTORY_PROOF_BIN_ENV}`;
 
+export type EnsureFactoryProofSkipReason = 'off' | 'explicit-bin' | 'not-opted-in';
+
 export type EnsureFactoryProofResult =
-  | { status: 'skipped'; reason: 'off' | 'explicit-bin' | 'not-opted-in' }
-  | { status: 'current' | 'installed'; bin: string }
+  | {
+      status: 'skipped';
+      reason: EnsureFactoryProofSkipReason;
+      /** The version of the `git-factory` HAR would use instead, when there is one. */
+      version?: string;
+    }
+  | { status: 'current'; bin: string; version: string | null }
+  | {
+      status: 'installed';
+      bin: string;
+      change: PrefixInstallChange;
+      version: string | null;
+      previousVersion: string | null;
+    }
   | { status: 'failed'; detail: string };
+
+/** The version of the `git-factory` HAR resolves without installing, if any. */
+function unmanagedFactoryProofVersion(env: NodeJS.ProcessEnv): string | undefined {
+  const bin = findFactoryProofExecutable(env);
+  return (bin && readFactoryProofVersion(bin)) || undefined;
+}
 
 /**
  * Install the pinned factory-proof under `~/.har/factory-proof` when this
@@ -243,24 +264,50 @@ export type EnsureFactoryProofResult =
  */
 export function ensureFactoryProof(harnessRoot: string, env: NodeJS.ProcessEnv = process.env): EnsureFactoryProofResult {
   try {
+    const skipped = (reason: EnsureFactoryProofSkipReason): EnsureFactoryProofResult => {
+      const version = unmanagedFactoryProofVersion(env);
+      return version ? { status: 'skipped', reason, version } : { status: 'skipped', reason };
+    };
     const mode = resolveFactoryProofMode(harnessRoot);
-    if (mode.mode === 'off') return { status: 'skipped', reason: 'off' };
-    if (env[FACTORY_PROOF_BIN_ENV]?.trim()) return { status: 'skipped', reason: 'explicit-bin' };
+    if (mode.mode === 'off') return skipped('off');
+    if (env[FACTORY_PROOF_BIN_ENV]?.trim()) return skipped('explicit-bin');
     if (!mode.explicit && !findFactoryProofExecutable(env)) return { status: 'skipped', reason: 'not-opted-in' };
     const installed = installManagedFactoryProof(env);
     if (installed.status === 'failed') return installed;
     versionCache.delete(installed.bin);
-    return { status: installed.status, bin: installed.bin };
+    if (installed.status === 'current') {
+      return { status: 'current', bin: installed.bin, version: installed.version };
+    }
+    return {
+      status: 'installed',
+      bin: installed.bin,
+      change: installed.change,
+      version: installed.version,
+      previousVersion: installed.previousVersion,
+    };
   } catch (err) {
     return { status: 'failed', detail: err instanceof Error ? err.message : String(err) };
   }
 }
 
-/** One line for a launch banner or CLI output, or null when there is nothing to say. */
-export function describeEnsureFactoryProof(result: EnsureFactoryProofResult): string | null {
-  if (result.status === 'installed') return `git factory: installed ${FACTORY_PROOF_PACKAGE} (${result.bin})`;
-  if (result.status === 'failed') return `git factory: could not install ${FACTORY_PROOF_PACKAGE}: ${result.detail}`;
-  return null;
+const FACTORY_PROOF_SKIP_REASONS: Record<EnsureFactoryProofSkipReason, string> = {
+  off: `${FACTORY_PROOF_ENV_KEY}=off`,
+  'explicit-bin': `${FACTORY_PROOF_BIN_ENV} is set`,
+  'not-opted-in': `proofs not enabled; set ${FACTORY_PROOF_ENV_KEY} in .har/harness.env to use them`,
+};
+
+/**
+ * One line for a launch banner or CLI output, whatever happened:
+ * `git factory: 0.4.0 (current | installed | upgraded from 0.3.0 | skipped: <reason>)`.
+ */
+export function describeEnsureFactoryProof(result: EnsureFactoryProofResult): string {
+  const label = 'git factory';
+  if (result.status === 'failed') return `${label}: could not install ${FACTORY_PROOF_PACKAGE}: ${result.detail}`;
+  if (result.status === 'skipped') {
+    return `${label}: ${result.version ?? 'not installed'} (skipped: ${FACTORY_PROOF_SKIP_REASONS[result.reason]})`;
+  }
+  if (result.status === 'current') return describeManagedToolVersion(label, { change: 'current', version: result.version });
+  return describeManagedToolVersion(label, result);
 }
 
 export interface FactoryProofCall {

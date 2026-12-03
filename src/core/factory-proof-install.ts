@@ -1,5 +1,13 @@
 import * as path from 'path';
-import { installIntoPrefix, prefixBin, prefixNeedsInstall } from './prefix-package';
+import {
+  installedPrefixPackageVersion,
+  installIntoPrefix,
+  prefixBin,
+  prefixInstallChange,
+  PrefixInstallChange,
+  prefixNeedsInstall,
+  pinPrefixDependency,
+} from './prefix-package';
 
 /**
  * The factory-proof version HAR installs under `~/.har/factory-proof`: the one
@@ -53,15 +61,25 @@ export function factoryProofNeedsInstall(env: NodeJS.ProcessEnv = process.env): 
   if (!home) return false;
   return prefixNeedsInstall({
     home,
-    name: '@osfactory/factory-proof',
+    name: FACTORY_PROOF_PACKAGE_NAME,
     spec: factoryProofPackageSpec(env),
     pinnedSpec: FACTORY_PROOF_PACKAGE,
   });
 }
 
+/** npm name of the package {@link FACTORY_PROOF_PACKAGE} pins. */
+export const FACTORY_PROOF_PACKAGE_NAME = '@osfactory/factory-proof';
+
 export type InstallFactoryProofResult =
-  | { status: 'current'; bin: string }
-  | { status: 'installed'; bin: string; spec: string }
+  | { status: 'current'; bin: string; version: string | null }
+  | {
+      status: 'installed';
+      bin: string;
+      spec: string;
+      change: PrefixInstallChange;
+      version: string | null;
+      previousVersion: string | null;
+    }
   | { status: 'failed'; detail: string };
 
 /** Install the pinned factory-proof under `~/.har/factory-proof` when it is not there yet. Never throws. */
@@ -73,8 +91,19 @@ export function installManagedFactoryProof(env: NodeJS.ProcessEnv = process.env)
       status: 'failed',
       detail: 'no home directory to install @osfactory/factory-proof into',
     };
-  if (!factoryProofNeedsInstall(env)) return { status: 'current', bin };
+  if (!factoryProofNeedsInstall(env)) {
+    pinPrefixDependency(home, FACTORY_PROOF_PACKAGE_NAME);
+    return { status: 'current', bin, version: installedPrefixPackageVersion(home, FACTORY_PROOF_PACKAGE_NAME) };
+  }
   const spec = factoryProofPackageSpec(env);
-  const installed = installIntoPrefix(home, spec, 'git-factory');
-  return installed.ok ? { status: 'installed', bin, spec } : { status: 'failed', detail: installed.detail };
+  const installed = installIntoPrefix(home, spec, 'git-factory', FACTORY_PROOF_PACKAGE_NAME);
+  if (!installed.ok) return { status: 'failed', detail: installed.detail };
+  return {
+    status: 'installed',
+    bin,
+    spec,
+    change: prefixInstallChange(installed.previousVersion, installed.version),
+    version: installed.version,
+    previousVersion: installed.previousVersion,
+  };
 }

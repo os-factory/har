@@ -151,7 +151,7 @@ describe('managed factory-proof', () => {
           HAR_FACTORY_PROOF_HOME: tmp('har-fp-home-'),
           HAR_FACTORY_PROOF_BIN: FAKE_BIN,
         }),
-      ).toEqual({ status: 'skipped', reason: 'explicit-bin' });
+      ).toEqual({ status: 'skipped', reason: 'explicit-bin', version: '0.2.0' });
     });
 
     it('keeps a current install', () => {
@@ -160,8 +160,9 @@ describe('managed factory-proof', () => {
       expect(result).toEqual({
         status: 'current',
         bin: path.join(home, 'node_modules', '.bin', 'git-factory'),
+        version: '0.4.0',
       });
-      expect(describeEnsureFactoryProof(result)).toBeNull();
+      expect(describeEnsureFactoryProof(result)).toBe('git factory: 0.4.0 (current)');
     });
 
     it('installs when the repository opts in, then uses that copy', () => {
@@ -174,15 +175,19 @@ describe('managed factory-proof', () => {
       };
       const result = ensureFactoryProof(repo('HAR_FACTORY_PROOF=notes\n'), env);
       const bin = path.join(home, 'node_modules', '.bin', 'git-factory');
-      expect(result).toEqual({ status: 'installed', bin });
-      expect(describeEnsureFactoryProof(result)).toContain('installed @osfactory/factory-proof@0.4.0');
+      expect(result).toEqual({ status: 'installed', bin, change: 'installed', version: '0.4.0', previousVersion: null });
+      expect(describeEnsureFactoryProof(result)).toBe('git factory: 0.4.0 (installed)');
       expect(
         resolveFactoryProofBin({
           HAR_FACTORY_PROOF_HOME: home,
           PATH: '/nonexistent',
         }),
       ).toBe(bin);
-      expect(ensureFactoryProof(repo('HAR_FACTORY_PROOF=notes\n'), env)).toEqual({ status: 'current', bin });
+      expect(ensureFactoryProof(repo('HAR_FACTORY_PROOF=notes\n'), env)).toEqual({
+        status: 'current',
+        bin,
+        version: '0.4.0',
+      });
     }, 120_000);
 
     it('installs under the default when a git-factory is already on PATH', () => {

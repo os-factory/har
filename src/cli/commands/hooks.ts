@@ -83,8 +83,7 @@ function handleInstall(argv: RepoArgs & { force: boolean; claude: boolean; manag
     if (process.env.NODE_ENV !== 'test') {
       // Before the hooks: the proof setup below runs the git-factory HAR installs.
       const factoryProof = ensureFactoryProof(path.resolve(argv.repo));
-      const line = describeEnsureFactoryProof(factoryProof);
-      if (line) (factoryProof.status === 'failed' ? warn : info)(line);
+      (factoryProof.status === 'failed' ? warn : info)(describeEnsureFactoryProof(factoryProof));
     }
     const result = installHooks({ repoPath: path.resolve(argv.repo), force: argv.force, managed: argv.managed });
     const wired = [
