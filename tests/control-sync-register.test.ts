@@ -79,7 +79,7 @@ describe('ensureRepoRegisteredWithControl', () => {
     expect(listRegisteredRepos()).toEqual([repoPath]);
   });
 
-  it('adds the repo to a saved sync selection', async () => {
+  it('does not add the repo to a saved sync selection', async () => {
     writeSyncSelection(['/repos/other']);
     (global as unknown as { fetch: unknown }).fetch = jest.fn(async () => ({
       ok: true,
@@ -91,7 +91,7 @@ describe('ensureRepoRegisteredWithControl', () => {
 
     await ensureRepoRegisteredWithControl(repoPath, 'http://127.0.0.1:3847');
 
-    expect(readSyncSelection()).toEqual(['/repos/other', repoPath]);
+    expect(readSyncSelection()).toEqual(['/repos/other']);
   });
 
   it('does not create a sync selection when the user has never saved one', async () => {

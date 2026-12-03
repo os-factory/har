@@ -220,7 +220,7 @@ level `none` until a full verify of the same tree adds a note. See the
 | `--repo <path>` | Target a project without changing directory |
 | `--force` | Overwrite an existing `.har/` |
 | `--yes` | Accept recommended onboarding actions without prompting |
-| `--smoke` | Run `setup-infra.sh` after init |
+| `--smoke` | Run `har env setup-infra` after init |
 | `--verbose` | Extra logging |
 | `--profile <default\|cli\|ios>` | Choose harness boilerplate |
 

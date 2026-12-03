@@ -88,6 +88,48 @@ export function sameGitCheckout(a: string, b: string): boolean {
   return right !== undefined && left === right;
 }
 
+/** Root of the working tree containing `p` (the directory holding its `.git`), if any. */
+export function checkoutRoot(p: string): string | undefined {
+  const dotGit = findDotGit(p);
+  return dotGit ? path.dirname(dotGit) : undefined;
+}
+
+/**
+ * Every working tree of `p`'s repository — the main one (unless bare) and each
+ * linked worktree — read from `<common-dir>/worktrees/<name>/gitdir`, so no
+ * `git` process. Paths are symlink-resolved; missing worktrees are skipped.
+ */
+export function listWorkingTrees(p: string): string[] {
+  let commonDir: string | undefined;
+  try {
+    const fromFs = commonDirFromFs(p);
+    commonDir = fromFs === null ? commonDirFromGit(p) : fromFs;
+  } catch {
+    commonDir = commonDirFromGit(p);
+  }
+  if (!commonDir) return [];
+
+  const trees: string[] = [];
+  if (path.basename(commonDir) === '.git') trees.push(path.dirname(commonDir));
+  const linkedDir = path.join(commonDir, 'worktrees');
+  let names: string[] = [];
+  try {
+    names = fs.readdirSync(linkedDir);
+  } catch {
+    names = [];
+  }
+  for (const name of names) {
+    try {
+      const gitdirFile = fs.readFileSync(path.join(linkedDir, name, 'gitdir'), 'utf8').trim();
+      const tree = path.dirname(path.resolve(linkedDir, name, gitdirFile));
+      if (fs.existsSync(tree)) trees.push(realpathOrSelf(tree));
+    } catch {
+      // half-removed worktree: skip
+    }
+  }
+  return trees;
+}
+
 /**
  * The same location in the repository's main working tree when `p` is inside a
  * linked worktree (`<main>/<same relative path>`); `p` itself otherwise — main

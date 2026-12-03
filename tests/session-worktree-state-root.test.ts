@@ -96,7 +96,7 @@ describe('state root from inside a HAR slot worktree (#558)', () => {
     expect(resolveHarnessRoot(slot)).toBe(main);
     expect(resolveHarnessRoot(path.join(slot, '.har'))).toBe(main);
     expect(resolveCheckoutHarnessRoot(slot)).toBe(slot);
-    expect(findSessionWorktreeOwner(slot)).toEqual({ harnessRoot: main, agentId: 3 });
+    expect(findSessionWorktreeOwner(slot)).toEqual({ harnessRoot: main, checkout: main, agentId: 3 });
 
     const run = createRun({ repoPath: slot, trigger: 'cli' }, { stageId: 'verify', kind: 'verify', agentId: 3 });
     finishRun(slot, run.runId, { status: 'pass' });

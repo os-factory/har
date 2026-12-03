@@ -26,8 +26,7 @@ import {
   throwIfSyncAborted,
 } from './sync-request';
 import {
-  getSyncSelectionPath,
-  includeInSyncSelection,
+  claimUnselectedSyncNotice,
   readSyncSelection,
   resolveSyncSelection,
 } from './control-sync-selection';
@@ -343,13 +342,9 @@ export async function ensureRepoRegisteredWithControl(
 ): Promise<void> {
   const canonical = canonicalizeControlRepoPath(repoPath);
   recordRepoForControlSync(canonical);
-  // A saved selection is an allow-list. Registering without adding the repo
-  // makes every later command print "sync skipped" (#563, #614).
-  if (includeInSyncSelection(canonical)) {
-    process.stderr.write(
-      `[har control] added ${canonical} to the saved sync selection (${getSyncSelectionPath()})\n`,
-    );
-  }
+  // Selection is a separate opt-in (#634): `har onboard` adds the repo when
+  // Mission Control is chosen, and `har control register` adds it explicitly.
+  // Registration alone must not widen a saved selection.
   try {
     await registerRepoWithControl({ repoPath: canonical, apiUrl });
   } catch (err) {
@@ -436,8 +431,11 @@ const EXPLICIT_SYNC_TIMEOUT_MS = 120_000;
  * Best-effort sync after harness operations. Never rejects.
  *
  * Only a repo in the saved `har control sync` selection is synced (every repo
- * when there is none). A failure is reported on one stderr line — silently
- * dropping it left Mission Control stale with no sign of why.
+ * when there is none). Mission Control has to be enabled and reachable before
+ * that is mentioned: a machine that never started it should stay quiet (#563).
+ * A repo left out on purpose is named once, with the command that turns sync
+ * on, until the selection changes. A failure is reported on one stderr line —
+ * silently dropping it left Mission Control stale with no sign of why.
  *
  * Callers MUST await this before returning control to the CLI: commands call
  * process.exit() as soon as their work resolves, which kills any still-pending
@@ -450,24 +448,28 @@ export async function syncRepoWithControlAsync(repoPath: string): Promise<void> 
   const canonical = canonicalizeControlRepoPath(repoPath);
   try {
     recordRepoForControlSync(repoPath);
-    if (selectedRepos([canonical]).length === 0) {
-      // Not verbose-only: Mission Control silently missing a repo's slots is
-      // what this line exists to explain.
-      process.stderr.write(
-        `[har control] sync skipped: ${canonical} is not in the saved sync selection — ` +
-          'add it with har control register (or har control sync --select)\n',
-      );
-      return;
-    }
+    // Off or down: nothing is listening, so the selection hint would print on
+    // every command of a machine that never started Mission Control.
+    if (!isControlEnabled()) return;
 
     const apiUrl = getControlApiUrl();
-    const controlEnabled = isControlEnabled();
-    if (!controlEnabled || !(await isControlApiReachable(apiUrl))) {
-      if (verbose && controlEnabled) {
+    if (!(await isControlApiReachable(apiUrl))) {
+      if (verbose) {
         process.stderr.write(`[har control] sync skipped: not reachable at ${apiUrl}\n`);
       }
       return;
     }
+
+    if (selectedRepos([canonical]).length === 0) {
+      if (claimUnselectedSyncNotice(canonical)) {
+        process.stderr.write(
+          `[har control] sync skipped: ${canonical} is not in the Mission Control sync selection — ` +
+            'turn it on with har control register (or har control sync --select)\n',
+        );
+      }
+      return;
+    }
+
     await runWithDeadline(
       () => syncRepoWithControl({ repoPath: canonical }),
       SYNC_TIMEOUT_MS,

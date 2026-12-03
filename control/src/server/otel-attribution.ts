@@ -604,8 +604,21 @@ export async function repositoryOfPlaceAt(ref: AgentSessionRef, at: Date): Promi
  * key (a slot's, or a stale one) named it, so its session attributes match too.
  */
 async function sessionSpanRepository(ref: AgentSessionRef, at?: Date): Promise<string | null> {
-  const sameSession = Prisma.sql`(sessionKey = ${ref.sessionId}
-    OR json_extract(attributes, '$."otelhook.session.id"') = ${ref.sessionId}
+  // sessionKey is indexed. The attribute fallback is only for spans a launch
+  // session key named, which keep the provider id in attributes — a full scan
+  // of that JSON on every metric would dominate a large database.
+  const indexed = await prisma.agentSessionSpan.findFirst({
+    where: {
+      sessionKey: ref.sessionId,
+      ...(at ? { startTime: { lte: at } } : {}),
+    },
+    orderBy: [{ startTime: at ? 'desc' : 'asc' }],
+    select: { repositoryId: true },
+  });
+  if (indexed) return indexed.repositoryId;
+
+  const sameSession = Prisma.sql`(
+    json_extract(attributes, '$."otelhook.session.id"') = ${ref.sessionId}
     OR json_extract(attributes, '$."session.id"') = ${ref.sessionId})`;
   const rows = await prisma.$queryRaw<{ repositoryId: string }[]>(
     at

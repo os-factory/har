@@ -16,8 +16,10 @@ import {
   resolveRepositoryReference,
   type RepositoryReference,
 } from '../../core/destination-scopes';
+import { HQ_BACKFILL_DAYS, type HqBackfillResult } from '../../core/hq-backfill';
 import {
   alignHqDestinationAfterLogin,
+  backfillHqRepositories,
   chooseHqRepositories,
   defaultHqScope,
   hqRepositoryCandidates,
@@ -57,10 +59,16 @@ interface ScopeFlags {
   repo?: string[];
   scope?: string;
   content?: string;
+  backfill?: boolean;
 }
 
 function scopeOptions(y: Argv, repoDescribe: string): Argv {
   return y
+    .option('backfill', {
+      type: 'boolean',
+      default: true,
+      describe: `Also send what the chosen repositories ran in the last ${HQ_BACKFILL_DAYS} days (verify runs, sessions), within their scope; --no-backfill sends only what runs from now on`,
+    })
     .option('repo', {
       type: 'string',
       array: true,
@@ -381,6 +389,27 @@ function printChosen(written: HqRepositoriesWrite, orgLabel: string): void {
   if (note) info(note);
 }
 
+function plural(count: number, one: string): string {
+  return `${count} ${one}${count === 1 ? '' : 's'}`;
+}
+
+/** One line on the runs made before the repositories were chosen: sent now, or not sent and why. */
+function printBackfill(backfill: HqBackfillResult | undefined, entries: readonly DestinationRepository[]): void {
+  if (!entries.some((entry) => entry.scope !== 'off')) return;
+  if (!backfill) {
+    info(`Earlier runs are not sent (--no-backfill): HAR HQ gets what runs from now on. Send the last ${HQ_BACKFILL_DAYS} days: run this again without --no-backfill.`);
+    return;
+  }
+  if (backfill.queued.length === 0) return;
+  const parts = [
+    ...(backfill.factoryRuns > 0 ? [plural(backfill.factoryRuns, 'verify run')] : []),
+    ...(backfill.sessions > 0 ? [plural(backfill.sessions, 'agent session')] : []),
+    ...(backfill.sessions === 0 && backfill.attempts > 0 ? [plural(backfill.attempts, 'slot session')] : []),
+  ];
+  if (parts.length === 0) return;
+  info(`Also sending what ran before, from the last ${HQ_BACKFILL_DAYS} days: ${parts.join(', ')} (skip with --no-backfill).`);
+}
+
 interface HqConnectArgs extends ScopeFlags {
   portal?: string;
   apiKey?: string;
@@ -441,7 +470,11 @@ export async function handleHqConnect(argv: HqConnectArgs): Promise<void> {
     }
 
     if (ask) choices = await promptRepositoryChoices(label, current?.path ?? null);
-    const written = choices && choices.length > 0 ? chooseHqRepositories(choices) : undefined;
+    const backfill = argv.backfill !== false;
+    const written = choices && choices.length > 0 ? chooseHqRepositories(choices, process.env, { backfill }) : undefined;
+    // Repositories chosen before this login: nothing was queued for them while logged out.
+    const kept = written ? [] : listHqRepositories().filter((entry) => entry.scope !== 'off');
+    const backfilled = written ? written.backfill : backfill && kept.length > 0 ? backfillHqRepositories(kept) : undefined;
 
     if (argv.json) {
       const status = describeHqStatus();
@@ -453,6 +486,7 @@ export async function handleHqConnect(argv: HqConnectArgs): Promise<void> {
             replaced: replaced ? redactPortalTargetRecord(replaced) : null,
             chosen: written?.entries ?? [],
             repositories: status.repositories,
+            backfill: backfilled ?? null,
             next: status.repositories.some((entry) => entry.scope !== 'off') ? null : chooseCommand(repoFlags),
           },
           null,
@@ -464,11 +498,12 @@ export async function handleHqConnect(argv: HqConnectArgs): Promise<void> {
 
     if (written) {
       printChosen(written, label);
+      printBackfill(backfilled, written.entries);
     } else if (!ask) {
-      const chosen = listHqRepositories().filter((entry) => entry.scope !== 'off');
-      if (chosen.length > 0) {
-        info(`${label} keeps receiving ${chosen.length === 1 ? 'the repository' : `the ${chosen.length} repositories`} chosen before:`);
-        for (const entry of chosen) info(`  ${describeRepositoryEntry(entry)}`);
+      if (kept.length > 0) {
+        info(`${label} keeps receiving ${kept.length === 1 ? 'the repository' : `the ${kept.length} repositories`} chosen before:`);
+        for (const entry of kept) info(`  ${describeRepositoryEntry(entry)}`);
+        printBackfill(backfilled, kept);
       } else {
         info('No repository chosen: nothing is sent to HAR HQ yet. Choose with:');
         info(`  ${chooseCommand(repoFlags)}`);
@@ -555,14 +590,30 @@ async function handleHqRepos(argv: HqReposArgs): Promise<void> {
       scope = answer.scope;
       content = answer.content;
     }
-    const written = chooseHqRepositories(references.map((reference) => ({ reference, scope: scope!, ...(content ? { content } : {}) })));
+    const written = chooseHqRepositories(
+      references.map((reference) => ({ reference, scope: scope!, ...(content ? { content } : {}) })),
+      process.env,
+      { backfill: argv.backfill !== false },
+    );
     if (argv.json) {
-      process.stdout.write(JSON.stringify({ chosen: written.entries, repositories: written.destination.repositories ?? [] }, null, 2) + '\n');
+      process.stdout.write(
+        JSON.stringify(
+          { chosen: written.entries, repositories: written.destination.repositories ?? [], backfill: written.backfill ?? null },
+          null,
+          2,
+        ) + '\n',
+      );
       return;
     }
     printChosen(written, 'HAR HQ');
     if (!describeHqStatus().connection && !process.env.HAR_PORTAL_TOKEN) {
-      info('Not logged in: nothing is sent until you log in with har hq connect.');
+      info(
+        argv.backfill === false
+          ? 'Not logged in: nothing is sent until you log in with har hq connect.'
+          : `Not logged in: nothing is sent until you log in with har hq connect, which also sends the last ${HQ_BACKFILL_DAYS} days of runs.`,
+      );
+    } else {
+      printBackfill(written.backfill, written.entries);
     }
     printAgentTelemetryNote(describeHqStatus());
   } catch (err) {

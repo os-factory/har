@@ -5,10 +5,10 @@ Update the `.har/` harness in this repository to reflect current codebase change
 The harness already exists. Inspect what changed in the repo since the harness was last updated, then edit `.har/` files so coding agents can still run and verify the project correctly.
 
 `.har/` is a **configuration surface** — the runtime machinery lives in the HAR
-package behind the `./.har/*.sh` shims. Reconcile through the contract only:
-config in `harness.env`, stages in `stages.json` / `.har/stages/`, hooks in
-`.har/hooks/`, plugins in `.har/plugins/`. Never patch the shims — `har env
-eject` is the sanctioned route to script ownership.
+package. Reconcile through the contract only: config in `harness.env`, stages
+in `stages.json` / `.har/stages/`, hooks in `.har/hooks/`, plugins in
+`.har/plugins/`. Drive the harness with `har env …` or MCP. `har env eject`
+is the sanctioned route to vendoring the runtime.
 
 {{MAINTAIN_BUNDLE_SECTION}}
 
@@ -90,8 +90,9 @@ conversions, machinery removal) with backups under `.har/migrate/backup/`.
 If a `.har/MIGRATE-PROMPT.md` exists, **follow it instead of this prompt** and
 come back here afterwards. Two standing rules:
 
-- Verification customization lives in `stages.json` / `.har/stages/` — the
-  top-level `*.sh` files are generated shims, safe to regenerate.
+- Verification customization lives in `stages.json` / `.har/stages/`.
+  Helpers under `.har/stages/` (including `.har/stages/lib/`) are project-owned.
+  They are not stale. Do not delete them because they are absent from the template.
 - Repo-root agent docs (`AGENTS.md`) follow Step 3 below.
 
 ## Step 3 — Refresh repo-root `AGENTS.md`
@@ -100,9 +101,8 @@ If harness commands, rules, or workflow changed, update the **HAR / agent enviro
 
 - Links to `.har/README.md`
 - Commands: HAR MCP tools or `har env …`
-- Shell shims: `./.har/*.sh` — thin delegates to `har env`, same run records
 - Run history (worktree runs record to the main checkout `.har/runs/`)
-- Agent rules (ports, agent-cli.sh, isolation)
+- Agent rules (ports from `.env.agent.<id>` or `har env agent <id> url`, isolation)
 - Project-specific notes
 
 If `AGENTS.md` does not mention HAR yet, add a concise section. If it already has a HAR section, update it minimally — do not replace unrelated content.
@@ -111,7 +111,7 @@ Do **not** create `AGENT.md` (singular). If legacy `AGENT.md` exists, merge uniq
 
 ## Rules
 
-1. Prefer targeted edits through the contract (config / stages / hooks / plugins) — keep working harness behavior where still valid; never edit the generated `*.sh` shims
+1. Prefer targeted edits through the contract (config / stages / hooks / plugins) — keep working harness behavior where still valid. Project-owned helpers (for example `.har/stages/lib/`) are not stale; do not delete them
 2. Always update `.har/README.md` when anything in the harness changes
 3. Reuse existing project commands from package.json, Makefile, CI, etc.
 4. Replace any remaining TODO placeholders

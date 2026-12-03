@@ -8,6 +8,7 @@ import {
   listPluginIds,
 } from '../../harness/plugins';
 import { HarnessDriftResult } from '../../harness/drift';
+import { partitionHarnessExtras } from '../../harness/retired-files';
 import type { MaintainBundleReport } from '../../harness/maintain-bundle';
 import {
   buildInitAdaptationPrompt,
@@ -42,6 +43,7 @@ import { formatDoctorReport, runDoctor, summarizeDoctorReport } from '../../harn
 import { collectTelemetryHealth, withTelemetryHealth } from '../../core/telemetry-health';
 import { collectIngestHealth, withIngestHealth } from '../../core/ingest-health';
 import { describeWorktreeMode, resolveWorktreeMode } from '../../core/worktree-mode';
+import { harnessSetupNotes } from '../../core/worktree-untracked';
 import {
   confirmCleanupSelection,
   discoverCleanupCandidates,
@@ -98,7 +100,7 @@ export const envCommand = {
             .option('repo', { type: 'string', default: '.', describe: 'Path to the repository' })
             .option('verbose', { alias: 'v', type: 'boolean', default: false })
             .option('force', { type: 'boolean', default: false, describe: 'Overwrite existing .har/' })
-            .option('smoke', { type: 'boolean', default: false, describe: 'Run setup-infra.sh after adaptation' })
+            .option('smoke', { type: 'boolean', default: false, describe: 'Run `har env setup-infra` after adaptation' })
             .option('profile', {
               type: 'string',
               choices: ['default', 'cli', 'ios'] as const,
@@ -678,7 +680,7 @@ export async function handleInit(argv: {
       cursorRule: onboarding.cursorRule,
       ...onboarding.agentSkills,
     });
-    printNextSteps();
+    printNextSteps(repoPath);
   } catch (err: unknown) {
     error((err as Error).message);
     return finishCommand(1);
@@ -1727,8 +1729,14 @@ function printDrift(drift: HarnessDriftResult): void {
   if (drift.missing.length > 0) {
     warn(`  Missing from .har/: ${drift.missing.join(', ')}`);
   }
-  if (drift.extra.length > 0) {
-    warn(`  Extra/stale files: ${drift.extra.join(', ')}`);
+  const extras = partitionHarnessExtras(drift.extra);
+  if (extras.stale.length > 0) {
+    warn(`  Stale HAR scaffold files: ${extras.stale.join(', ')}`);
+  }
+  if (extras.projectOwned.length > 0) {
+    info(
+      `  Project-owned files (not part of the template — keep): ${extras.projectOwned.join(', ')}`,
+    );
   }
   if (drift.missingPortVars.length > 0) {
     warn(
@@ -1746,14 +1754,16 @@ function printDrift(drift: HarnessDriftResult): void {
     drift.conflict.length === 0 &&
     drift.upstreamUpdated.length === 0 &&
     drift.missing.length === 0 &&
-    drift.extra.length === 0 &&
+    extras.stale.length === 0 &&
     drift.missingPortVars.length === 0 &&
     !drift.agentSlotMismatch
   ) {
     success(
       drift.userAdapted.length > 0
         ? '  No actionable drift (local adaptations are current with upstream)'
-        : '  Harness matches bundled templates',
+        : extras.projectOwned.length > 0
+          ? '  No actionable drift (project-owned files are not stale)'
+          : '  Harness matches bundled templates',
     );
   }
 }
@@ -1805,11 +1815,12 @@ function printMigrationSummary(migration: MaintainMigrationInfo): void {
   }
 }
 
-function printNextSteps(): void {
+function printNextSteps(repoPath: string): void {
   console.error('');
   console.error('  Read:         .har/README.md');
   console.error('  Adapt:        paste clipboard / prompt above into your coding agent');
   console.error('  Prompt file:  .har/ADAPT-PROMPT.md');
+  for (const note of harnessSetupNotes(repoPath)) warn(note);
   console.error('  Setup infra:  har env setup-infra      # when Docker infra is enabled');
   console.error('  Launch:       har env launch 1');
   console.error('  Verify:       har env verify 1 --full');

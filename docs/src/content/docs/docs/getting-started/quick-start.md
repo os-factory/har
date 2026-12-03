@@ -32,10 +32,10 @@ The guided wizard walks through how HAR works, then lets you:
 It finishes by writing `.har/ADAPT-PROMPT.md` and offering to copy that prompt
 to the clipboard so you can paste it into your coding agent.
 
-When Mission Control is reachable, onboarding registers this repository and adds
-it to a saved sync selection. Later commands then sync this repo instead of
-printing `[har control] sync skipped`. If you skipped Mission Control, start it
-and register when you want the dashboard:
+Opting into Mission Control during onboarding adds this repository to a saved
+sync selection, even when the server is not up yet. With no saved selection,
+every repository already syncs. `--no-control` does not add this repository.
+If you skipped Mission Control, start it and register when you want the dashboard:
 
 ```bash
 har control up

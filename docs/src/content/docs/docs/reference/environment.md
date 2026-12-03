@@ -124,8 +124,8 @@ registry and environment. Consumers should never assume the default remains free
 | `HARNESS_INFRA_PORT_LANES` | Port lane per service: `<lane>=<default>:<scan_start>-<scan_end>` |
 
 Generated web profiles declare lanes for `db`, `minio`, `minio-console`,
-`browser`, `mailpit-web`, and `mailpit-smtp`. setup-infra.sh tries each lane's
-default first and scans its range on conflict. (Pre-1.0
+`browser`, `mailpit-web`, and `mailpit-smtp`. `har env setup-infra` tries each
+lane's default first and scans its range on conflict. (Pre-1.0
 `HARNESS_<SERVICE>_PORT_DEFAULT/_SCAN_*` triplets are still honored as a
 fallback.)
 

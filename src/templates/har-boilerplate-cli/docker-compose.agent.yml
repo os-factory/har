@@ -4,7 +4,7 @@
 #   - DELETE services this project does not use (and their volumes)
 #   - ADD anything missing (redis, nats, keycloak, ...)
 # Only services listed in HARNESS_INFRA_SERVICES (harness.env) are started
-# by setup-infra.sh.
+# by `har env setup-infra`.
 services:
   db:
     image: pgvector/pgvector:pg16

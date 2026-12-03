@@ -40,6 +40,7 @@ import {
   readTelemetryPreference,
 } from '../../core/telemetry-config';
 import { divider, error, header, info, success, warn } from '../../utils/logging';
+import { harnessSetupNotes } from '../../core/worktree-untracked';
 import {
   HQ_TRAJECTORY_CHOICES,
   TELEMETRY_LEVEL_QUESTION,
@@ -380,8 +381,11 @@ function printSummary(result: {
     console.error('    Docker:  install / start Docker — required for Mission Control and harness infra');
   }
   console.error('    Adapt:   paste the prompt into your coding agent');
-  console.error('    Commit:  commit .har/ in this checkout before launch');
-  console.error('             (that setup commit has no proof yet — level none)');
+  const setupNotes = harnessSetupNotes(result.repoPath);
+  for (const note of setupNotes) warn(note);
+  if (setupNotes.some((note) => note.includes('Commit .har/'))) {
+    console.error('    Proof:   that setup commit has no proof yet — level none');
+  }
   console.error('    Launch:  har env launch 1');
   console.error('    Verify:  har env verify 1 --full');
   if (result.controlPresence === 'not-started') {

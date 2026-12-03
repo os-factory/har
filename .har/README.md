@@ -95,8 +95,8 @@ This profile has **no PM2 app ports** — agents run project commands directly i
 
 | Layer | Scope | Rule | On conflict |
 |-------|-------|------|-------------|
-| Shared Postgres | Per machine | `HARNESS_DB_PORT_DEFAULT` | Scan `HARNESS_DB_PORT_SCAN_START..END` |
-| Other compose services | Per machine | `HARNESS_*_PORT_DEFAULT` for that service | Scan configured ranges in `harness.env` |
+| Shared Postgres | Per machine | lane `db` in `HARNESS_INFRA_PORT_LANES` | Scan that lane's range |
+| Other compose services | Per machine | that service's lane in `HARNESS_INFRA_PORT_LANES` | Scan that lane's range |
 | Per-slot HTTP (optional) | Per slot | `HARNESS_*_BASE_PORT + agentId * HARNESS_PORT_STEP` | — |
 
 ### Shared vs per-slot
@@ -109,7 +109,7 @@ This profile has **no PM2 app ports** — agents run project commands directly i
 
 ### Do not
 
-- Hardcode `15432` or other default infra ports in tests — read `AGENT_DB_PORT` from `.env.agent.<id>` or `har_pg`
+- Hardcode `15432` or other default infra ports in tests — read `AGENT_DB_PORT` from `.env.agent.<id>` or `har env agent <id> url`
 - Run raw `docker compose` for harness infrastructure — use `har env setup-infra`
 
 ## Environment

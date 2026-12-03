@@ -17,6 +17,7 @@ import {
   type RepositoryReference,
 } from './destination-scopes';
 import { readGitRemote, sanitizeGitRemoteUrl } from './git-remote';
+import { queueHqBackfill, type HqBackfillOptions, type HqBackfillResult } from './hq-backfill';
 import { pruneHqOutbox, purgeHqOutbox } from './hq-outbox';
 import { queueFactoryLines } from './ingest-publish';
 import { refreshAgentTelemetryRoute } from './otel-hooks';
@@ -66,6 +67,13 @@ export interface HqRepositoriesWrite {
   entries: DestinationRepository[];
   /** Each choice's entry before the write (same order as `entries`): the remote, when another checkout of it was listed. */
   previous: (DestinationRepository | undefined)[];
+  /** What was queued from the repositories' earlier local runs; undefined when the backfill was skipped. */
+  backfill?: HqBackfillResult;
+}
+
+export interface ChooseHqRepositoriesOptions {
+  /** Queue the chosen repositories' recent local runs (default true). */
+  backfill?: boolean;
 }
 
 function toEntry(choice: HqRepositoryChoice): DestinationRepository {
@@ -92,6 +100,7 @@ function writeHq(destination: HarDestination, env: NodeJS.ProcessEnv): void {
 export function chooseHqRepositories(
   choices: readonly HqRepositoryChoice[],
   env: NodeJS.ProcessEnv = process.env,
+  options: ChooseHqRepositoriesOptions = {},
 ): HqRepositoriesWrite {
   const existing = hqDestination(readDestinations(env).destinations);
   let base = existing;
@@ -112,7 +121,56 @@ export function chooseHqRepositories(
   for (const entry of entries) {
     if (entry.path && entry.scope !== 'off') queueFactoryLines(entry.path, { env, destinations: [destination] });
   }
-  return { destination, created: existing === undefined, entries, previous };
+  const backfill = options.backfill === false ? undefined : backfillHqRepositories(entries, { env, destinations: [destination] });
+  return { destination, created: existing === undefined, entries, previous, ...(backfill ? { backfill } : {}) };
+}
+
+/**
+ * The harnesses of a checkout: its own `.har/`, then the registered harnesses
+ * in its subdirectories (`control/.har`) or linked worktrees.
+ */
+function checkoutHarnessRoots(checkout: string, registered: readonly string[]): string[] {
+  const out: string[] = [];
+  const add = (dir: string) => {
+    if (!out.includes(dir) && fs.existsSync(path.join(dir, '.har'))) out.push(dir);
+  };
+  add(checkout);
+  for (const raw of registered) {
+    if (!fs.existsSync(raw)) continue;
+    if ((repositoryRoot(raw) ?? path.resolve(raw)) === checkout) add(path.resolve(raw));
+  }
+  return out;
+}
+
+/**
+ * Queue the recent local runs of repositories HAR HQ receives (`off` entries
+ * are skipped): what they did before they were chosen, or before this machine
+ * logged in, was never queued for it. Never throws.
+ */
+export function backfillHqRepositories(
+  entries: readonly DestinationRepository[] = listHqRepositories(),
+  options: HqBackfillOptions & { registered?: readonly string[] } = {},
+): HqBackfillResult {
+  const total: HqBackfillResult = { factoryRuns: 0, sessions: 0, attempts: 0, queued: [] };
+  try {
+    const sent = entries.filter((entry) => entry.scope !== 'off');
+    if (sent.length === 0) return total;
+    const registered = options.registered ?? readRegisteredRepoPaths();
+    const done = new Set<string>();
+    const checkouts = hqRepositoryCheckouts(sent, { registered });
+    for (const checkout of checkouts.flat()) {
+      if (done.has(checkout) || !fs.existsSync(checkout)) continue;
+      done.add(checkout);
+      const result = queueHqBackfill(checkout, checkoutHarnessRoots(checkout, registered), options);
+      total.factoryRuns += result.factoryRuns;
+      total.sessions += result.sessions;
+      total.attempts += result.attempts;
+      for (const name of result.queued) if (!total.queued.includes(name)) total.queued.push(name);
+    }
+  } catch {
+    // fail-open
+  }
+  return total;
 }
 
 /**

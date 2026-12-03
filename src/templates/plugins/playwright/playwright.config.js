@@ -7,7 +7,7 @@
 //     har env verify <id> --full
 //     har env verify <id> --full
 //     har env complete <id>          # always full; required before declaring done
-// - Quick verify (`verify.sh <id>`) stops at typecheck / unit tests / api-health.
+// - Quick verify (`har env verify <id>`) stops at typecheck / unit tests / api-health.
 //
 // Prerequisites
 // -------------

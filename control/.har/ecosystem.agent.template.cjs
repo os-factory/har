@@ -3,7 +3,7 @@
  * Ports are allocated at launch and written to .env.agent.<id>.
  */
 
-// launch.sh writes this file (and .env.agent.N) into the work dir — the
+// `har env launch` writes this file (and .env.agent.N) into the work dir — the
 // control/ project dir (repo root checkout or inside the agent's worktree) —
 // so __dirname IS the Next.js app directory.
 const fs = require('fs');

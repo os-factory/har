@@ -101,7 +101,7 @@ describe('control lifecycle docker run', () => {
       '-v',
       `${CONTROL_DATA_VOLUME}:/data`,
       '-e',
-      'DATABASE_URL=file:/data/har_control.db',
+      'DATABASE_URL=file:/data/har_control.db?connection_limit=1',
       'theosfactory/har-control:1.2.3',
     ]);
   });

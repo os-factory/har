@@ -97,11 +97,11 @@ commit, complete — so registered repositories stay current without a manual
 terminal and saves the choice in `~/.har/sync-selection.json` (change it with
 `har control sync --select`). Once saved, every sync — manual, automatic, and the
 all-repos sync after `har control up` or `har hq connect` — touches only those
-repositories. `har control
-register` and attaching a repository with `har hq connect` add it to a saved
-selection. `har onboard` does the same when Mission Control is reachable, so a
-repository that just opted in is synced. An automatic sync that skips a
-repository outside the selection says so on one `[har control] sync skipped` line.
+repositories. `har control register`, opting into Mission Control during
+`har onboard`, and attaching a repository with `har hq connect` add it to a saved
+selection. An automatic sync that skips a repository outside the selection says
+so once, on a `[har control] sync skipped` line, and only while Mission Control
+is running.
 
 An automatic sync that fails prints one `[har control] sync of <repo> failed`
 line and leaves the rest for the next sync; run `har control sync` to retry and

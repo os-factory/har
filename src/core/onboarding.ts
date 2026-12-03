@@ -3,6 +3,7 @@ import { addPlugin, initHarness } from './harness';
 import { startControlAndSync } from './control-lifecycle';
 import { getControlApiUrl } from './control-config';
 import { ensureRepoRegisteredWithControl, isControlApiReachable } from './control-sync';
+import { includeInSyncSelection } from './control-sync-selection';
 import {
   disableOtelHooksExport,
   ensureOtelHooks,
@@ -299,13 +300,19 @@ export async function defaultEnsureControl(options: {
       };
     }
     // Already running. With telemetry on, register now so OTLP ingest from
-    // otel-hook doesn't drop events waiting for the next sync. Registration
-    // also adds the repo to a saved sync selection.
+    // otel-hook doesn't drop events waiting for the next sync. --no-control
+    // does not add the repo to a saved sync selection.
     if (options.telemetry !== 'off') {
       await ensureRepoRegisteredWithControl(options.cwd, apiUrl);
     }
     return { started: false, presence: 'already-running', apiUrl };
   }
+
+  // Opting in names this repo. A saved selection would otherwise keep
+  // excluding it, and every later command would skip the sync (#563).
+  // With no saved selection every repo already syncs. Do this before
+  // start so the sync that follows startup includes the repo.
+  includeInSyncSelection(options.cwd);
 
   if (options.telemetry !== 'off') {
     const ensured = await ensureTelemetryInfrastructure({ startIfNeeded: true });
