@@ -1128,13 +1128,10 @@ export async function handleLaunch(argv: {
     warn(warning);
   }
   if (result.code === 0 && result.workDir) {
-    if (result.stderr) {
-      for (const line of result.stderr.split('\n').filter(Boolean)) {
-        if (/telemetry|mission control|otel/i.test(line)) {
-          info(line);
-        }
-      }
-    }
+    // The runtime's own output was streamed as it ran; print only the banner,
+    // structured, rather than picking lines out of stderr (which dropped every
+    // line that did not mention telemetry, e.g. the git factory version).
+    for (const line of result.banner ?? []) info(line);
     divider();
     success(`Session ready — make ALL file edits under: ${result.workDir}`);
     if (result.branch) info(`Branch: ${result.branch}`);
