@@ -13,6 +13,7 @@ import {
 } from './change-batch';
 import { attachCommit, ensureValidationsIgnored, findValidation } from './validations';
 import { markDirty } from './sync-context';
+import { getHarnessDir } from '../harness/manifest';
 
 const MARKER_START = '# >>> har commit gate (managed by `har hooks`) >>>';
 const MARKER_END = '# <<< har commit gate <<<';
@@ -266,7 +267,7 @@ export function checkCommitGate(cwd: string): GateCheckResult {
   const checkout = resolveCheckoutRoot(cwd);
   if (!checkout) return { exitCode: 0, messages: [] };
 
-  if (!fs.existsSync(path.join(checkout, '.har', 'stages.json'))) {
+  if (!fs.existsSync(path.join(getHarnessDir(checkout), 'stages.json'))) {
     return { exitCode: 0, messages: [] };
   }
 

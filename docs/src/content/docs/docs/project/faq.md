@@ -39,6 +39,27 @@ it explicitly with `har env eject` — the vendored bundle lives in
 They isolate concurrent tasks, preserve a clean main checkout, give each session a
 branch, and let teardown remove runtime state without deleting reviewable work.
 
+## Can I try HAR without committing `.har/`?
+
+Yes. Run `har onboard` as usual and leave `.har/` uncommitted. Git does not copy
+uncommitted files into a new worktree, so a session worktree has no `.har/` of its
+own. HAR then uses the main checkout's harness for everything it reads and writes
+there: configuration, stage scripts, lines, validations and the commit gate. Your
+code still runs in the worktree. `har env launch` and `har env preflight` note
+that the harness is uncommitted.
+
+This applies only while the main checkout's `.har/` is not in git (untracked or
+gitignored). Once you stage or commit it, each worktree uses its own `.har/`, and
+a worktree on a branch from before that commit has no harness.
+
+Two things to know while you try it:
+
+- Teammates and CI do not have the harness until you commit it. Commit `.har/`
+  when you want to share it.
+- Project stage scripts run with the worktree as their working directory. If a
+  script reads a harness file, use `$HAR_HARNESS_DIR` rather than a relative
+  `.har/…` path.
+
 ## Can a human use HAR?
 
 Yes. CLI commands are a first-class human interface. MCP adds structured

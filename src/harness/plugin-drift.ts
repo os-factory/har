@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { computeFileChecksum } from './manifest';
+import { computeFileChecksum, getHarnessDir } from './manifest';
 import { readPluginLedger } from './plugin-ledger';
 import {
   listPluginIds,
@@ -47,7 +47,7 @@ export function detectInstalledPlugins(repoPath: string): PluginId[] {
     return ledger.plugins.map((p) => p.id).sort();
   }
 
-  const registryPath = path.join(resolved, '.har', 'stages.json');
+  const registryPath = path.join(getHarnessDir(resolved), 'stages.json');
   if (!fs.existsSync(registryPath)) return [];
 
   const registry = readStageRegistry(resolved);

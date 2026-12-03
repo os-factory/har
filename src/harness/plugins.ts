@@ -15,7 +15,8 @@ import {
 import { upsertPluginLedgerEntry } from './plugin-ledger';
 import { buildPluginAdaptationPrompt, writePluginAdaptationPrompt } from './plugin-prompt';
 import { HarnessStageRegistry, HarnessStageSchema, LINE_BUNDLE_KIND } from './schema';
-import { stampManifestWriter } from './manifest';
+import { getHarnessDir, stampManifestWriter } from './manifest';
+import { resolveRepoFilePath } from './line-scope';
 import { readStageRegistry, writeStageRegistry, readCommittedStageRegistry } from './stages';
 
 /** Plugin id is a free-form slug discovered from manifests (no closed enum). */
@@ -198,7 +199,9 @@ function copyPluginFile(
   force: boolean,
 ): { written: boolean; path: string } {
   const srcPath = path.join(pluginDir, file.src);
-  const destPath = path.join(repoPath, file.dest);
+  // `.har/…` files land next to the stages.json they are registered in (the
+  // main checkout's when `.har/` is uncommitted); other files stay in the repo.
+  const destPath = resolveRepoFilePath(repoPath, file.dest);
 
   if (!fs.existsSync(srcPath)) {
     throw new Error(`Plugin file missing: ${file.src}`);
@@ -302,7 +305,7 @@ function assertStagesNotPresent(repoPath: string, stageIds: string[], force?: bo
 
   const registry = readStageRegistry(repoPath);
   for (const stageId of stageIds) {
-    const scriptPath = path.join(repoPath, '.har', 'stages', `${stageId}.sh`);
+    const scriptPath = path.join(getHarnessDir(repoPath), 'stages', `${stageId}.sh`);
     if (fs.existsSync(scriptPath)) {
       throw new Error(
         `Stage script already exists: .har/stages/${stageId}.sh. Use --force to overwrite.`,
@@ -346,7 +349,7 @@ function applyPluginFromDir(
       if (file.skipFlag === 'skipCi' && options.skipCi) {
         continue;
       }
-      if (fs.existsSync(path.join(resolved, file.dest)) && !force) {
+      if (fs.existsSync(resolveRepoFilePath(resolved, file.dest)) && !force) {
         warnings.push(`Skipped optional file (exists): ${file.dest}`);
         continue;
       }

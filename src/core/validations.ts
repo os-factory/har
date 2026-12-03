@@ -6,6 +6,7 @@ import { computeWorktreeSnapshot, isCheckoutRoot } from './change-batch';
 import { recordCommitBinding } from './commit-bindings';
 import { ensureHarnessSubdirIgnored } from './gitignore';
 import { markDirty } from './sync-context';
+import { getHarnessDir } from '../harness/manifest';
 
 export const VALIDATIONS_DIR = 'validations';
 
@@ -26,7 +27,7 @@ export function resolveValidationCheckoutDir(input: {
 }
 
 function getValidationsDir(checkoutDir: string): string {
-  return path.join(checkoutDir, '.har', VALIDATIONS_DIR);
+  return path.join(getHarnessDir(checkoutDir), VALIDATIONS_DIR);
 }
 
 function validationPath(checkoutDir: string, treeHash: string): string {
@@ -36,10 +37,12 @@ function validationPath(checkoutDir: string, treeHash: string): string {
 function writeRecord(checkoutDir: string, record: ValidationRecord): void {
   const dir = getValidationsDir(checkoutDir);
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(
-    validationPath(checkoutDir, record.treeHash),
-    `${JSON.stringify(record, null, 2)}\n`,
-  );
+  // Slots of an uncommitted harness share one validations dir: write via
+  // temp + rename so a concurrent reader never sees a partial record.
+  const file = validationPath(checkoutDir, record.treeHash);
+  const temp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(temp, `${JSON.stringify(record, null, 2)}\n`);
+  fs.renameSync(temp, file);
 }
 
 /**
@@ -164,7 +167,7 @@ export function attachCommit(
   const harnessRoot =
     record.harnessRoot &&
     path.resolve(record.harnessRoot) !== path.resolve(checkoutDir) &&
-    fs.existsSync(path.join(record.harnessRoot, '.har'))
+    fs.existsSync(getHarnessDir(record.harnessRoot))
       ? record.harnessRoot
       : checkoutDir;
   if (path.resolve(harnessRoot) !== path.resolve(checkoutDir)) {

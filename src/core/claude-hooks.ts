@@ -5,7 +5,13 @@ import { resolveTemplateFile } from '../utils/paths';
 export const CLAUDE_GUARD_RELATIVE_PATH = '.har/hooks/claude-worktree-guard.sh';
 const CLAUDE_SETTINGS_RELATIVE_PATH = '.claude/settings.json';
 const GUARD_MATCHER = 'Edit|Write|MultiEdit|NotebookEdit';
-const GUARD_COMMAND = `"$CLAUDE_PROJECT_DIR"/${CLAUDE_GUARD_RELATIVE_PATH}`;
+// A session opened inside a worktree slot of an uncommitted harness has no
+// `.har/` (git leaves it out), so fall back to the main checkout's copy of the
+// guard (`<common git dir>/..`); skip only when neither exists.
+export const GUARD_COMMAND =
+  `g="$CLAUDE_PROJECT_DIR/${CLAUDE_GUARD_RELATIVE_PATH}"; ` +
+  `[ -f "$g" ] || g="$(git -C "$CLAUDE_PROJECT_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/../${CLAUDE_GUARD_RELATIVE_PATH}"; ` +
+  `[ ! -f "$g" ] || exec "$g"`;
 
 interface ClaudeHookEntry {
   type: string;

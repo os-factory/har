@@ -16,6 +16,7 @@ import {
   WorkUnitRelatedLinkSchema,
 } from '../harness/schema';
 import { markDirty } from './sync-context';
+import { getHarnessDir } from '../harness/manifest';
 
 const WORK_UNITS_DIR = 'work-units';
 const WORK_ATTEMPTS_DIR = 'work-attempts';
@@ -23,7 +24,7 @@ const VALIDATION_BINDINGS_DIR = 'validation-bindings';
 const EVIDENCE_DIRS = [WORK_UNITS_DIR, WORK_ATTEMPTS_DIR, VALIDATION_BINDINGS_DIR];
 
 function harEvidenceDir(harnessRoot: string, name: string): string {
-  return path.join(harnessRoot, '.har', name);
+  return path.join(getHarnessDir(harnessRoot), name);
 }
 
 function hashedRecordPath(harnessRoot: string, dir: string, id: string): string {
@@ -39,7 +40,7 @@ function writeRecord(file: string, value: unknown): void {
 }
 
 export function ensureWorkEvidenceIgnored(harnessRoot: string): void {
-  const harDir = path.join(harnessRoot, '.har');
+  const harDir = getHarnessDir(harnessRoot);
   if (!fs.existsSync(harDir)) return;
   const gitignorePath = path.join(harDir, '.gitignore');
   const content = fs.existsSync(gitignorePath) ? fs.readFileSync(gitignorePath, 'utf8') : '';
