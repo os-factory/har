@@ -88,13 +88,13 @@ command that needs it.
   `~/.claude/settings.json`. It removes only the keys it recorded writing, and only
   while they still hold the value it wrote: a key you set or changed yourself is
   left alone.
-- **otel-hook is upgraded.** HAR installs `@osfactory/otel-hook@0.14.2` in place of
+- **otel-hook is upgraded.** HAR installs `@osfactory/otel-hook@0.15.0` in place of
   an older copy on the next launch or `har telemetry on`, and registers the Claude
   Code hook with `--claude-transcript-usage --logs --metrics` and the Codex hook
   with `--codex-rollout-usage`.
 - **HAR installs `git factory`.** In a repository that writes Factory Commits proofs
   (`HAR_FACTORY_PROOF` set, or a `git-factory` already installed), `har env launch` and
-  `har hooks install` put `@osfactory/factory-proof@0.3.0` in `~/.har/factory-proof`
+  `har hooks install` put `@osfactory/factory-proof@0.4.0` in `~/.har/factory-proof`
   and use it ahead of `PATH`. A global install is no longer needed;
   `HAR_FACTORY_PROOF_BIN` still wins.
 - **Verify runs the packaged stage runner.** A repository set up by 1.x has a copy
@@ -149,7 +149,7 @@ here. The generated list of every change is in the
   what it accepts. otel-hook gets one `exporter.destinations[]` entry per destination,
   with the keys in a `0600` file. Without Mission Control the list simply has no
   enabled `mission-control` entry. A prerelease `telemetry.json` is migrated on first
-  read. See [otel-hook 0.14.2 installed, 0.12.0 required](#otel-hook-0142-installed-0120-required).
+  read. See [otel-hook 0.15.0 installed, 0.12.0 required](#otel-hook-0150-installed-0120-required).
 - **Records go straight to every receiver.** The CLI sends work units, attempts,
   session segments, factory runs, stage results, commit bindings, proofs and stage
   evidence to Mission Control and HAR HQ directly (ingest v2), each through its own
@@ -187,7 +187,7 @@ here. The generated list of every change is in the
   `"har-verify:" + id`), and the `Factory-Run` trailer carries it:
   `Factory-Run: <run-id>; trace=<trace-id>`.
   Proofs need `git-factory` from `@osfactory/factory-proof` 0.2.0 or newer (HAR
-  installs 0.3.0), and are always `self-reported`: they say what this checkout
+  installs 0.4.0), and are always `self-reported`: they say what this checkout
   reports, not that an independent runner checked it.
   See [Record Factory Commits proofs](/docs/guides/factory-commits/).
 - **Proofs survive a rebase.** Rebasing a stack onto a moved base used to drop
@@ -221,8 +221,11 @@ When `HAR_FACTORY_PROOF` is not set in `.har/harness.env`, the mode is now `note
   `post-commit` hook adds the attestation to the new commit's note in
   `refs/notes/factory` only with a `git-notes` destination
   (`har telemetry destination add git-notes --preset git-notes`) or an explicit
-  `HAR_FACTORY_PROOF=notes` / `notes+trailers` in `harness.env`. Notes stay local:
-  git does not push them unless you push `refs/notes/factory`;
+  `HAR_FACTORY_PROOF=notes` / `notes+trailers` in `harness.env`. Notes stay local
+  until you run `git factory sync`, which fetches the remote's notes, merges yours
+  into them and pushes, without ever deleting or rewinding `refs/notes/factory`. In
+  a fresh clone, `git factory sync --no-push` brings them in before you verify. See
+  [Push and fetch notes](/docs/guides/factory-commits/#push-and-fetch-notes);
 - without `git-factory`, nothing happens and nothing is printed;
 - `har hooks install` does **not** run `git factory setup` under the default, so
   your git config and fetch refspecs are unchanged;
@@ -424,16 +427,20 @@ outside any segment (before launch, after complete) carries none.
 
 ### Agent hooks (`@osfactory/otel-hook`)
 
-HAR 2.0 installs `@osfactory/otel-hook@0.14.2`. HAR replaces an older installed copy
+HAR 2.0 installs `@osfactory/otel-hook@0.15.0`. HAR replaces an older installed copy
 on the next `har env launch` or `har telemetry on`.
 
-#### otel-hook 0.14.2 installed, 0.12.0 required
+#### otel-hook 0.15.0 installed, 0.12.0 required
 
 HAR 2.0 needs otel-hook 0.12.0 or later, and 0.14.0 or later to send agent telemetry
-to HAR HQ. It installs 0.14.2. 0.14.1 routes events that name no repository by
+to HAR HQ. It installs 0.15.0. 0.14.1 routes events that name no repository by
 their session's repository, so HAR HQ keeps a session's start and first prompt;
 0.14.2 starts a Claude Code turn's generation span at its prompt rather than at
 `Stop`, so the turn's duration is right and it counts toward the run it started in.
+0.15.0 exports Claude Code usage as one generation per model request, at the time
+that request ran, so a run that ends mid-turn keeps the tokens spent inside it; the
+turn's own generation no longer carries usage, and Mission Control books Claude Code
+usage per request.
 
 - **Work identity comes from the session context (0.12.0).** HAR sets
   `sessionContext.dir` in the hook config to `~/.har/sessions` (or

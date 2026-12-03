@@ -735,7 +735,11 @@ keeps its entry, disabled, so it does not come back. A 2.0 prerelease
   prints a warning.
 - `--preset git-notes` writes each passing proof as a factory note
   (`refs/notes/factory`) on the commit. `HAR_FACTORY_PROOF=notes|notes+trailers` set
-  in a repository's `harness.env` still writes notes there without it.
+  in a repository's `harness.env` still writes notes there without it. Notes stay
+  local: `git factory sync` fetches the remote's notes, merges them with yours and
+  pushes, and never deletes or rewinds `refs/notes/factory`; in a fresh clone,
+  `git factory sync --no-push` brings them in before `har proof verify`. See
+  [Push and fetch notes](/docs/guides/factory-commits/#push-and-fetch-notes).
 - Attributes that hold absolute local paths (every `factory.local.*` key,
   `process.cwd`, `code.filepath`, …) are stripped for every destination, Mission
   Control included: work identity is stamped from the session context, not from

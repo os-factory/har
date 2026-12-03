@@ -198,6 +198,13 @@ export interface OtelSpanLike {
   resource: OtelAttrs;
 }
 
+/** What one otel-hook generation with usage stands for, per agent. */
+function usageGranularity(agentTool: AgentTool): 'request' | 'turn' | 'generation' {
+  if (agentTool === 'claude_code') return 'request';
+  if (agentTool === 'codex') return 'turn';
+  return 'generation';
+}
+
 /**
  * otel-hook generation span (Claude Code and Codex `Stop`, Claude Code
  * `SubagentStop`, Cursor `stop`, ...) carrying `gen_ai.usage.*`: the only
@@ -210,9 +217,11 @@ export interface OtelSpanLike {
  * usage is its difference from the previous turn. Session, subagent and
  * compaction spans carry rollups, never units.
  *
- * Claude Code reports one generation per turn and one per subagent run (its
- * tokens read from the transcript, `otelhook.usage.temporality = delta`); a
- * subagent's carries `otelhook.subagent.id` and is booked on the subagent.
+ * Claude Code (otel-hook 0.15.0+) reports one generation per model request,
+ * its tokens read from the transcript (`otelhook.usage.temporality = delta`);
+ * the turn's and a subagent run's own generations carry no usage, since the
+ * requests add up to them. A request made inside a subagent carries
+ * `otelhook.subagent.id` and is booked on the subagent.
  */
 export function otelHookGenerationObservation(
   span: OtelSpanLike,
@@ -244,7 +253,7 @@ export function otelHookGenerationObservation(
     // merge with a harvest, so it is a stream of its own.
     observationKey: generationId ?? `otelhook-generation:${span.spanId}`,
     observedAt: span.endTime ?? span.startTime,
-    granularity: agentTool === 'codex' || agentTool === 'claude_code' ? 'turn' : 'generation',
+    granularity: usageGranularity(agentTool),
     source: 'otel',
     producer: generationId ? 'otelhook.generation' : 'otelhook.generation-span',
     model: str([attrs], ['gen_ai.response.model', 'gen_ai.request.model']) ?? null,

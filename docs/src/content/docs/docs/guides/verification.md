@@ -145,8 +145,9 @@ HAR_FACTORY_PROOF=notes            # off | notes | notes+trailers (unset: notes,
   - post-commit adds that attestation to `refs/notes/factory` on the new commit;
     when HEAD already has the verified tree (re-verify after a rebase or amend),
     verify adds it to HEAD's note itself;
-  - `har hooks install` runs `git factory setup` (fetch refspec,
-    `notes.rewriteRef`), and `har hooks uninstall` undoes it.
+  - `har hooks install` runs `git factory setup` (a fetch refspec into the
+    tracking ref `refs/notes/remotes/<remote>/factory`, `notes.rewriteRef`), and
+    `har hooks uninstall` undoes it. Publish notes with `git factory sync`.
 - `notes+trailers`: everything in `notes`, plus a managed commit-msg hook that
   adds `Work-Unit`, `Factory-Run` and `Factory-Attestation` trailers for a
   verified tree. Re-run `har hooks install` after changing the mode.
@@ -155,7 +156,7 @@ Proofs never block verify or a commit. When `git-factory` fails, or is missing
 under an explicit mode, HAR prints one line and carries on. Predicates never contain absolute paths,
 prompts, or work-unit titles or URLs.
 
-HAR installs factory-proof 0.3.0 in `~/.har/factory-proof` on `har env launch` and
+HAR installs factory-proof 0.4.0 in `~/.har/factory-proof` on `har env launch` and
 `har hooks install`, needs 0.2.0 or newer, and treats an older `git-factory` as
 missing; `har hooks status` shows what it found.
 Every HAR proof has `environment.trust: self-reported`, in CI too: the agent runs as

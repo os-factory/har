@@ -51,13 +51,14 @@ The spec lists these limits, and optional mitigations, in
 
 HAR builds the predicate. The `git-factory` executable does everything else: the
 statement, the envelope, notes, trailers and verification. HAR installs it:
-`har env launch` and `har hooks install` put `@osfactory/factory-proof@0.3.0` in
+`har env launch` and `har hooks install` put `@osfactory/factory-proof@0.4.0` in
 `~/.har/factory-proof`, and replace a different version there. They install it when the
 repository sets `HAR_FACTORY_PROOF` to `notes` or `notes+trailers`, or when a
 `git-factory` is already installed. Under the default, with none installed, they
 install nothing, so HAR does not turn proofs on by itself.
 
-HAR needs **factory-proof 0.2.0 or newer**, and 0.3.0 for carried proofs. 0.2.0
+HAR needs **factory-proof 0.2.0 or newer**, 0.3.0 for carried proofs, and 0.4.0 for
+`git factory sync`. 0.2.0
 renamed the trust values, and older and newer versions reject each other's
 statements, so HAR treats an older `git-factory` as missing. `har hooks status`
 shows the version HAR found.
@@ -89,9 +90,10 @@ checkout's copy is used only when the slot has no `.har/stages.json`).
   git config and fetch refspecs are unchanged.
 - **`off`** turns proofs off: no attestation, no note.
 - **`notes`**, set explicitly, writes a note for each commit of a verified tree.
-  `har hooks install` also runs `git factory setup`, which adds the
-  `refs/notes/factory` fetch refspec and sets `notes.rewriteRef` so notes survive
-  rebase and amend. When `git-factory` is missing, HAR prints a one-line hint.
+  `har hooks install` also runs `git factory setup`, which adds a fetch refspec that
+  brings the remote's notes into the tracking ref
+  `refs/notes/remotes/<remote>/factory` (never over your own `refs/notes/factory`),
+  and sets `notes.rewriteRef` so notes survive rebase and amend. When `git-factory` is missing, HAR prints a one-line hint.
 - **`notes+trailers`** does the same, and adds a `commit-msg` hook that writes
   `Work-Unit`, `Factory-Run` and `Factory-Attestation` trailers on commits of a
   verified tree. `Factory-Run` names the run and its verification trace:
@@ -172,15 +174,36 @@ MCP agents use `har_proof_show` and `har_proof_verify`.
 
 ## Push and fetch notes
 
-Git does not push or fetch notes by default.
+Git does not push or fetch notes by default. Use `git factory sync` (factory-proof
+0.4.0 or newer) rather than pushing `refs/notes/factory` yourself:
 
 ```bash
-git push origin refs/notes/factory    # publish your notes
-git fetch origin                      # fetches refs/notes/factory too, after git factory setup
+git factory sync                # fetch the remote's notes, merge them into yours, push
+git factory sync --no-push      # fetch and merge only
+git factory sync upstream       # another remote (default: origin)
 ```
 
-The fetch refspec that `git factory setup` adds is forced: a fetch replaces your
-local `refs/notes/factory` with the remote one. Push local notes before you fetch.
+`sync` fetches the remote's notes into the tracking ref
+`refs/notes/remotes/<remote>/factory`, merges them into your `refs/notes/factory`
+and pushes the result without force. The merge keeps the notes already on the
+remote: when both sides annotate the same commit, it combines the two notes into one
+(every attestation from both, de-duplicated by digest). If the remote moved while it
+ran, it starts over. It is safe to run again, and it never deletes or rewinds
+`refs/notes/factory`, locally or on the remote. If either side's note is not a valid
+note document, it stops before changing anything and names the commit.
+
+A plain `git fetch` brings the remote's notes into the tracking ref only, so it no
+longer touches your local notes. Verifiers read `refs/notes/factory` alone: in a
+fresh clone, run `git factory sync --no-push` before `har proof verify`.
+`git factory verify` and `show` name that command when a commit's note is only in
+the tracking ref.
+
+Do not `git push origin refs/notes/factory` by hand: when the remote already has
+notes, the push is rejected. Older factory-proof versions configured a forced
+`+refs/notes/factory:refs/notes/factory` refspec, so a fetch replaced your local,
+unpushed notes with the remote's. Re-run `har hooks install` (or
+`git factory setup`) after upgrading: it replaces that refspec with the tracking one.
+
 On shared branches the spec recommends that only the merge gate pushes notes.
 
 ## Squash merges

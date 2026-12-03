@@ -157,7 +157,7 @@ describe('har hooks install / uninstall with proofs opted in', () => {
     installHooks({ repoPath: dir, harInvocation: 'har' });
     expect(sh(dir, 'git config --get-all remote.origin.fetch').split('\n')).toEqual([
       '+refs/heads/*:refs/remotes/origin/*',
-      '+refs/notes/factory:refs/notes/factory',
+      '+refs/notes/factory:refs/notes/remotes/origin/factory',
     ]);
     expect(fs.existsSync(path.join(resolveHooksDir(dir), 'commit-msg'))).toBe(false);
 
@@ -195,7 +195,7 @@ describe('har hooks install / uninstall with proofs opted in', () => {
     expect(result.wiring).toBe('manual');
     expect(result.factoryProof?.setup?.status).toBe('attested');
     expect(sh(dir, 'git config notes.rewriteRef')).toBe('refs/notes/factory');
-    expect(sh(dir, 'git config --get-all remote.origin.fetch')).toContain('+refs/notes/factory:refs/notes/factory');
+    expect(sh(dir, 'git config --get-all remote.origin.fetch')).toContain('+refs/notes/factory:refs/notes/remotes/origin/factory');
     expect(result.manualHooks?.map((h) => h.hook)).toEqual(['pre-commit', 'post-commit', 'commit-msg']);
     expect(result.manualHooks?.[2].block).toContain('hooks/har-commit-msg" "$1" || true');
     expect(fs.existsSync(path.join(dir, '.git', 'hooks', 'har-commit-msg'))).toBe(true);
