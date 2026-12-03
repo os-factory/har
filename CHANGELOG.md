@@ -1,3 +1,10 @@
+## [2.0.0-next.20](https://github.com/os-factory/har/compare/v2.0.0-next.19...v2.0.0-next.20) (2026-12-03)
+
+### Bug Fixes
+
+* ask before writing agent settings, and add har telemetry uninstall ([#649](https://github.com/os-factory/har/issues/649)) ([d27a68f](https://github.com/os-factory/har/commit/d27a68fdf471654389d64c404fe2e5b97b224870)), closes [#642](https://github.com/os-factory/har/issues/642) [#640](https://github.com/os-factory/har/issues/640) [#641](https://github.com/os-factory/har/issues/641) [#641](https://github.com/os-factory/har/issues/641) [#640](https://github.com/os-factory/har/issues/640) [#641](https://github.com/os-factory/har/issues/641)
+* make Factory Commits proofs strictly opt-in ([#648](https://github.com/os-factory/har/issues/648)) ([b17a9e8](https://github.com/os-factory/har/commit/b17a9e87394205a13b97ae1436a0ade965ff7626)), closes [#643](https://github.com/os-factory/har/issues/643)
+
 ## [2.0.0-next.19](https://github.com/os-factory/har/compare/v2.0.0-next.18...v2.0.0-next.19) (2026-12-03)
 
 ### Bug Fixes
