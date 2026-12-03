@@ -26,7 +26,7 @@ import type { LineGateStage, LineProgram, LineRequired, LineStation } from '../h
 import { getCurrentBranch, getHeadSha } from './change-batch';
 import { publishLineGateRun, queueFactoryLines } from './ingest-publish';
 import { recordLineGateRun } from './line-gates';
-import { listSlotRegistryEntries, readSlotRegistry } from './slot-registry';
+import { listSlotRegistryEntries, readSlotRegistry, resolveStageDefinitionRoot } from './slot-registry';
 import { listRuns } from './runs';
 import { runStage } from './run-service';
 import { markDirty } from './sync-context';
@@ -287,9 +287,13 @@ function resolveLineId(repoPath: string, lineId?: string): string {
  */
 export async function runLineGate(options: RunLineGateOptions): Promise<RunLineGateResult> {
   const repoPath = path.resolve(options.repoPath);
-  const lineId = resolveLineId(repoPath, options.lineId);
-  const scope = locateInstalledLine(repoPath, lineId);
-  const program = scope ? readInstalledLineProgram(repoPath, lineId, scope) : null;
+  // With --agent, the line program and the stages it gates come from the slot
+  // work dir's own harness when it has one (#611), as for verify; the gate
+  // record and run records still land in the main checkout.
+  const definitionRoot = resolveStageDefinitionRoot(repoPath, options.agentId);
+  const lineId = resolveLineId(definitionRoot, options.lineId);
+  const scope = locateInstalledLine(definitionRoot, lineId);
+  const program = scope ? readInstalledLineProgram(definitionRoot, lineId, scope) : null;
   if (!scope || !program) {
     throw new Error(`Line not installed: ${lineId}`);
   }
@@ -344,7 +348,7 @@ export async function runLineGate(options: RunLineGateOptions): Promise<RunLineG
     });
   }
 
-  const registry = readStageRegistry(repoPath);
+  const registry = readStageRegistry(definitionRoot);
   const registeredIds = new Set(registry.stages.map((s) => s.id));
 
   // Stages that need a slot fail deep inside the runner with a bare "invalid

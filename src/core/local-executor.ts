@@ -26,7 +26,11 @@ import {
   StageExecutor,
   StageRunOptions,
 } from './types';
-import { readSlotRegistry, resolveSlotRegistryContext } from './slot-registry';
+import {
+  readSlotRegistry,
+  resolveSlotRegistryContext,
+  resolveStageDefinitionRoot,
+} from './slot-registry';
 import {
   launchSession,
   runAgentOp,
@@ -235,6 +239,8 @@ function buildUnboundedPlan(
     stageRequiresAgentId(stage) || SLOT_CONTEXT_KINDS.has(stage.kind)
       ? launchedSlot(resolvedRepo, options.agentId)
       : undefined;
+  // The stage came from this root's stages.json (#611): so does its script.
+  const definitionRoot = stageDefinitionRoot(resolvedRepo, { agentId: options.agentId, kind: stage.kind });
   const baseDir = slot?.workDir ?? resolvedRepo;
   const cwd = stage.cwd ? path.resolve(baseDir, stage.cwd) : baseDir;
   const extraArgs = options.args ?? [];
@@ -260,14 +266,14 @@ function buildUnboundedPlan(
   args.push(...extraArgs, ...launchFlagArgs);
 
   if (slot) {
-    const scriptPath = resolveStageScriptPath(resolvedRepo, stage);
+    const scriptPath = resolveStageScriptPath(definitionRoot, stage);
     const command = ['exec', 'bash', scriptPath, ...args].map(quoteShellArg).join(' ');
     return inSlot(slot, command, cwd, mergedEnv, resolvedRepo);
   }
 
   return {
     mode: 'script',
-    scriptPath: resolveStageScriptPath(resolvedRepo, stage),
+    scriptPath: resolveStageScriptPath(definitionRoot, stage),
     args,
     cwd,
     env: mergedEnv,
@@ -499,10 +505,31 @@ async function runPackageRuntimeStage(
   return undefined;
 }
 
+const SLOT_LIFECYCLE_KINDS: ReadonlySet<HarnessStage['kind']> = new Set(['launch', 'teardown', 'setup']);
+
+/**
+ * Where a stage is looked up (#611): a slot stage comes from the slot work
+ * dir's own `.har/stages.json` when it has one, so `run-stage`, the line gate
+ * and verify run the tree's definition whatever checkout they are invoked
+ * from. Launch, teardown and setup manage the slot itself and keep the
+ * checkout's definition — a half-edited stages.json in the slot must never
+ * stop it from being torn down.
+ */
+export function stageDefinitionRoot(
+  repoPath: string,
+  options: { agentId?: number; kind?: HarnessStage['kind'] },
+): string {
+  if (options.kind && SLOT_LIFECYCLE_KINDS.has(options.kind)) return path.resolve(repoPath);
+  return resolveStageDefinitionRoot(repoPath, options.agentId);
+}
+
 export class LocalScriptExecutor implements StageExecutor {
   async runStage(ctx: ExecutionContext, options: StageRunOptions): Promise<StageResult> {
     const repoPath = resolveRepoPath(options.repoPath ?? ctx.repoPath);
-    const stage = resolveStage(repoPath, { id: options.stageId, kind: options.kind });
+    const stage = resolveStage(stageDefinitionRoot(repoPath, options), {
+      id: options.stageId,
+      kind: options.kind,
+    });
     if (!stage) {
       const hint = options.stageId
         ? `Stage id "${options.stageId}" not found in .har/stages.json`

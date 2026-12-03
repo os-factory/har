@@ -2,7 +2,7 @@ import * as path from 'path';
 import { getHarnessDir, resolveHarnessRoot } from '../harness/manifest';
 import { resolveVerifyRunnerFor } from '../harness/stage-runner';
 import { resolveAgentEnvFile } from '../core/slot-status';
-import { readSlotRegistry } from '../core/slot-registry';
+import { readSlotRegistry, resolveSlotDefinitionRoot } from '../core/slot-registry';
 import { detectProcessManager } from './launch';
 import { lifecycleHookPath } from './hooks';
 
@@ -73,6 +73,13 @@ export class VerifyPlanError extends Error {
  * work dir, then exec the #231 stage runner (the packaged one unless ejected) with
  * the same exported contract (WORK_DIR, API_PORT, HAR_HARNESS_DIR, XC_* for
  * ios). Stage selection itself stays data in stages.json.
+ *
+ * Two harness dirs (#611): `HAR_HARNESS_DIR` is the main checkout's — the
+ * slot registry, harness.env and shared infrastructure state the stages may
+ * read. `HAR_DEFINITION_DIR` is the `.har/` whose stages.json, stage scripts
+ * and pre-verify hook run: the work dir's own when it has one
+ * (`resolveSlotDefinitionRoot`), so a harness change made in the slot is the
+ * one verified.
  */
 export function buildVerifyPlan(
   repoPath: string,
@@ -96,6 +103,8 @@ export function buildVerifyPlan(
   const workDir =
     session?.workDir && session.workDir.length > 0 ? session.workDir : path.dirname(envFile);
   const registryFile = path.join(harnessDir, 'slots', `agent-${agentId}.json`);
+  const definitionRoot = resolveSlotDefinitionRoot(workDir, repoRoot);
+  const definitionDir = getHarnessDir(definitionRoot);
 
   const full = args.includes('--full');
   const banner =
@@ -106,7 +115,7 @@ export function buildVerifyPlan(
   const xcBlock = pm === 'simulator' ? XC_BLOCK : API_PORT_BLOCK;
   // Lifecycle hook (#238): user-owned pre-verify runs before the stage runner,
   // with the same exported contract; a non-zero exit fails verify with attribution.
-  const preVerifyHook = lifecycleHookPath(harnessDir, 'pre-verify');
+  const preVerifyHook = lifecycleHookPath(definitionDir, 'pre-verify');
 
   const shellCommand = `set -euo pipefail
 set -a
@@ -122,7 +131,9 @@ if [ -f ${JSON.stringify(registryFile)} ]; then
 else
   echo "    Registry: missing (${registryFile})" >&2
 fi
+echo "    Stages:   ${path.join(definitionDir, 'stages.json')}" >&2
 export HAR_HARNESS_DIR=${JSON.stringify(harnessDir)}
+export HAR_DEFINITION_DIR=${JSON.stringify(definitionDir)}
 export WORK_DIR AGENT_ID
 ENV_FILE=${JSON.stringify(envFile)}
 export ENV_FILE
@@ -135,7 +146,7 @@ if [ -f ${JSON.stringify(preVerifyHook)} ]; then
   }
 fi
 ${xcBlock}
-exec node ${JSON.stringify(resolveVerifyRunner(repoRoot))} --agent ${agentId}${full ? ' --full' : ''}`;
+exec node ${JSON.stringify(resolveVerifyRunner(definitionRoot))} --agent ${agentId}${full ? ' --full' : ''}`;
 
   return {
     shellCommand,
