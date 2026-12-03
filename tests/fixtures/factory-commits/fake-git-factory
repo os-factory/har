@@ -87,11 +87,16 @@ if (command === 'trailers') {
 }
 
 if (command === 'setup') {
-  const refspec = '+refs/notes/factory:refs/notes/factory';
+  // Like factory-proof 0.4.0: the remote's notes go to a tracking ref, never
+  // over refs/notes/factory, and setup migrates the old forced refspec away.
+  const refspec = '+refs/notes/factory:refs/notes/remotes/origin/factory';
+  const legacy = '+refs/notes/factory:refs/notes/factory';
+  const escape = (spec) => spec.replace(/[+*]/g, '\\$&');
   if (argv.includes('--undo')) {
-    spawnSync('git', ['config', '--unset-all', 'remote.origin.fetch', refspec.replace(/[+*]/g, '\\$&')]);
+    spawnSync('git', ['config', '--unset-all', 'remote.origin.fetch', escape(refspec)]);
     spawnSync('git', ['config', '--unset', 'notes.rewriteRef']);
   } else {
+    spawnSync('git', ['config', '--unset-all', 'remote.origin.fetch', escape(legacy)]);
     const fetch = spawnSync('git', ['config', '--get-all', 'remote.origin.fetch'], { encoding: 'utf8' }).stdout;
     if (!fetch.split('\n').includes(refspec)) execFileSync('git', ['config', '--add', 'remote.origin.fetch', refspec]);
     execFileSync('git', ['config', 'notes.rewriteRef', 'refs/notes/factory']);

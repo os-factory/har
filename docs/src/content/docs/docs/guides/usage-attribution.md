@@ -82,8 +82,10 @@ is not configured either.
 - **No offline record.** Usage reaches receivers only through otel-hook: usage
   of a session that ran while the hook was not installed, or while telemetry
   was off, is not recorded.
-- **Claude Code granularity.** A Claude Code observation is a whole turn (or a
-  whole subagent run), timestamped at its end, not one API request.
+- **Claude Code granularity.** With otel-hook 0.15.0 or newer, a Claude Code
+  observation is one API request, timestamped when that request ended, so a run
+  that ends mid-turn keeps the tokens spent inside it. An older otel-hook reports
+  a whole turn (or a whole subagent run), timestamped at its end.
 - **Cursor** reports no cost: its rows carry tokens and no cost until its model
   ids map to prices HAR can trust.
   Its session env was confirmed from the IDE bundle, not at runtime.

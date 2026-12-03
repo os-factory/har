@@ -37,8 +37,8 @@ import {
 } from '../src/core/otel-hooks';
 
 describe('otel-hook package pin', () => {
-  it('installs the release that starts a Claude Code turn at its prompt (0.14.2)', () => {
-    expect(OTEL_HOOKS_PACKAGE).toBe('@osfactory/otel-hook@0.14.2');
+  it('installs the release that exports Claude Code usage per model request (0.15.0)', () => {
+    expect(OTEL_HOOKS_PACKAGE).toBe('@osfactory/otel-hook@0.15.0');
   });
 
   it('is the release Mission Control depends on, or the one right after it while that is unpublished', () => {

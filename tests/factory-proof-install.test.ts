@@ -43,7 +43,7 @@ function localFactoryProofPackage(): string {
     path.join(dir, 'package.json'),
     JSON.stringify({
       name: '@osfactory/factory-proof',
-      version: '0.3.0',
+      version: '0.4.0',
       bin: { 'git-factory': 'git-factory' },
     }),
   );
@@ -61,8 +61,8 @@ function repo(harnessEnv?: string): string {
 }
 
 describe('managed factory-proof', () => {
-  it('pins factory-proof 0.3.0 (carried proofs)', () => {
-    expect(FACTORY_PROOF_PACKAGE).toBe('@osfactory/factory-proof@0.3.0');
+  it('pins factory-proof 0.4.0 (git factory sync)', () => {
+    expect(FACTORY_PROOF_PACKAGE).toBe('@osfactory/factory-proof@0.4.0');
   });
 
   it('lives under HAR_FACTORY_PROOF_HOME, else HOME/.har/factory-proof, else nowhere', () => {
@@ -75,7 +75,7 @@ describe('managed factory-proof', () => {
   it('reinstalls when the installed version is not the pin, or an override changed', () => {
     expect(
       factoryProofNeedsInstall({
-        HAR_FACTORY_PROOF_HOME: managedPrefix('0.3.0'),
+        HAR_FACTORY_PROOF_HOME: managedPrefix('0.4.0'),
       }),
     ).toBe(false);
     expect(
@@ -88,7 +88,7 @@ describe('managed factory-proof', () => {
         HAR_FACTORY_PROOF_HOME: tmp('har-fp-empty-'),
       }),
     ).toBe(true);
-    const overridden = managedPrefix('0.3.0', '/tmp/factory-proof.tgz');
+    const overridden = managedPrefix('0.4.0', '/tmp/factory-proof.tgz');
     expect(
       factoryProofNeedsInstall({
         HAR_FACTORY_PROOF_HOME: overridden,
@@ -99,7 +99,7 @@ describe('managed factory-proof', () => {
   });
 
   it('resolves HAR_FACTORY_PROOF_BIN, then the managed copy, then PATH', () => {
-    const home = managedPrefix('0.3.0');
+    const home = managedPrefix('0.4.0');
     const managed = path.join(home, 'node_modules', '.bin', 'git-factory');
     const binDir = tmp('har-fp-path-');
     const onPath = path.join(binDir, 'git-factory');
@@ -155,7 +155,7 @@ describe('managed factory-proof', () => {
     });
 
     it('keeps a current install', () => {
-      const home = managedPrefix('0.3.0');
+      const home = managedPrefix('0.4.0');
       const result = ensureFactoryProof(repo('HAR_FACTORY_PROOF=notes+trailers\n'), { HAR_FACTORY_PROOF_HOME: home });
       expect(result).toEqual({
         status: 'current',
@@ -175,7 +175,7 @@ describe('managed factory-proof', () => {
       const result = ensureFactoryProof(repo('HAR_FACTORY_PROOF=notes\n'), env);
       const bin = path.join(home, 'node_modules', '.bin', 'git-factory');
       expect(result).toEqual({ status: 'installed', bin });
-      expect(describeEnsureFactoryProof(result)).toContain('installed @osfactory/factory-proof@0.3.0');
+      expect(describeEnsureFactoryProof(result)).toContain('installed @osfactory/factory-proof@0.4.0');
       expect(
         resolveFactoryProofBin({
           HAR_FACTORY_PROOF_HOME: home,
@@ -189,7 +189,7 @@ describe('managed factory-proof', () => {
       const binDir = tmp('har-fp-path-');
       fs.copyFileSync(FAKE_BIN, path.join(binDir, 'git-factory'));
       fs.chmodSync(path.join(binDir, 'git-factory'), 0o755);
-      const home = managedPrefix('0.3.0');
+      const home = managedPrefix('0.4.0');
       expect(
         ensureFactoryProof(repo(), {
           HAR_FACTORY_PROOF_HOME: home,
@@ -206,7 +206,7 @@ describe('managed factory-proof', () => {
       });
       expect(result.status).toBe('failed');
       expect(describeEnsureFactoryProof(result)).toMatch(
-        /^git factory: could not install @osfactory\/factory-proof@0\.3\.0: /,
+        /^git factory: could not install @osfactory\/factory-proof@0\.4\.0: /,
       );
     }, 120_000);
   });

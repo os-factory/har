@@ -39,7 +39,9 @@ import {
 } from './prefix-package';
 
 /**
- * The otel-hook version HAR installs: the one place to change it. 0.14.2 starts
+ * The otel-hook version HAR installs: the one place to change it. 0.15.0 exports
+ * Claude Code transcript usage per model request, at the time it ran, so a
+ * run that ends mid-turn keeps the tokens spent inside it; 0.14.2 starts
  * a Claude Code turn's generation span at its prompt rather than at Stop, so a
  * turn's duration and the run it belongs to are right; 0.14.1 routes
  * events that carry no repository by their session's repository, so a scoped
@@ -50,14 +52,14 @@ import {
  * 0004 section 3), 0.11.0 per-destination metrics, 0.10.0 Claude Code
  * transcript usage.
  */
-export const OTEL_HOOKS_VERSION = '0.14.2';
+export const OTEL_HOOKS_VERSION = '0.15.0';
 
 /** Pinned npm package for reproducible installs (replaces Python opentelemetry-hooks). */
 export const OTEL_HOOKS_PACKAGE = `@osfactory/otel-hook@${OTEL_HOOKS_VERSION}`;
 
 /**
  * Environment override for the package spec HAR installs: any spec the package
- * manager accepts (`@osfactory/otel-hook@0.14.2`, a local `.tgz`, a directory).
+ * manager accepts (`@osfactory/otel-hook@0.15.0`, a local `.tgz`, a directory).
  * For testing an unreleased otel-hook build; unset, HAR installs the pin.
  */
 export const OTEL_HOOKS_PACKAGE_ENV = 'HAR_OTEL_HOOKS_PACKAGE';

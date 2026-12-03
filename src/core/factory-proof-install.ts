@@ -3,17 +3,20 @@ import { installIntoPrefix, prefixBin, prefixNeedsInstall } from './prefix-packa
 
 /**
  * The factory-proof version HAR installs under `~/.har/factory-proof`: the one
- * place to change it. 0.3.0 has carried proofs (`git factory carry`,
- * `verify --accept-carried`); 0.2.0 renamed `environment.trust`.
+ * place to change it. 0.4.0 fetches the remote's notes into a tracking ref
+ * (`refs/notes/remotes/<remote>/factory`) rather than over `refs/notes/factory`,
+ * and adds `git factory sync`, which fetches, merges and pushes them; 0.3.0 has
+ * carried proofs (`git factory carry`, `verify --accept-carried`); 0.2.0 renamed
+ * `environment.trust`.
  */
-export const FACTORY_PROOF_VERSION = '0.3.0';
+export const FACTORY_PROOF_VERSION = '0.4.0';
 
 /** Pinned npm package HAR installs. */
 export const FACTORY_PROOF_PACKAGE = `@osfactory/factory-proof@${FACTORY_PROOF_VERSION}`;
 
 /**
  * Environment override for the package spec HAR installs: any spec the package
- * manager accepts (`@osfactory/factory-proof@0.3.0`, a local `.tgz`, a
+ * manager accepts (`@osfactory/factory-proof@0.4.0`, a local `.tgz`, a
  * directory). For testing an unreleased build; unset, HAR installs the pin.
  */
 export const FACTORY_PROOF_PACKAGE_ENV = 'HAR_FACTORY_PROOF_PACKAGE';

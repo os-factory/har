@@ -162,13 +162,13 @@ describe('otelHookGenerationObservation', () => {
     expect(otelHookGenerationObservation(span('generation', legacy), 'cursor')).not.toHaveProperty('runningTotal');
   });
 
-  it('books Claude Code turn and subagent generations, delta, fresh input without cache (ADR 0005 section 5)', () => {
-    // A turn: otel-hook's input count includes cache reads and cache writes.
-    const turn = {
+  it('books Claude Code request generations, delta, fresh input without cache (ADR 0005 section 5)', () => {
+    // One model request (otel-hook 0.15.0+): its input count includes cache reads and cache writes.
+    const request = {
       'otelhook.session.id': SID,
       'gen_ai.conversation.id': SID,
       'session.id': 'har-slot-session',
-      'otelhook.generation.id': 'gen-turn-1',
+      'otelhook.generation.id': 'gen-req-1',
       'otelhook.usage.temporality': 'delta',
       'gen_ai.request.model': 'claude-opus-4-1',
       'gen_ai.response.model': 'claude-opus-4-1',
@@ -177,12 +177,12 @@ describe('otelHookGenerationObservation', () => {
       'gen_ai.usage.cache_creation.input_tokens': 200,
       'gen_ai.usage.output_tokens': 340,
     };
-    expect(otelHookGenerationObservation(span('generation claude-opus-4-1', turn), 'claude_code')).toEqual({
+    expect(otelHookGenerationObservation(span('generation claude-opus-4-1', request), 'claude_code')).toEqual({
       agentTool: 'claude_code',
       sessionId: SID,
-      observationKey: 'gen-turn-1',
+      observationKey: 'gen-req-1',
       observedAt: new Date('2026-11-12T10:00:30.000Z'),
-      granularity: 'turn',
+      granularity: 'request',
       source: 'otel',
       producer: 'otelhook.generation',
       model: 'claude-opus-4-1',
@@ -192,18 +192,28 @@ describe('otelHookGenerationObservation', () => {
       tokensCacheCreation: 200,
       costUsd: null,
     });
-    // A subagent run: its own generation, the subagent's model, booked on the subagent.
+    // A request inside a subagent: the subagent's model, booked on the subagent.
     const subagent = otelHookGenerationObservation(
       span('generation claude-haiku-4-5', {
-        ...turn,
+        ...request,
         'otelhook.generation.id': 'gen-sub-1',
         'otelhook.subagent.id': 'agent-7',
         'gen_ai.response.model': 'claude-haiku-4-5',
       }),
       'claude_code',
     );
-    expect(subagent).toMatchObject({ sessionId: SID, subagentId: 'agent-7', observationKey: 'gen-sub-1', model: 'claude-haiku-4-5' });
+    expect(subagent).toMatchObject({
+      sessionId: SID,
+      subagentId: 'agent-7',
+      observationKey: 'gen-sub-1',
+      granularity: 'request',
+      model: 'claude-haiku-4-5',
+    });
     expect(subagent).not.toHaveProperty('runningTotal');
+    // The turn's own generation carries no usage (its requests add up to it): nothing to book.
+    const turn: Record<string, string | number> = { ...request, 'otelhook.generation.id': 'gen-turn-1' };
+    for (const key of Object.keys(turn)) if (key.startsWith('gen_ai.usage.')) delete turn[key];
+    expect(otelHookGenerationObservation(span('generation claude-opus-4-1', turn), 'claude_code')).toBeNull();
   });
 
   it('ignores rollup spans and spans without usage', () => {
