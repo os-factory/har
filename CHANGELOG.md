@@ -1,3 +1,9 @@
+## [2.1.0](https://github.com/os-factory/har/compare/v2.0.1...v2.1.0) (2026-12-04)
+
+### Features
+
+* detect verification plugins at onboarding instead of asking ([#661](https://github.com/os-factory/har/issues/661)) ([#662](https://github.com/os-factory/har/issues/662)) ([ff08993](https://github.com/os-factory/har/commit/ff08993f74dca130e4e2733bf98a2958345a2769))
+
 ## [2.0.1](https://github.com/os-factory/har/compare/v2.0.0...v2.0.1) (2026-12-04)
 
 ### Bug Fixes
