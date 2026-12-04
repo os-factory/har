@@ -68,6 +68,7 @@ import {
   stepRepository,
   stepTelemetry,
   stepWelcome,
+  resolveOnboardingPlugins,
   type OnboardingStep,
 } from '../onboarding-steps';
 import type { CommitGateState, ProofState } from '../../core/feature-choices';
@@ -290,12 +291,13 @@ export async function handleOnboard(argv: OnboardArgs): Promise<void> {
             ...(flaggedSlots !== undefined ? { agentSlots: flaggedSlots } : {}),
             ...(flaggedPlugins ? { plugins: flaggedPlugins } : {}),
           },
+          willHaveHarness,
           defaultSlots: (profile) => resolveDefaultAgentSlotsMax(repoPath, profile, harnessPresent),
         })
       : {
           profile: argv.profile ?? 'default',
           ...(!argv.skipInit && flaggedSlots !== undefined ? { agentSlotsMax: flaggedSlots } : {}),
-          plugins: flaggedPlugins ?? [],
+          ...resolveOnboardingPlugins(repoPath, { flagged: flaggedPlugins, willHaveHarness }),
         };
 
     // 3. Your agents
@@ -340,6 +342,7 @@ export async function handleOnboard(argv: OnboardArgs): Promise<void> {
       ...(telemetry.hqScope ? { hqScope: telemetry.hqScope } : {}),
       startControl: telemetry.startControl,
       plugins: repository.plugins,
+      detectedPlugins: repository.detectedPlugins,
       skipInit: argv.skipInit,
       deferAdaptationPrompt: true,
       autoYes: argv.yes,
@@ -547,7 +550,7 @@ export const onboardCommand = {
         type: 'boolean',
         default: false,
         describe:
-          'Accept defaults without prompting: telemetry on (current level, else outline; an earlier "no" is kept; recorded as granted by --yes, and said so), the detected agents set up through AGENTS.md (no HAR skills), proofs off, commit gate warn, crash reports on, Mission Control when Docker is available, no plugins',
+          'Accept defaults without prompting: telemetry on (current level, else outline; an earlier "no" is kept; recorded as granted by --yes, and said so), the detected agents set up through AGENTS.md (no HAR skills), proofs off, commit gate warn, crash reports on, Mission Control when Docker is available, plugins for the verification tools the repository already uses',
       })
       .option('profile', {
         type: 'string',
@@ -572,7 +575,7 @@ export const onboardCommand = {
       .option('plugins', {
         type: 'string',
         describe:
-          'Comma-separated plugins to install (e.g. playwright); --no-plugins to skip; interactive checkbox when omitted',
+          'Comma-separated plugins to install with their full scaffold (e.g. playwright), instead of detecting them; --no-plugins to add none. When omitted, plugins for the tools the repository already uses are added',
       })
       .option('error-reporting', {
         type: 'string',

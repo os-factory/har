@@ -78,7 +78,10 @@ copy the profile's defaults, e.g. `typecheck`/`unit-tests`/`lint` + `<stage-id>`
 `artifacts`), `files` (src→dest copies; stage script gets `"executable": true`),
 optional `optionalFiles` (CI workflow with `"skipFlag": "skipCi"`), optional
 `merge: { "package.json": "package.fragment.json" }`, `nextSteps` (install →
-launch → run stage → view artifacts), and `docsPath` (`.har/stages/<STAGE>.md`).
+launch → run stage → view artifacts), `docsPath` (`.har/stages/<STAGE>.md`), and
+`detect` (`paths` and/or `packageDependencies` that show the tool is already in use, so
+`har onboard` adds the plugin on its own; keep every file the stage needs under `.har/`,
+since a detected install writes only those).
 
 ### 3b. `.har/stages/<stage-id>.sh` (required)
 

@@ -46,6 +46,32 @@ const PluginManifestFileSchema = z.object({
   skipFlag: z.string().optional(),
 });
 
+const RepoRelativePathSchema = z
+  .string()
+  .min(1)
+  .refine(
+    (value) => !path.isAbsolute(value) && !value.split(/[\\/]/).includes('..'),
+    'detect.paths entries must be repo-relative (no absolute paths, no ..)',
+  );
+
+/**
+ * How a plugin tells that its tool is already in use in a repository (#661).
+ * Declarative on purpose: onboarding reads it without running any code. Any
+ * match counts. A plugin without `detect` is never added on its own.
+ */
+export const PluginDetectSchema = z
+  .object({
+    /** Exact repo-relative files or directories (no globs), e.g. `playwright.config.ts`, `.semgrep`. */
+    paths: z.array(RepoRelativePathSchema).optional(),
+    /** Package names looked up in the root package.json's dependency sections. */
+    packageDependencies: z.array(z.string().min(1)).optional(),
+  })
+  .refine(
+    (value) => (value.paths?.length ?? 0) + (value.packageDependencies?.length ?? 0) > 0,
+    'detect needs at least one of paths or packageDependencies',
+  );
+export type PluginDetect = z.infer<typeof PluginDetectSchema>;
+
 const PluginIdSchema = z
   .string()
   .min(1)
@@ -70,6 +96,8 @@ export const PluginManifestSchema = z
     merge: z.record(z.string(), z.string()).optional(),
     nextSteps: z.array(z.string().min(1)).min(1),
     docsPath: z.string().min(1),
+    /** Tool-in-use markers: onboarding adds the plugin when any matches (#661). */
+    detect: PluginDetectSchema.optional(),
   })
   .superRefine((data, ctx) => {
     const hasStages = Array.isArray(data.stages) && data.stages.length > 0;
@@ -96,6 +124,19 @@ export interface ApplyPluginOptions {
    * (path, npm package, git URL). Defaults to plugin id / bundled.
    */
   spec?: string;
+  /**
+   * The repository already uses this plugin's tool (#661): install only HAR's
+   * side — the `.har/` files and the stage registration. The tool's own
+   * config, sample tests, package.json fragment and CI workflow are left out,
+   * so the repository's setup stays as it is.
+   */
+  existingTool?: boolean;
+}
+
+/** Whether a plugin file belongs to HAR (under `.har/`) rather than to the tool. */
+export function isHarnessOwnedPluginFile(dest: string): boolean {
+  const normalized = dest.replace(/\\/g, '/').replace(/^\.\//, '');
+  return normalized === '.har' || normalized.startsWith('.har/');
 }
 
 /** @deprecated Use ApplyPluginOptions */
@@ -334,14 +375,17 @@ function applyPluginFromDir(
   const stageIds = stages.map((s) => s.id);
   assertStagesNotPresent(resolved, stageIds, force);
 
+  const existingTool = options.existingTool === true;
+
   for (const file of manifest.files) {
+    if (existingTool && !isHarnessOwnedPluginFile(file.dest)) continue;
     const result = copyPluginFile(pluginDir, file, resolved, force);
     if (result.written) {
       filesWritten.push(result.path);
     }
   }
 
-  if (manifest.optionalFiles) {
+  if (manifest.optionalFiles && !existingTool) {
     for (const file of manifest.optionalFiles) {
       if (file.skipFlag === 'skipCi' && options.skipCi) {
         continue;
@@ -357,7 +401,7 @@ function applyPluginFromDir(
     }
   }
 
-  if (manifest.merge) {
+  if (manifest.merge && !existingTool) {
     for (const fragmentRel of Object.values(manifest.merge)) {
       mergePackageJson(resolved, pluginDir, fragmentRel, warnings);
       filesWritten.push('package.json');
@@ -373,6 +417,7 @@ function applyPluginFromDir(
     version: meta.version,
     stageIds,
     installedAt: new Date().toISOString(),
+    ...(existingTool ? { existingTool: true } : {}),
   });
 
   const primary = primaryStageId(manifest);

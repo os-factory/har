@@ -6,6 +6,7 @@ import {
   listPluginIds,
   PluginId,
   PluginManifest,
+  isHarnessOwnedPluginFile,
   primaryStageId,
   readPluginManifest,
   readPluginManifestFromDir,
@@ -73,6 +74,8 @@ interface PluginBaseline {
   kind: 'bundled' | 'local';
   dir: string;
   manifest: PluginManifest;
+  /** Installed for a tool the repo already used (#661): only `.har/` files are HAR's. */
+  existingTool?: boolean;
 }
 
 /**
@@ -88,13 +91,23 @@ function resolvePluginBaseline(repoPath: string, pluginId: PluginId): PluginBase
   if (entry?.source === 'local') {
     const localDir = path.join(resolved, LOCAL_PLUGINS_DIR, pluginId);
     if (fs.existsSync(path.join(localDir, 'template.manifest.json'))) {
-      return { kind: 'local', dir: localDir, manifest: readPluginManifestFromDir(localDir) };
+      return {
+        kind: 'local',
+        dir: localDir,
+        manifest: readPluginManifestFromDir(localDir),
+        existingTool: entry.existingTool,
+      };
     }
     return null;
   }
   const bundled = path.join(resolveTemplatesDir(), 'plugins', pluginId);
   if (fs.existsSync(path.join(bundled, 'template.manifest.json'))) {
-    return { kind: 'bundled', dir: bundled, manifest: readPluginManifestFromDir(bundled) };
+    return {
+      kind: 'bundled',
+      dir: bundled,
+      manifest: readPluginManifestFromDir(bundled),
+      existingTool: entry?.existingTool,
+    };
   }
   return null;
 }
@@ -113,6 +126,10 @@ function readBaselineFile(baseline: PluginBaseline, srcRel: string): string {
 
 function listPluginDestPaths(baseline: PluginBaseline, repoPath: string): string[] {
   const manifest = baseline.manifest;
+  // An existing-tool install wrote only HAR's files: the rest belong to the repo.
+  if (baseline.existingTool) {
+    return manifest.files.map((file) => file.dest).filter(isHarnessOwnedPluginFile).sort();
+  }
   const paths = manifest.files.map((file) => file.dest);
 
   if (manifest.optionalFiles) {

@@ -52,5 +52,13 @@
     "Open .har/artifacts/vuln-scan/summary.txt for findings",
     "Tune HARNESS_TRIVY_SEVERITY / HARNESS_TRIVY_SCANNERS in .har/harness.env — read .har/stages/TRIVY.md"
   ],
-  "docsPath": ".har/stages/TRIVY.md"
+  "docsPath": ".har/stages/TRIVY.md",
+  "detect": {
+    "paths": [
+      "trivy.yaml",
+      "trivy.yml",
+      ".trivyignore",
+      ".trivyignore.yaml"
+    ]
+  }
 }

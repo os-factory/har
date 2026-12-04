@@ -6,7 +6,7 @@ import { detectInstalledAgents, tildePath, type AgentSettingsAgent } from '../co
 import { detectDockerStatus, isDockerUsable, describeDockerStatus, type DockerStatus } from '../core/docker-status';
 import { findRepositoryEntry, resolveRepositoryReference } from '../core/destination-scopes';
 import { hqDestination } from '../core/hq-repositories';
-import { HAR_DOCS_URL, listPluginChoices, ONBOARDING_WELCOME_LINES } from '../core/onboarding';
+import { HAR_DOCS_URL, ONBOARDING_WELCOME_LINES } from '../core/onboarding';
 import { displayPortalTargetLabel, getActivePortalConnection } from '../core/portal-targets';
 import {
   DEFAULT_TELEMETRY_LEVEL,
@@ -22,6 +22,7 @@ import { telemetryHasDestination } from '../core/telemetry-route';
 import type { HarnessProfile } from '../harness/generator';
 import { AGENT_SKILL_TARGETS, scaffoldedAgents } from '../harness/agent-skills';
 import { readManifest } from '../harness/manifest';
+import { detectPlugins, type DetectedPlugin } from '../harness/plugin-detect';
 import { PluginId } from '../harness/plugins';
 import type { AgentSkillTarget } from '../harness/schema';
 import { HAR_AGENT_SLOT_MIN, HAR_AGENT_SLOT_ONBOARD_MAX } from '../harness/stages';
@@ -112,7 +113,44 @@ export async function stepWelcome(screen: StepScreen, options: { interactive: bo
 export interface RepositoryAnswers {
   profile: HarnessProfile;
   agentSlotsMax?: number;
+  /** Named with `--plugins`: installed with their full scaffold. */
   plugins: PluginId[];
+  /** Tools this repository already uses (#661): their plugins join the verify pipeline. */
+  detectedPlugins: DetectedPlugin[];
+}
+
+/**
+ * The plugins onboarding adds (#661). `--plugins a,b` names them and
+ * `--no-plugins` adds none; otherwise each plugin's own `detect` rule decides,
+ * from the repository's files. Nothing is asked.
+ */
+export function resolveOnboardingPlugins(
+  repoPath: string,
+  options: { flagged?: PluginId[]; willHaveHarness: boolean },
+): Pick<RepositoryAnswers, 'plugins' | 'detectedPlugins'> {
+  if (options.flagged !== undefined) return { plugins: options.flagged, detectedPlugins: [] };
+  if (!options.willHaveHarness) return { plugins: [], detectedPlugins: [] };
+  return { plugins: [], detectedPlugins: detectPlugins(repoPath) };
+}
+
+/** The lines step 2 shows for the plugins it will add. */
+export function describeOnboardingPlugins(answers: Pick<RepositoryAnswers, 'plugins' | 'detectedPlugins'>): string[] {
+  const later = 'Add others later: har env add-plugin <id> (list: har env add-plugin --list)';
+  if (answers.plugins.length > 0) {
+    return [`Verify plugins (from --plugins): ${answers.plugins.join(', ')}`, later];
+  }
+  if (answers.detectedPlugins.length === 0) {
+    return ['Verify plugins: no supported verification tool found in this repository.', later];
+  }
+  const width = Math.max(...answers.detectedPlugins.map((plugin) => plugin.id.length));
+  return [
+    'Verification tools found in this repository; their stages join the verify pipeline:',
+    ...answers.detectedPlugins.map(
+      (plugin) => `  ${plugin.id.padEnd(width)}  → ${plugin.stageIds.join(', ')}  (found: ${plugin.reasons.join(', ')})`,
+    ),
+    'Your own config and tests are kept: HAR only adds the stage under .har/.',
+    later,
+  ];
 }
 
 /** A profile the repository's own files suggest: an Xcode project is ios. Else undefined. */
@@ -147,13 +185,14 @@ export async function stepRepository(
       agentSlots?: number;
       plugins?: PluginId[];
     };
+    willHaveHarness: boolean;
     defaultSlots: (profile: HarnessProfile) => number;
   },
 ): Promise<RepositoryAnswers> {
   const { flags } = options;
   screen.begin('repository', [
     'How HAR runs this repository: the harness profile it scaffolds, how many agents can work in parallel,',
-    'and optional verify stages.',
+    'and the verify stages for the tools it already uses.',
   ]);
   let profile = flags.profile ?? 'default';
   if (options.harnessPresent) {
@@ -188,22 +227,16 @@ export async function stepRepository(
     );
   }
 
-  let plugins = flags.plugins;
-  if (plugins === undefined) {
-    plugins = await prompter.checkbox<PluginId>(
-      'plugins',
-      'Optional plugins (none by default; space to toggle, enter to confirm)',
-      listPluginChoices().map((plugin) => ({
-        name: plugin.label,
-        value: plugin.id,
-      })),
-    );
-  }
+  const plugins = resolveOnboardingPlugins(options.repoPath, {
+    flagged: flags.plugins,
+    willHaveHarness: options.willHaveHarness,
+  });
+  if (options.willHaveHarness) say(describeOnboardingPlugins(plugins));
   say(`More: ${HAR_DOCS_URL}/guides/profiles/`);
   return {
     profile,
     ...(agentSlotsMax !== undefined ? { agentSlotsMax } : {}),
-    plugins,
+    ...plugins,
   };
 }
 

@@ -25,8 +25,9 @@ shows the default and the current state with each question, and links the docs:
 1. **Welcome to HAR**: slots, verify → complete, the commit gate, proofs, and where
    to see it all (Mission Control here, or the hosted HAR HQ).
 2. **This repository**: the harness profile (`default`, `cli` or `ios`), how many
-   agents may run in parallel (`--agent-slots`), optional plugins (for example
-   Playwright).
+   agents may run in parallel (`--agent-slots`), and the verification tools HAR
+   found in the repository (for example a `playwright.config.ts` or a
+   `.gitleaks.toml`): their plugins join the verify pipeline, nothing to pick.
 3. **Your agents**: the agents to set up (those installed on this machine are
    preselected). No skills question: the HAR workflow goes into `AGENTS.md`, which
    every agent reads.

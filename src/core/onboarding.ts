@@ -46,6 +46,7 @@ import {
 } from '../harness/adaptation-prompt';
 import type { HarnessProfile } from '../harness/generator';
 import { harnessExists } from '../harness/parser';
+import type { DetectedPlugin } from '../harness/plugin-detect';
 import {
   listPluginIds,
   PluginId,
@@ -93,7 +94,13 @@ export interface OnboardOptions {
    */
   hqTrajectory?: boolean;
   startControl: boolean;
+  /** Plugins named explicitly (`--plugins`): installed with their full scaffold. */
   plugins: PluginId[];
+  /**
+   * Plugins whose tool the repository already uses (#661, `detectPlugins`):
+   * added to the verification pipeline with only HAR's side installed.
+   */
+  detectedPlugins?: DetectedPlugin[];
   /** Do not scaffold `.har/` (even when missing). */
   skipInit?: boolean;
   /** Skip scaffolding when `.har/` already exists (default: true). */
@@ -382,18 +389,27 @@ export async function runOnboarding(
   const pluginsApplied: PluginId[] = [];
   const pluginWarnings: string[] = [];
 
-  if (options.plugins.length > 0) {
+  const detectedPlugins = (options.detectedPlugins ?? []).filter((plugin) => !options.plugins.includes(plugin.id));
+  const toInstall: Array<{ id: PluginId; detected?: DetectedPlugin }> = [
+    ...options.plugins.map((id) => ({ id })),
+    ...detectedPlugins.map((detected) => ({ id: detected.id, detected })),
+  ];
+
+  if (toInstall.length > 0) {
     if (!harnessExists(repoPath)) {
       warn('Cannot install plugins without a harness — skipping');
     } else {
-      info(`Installing plugins: ${options.plugins.join(', ')}`);
-      for (const pluginId of options.plugins) {
+      info(`Installing plugins: ${toInstall.map((plugin) => plugin.id).join(', ')}`);
+      for (const { id: pluginId, detected } of toInstall) {
         try {
           const result = applyPlugin(repoPath, pluginId, {
             force: options.forcePlugins === true,
+            existingTool: detected !== undefined,
           });
           pluginsApplied.push(pluginId);
-          success(`Plugin ${pluginId} → stage ${result.stageId}`);
+          success(
+            `Plugin ${pluginId} → stage ${result.stageId}${detected ? ` (found: ${detected.reasons.join(', ')})` : ''}`,
+          );
           for (const w of result.warnings) pluginWarnings.push(w);
         } catch (err) {
           const message = err instanceof Error ? err.message : String(err);

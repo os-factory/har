@@ -64,6 +64,40 @@ verify) — and offers to copy it to the clipboard, like `har onboard` does.
 A `package.json` merge declares dependencies but does **not** install them; the
 prompt leads with the install command.
 
+## Detected at onboarding
+
+`har onboard` does not ask which plugins you want. Each plugin says in its own
+manifest how to tell that its tool is already in use, and onboarding adds the
+plugins that match to the verify pipeline:
+
+```text
+Verification tools found in this repository; their stages join the verify pipeline:
+  gitleaks    → secrets-scan  (found: .gitleaks.toml)
+  playwright  → browser-e2e  (found: playwright.config.ts, @playwright/test in package.json)
+Your own config and tests are kept: HAR only adds the stage under .har/.
+```
+
+A detected plugin installs only HAR's side: its `.har/` files and its stages.
+Your config, tests, `package.json` and CI workflows stay as they are. Plugins the
+harness already has are skipped. `--plugins a,b` names the plugins instead (each
+with its full scaffold, as `add-plugin` does) and `--no-plugins` adds none.
+
+The rule is the optional `detect` block in `template.manifest.json`. Any match counts:
+
+```json
+"detect": {
+  "paths": ["playwright.config.ts", "playwright.config.js"],
+  "packageDependencies": ["@playwright/test", "playwright"]
+}
+```
+
+- `paths`: exact repo-relative files or directories (no globs).
+- `packageDependencies`: names in the root `package.json` (`dependencies`,
+  `devDependencies`, `peerDependencies`, `optionalDependencies`).
+
+Detection only reads files; it never runs code. A plugin without `detect` (RocketSim
+today) is never added on its own; install it with `har env add-plugin`.
+
 ## Multi-stage plugins
 
 A plugin manifest may declare `stages: [...]` (preferred) or the legacy single
@@ -270,7 +304,8 @@ when ready.
 **1. Author a bundle** — a directory with:
 
 - `template.manifest.json` (required) — `id`, `stages` (or legacy `stage` + `stageId`),
-  `verificationStages`, `files`, `nextSteps`, `docsPath`
+  `verificationStages`, `files`, `nextSteps`, `docsPath`; optional `detect` so
+  onboarding adds it where the tool is already used ([see above](#detected-at-onboarding))
 - Stage script(s) under `.har/stages/`
 - Optional: `package.fragment.json`, CI workflow, smoke fixtures, adaptation guide
 

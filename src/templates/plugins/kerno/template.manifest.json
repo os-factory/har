@@ -53,5 +53,10 @@
     "./.har/stages/backend-validation.sh 1",
     "Open .har/artifacts/backend-validation/ for verdicts and per-endpoint run responses"
   ],
-  "docsPath": ".har/stages/KERNO.md"
+  "docsPath": ".har/stages/KERNO.md",
+  "detect": {
+    "paths": [
+      ".kerno"
+    ]
+  }
 }
