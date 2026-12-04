@@ -15,7 +15,7 @@ question, and links the page with the details.
 | --- | --- |
 | 1. Welcome to HAR | Nothing: slots and worktrees, verify → complete, the commit gate, proofs, Mission Control and HAR HQ. `--skip-guide` skips it. |
 | 2. This repository | Harness profile (an Xcode project suggests `ios`, else `default`), agents in parallel (`5`, `3` for `cli`/`ios`), optional plugins (none). |
-| 3. Your agents | Agents to set up (the ones installed on this machine), install HAR skills (**yes**). |
+| 3. Your agents | Agents to set up (the ones installed on this machine). No skills question: the HAR workflow goes into `AGENTS.md`, the agent config file every agent reads; add skills with `har agents install`. |
 | 4. Telemetry, a feature for you | Record agent sessions (yes), how much (**Outline**; Full or Usage), where: Mission Control on this machine (yes when Docker runs). Declining Mission Control offers the hosted HAR HQ instead. |
 | 5. Commit gate and proofs | Commit gate (`warn`), proofs (`off`), where proofs go. |
 | 6. Apply | Nothing: every write happens here, with one line per change. |

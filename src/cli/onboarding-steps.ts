@@ -216,8 +216,6 @@ export interface AgentAnswers {
   agents?: string;
   /** false: `--no-agents`. */
   enabled?: boolean;
-  /** Skill targets; undefined leaves it to the integrations (maintain refreshes what is there). */
-  skills?: AgentSkillTarget[];
   /** Installed agents left out: HAR writes no telemetry hook into their settings. */
   skipHookAgents: AgentSettingsAgent[];
   /**
@@ -236,15 +234,21 @@ const AGENT_LABELS: Record<AgentSkillTarget, string> = {
   cursor: 'Cursor',
 };
 
+const AGENTS_STEP_INTRO = [
+  'HAR writes its workflow into AGENTS.md, the agent config file every agent reads: it tells an agent',
+  'how to launch, verify and complete a slot on its own.',
+];
+
 export function agentLabel(agent: AgentSkillTarget): string {
   return AGENT_LABELS[agent];
 }
 
 /**
- * The agents to set up and whether to install HAR's skills. Interactive and
- * unanswered by a flag: asked, with the agents installed on this machine
- * preselected. Otherwise the flag (or `har preferences`) answers, and an
- * unanswered skills question takes the default, yes.
+ * The agents to set up. Interactive and unanswered by a flag: asked, with the
+ * agents installed on this machine preselected. Otherwise the flag (or
+ * `har preferences`) answers. Onboarding never asks to install HAR skills:
+ * the workflow goes into the agent config file (AGENTS.md), and skills stay
+ * an explicit `har agents install`.
  */
 export async function stepAgents(
   screen: StepScreen,
@@ -273,18 +277,13 @@ export async function stepAgents(
     const skip = chosen ? installed.filter((agent) => !chosen.includes(agent)) : undefined;
     return {
       ...(explicit ? { agents: options.flags.agents } : {}),
-      // Skills default to yes: an explicit list installs them for that list, else for what is detected.
-      skills: chosen ?? [...AGENT_SKILL_TARGETS],
       ...(skip
         ? { skipHookAgents: skip, hookAgents: installed.filter((agent) => !skip.includes(agent)), chosen: true }
         : unchosen),
     };
   }
 
-  screen.begin('agents', [
-    'HAR writes its workflow into AGENTS.md, which every agent reads. HAR skills (/har-wt, /setup-har, …)',
-    'let an agent launch, verify and complete a slot on its own.',
-  ]);
+  screen.begin('agents', AGENTS_STEP_INTRO);
   const found = detectInstalledAgents();
   say(
     found.length > 0
@@ -300,22 +299,11 @@ export async function stepAgents(
       checked: installed.includes(target) && !leftOut.includes(target),
     })),
   );
-  let skills: AgentSkillTarget[] = [];
-  if (targets.length > 0) {
-    const codexNote = targets.includes('codex') ? ' (Codex skills are global: ~/.codex/prompts)' : '';
-    const install = await prompter.confirm(
-      'installSkills',
-      `Install HAR skills for ${targets.map((target) => AGENT_LABELS[target]).join(', ')}?${codexNote}`,
-      true,
-    );
-    if (install) skills = targets;
-  }
   say(`More: ${HAR_DOCS_URL}/guides/agent-integrations/`);
   const skipHookAgents = installed.filter((agent) => !targets.includes(agent));
   return {
     agents: targets.join(','),
     ...(targets.length === 0 ? { enabled: false } : {}),
-    skills,
     skipHookAgents,
     hookAgents: installed.filter((agent) => targets.includes(agent)),
     chosen: true,
@@ -323,7 +311,7 @@ export async function stepAgents(
 }
 
 /**
- * Agents installed on this machine whose "set up / install HAR skills"
+ * Agents installed on this machine whose "set up this agent"
  * question was never answered for this repository: not scaffolded, not
  * recorded as answered in the manifest, and not left out on this machine.
  * A repository from HAR 1.x, or an agent installed since onboarding.
@@ -345,14 +333,13 @@ export interface MaintainAgentAnswers {
   asked: AgentSkillTarget[];
   /** Those set up: hooked when telemetry is on. */
   chosen: AgentSkillTarget[];
-  /** Those also getting HAR skills now. */
-  skills: AgentSkillTarget[];
 }
 
 /**
  * Onboarding's "Your agents" step, in `har env maintain`: asked only about
  * the agents never answered for this repository (`unansweredAgents`). The
- * agents already set up keep their skills; one left out stays out.
+ * agents already set up keep any HAR skills they have; one left out stays
+ * out. No skills question: AGENTS.md carries the workflow.
  */
 export async function stepMaintainAgents(
   screen: StepScreen,
@@ -361,19 +348,17 @@ export async function stepMaintainAgents(
   if (!options.show) return undefined;
   const open = unansweredAgents(options.repoPath);
   if (open.length === 0) return undefined;
-  screen.begin('agents', [
-    'HAR writes its workflow into AGENTS.md, which every agent reads. HAR skills (/har-wt, /setup-har, …)',
-    'let an agent launch, verify and complete a slot on its own.',
-  ]);
+  screen.begin('agents', AGENTS_STEP_INTRO);
   const installedFiles = detectInstalledAgents();
   const scaffolded = scaffoldedAgents(options.repoPath);
   const leftOut = readAgentHookConsent().skipAgents ?? [];
-  const settledLabels = [
-    ...scaffolded.map((agent) => `${AGENT_LABELS[agent]} (HAR skills installed)`),
-    ...AGENT_SKILL_TARGETS.filter((agent) => leftOut.includes(agent) && !scaffolded.includes(agent)).map(
-      (agent) => `${AGENT_LABELS[agent]} (left out)`,
-    ),
-  ];
+  const answered = readManifest(options.repoPath)?.agentsAnswered ?? [];
+  const settledLabels = AGENT_SKILL_TARGETS.flatMap((agent) => {
+    if (scaffolded.includes(agent)) return [`${AGENT_LABELS[agent]} (HAR skills installed)`];
+    if (leftOut.includes(agent)) return [`${AGENT_LABELS[agent]} (left out)`];
+    if (answered.includes(agent)) return [`${AGENT_LABELS[agent]} (set up)`];
+    return [];
+  });
   if (settledLabels.length > 0) say(`Already answered: ${settledLabels.join(', ')}.`);
   say(
     `Found on this machine and not set up for this repository yet: ${open
@@ -388,24 +373,14 @@ export async function stepMaintainAgents(
     'Agents to set up (space to toggle, enter to confirm)',
     open.map((agent) => ({ name: AGENT_LABELS[agent], value: agent, checked: true })),
   );
-  let skills: AgentSkillTarget[] = [];
-  if (chosen.length > 0) {
-    const codexNote = chosen.includes('codex') ? ' (Codex skills are global: ~/.codex/prompts)' : '';
-    const install = await prompter.confirm(
-      'installSkills',
-      `Install HAR skills for ${chosen.map((agent) => AGENT_LABELS[agent]).join(', ')}?${codexNote}`,
-      true,
-    );
-    if (install) skills = chosen;
-  }
   const notChosen = open.filter((agent) => !chosen.includes(agent));
   if (notChosen.length > 0) {
     say(
-      `Left out: ${notChosen.map((agent) => AGENT_LABELS[agent]).join(', ')} — no HAR skills, and no telemetry hooks in its settings (hook it later: har telemetry enable --agents ${notChosen.join(',')}).`,
+      `Left out: ${notChosen.map((agent) => AGENT_LABELS[agent]).join(', ')} — no telemetry hooks in its settings (hook it later: har telemetry enable --agents ${notChosen.join(',')}).`,
     );
   }
   say(`More: ${HAR_DOCS_URL}/guides/agent-integrations/`);
-  return { asked: open, chosen, skills };
+  return { asked: open, chosen };
 }
 
 // ---------------------------------------------------------------------------

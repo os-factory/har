@@ -448,21 +448,11 @@ async function selectAgentProviders(
   return AGENT_SKILL_TARGETS.filter((target) => answers.targets.includes(target));
 }
 
-async function confirmSkillInstallation(targets: AgentSkillTarget[]): Promise<boolean> {
-  const answers = await inquirer.prompt<{ installSkills: boolean }>([
-    {
-      type: 'confirm',
-      name: 'installSkills',
-      message: `Install HAR skills for ${targets.join(', ')}?`,
-      default: true,
-    },
-  ]);
-  return answers.installSkills;
-}
-
 /**
- * Detect instruction files, let the user select providers, optionally install skills,
- * then write AGENTS.md (always) and migrate AGENT.md. CLAUDE.md is never touched.
+ * Detect instruction files, let the user select providers, then write AGENTS.md
+ * (always) and migrate AGENT.md. CLAUDE.md is never touched. Never asks about
+ * skills: they install only for an explicit `--agents` list, the answered
+ * `skills`, or (maintain) the agents that already have them.
  *
  * Cursor rule and skill scaffolding remain in their dedicated handlers — this function
  * returns the resolved targets/plan so callers can pass them through.
@@ -498,10 +488,6 @@ export async function handleInstructionFiles(
     skillTargets = options.skills.filter((target) => targets.includes(target));
   } else if (explicitTargets) {
     skillTargets = targets;
-  } else if (targets.length > 0 && mode === 'init' && !options.autoYes) {
-    if (await confirmSkillInstallation(targets)) {
-      skillTargets = targets;
-    }
   } else if (mode === 'maintain') {
     const scaffoldedTargets = new Set(
       (readManifest(repoPath)?.scaffoldedAgentFiles ?? []).map((entry) => entry.agent),

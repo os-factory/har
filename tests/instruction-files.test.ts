@@ -151,14 +151,12 @@ describe('instruction-files', () => {
     expect(formatInstallPlan(plan, detection)).toContain('CLAUDE.md left untouched');
   });
 
-  it('preselects detected providers and offers skill installation, yes by default (a "no" installs none)', async () => {
+  it('preselects detected providers and never asks to install skills (none installed)', async () => {
     const repoPath = makeTempRepo('har-provider-selection');
     fs.mkdirSync(path.join(repoPath, '.claude'));
     fs.mkdirSync(path.join(repoPath, '.cursor'));
     const prompt = inquirer.prompt as unknown as jest.Mock;
-    prompt
-      .mockResolvedValueOnce({ targets: ['claude', 'cursor'] })
-      .mockResolvedValueOnce({ installSkills: false });
+    prompt.mockResolvedValueOnce({ targets: ['claude', 'cursor'] });
 
     const result = await handleInstructionFiles({ repoPath, mode: 'init' });
 
@@ -171,8 +169,7 @@ describe('instruction-files', () => {
         expect.objectContaining({ value: 'codex' }),
       ]),
     );
-    const skillsQuestion = prompt.mock.calls[1][0][0];
-    expect(skillsQuestion).toEqual(expect.objectContaining({ type: 'confirm', default: true }));
+    expect(prompt).toHaveBeenCalledTimes(1);
     expect(result.targets).toEqual(['claude', 'cursor']);
     expect(result.plan.skills).toEqual([]);
     expect(result.plan.cursorRule).toBe(true);

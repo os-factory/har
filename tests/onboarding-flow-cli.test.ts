@@ -330,7 +330,6 @@ describe('har onboard: seven steps', () => {
       agentSlotsMax: untouched(2),
       plugins: untouched([]),
       agentTargets: untouched(['claude', 'codex']),
-      installSkills: untouched(true),
       telemetry: untouched(true),
       telemetryLevel: untouched('outline'),
       missionControl: untouched(true),
@@ -356,7 +355,6 @@ describe('har onboard: seven steps', () => {
       'agentSlotsMax',
       'plugins',
       'agentTargets',
-      'installSkills',
       'telemetry',
       'telemetryLevel',
       'missionControl',
@@ -385,7 +383,6 @@ describe('har onboard: seven steps', () => {
     const repo = gitRepo();
     answer({
       agentTargets: ['claude'],
-      installSkills: true,
       telemetry: true,
       telemetryLevel: 'usage',
       missionControl: true,
@@ -419,16 +416,17 @@ describe('har onboard: seven steps', () => {
     });
     expect(telemetryJson().level).toBe('usage');
     expect(output).toContain('Agent hooks:   not in codex (not chosen; hook: har telemetry enable --agents codex)');
-    // Skills for the chosen agent only.
-    expect(fs.existsSync(path.join(repo, '.claude', 'skills', 'har-wt', 'SKILL.md'))).toBe(true);
+    // No skills: the workflow is in AGENTS.md, and skills stay an explicit `har agents install`.
+    expect(output).toContain('Skills:        none (change: har agents install|remove');
+    expect(fs.existsSync(path.join(repo, '.claude', 'skills', 'har-wt', 'SKILL.md'))).toBe(false);
     expect(fs.existsSync(path.join(home, '.codex', 'prompts', 'har-wt.md'))).toBe(false);
+    expect(fs.readFileSync(path.join(repo, 'AGENTS.md'), 'utf8')).toContain('har:agent-environment:start');
   });
 
   it('offers HAR HQ when Mission Control is declined, and says "recorded nowhere yet" when that is declined too', async () => {
     const repo = gitRepo();
     const { asked } = answer({
       agentTargets: ['claude', 'codex'],
-      installSkills: false,
       telemetry: true,
       telemetryLevel: 'outline',
       missionControl: false,
@@ -459,7 +457,6 @@ describe('har onboard: seven steps', () => {
     const homeBefore = snapshot(home);
     const { asked, choices } = answer({
       agentTargets: ['claude', 'codex'],
-      installSkills: true,
       telemetry: true,
       telemetryLevel: 'outline',
       missionControl: false,
@@ -507,7 +504,6 @@ describe('har onboard: seven steps', () => {
     git(repo, 'remote', 'remove', 'origin');
     answer({
       agentTargets: ['claude'],
-      installSkills: true,
       telemetry: true,
       telemetryLevel: 'outline',
       missionControl: false,
@@ -547,7 +543,6 @@ describe('har onboard: seven steps', () => {
     const repo = gitRepo();
     const { asked } = answer({
       agentTargets: ['claude'],
-      installSkills: true,
       telemetry: false,
       commitGate: 'off',
       proofs: 'off',
@@ -594,7 +589,6 @@ describe('har env maintain reuses the steps and skips the answered ones', () => 
     const repo = gitRepo();
     answer({
       agentTargets: ['claude'],
-      installSkills: true,
       telemetry: true,
       telemetryLevel: 'outline',
       missionControl: true,
@@ -683,17 +677,18 @@ describe('har env maintain reuses the steps and skips the answered ones', () => 
     const repo = await onboarded();
     // Cursor arrives after onboarding (Claude Code chosen, Codex left out then).
     fs.mkdirSync(path.join(home, '.cursor'), { recursive: true });
-    const { asked, choices } = answer({ agentTargets: ['cursor'], installSkills: true });
+    const { asked, choices } = answer({ agentTargets: ['cursor'] });
 
     const output = await maintain(repo);
 
-    expect(asked).toEqual(['agentTargets', 'installSkills']);
+    // No skills question: the workflow is in AGENTS.md.
+    expect(asked).toEqual(['agentTargets']);
     expect(choices.agentTargets).toEqual([{ name: 'Cursor', value: 'cursor', checked: true }]);
     expect(output).toContain('Step 1 of 2 — Your agents');
-    expect(output).toContain('Already answered: Claude Code (HAR skills installed), Codex (left out).');
-    expect(output).toContain('Agents:        set up cursor (HAR skills installed)');
-    expect(fs.existsSync(path.join(repo, '.cursor', 'commands', 'har-wt.md'))).toBe(true);
-    expect(fs.existsSync(path.join(repo, '.claude', 'skills', 'har-wt', 'SKILL.md'))).toBe(true);
+    expect(output).toContain('Already answered: Claude Code (set up), Codex (left out).');
+    expect(output).toContain('Agents:        set up cursor (workflow in AGENTS.md)');
+    expect(fs.existsSync(path.join(repo, '.cursor', 'commands', 'har-wt.md'))).toBe(false);
+    expect(fs.existsSync(path.join(repo, '.claude', 'skills', 'har-wt', 'SKILL.md'))).toBe(false);
     expect(readJson(path.join(repo, '.har', 'manifest.json')).agentsAnswered).toEqual(
       expect.arrayContaining(['claude', 'codex', 'cursor']),
     );
@@ -707,7 +702,7 @@ describe('har env maintain reuses the steps and skips the answered ones', () => 
 
   it('asks "Your agents" on a repository that never answered it, and leaves out the agent not chosen', async () => {
     const repo = await onboarded();
-    // As HAR 1.x left it: skills for Claude Code only, no answer recorded for Codex.
+    // As HAR 1.x left it: no agent answer recorded.
     const manifestPath = path.join(repo, '.har', 'manifest.json');
     const manifest = readJson(manifestPath);
     delete manifest.agentsAnswered;
@@ -715,12 +710,13 @@ describe('har env maintain reuses the steps and skips the answered ones', () => 
     const telemetry = telemetryJson();
     delete telemetry.agentHooks.skipAgents;
     fs.writeFileSync(path.join(home, '.har', 'telemetry.json'), JSON.stringify(telemetry));
-    const { asked } = answer({ agentTargets: [] });
+    const { asked, choices } = answer({ agentTargets: ['claude'] });
 
     const output = await maintain(repo);
 
     expect(asked).toEqual(['agentTargets']);
-    expect(output).toContain('Left out: Codex — no HAR skills, and no telemetry hooks in its settings');
+    expect(choices.agentTargets.map((choice: { value: string }) => choice.value)).toEqual(['claude', 'codex']);
+    expect(output).toContain('Left out: Codex — no telemetry hooks in its settings');
     expect(fs.existsSync(path.join(home, '.codex', 'prompts', 'har-wt.md'))).toBe(false);
     expect(telemetryJson().agentHooks).toMatchObject({ consent: 'granted', origin: 'onboard', skipAgents: ['codex'] });
 

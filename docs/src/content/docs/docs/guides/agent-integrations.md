@@ -10,7 +10,8 @@ same repository-owned harness.
 
 In its "Your agents" step, `har onboard` shows the coding agents installed on this
 machine (`~/.claude`, `~/.codex`, `~/.cursor`), asks which to set up (those are
-preselected) and whether to install HAR's skills for them (yes by default). The files
+preselected). It does not ask about skills: the HAR workflow goes into `AGENTS.md`,
+the agent config file every agent reads; add skills with `har agents install`. The files
 are written in the Apply step, with the rest; an installed agent you leave out also
 gets no telemetry hook, and a later `har telemetry enable` keeps it out (preselected
 as left out the next time onboarding asks). `har telemetry enable --agents codex`
@@ -26,7 +27,7 @@ Either way:
 | `AGENTS.md` | Canonical shared HAR workflow section (always created/updated — Codex and Claude Code auto-load this) |
 | `CLAUDE.md` | Not managed by HAR — never created or edited (Claude Code reads `AGENTS.md` directly) |
 | `.cursor/rules/har-workflow.mdc` | Always-on Cursor injection (when Cursor is confirmed) |
-| Skills / prompts | `/setup-har`, `/har-wt`, `/har-maintain`, `/factory-line` for confirmed agents |
+| Skills / prompts | `/setup-har`, `/har-wt`, `/har-maintain`, `/factory-line`: optional, only with `har agents install` (or an explicit `har env init --agents`) |
 
 Legacy `AGENT.md` is migrated into `AGENTS.md` and removed. Existing project-owned
 `AGENTS.md` content is preserved; HAR only upserts a marked HAR section.

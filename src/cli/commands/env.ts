@@ -18,7 +18,7 @@ import {
   writeAdaptationPrompt,
 } from '../../harness/adaptation-prompt';
 import { handleCursorRule } from '../../harness/cursor-rule';
-import { handleAgentSkills, recordAgentsAnswered, scaffoldedAgents } from '../../harness/agent-skills';
+import { handleAgentSkills, recordAgentsAnswered } from '../../harness/agent-skills';
 import type { AgentSkillTarget } from '../../harness/schema';
 import {
   handleInstructionFiles,
@@ -174,7 +174,7 @@ export const envCommand = {
               // --no-agents is yargs negation of this string option (sets agents=false). Do not
               // declare a separate --no-agents boolean — it collides and crashes parseAgentTargets.
               describe:
-                'Scaffold agent skills for these targets (comma-separated: claude,cursor,codex); auto-detected when omitted; --no-agents to skip',
+                'Scaffold agent skills for these targets (comma-separated: claude,cursor,codex); when omitted, no skills are added (installed ones are refreshed); --no-agents to skip',
             })
             .option('commit-gate', {
               choices: ['prompt', 'always', 'never'] as const,
@@ -227,7 +227,7 @@ export const envCommand = {
             .option('agents', {
               type: 'string',
               describe:
-                'Scaffold agent skills for these targets (comma-separated: claude,cursor,codex); auto-detected when omitted; --no-agents to skip',
+                'Scaffold agent skills for these targets (comma-separated: claude,cursor,codex); when omitted, no skills are added (installed ones are refreshed); --no-agents to skip',
             })
             .option('commit-gate', {
               choices: COMMIT_GATE_FLAG_VALUES,
@@ -887,10 +887,6 @@ export async function handleMaintain(argv: {
       writeAgentsMd: !argv.finalize,
       finalize: argv.finalize,
       ...onboarding.agentSkills,
-      // Skills for the agents already set up, plus the ones chosen in "Your agents".
-      ...(agentStep && agentStep.skills.length > 0
-        ? { skills: [...new Set([...scaffoldedAgents(repoPath), ...agentStep.skills])] }
-        : {}),
     });
 
     // The answers, recorded now that the harness is up to date.
@@ -946,7 +942,7 @@ export async function handleMaintain(argv: {
     if (agentStep) {
       const left = agentStep.asked.filter((agent) => !agentStep.chosen.includes(agent));
       info(
-        `Agents:        ${agentStep.chosen.length > 0 ? `set up ${agentStep.chosen.join(', ')}${agentStep.skills.length > 0 ? ' (HAR skills installed)' : ' (no HAR skills)'}` : 'none of the new ones set up'}${left.length > 0 ? `; left out ${left.join(', ')} (hook: har telemetry enable --agents ${left.join(',')})` : ''}`,
+        `Agents:        ${agentStep.chosen.length > 0 ? `set up ${agentStep.chosen.join(', ')} (workflow in AGENTS.md)` : 'none of the new ones set up'}${left.length > 0 ? `; left out ${left.join(', ')} (hook: har telemetry enable --agents ${left.join(',')})` : ''}`,
       );
     }
     info(describeGateLine(repoFeatures.gate, 'har env maintain'));

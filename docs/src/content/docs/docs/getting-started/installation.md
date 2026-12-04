@@ -40,9 +40,9 @@ and `har telemetry enable` with no level and no earlier choice records at it (a
 machine whose hooks an earlier HAR installed keeps recording `full`). Record
 the text too with `har telemetry on --level full` (prompts, replies and tool I/O), less
 with `--level usage` (tokens and cost), or nothing with `har telemetry off`. For a
-guided first run in a repository (agents and skills, telemetry, Mission Control or HAR
-HQ, commit gate and proofs), use `har onboard`: it installs HAR's skills for the agents
-you choose by default.
+guided first run in a repository (agents, telemetry, Mission Control or HAR HQ, commit
+gate and proofs), use `har onboard`: it writes the HAR workflow into `AGENTS.md` and
+installs no skills (add them with `har agents install`).
 
 Separately, the published package sends **anonymous crash reports** (error, stack trace,
 HAR command and versions; no arguments or file contents) to the HAR maintainers. Opt out
