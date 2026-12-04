@@ -119,7 +119,8 @@ is skipped. Crash reports come last, after the harness is updated:
   Choosing HAR HQ for a repository with no URL remote (no `origin`, or a local
   path) says at once that HQ will get its runs and proofs but not its agent
   sessions, because otel-hook matches a session to a repository by its remote URL.
-  The fix: `git remote add origin <url>`, then `har hq repos add . --scope <level>`.
+  The fix: `git remote add origin <url>` (or `git remote set-url origin <url>`),
+  then `har hq repos add . --scope <level>`.
   The summary's "Traces go" line repeats it, and a later maintain prints it
   instead of asking "where" again.
 - **Where telemetry goes.** Asked on its own when the consent is already answered

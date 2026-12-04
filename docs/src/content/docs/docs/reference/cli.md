@@ -75,8 +75,8 @@ What each answer records, so `har env maintain` and `har env launch` follow it:
   HQ matches agent sessions to a repository by its remote URL: choosing HQ for a
   repository with no URL remote (no `origin`, or a local path) says at once that HQ
   gets its runs and proofs but not its agent sessions, with the fix (`git remote add
-  origin <url>`, then `har hq repos add . --scope <level>`); the hand-off's "Traces go"
-  line says it again.
+  origin <url>`, or `git remote set-url origin <url>`, then `har hq repos add . --scope
+  <level>`); the hand-off's "Traces go" line says it again.
 - **Commit gate** — `off`, `warn` or `block` — recorded in `.har/stages.json`
   (`commitGate`, with `recordedBy: onboard`). `--commit-gate off|warn|block`
   answers; the older `prompt` / `always` / `never` still work.

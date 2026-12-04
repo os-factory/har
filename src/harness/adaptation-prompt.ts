@@ -97,6 +97,8 @@ export interface OfferClipboardCopyOptions {
   autoYes?: boolean;
   /** Where the prompt was saved, for the skip/fallback messages. */
   fileLabel?: string;
+  /** What the prompt is, in the question and the confirmation ("maintenance prompt"). */
+  noun?: string;
 }
 
 /**
@@ -119,7 +121,8 @@ export async function offerAdaptationPromptClipboard(
     return false;
   }
 
-  const shouldCopy = await askYesNo('Copy adaptation prompt to clipboard for your coding agent? [Y/n]');
+  const noun = options.noun ?? 'adaptation prompt';
+  const shouldCopy = await askYesNo(`Copy the ${noun} to the clipboard for your coding agent? [Y/n]`);
   if (!shouldCopy) {
     info(`Skipped clipboard copy — prompt is in ${fileLabel}`);
     return false;
@@ -129,8 +132,8 @@ export async function offerAdaptationPromptClipboard(
   if (result.ok) {
     success(
       result.method === 'osc52'
-        ? 'Copied adaptation prompt to clipboard (terminal OSC 52) — paste into your coding agent'
-        : 'Copied adaptation prompt to clipboard — paste into your coding agent',
+        ? `Copied the ${noun} to the clipboard (terminal OSC 52) — paste it into your coding agent`
+        : `Copied the ${noun} to the clipboard — paste it into your coding agent`,
     );
     return true;
   }

@@ -515,7 +515,7 @@ describe('har onboard: seven steps', () => {
     const output = await onboard(repo, '--skip-guide', '--profile', 'cli', '--agent-slots', '2', '--no-plugins');
 
     const explanation =
-      'HAR HQ gets this repository’s runs and proofs, but not its agent sessions: sessions are matched to a repository by its remote URL, and this repository has no URL remote (origin). Fix: git remote add origin <url>, then har hq repos add . --scope outline';
+      'HAR HQ gets this repository’s runs and proofs, but not its agent sessions: sessions are matched to a repository by its remote URL, and this repository has no origin remote. Fix: git remote add origin <url>, then har hq repos add . --scope outline';
     // At the question, before Apply, and again in the hand-off instead of "nowhere yet".
     expect(output.indexOf(explanation)).toBeGreaterThan(-1);
     expect(output.indexOf(explanation)).toBeLessThan(output.indexOf('— Commit gate and proofs'));
@@ -741,7 +741,7 @@ describe('har env maintain reuses the steps and skips the answered ones', () => 
 
     expect(asked).toEqual(['missionControl', 'hq']);
     const explanation =
-      'HAR HQ gets this repository’s runs and proofs, but not its agent sessions: sessions are matched to a repository by its remote URL, and this repository has no URL remote (origin). Fix: git remote add origin <url>, then har hq repos add . --scope outline';
+      'HAR HQ gets this repository’s runs and proofs, but not its agent sessions: sessions are matched to a repository by its remote URL, and this repository’s origin is a local path, not a URL. Fix: git remote set-url origin <url>, then har hq repos add . --scope outline';
     expect(output).toContain(explanation);
     expect(output).toContain(`Traces go:     ${explanation}`);
     expect(output).not.toContain('Traces go:     nowhere yet');

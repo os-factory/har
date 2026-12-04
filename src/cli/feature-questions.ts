@@ -10,6 +10,7 @@ import {
 import { tildePath, type AgentSettingsAgent } from '../core/agent-settings';
 import { installCommitHooksAndReport } from '../core/commit-gate-onboarding';
 import { findRepositoryEntry, repositoryKey, resolveRepositoryReference } from '../core/destination-scopes';
+import { readGitRemote } from '../core/git-remote';
 import {
   maybeShowErrorReportingNotice,
   readErrorReportingPreference,
@@ -679,7 +680,7 @@ export function describeTelemetryNowhereLine(options: {
  * HQ entry has none (no `origin`, or one that is not a URL). Undefined when
  * HQ does not list this repository, or lists it with a URL.
  */
-export function hqSessionsBlockedByRemote(repoPath: string): { scope: string; remoteNow: boolean } | undefined {
+export function hqSessionsBlockedByRemote(repoPath: string): { scope: string; repoPath: string } | undefined {
   try {
     const hq = hqDestination(readDestinations().destinations);
     if (!hq || !hq.enabled) return undefined;
@@ -689,7 +690,7 @@ export function hqSessionsBlockedByRemote(repoPath: string): { scope: string; re
       ...(reference.url ? { repositoryUrl: reference.url } : {}),
     });
     if (!entry || entry.scope === 'off' || repositoryKey(entry.url)) return undefined;
-    return { scope: entry.scope, remoteNow: Boolean(repositoryKey(reference.url)) };
+    return { scope: entry.scope, repoPath };
   } catch {
     return undefined;
   }
@@ -704,11 +705,18 @@ export function hasUrlRemote(repoPath: string): boolean {
   }
 }
 
-/** Why HAR HQ gets this repository's runs and proofs but not its agent sessions, and the fix. */
-export function describeHqWithoutRemote(options: { scope: string; remoteNow: boolean }): string {
-  return options.remoteNow
-    ? `HAR HQ gets this repository’s runs and proofs, but not its agent sessions: sessions are matched to a repository by its remote URL, and HAR HQ lists this one without it. Fix: har hq repos add . --scope ${options.scope}`
-    : `HAR HQ gets this repository’s runs and proofs, but not its agent sessions: sessions are matched to a repository by its remote URL, and this repository has no URL remote (origin). Fix: git remote add origin <url>, then har hq repos add . --scope ${options.scope}`;
+/**
+ * Why HAR HQ gets this repository's runs and proofs but not its agent
+ * sessions, and the fix: no `origin`, an `origin` that is a local path, or a
+ * URL `origin` added after HAR HQ listed the repository.
+ */
+export function describeHqWithoutRemote(options: { scope: string; repoPath: string }): string {
+  const why = 'HAR HQ gets this repository’s runs and proofs, but not its agent sessions: sessions are matched to a repository by its remote URL';
+  const readd = `har hq repos add . --scope ${options.scope}`;
+  if (hasUrlRemote(options.repoPath)) return `${why}, and HAR HQ lists this one without it. Fix: ${readd}`;
+  return readGitRemote(options.repoPath)
+    ? `${why}, and this repository’s origin is a local path, not a URL. Fix: git remote set-url origin <url>, then ${readd}`
+    : `${why}, and this repository has no origin remote. Fix: git remote add origin <url>, then ${readd}`;
 }
 
 /** Agent sessions are recorded but nothing receives them, and the three ways out. */

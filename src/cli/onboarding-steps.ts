@@ -639,7 +639,7 @@ async function askTelemetryWhere(options: {
         say(
           `${signedIn.label} will receive this repository at scope ${hqScope}: its agent telemetry, runs and proofs (har hq repos add . --scope ${hqScope}, in the Apply step).`,
         );
-        if (!hasUrlRemote(options.repoPath)) warn(describeHqWithoutRemote({ scope: hqScope, remoteNow: false }));
+        if (!hasUrlRemote(options.repoPath)) warn(describeHqWithoutRemote({ scope: hqScope, repoPath: options.repoPath }));
       }
     }
     if (!hqScope && !telemetryHasDestination()) warn(`Recorded ${TELEMETRY_NOWHERE_TEXT}`);
@@ -651,7 +651,7 @@ async function askTelemetryWhere(options: {
     );
     if (alsoHq) {
       hqScope = hqLevel;
-      if (!hasUrlRemote(options.repoPath)) warn(describeHqWithoutRemote({ scope: hqScope, remoteNow: false }));
+      if (!hasUrlRemote(options.repoPath)) warn(describeHqWithoutRemote({ scope: hqScope, repoPath: options.repoPath }));
     }
   }
   return { startControl, ...(hqScope ? { hqScope } : {}) };

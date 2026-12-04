@@ -478,6 +478,9 @@ export async function finalizeOnboardingAdaptation(options: {
     info('  Also saved to .har/ADAPT-PROMPT.md');
     printAdaptationPrompt(prompt);
   }
-  const copied = await offerClipboard(prompt, { autoYes: options.autoYes });
+  const copied = await offerClipboard(prompt, {
+    autoYes: options.autoYes,
+    noun: mode === 'init' ? 'adaptation prompt' : 'maintenance prompt',
+  });
   return { path: filePath, copied };
 }

@@ -942,6 +942,12 @@ export async function handleMaintain(argv: {
 
     divider();
     info('Features (one line each, with how to change it):');
+    if (agentStep) {
+      const left = agentStep.asked.filter((agent) => !agentStep.chosen.includes(agent));
+      info(
+        `Agents:        ${agentStep.chosen.length > 0 ? `set up ${agentStep.chosen.join(', ')}${agentStep.skills.length > 0 ? ' (HAR skills installed)' : ' (no HAR skills)'}` : 'none of the new ones set up'}${left.length > 0 ? `; left out ${left.join(', ')} (hook: har telemetry enable --agents ${left.join(',')})` : ''}`,
+      );
+    }
     info(describeGateLine(repoFeatures.gate, 'har env maintain'));
     for (const line of describeProofLines(repoFeatures.proofs, 'har env maintain')) info(line);
     info(describeTelemetryLine(telemetry.consent));
@@ -953,12 +959,6 @@ export async function handleMaintain(argv: {
     });
     if (nowhere) warn(nowhere);
     info(describeErrorReportingSummaryLine());
-    if (agentStep) {
-      const left = agentStep.asked.filter((agent) => !agentStep.chosen.includes(agent));
-      info(
-        `Agents:        ${agentStep.chosen.length > 0 ? `set up ${agentStep.chosen.join(', ')}${agentStep.skills.length > 0 ? ' (HAR skills installed)' : ' (no HAR skills)'}` : 'none of the new ones set up'}${left.length > 0 ? `; left out ${left.join(', ')} (hook: har telemetry enable --agents ${left.join(',')})` : ''}`,
-      );
-    }
     if (
       argv.yes &&
       (!repoFeatures.gate.recorded ||
@@ -978,6 +978,7 @@ export async function handleMaintain(argv: {
         await offerAdaptationPromptClipboard(result.migration.prompt, {
           autoYes: argv.yes,
           fileLabel: '.har/MIGRATE-PROMPT.md',
+          noun: 'migration prompt',
         });
         info(
           'After your coding agent finishes the migration, record it with: har env maintain --finalize',
@@ -1175,7 +1176,10 @@ async function emitManualAdaptationPrompt(
             bundleReport ? ' (reference templates: .har/maintain/templates/)' : ''
           }`,
     );
-    await offerAdaptationPromptClipboard(prompt, { autoYes });
+    await offerAdaptationPromptClipboard(prompt, {
+      autoYes,
+      noun: mode === 'init' ? 'adaptation prompt' : 'maintenance prompt',
+    });
     return;
   }
 
