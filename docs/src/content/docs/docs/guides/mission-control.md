@@ -261,13 +261,13 @@ Mission Control. Preference shape:
 { "enabled": true, "level": "full", "signals": { "metrics": true, "traces": true, "logs": true, "prompts": true } }
 ```
 
-You choose **how much agent activity is recorded** with one level (onboarding asks;
-each level includes the ones below it):
+You choose **how much agent activity is recorded** with one level (onboarding asks,
+and offers `outline`; each level includes the ones below it):
 
 | Level | What Mission Control gets |
 |-------|---------------------------|
-| `full` (default) | Prompts, agent replies, tool inputs and outputs — plus everything below |
-| `outline` | The trajectory: one row per prompt, generation, tool call and subagent, with timing and outcome — no text |
+| `full` (`har telemetry enable` with no level) | Prompts, agent replies, tool inputs and outputs — plus everything below |
+| `outline` (`har onboard`'s default) | The trajectory: one row per prompt, generation, tool call and subagent, with timing and outcome — no text |
 | `usage` | Tokens per turn and per subagent from the agent hook, priced by Mission Control — no trajectory, no text |
 | `off` | Nothing |
 

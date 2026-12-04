@@ -19,8 +19,10 @@ import {
 } from '../../harness/adaptation-prompt';
 import { handleCursorRule } from '../../harness/cursor-rule';
 import { handleAgentSkills } from '../../harness/agent-skills';
+import type { AgentSkillTarget } from '../../harness/schema';
 import {
   handleInstructionFiles,
+  type InstructionFilesResult,
 } from '../../harness/instruction-files';
 import {
   completeEnvironment,
@@ -68,11 +70,20 @@ import {
   pendingRepoQuestions,
   prompter,
   resolveErrorReportingQuestion,
-  runMaintainTelemetryQuestion,
-  runRepoFeatureQuestions,
+  applyRepoFeatureAnswers,
+  applyTelemetryAnswer,
+  errorReportingQuestionOpen,
   telemetryConsentPending,
   type CommitGateFlag,
 } from '../feature-questions';
+import { detectExistingHarHooks, readAgentHookConsent } from '../../core/agent-hook-consent';
+import {
+  StepScreen,
+  maintainTelemetryPending,
+  stepGateAndProofs,
+  stepMaintainTelemetry,
+  type OnboardingStep,
+} from '../onboarding-steps';
 import {
   ANNOUNCEMENT_LINES,
   UPGRADE_GUIDE_URL,
@@ -773,6 +784,31 @@ export async function handleMaintain(argv: {
     const breaking = previous.from1x ? detectBreakingChanges(repoPath) : [];
     if (previous.from1x) printUpgradeAnnouncement(repoPath, previous, breaking, argv.yes, argv);
 
+    // The onboarding steps still open for this repository, asked before any
+    // write and before the long prompts (#588, #640); answered ones are skipped.
+    const featureOptions = {
+      repoPath,
+      flow: 'maintain' as const,
+      yes: argv.yes,
+      flags: argv,
+      preferredMode: onboarding.commitGate.mode,
+      preferredScope: onboarding.commitGate.scope,
+    };
+    const ask = !argv.yes && prompter.interactive();
+    const telemetryAsked = maintainTelemetryPending({ yes: argv.yes, flag: argv.telemetry });
+    const gateAsked = ask && pendingGateQuestions(repoPath, argv).length > 0;
+    const crashAsked = errorReportingQuestionOpen({ yes: argv.yes, flag: argv.errorReporting, onlyIfUnset: true });
+    const questions: OnboardingStep[] = [
+      ...(telemetryAsked ? (['telemetry'] as const) : []),
+      ...(gateAsked ? (['gate'] as const) : []),
+    ];
+    const steps: OnboardingStep[] =
+      questions.length > 0 || crashAsked ? [...questions, 'apply', ...(crashAsked ? (['crashReports'] as const) : [])] : [];
+    const screen = new StepScreen(steps, steps.length > 0);
+    const telemetryRecord = await stepMaintainTelemetry(screen, { yes: argv.yes, flag: argv.telemetry });
+    const featureAnswers = await stepGateAndProofs(screen, { ...featureOptions, show: gateAsked });
+    if (steps.length > 0) screen.begin('apply');
+
     const result = await maintainHarness({
       repoPath,
       verbose: argv.verbose,
@@ -819,27 +855,8 @@ export async function handleMaintain(argv: {
         return finishCommand(1);
       }
       info('Manifest updated — file checksums recorded.');
-    } else {
-      if (!result.validation.pass) {
-        warn('Harness has validation errors — fix them before running --finalize.');
-      }
-      if (result.migration) {
-        info('Migration prompt for your coding agent (also saved to .har/MIGRATE-PROMPT.md):');
-        printAdaptationPrompt(result.migration.prompt);
-        await offerAdaptationPromptClipboard(result.migration.prompt, { autoYes: argv.yes });
-        info(
-          'After your coding agent finishes the migration, record it with: har env maintain --finalize',
-        );
-      } else {
-        await emitManualAdaptationPrompt(
-          repoPath,
-          'maintain',
-          'default',
-          result.bundle?.report,
-          argv.yes,
-        );
-        info('After your coding agent finishes adapting, record it with: har env maintain --finalize');
-      }
+    } else if (!result.validation.pass) {
+      warn('Harness has validation errors — fix them before running --finalize.');
     }
 
     divider();
@@ -860,17 +877,29 @@ export async function handleMaintain(argv: {
       ...onboarding.agentSkills,
     });
 
-    // The optional features: asked once, recorded, never overridden (#588, #640).
-    const repoFeatures = await runRepoFeatureQuestions({
-      repoPath,
-      flow: 'maintain',
+    // The answers, recorded now that the harness is up to date.
+    const repoFeatures = applyRepoFeatureAnswers(featureOptions, featureAnswers);
+    if (telemetryRecord) {
+      applyTelemetryAnswer(telemetryRecord, 'maintain');
+      if (telemetryRecord.consent === 'granted') {
+        info(
+          detectExistingHarHooks().length > 0
+            ? 'Telemetry consent recorded; your existing hooks keep working.'
+            : 'Telemetry consent recorded; the next har env launch installs the hooks (or now: har telemetry enable).',
+        );
+      } else if (telemetryAsked) {
+        info('Telemetry off. Hooks already in your settings export nothing; remove them: har telemetry uninstall');
+      }
+    }
+    const telemetry = { consent: readAgentHookConsent(), changed: telemetryRecord !== undefined };
+
+    // Crash reports: last, apart from telemetry.
+    await resolveErrorReportingQuestion({
       yes: argv.yes,
-      flags: argv,
-      preferredMode: onboarding.commitGate.mode,
-      preferredScope: onboarding.commitGate.scope,
+      flag: argv.errorReporting,
+      onlyIfUnset: true,
+      onAsk: () => screen.begin('crashReports'),
     });
-    const telemetry = await runMaintainTelemetryQuestion({ yes: argv.yes, flag: argv.telemetry });
-    await resolveErrorReportingQuestion({ yes: argv.yes, flag: argv.errorReporting, onlyIfUnset: true });
 
     divider();
     info('Features (one line each, with how to change it):');
@@ -881,6 +910,28 @@ export async function handleMaintain(argv: {
     if (argv.yes && (!repoFeatures.gate.recorded || !repoFeatures.proofs.recorded || telemetryConsentPending(telemetry.consent))) {
       info('--yes kept every feature as it was and turned on nothing new; run har env maintain without --yes to choose.');
     }
+
+    // The long prompts come after every question.
+    if (!argv.finalize) {
+      if (result.migration) {
+        info('Migration prompt for your coding agent (also saved to .har/MIGRATE-PROMPT.md):');
+        printAdaptationPrompt(result.migration.prompt);
+        await offerAdaptationPromptClipboard(result.migration.prompt, { autoYes: argv.yes });
+        info(
+          'After your coding agent finishes the migration, record it with: har env maintain --finalize',
+        );
+      } else {
+        await emitManualAdaptationPrompt(
+          repoPath,
+          'maintain',
+          'default',
+          result.bundle?.report,
+          argv.yes,
+        );
+        info('After your coding agent finishes adapting, record it with: har env maintain --finalize');
+      }
+    }
+
     if (previous.from1x) {
       printUpgradeChecklist(repoPath, breaking, {
         telemetryChanged: telemetry.changed,
@@ -901,15 +952,20 @@ interface FeatureFlagArgs {
   errorReporting?: 'on' | 'off';
 }
 
-/** The questions this run will still ask (or, under --yes, leave unanswered); a flag answers its own. */
-function pendingFeatureQuestions(repoPath: string, flags: FeatureFlagArgs): string[] {
+/** The commit-gate and proof questions this run will still ask; a flag answers its own. */
+function pendingGateQuestions(repoPath: string, flags: FeatureFlagArgs): string[] {
   const gateFlagged = (flags.commitGate !== undefined && flags.commitGate !== 'prompt') || flags.gateMode !== undefined;
-  const pending = pendingRepoQuestions(repoPath).filter(
+  return pendingRepoQuestions(repoPath).filter(
     (question) =>
       !(gateFlagged && question.startsWith('commit gate')) &&
       !(flags.proofs !== undefined && question.startsWith('proofs')) &&
       !(flags.proofsPush !== undefined && question.startsWith('where proofs')),
   );
+}
+
+/** The questions this run will still ask (or, under --yes, leave unanswered); a flag answers its own. */
+function pendingFeatureQuestions(repoPath: string, flags: FeatureFlagArgs): string[] {
+  const pending = pendingGateQuestions(repoPath, flags);
   if (flags.telemetry === undefined && telemetryConsentPending()) pending.push('telemetry consent');
   if (flags.errorReporting === undefined && errorReportingPending()) pending.push('crash reports');
   return pending;
@@ -938,7 +994,7 @@ function printUpgradeAnnouncement(
     if (yes || !prompter.interactive()) {
       info(`Not chosen yet (kept as they are; ${yes ? '--yes' : 'no terminal'} asks nothing): ${pending.join(', ')}`);
     } else {
-      info(`At the end, maintain asks once about: ${pending.join(', ')}`);
+      info(`Maintain asks once, before it changes anything, about: ${pending.join(', ')}`);
     }
   }
   divider();
@@ -1073,7 +1129,11 @@ export async function applyAgentIntegrations(options: {
   /** Skip AGENTS.md writes (e.g. already handled during maintain --finalize). */
   writeAgentsMd?: boolean;
   finalize?: boolean;
-}): Promise<void> {
+  /** Skill targets already answered (onboarding's "Your agents" step). */
+  skills?: AgentSkillTarget[];
+  /** Print no detection report, install plan or per-file lines (onboarding lists what changed). */
+  quiet?: boolean;
+}): Promise<{ agentsMd: InstructionFilesResult['agentsMdAction']; cursorRule: boolean; skills: AgentSkillTarget[] }> {
   const instruction = await handleInstructionFiles({
     repoPath: options.repoPath,
     agents: options.agents,
@@ -1083,6 +1143,8 @@ export async function applyAgentIntegrations(options: {
     mode: options.mode,
     writeAgentsMd: options.writeAgentsMd,
     finalize: options.finalize,
+    ...(options.skills !== undefined ? { skills: options.skills } : {}),
+    ...(options.quiet ? { quiet: true } : {}),
   });
 
   // On maintain the plan only refreshes an existing rule (handleCursorRule):
@@ -1096,13 +1158,14 @@ export async function applyAgentIntegrations(options: {
           ? undefined
           : false;
 
-  await handleCursorRule({
+  const cursorRule = await handleCursorRule({
     repoPath: options.repoPath,
     cursorRule: cursorRuleFlag,
     autoYes: options.autoYes,
     mode: options.mode,
   });
 
+  let skills: AgentSkillTarget[] = [];
   if (instruction.plan.skills.length > 0) {
     await handleAgentSkills({
       repoPath: options.repoPath,
@@ -1110,10 +1173,11 @@ export async function applyAgentIntegrations(options: {
       autoYes: options.autoYes,
       force: options.force,
       mode: options.mode,
+      ...(options.quiet ? { quiet: true } : {}),
     });
-  } else if (options.enabled === false) {
-    // explicit --no-agents: nothing to scaffold
+    skills = instruction.plan.skills;
   }
+  return { agentsMd: instruction.agentsMdAction, cursorRule, skills };
 }
 
 export async function handleAddPlugin(argv: {

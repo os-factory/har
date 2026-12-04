@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import { claudeManagedKeysPath } from './claude-native-telemetry';
-import { agentSettingsFiles, inspectAgentSettings, tildePath } from './agent-settings';
+import { agentSettingsFiles, inspectAgentSettings, tildePath, type AgentSettingsAgent } from './agent-settings';
 import { getOtelHooksHome } from './otel-hooks';
 import { readTelemetryPreference, writeAgentHooksRecord } from './telemetry-config';
 
@@ -44,6 +44,18 @@ export interface AgentHookConsent {
   recordedAt?: string;
   /** For `grandfathered`: where HAR's hooks were found. */
   detectedIn?: string[];
+  /**
+   * Agents the user left out when granting (onboarding's "agents to set up"):
+   * HAR writes no hook into their settings. An agent installed later is not
+   * in this list, so it gets its hooks like any other.
+   */
+  skipAgents?: AgentSettingsAgent[];
+}
+
+const SETTINGS_AGENTS: readonly AgentSettingsAgent[] = ['claude', 'codex', 'cursor'];
+
+function isSettingsAgent(value: unknown): value is AgentSettingsAgent {
+  return typeof value === 'string' && (SETTINGS_AGENTS as readonly string[]).includes(value);
 }
 
 /** The one line `har env launch` prints while consent is unset. */
@@ -69,6 +81,9 @@ export function readAgentHookConsent(): AgentHookConsent {
     ...(Array.isArray(record.detectedIn)
       ? { detectedIn: record.detectedIn.filter((item): item is string => typeof item === 'string') }
       : {}),
+    ...(Array.isArray(record.skipAgents) && record.skipAgents.some(isSettingsAgent)
+      ? { skipAgents: record.skipAgents.filter(isSettingsAgent) }
+      : {}),
   };
 }
 
@@ -76,19 +91,22 @@ export function readAgentHookConsent(): AgentHookConsent {
 export function recordAgentHookConsent(
   state: 'granted' | 'declined',
   origin: AgentHookConsentOrigin,
-  detail: { detectedIn?: string[] } = {},
+  detail: { detectedIn?: string[]; skipAgents?: readonly AgentSettingsAgent[] } = {},
 ): AgentHookConsent {
+  const skipAgents = state === 'granted' ? (detail.skipAgents ?? []).filter(isSettingsAgent) : [];
   const consent: AgentHookConsent = {
     state,
     origin,
     recordedAt: new Date().toISOString(),
     ...(detail.detectedIn && detail.detectedIn.length > 0 ? { detectedIn: detail.detectedIn } : {}),
+    ...(skipAgents.length > 0 ? { skipAgents } : {}),
   };
   writeAgentHooksRecord({
     consent: state,
     origin,
     recordedAt: consent.recordedAt,
     ...(consent.detectedIn ? { detectedIn: consent.detectedIn } : {}),
+    ...(consent.skipAgents ? { skipAgents: consent.skipAgents } : {}),
   });
   return consent;
 }

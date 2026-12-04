@@ -56,49 +56,22 @@ export interface PluginChoice {
   description: string;
 }
 
-/** Short guided tour shown at the start of `har onboard`. */
-export const ONBOARDING_GUIDE_STEPS: readonly { title: string; body: string }[] = [
-  {
-    title: 'What HAR is',
-    body: [
-      'HAR (Harness) gives coding agents a reproducible environment for your repo:',
-      'an editable `.har/` scaffold, isolated git worktree sessions, and a verify → complete loop.',
-      'You adapt the scaffold once to your stack; agents then use the same launch/verify/teardown contract.',
-    ].join('\n'),
-  },
-  {
-    title: 'What you need',
-    body: [
-      'Node.js 20+, git, and Docker. Docker is required: Mission Control runs as a container',
-      'and harness infra (databases, queues, browsers) starts through Docker Compose from `.har/`.',
-      `Install Docker if it is missing (${DOCKER_INSTALL_URL}) and make sure the daemon is running.`,
-    ].join('\n'),
-  },
-  {
-    title: 'Sessions and slots',
-    body: [
-      'Each `har env launch <id>` creates a fresh session worktree from your main checkout HEAD.',
-      'Edit only under the printed work dir — never the main checkout while a slot is active.',
-      'Use separate slot ids for parallel tasks. Prefer `complete` / `teardown` before starting unrelated work.',
-    ].join('\n'),
-  },
-  {
-    title: 'Verify and finish',
-    body: [
-      'Quick:  har env verify <id>',
-      'Done:   har env verify <id> --full   then   har env complete <id>',
-      '`complete` reuses the last matching full validation, frees the slot, and keeps the session branch for a PR. Pass --verify if the tree changed.',
-    ].join('\n'),
-  },
-  {
-    title: 'Mission Control and plugins',
-    body: [
-      'Mission Control is a local dashboard for slots, runs, and agent telemetry — you choose how much is recorded:',
-      'usage (tokens, cost), outline (every step, no text) or the full trajectory (prompts, replies, tool output).',
-      'Plugins (`har env add-plugin`) add optional verification stages such as Playwright browser-e2e.',
-      'After setup, paste the adaptation prompt into your coding agent to tailor `.har/` to this repo.',
-    ].join('\n'),
-  },
+/** Where the docs live; each onboarding step links one page instead of explaining at length. */
+export const HAR_DOCS_URL = 'https://harproject.dev/docs';
+
+/**
+ * Step 1 of `har onboard`: what HAR is, on one screen. Each line names one
+ * idea and the command or page that goes with it.
+ */
+export const ONBOARDING_WELCOME_LINES: readonly string[] = [
+  'HAR gives your coding agents a reproducible place to work, and a record of what they did.',
+  '  Slots       har env launch <n> opens an isolated git worktree (its own ports, services and data)',
+  '  Verify      har env verify <n> --full runs your stages; har env complete <n> frees the slot, keeps the branch',
+  '  Commit gate a pre-commit check that the change being committed passed a full verify',
+  '  Proofs      a git note on each verified commit, bound to its work unit, that a reviewer or CI can check',
+  '  See it      Mission Control on this machine, or the hosted HAR HQ: runs, proofs, agent sessions and cost',
+  `Needs Node.js 20+, git and Docker (${DOCKER_INSTALL_URL}).`,
+  `More: ${HAR_DOCS_URL}/getting-started/concepts/`,
 ];
 
 export interface OnboardOptions {
@@ -128,6 +101,19 @@ export interface OnboardOptions {
   docker?: DockerStatus;
   /** Parallel agent slot max to write into `.har/stages.json` after the harness exists. */
   agentSlotsMax?: number;
+  /**
+   * Runs once `.har/` is scaffolded and its plugins are in, before telemetry,
+   * agent hooks and Mission Control: the caller records the repository's
+   * answers (gate, proofs, AGENTS.md, skills) and the telemetry consent here,
+   * so every later write finds the harness and the consent in place.
+   */
+  afterScaffold?: () => Promise<void>;
+  /**
+   * Send this repository to the connected HAR HQ at this scope (onboarding's
+   * "where": HQ instead of, or besides, Mission Control). Ignored without a
+   * connection.
+   */
+  hqScope?: 'usage' | 'outline' | 'full';
 }
 
 export interface OnboardResult {
@@ -138,6 +124,8 @@ export interface OnboardResult {
   telemetry: TelemetryChoice;
   /** HQ trajectory forwarding after onboarding; null when not connected to HQ. */
   hqTrajectory: boolean | null;
+  /** The scope this repository is sent to HAR HQ at, when onboarding added it; null otherwise. */
+  hqScope: 'usage' | 'outline' | 'full' | null;
   controlStarted: boolean;
   controlApiUrl: string;
   pluginsApplied: PluginId[];
@@ -183,19 +171,6 @@ export function listPluginChoices(): PluginChoice[] {
       return { id, label: id, description: id };
     }
   });
-}
-
-export function printOnboardingGuide(): void {
-  divider();
-  info('How HAR works');
-  divider();
-  for (const [index, step] of ONBOARDING_GUIDE_STEPS.entries()) {
-    info(`${index + 1}. ${step.title}`);
-    for (const line of step.body.split('\n')) {
-      info(`   ${line}`);
-    }
-    info('');
-  }
 }
 
 export async function applyOnboardingTelemetry(
@@ -252,6 +227,27 @@ export function applyOnboardingHqTrajectory(forward: boolean | undefined, repoPa
       : `${displayPortalTargetLabel(connection)} receives this repository's usage and step outline only`,
   );
   return forward;
+}
+
+/**
+ * Send this repository to the connected HAR HQ at `scope` — what
+ * `har hq repos add . --scope <scope>` does: its agent telemetry, runs and
+ * proofs. Returns the scope, or null when not connected or it failed.
+ */
+export function applyOnboardingHqScope(scope: 'usage' | 'outline' | 'full', repoPath = '.'): 'usage' | 'outline' | 'full' | null {
+  const connection = getActivePortalConnection();
+  if (!connection) {
+    warn('HAR HQ: not signed in, so this repository is not sent. Sign in and add it: har hq connect');
+    return null;
+  }
+  try {
+    chooseHqRepositories([{ reference: resolveRepositoryReference(repoPath), scope }]);
+  } catch (err) {
+    warn(`Could not add this repository to HAR HQ: ${err instanceof Error ? err.message : String(err)}`);
+    return null;
+  }
+  success(`${displayPortalTargetLabel(connection)} receives this repository at scope ${scope}: agent telemetry, runs and proofs`);
+  return scope;
 }
 
 export async function defaultEnsureControl(options: {
@@ -334,16 +330,6 @@ export async function runOnboarding(
   const dockerWarning = formatDockerRequirementWarning(docker);
   if (dockerWarning && !alreadyReported) warn(dockerWarning);
 
-  await applyTelemetry(options.telemetry);
-  const hqTrajectory = applyOnboardingHqTrajectory(options.hqTrajectory, repoPath);
-
-  const control = await ensureControl({
-    startControl: options.startControl,
-    telemetry: options.telemetry,
-    cwd: repoPath,
-  });
-  if (control.warning) warn(control.warning);
-
   const alreadyPresent = harnessExists(repoPath);
   let harnessInitialized = false;
   const shouldInit =
@@ -354,7 +340,6 @@ export async function runOnboarding(
   } else if (alreadyPresent && options.skipInitIfPresent !== false) {
     info('Harness already present — skipping scaffold');
   } else if (shouldInit) {
-    divider();
     info(`Scaffolding .har/ (profile: ${options.profile})...`);
     const result = await init({
       repoPath,
@@ -388,7 +373,6 @@ export async function runOnboarding(
     if (!harnessExists(repoPath)) {
       warn('Cannot install plugins without a harness — skipping');
     } else {
-      divider();
       info(`Installing plugins: ${options.plugins.join(', ')}`);
       for (const pluginId of options.plugins) {
         try {
@@ -406,6 +390,21 @@ export async function runOnboarding(
       }
     }
   }
+
+  // Writes in dependency order: the harness first, so registering the repository
+  // with Mission Control and the hooks find it; then telemetry, HQ, Mission Control.
+  if (options.afterScaffold) await options.afterScaffold();
+
+  await applyTelemetry(options.telemetry);
+  const hqTrajectory = applyOnboardingHqTrajectory(options.hqTrajectory, repoPath);
+  const hqScope = options.hqScope ? applyOnboardingHqScope(options.hqScope, repoPath) : null;
+
+  const control = await ensureControl({
+    startControl: options.startControl,
+    telemetry: options.telemetry,
+    cwd: repoPath,
+  });
+  if (control.warning) warn(control.warning);
 
   let adaptationPromptPath: string | null = null;
   let adaptationPromptCopied = false;
@@ -429,6 +428,7 @@ export async function runOnboarding(
     harnessAlreadyPresent: alreadyPresent,
     telemetry: options.telemetry,
     hqTrajectory,
+    hqScope,
     controlStarted: control.started,
     controlApiUrl: control.apiUrl,
     pluginsApplied,
@@ -441,13 +441,18 @@ export async function runOnboarding(
   };
 }
 
-/** Write, print, and optionally copy the adaptation prompt (final onboarding step). */
+/**
+ * Write the adaptation prompt to `.har/ADAPT-PROMPT.md` and offer to copy it.
+ * `print: false` (onboarding's hand-off) points to the file in one line
+ * instead of printing the prompt itself.
+ */
 export async function finalizeOnboardingAdaptation(options: {
   repoPath: string;
   profile: HarnessProfile;
   harnessInitialized: boolean;
   autoYes?: boolean;
   offerClipboard?: typeof offerAdaptationPromptClipboard;
+  print?: boolean;
 }): Promise<{ path: string; copied: boolean }> {
   const offerClipboard = options.offerClipboard ?? offerAdaptationPromptClipboard;
   const mode = options.harnessInitialized ? 'init' : 'maintain';
@@ -457,14 +462,22 @@ export async function finalizeOnboardingAdaptation(options: {
       : buildMaintainAdaptationPrompt(options.repoPath);
   const filePath = writeAdaptationPrompt(options.repoPath, prompt);
 
-  divider();
-  info(
-    mode === 'init'
-      ? 'Adapt the harness with your coding agent (final step):'
-      : 'Optional: paste this maintenance prompt into your coding agent:',
-  );
-  info('  Also saved to .har/ADAPT-PROMPT.md');
-  printAdaptationPrompt(prompt);
+  if (options.print === false) {
+    info(
+      mode === 'init'
+        ? `Adaptation prompt for your coding agent: .har/ADAPT-PROMPT.md (${prompt.split('\n').length} lines)`
+        : `Maintenance prompt for your coding agent (optional): .har/ADAPT-PROMPT.md (${prompt.split('\n').length} lines)`,
+    );
+  } else {
+    divider();
+    info(
+      mode === 'init'
+        ? 'Adapt the harness with your coding agent (final step):'
+        : 'Optional: paste this maintenance prompt into your coding agent:',
+    );
+    info('  Also saved to .har/ADAPT-PROMPT.md');
+    printAdaptationPrompt(prompt);
+  }
   const copied = await offerClipboard(prompt, { autoYes: options.autoYes });
   return { path: filePath, copied };
 }

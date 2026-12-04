@@ -5,7 +5,7 @@ import {
   applyOnboardingTelemetry,
   finalizeOnboardingAdaptation,
   listPluginChoices,
-  ONBOARDING_GUIDE_STEPS,
+  ONBOARDING_WELCOME_LINES,
   runOnboarding,
 } from '../src/core/onboarding';
 import {
@@ -23,27 +23,25 @@ import {
 } from '../src/core/telemetry-config';
 import { ADAPTATION_PROMPT_FILE } from '../src/harness/adaptation-prompt';
 
-describe('onboarding guide', () => {
-  it('covers the core HAR concepts', () => {
-    const titles = ONBOARDING_GUIDE_STEPS.map((step) => step.title);
-    expect(titles).toEqual([
-      'What HAR is',
-      'What you need',
-      'Sessions and slots',
-      'Verify and finish',
-      'Mission Control and plugins',
-    ]);
-    const body = ONBOARDING_GUIDE_STEPS.map((step) => step.body).join('\n');
+describe('onboarding welcome', () => {
+  it('covers slots, verify → complete, the commit gate, proofs and where to see it, on one screen', () => {
+    const body = ONBOARDING_WELCOME_LINES.join('\n');
+    expect(ONBOARDING_WELCOME_LINES.length).toBeLessThanOrEqual(10);
     expect(body).toContain('har env launch');
-    expect(body).toContain('complete');
+    expect(body).toContain('har env verify <n> --full');
+    expect(body).toContain('har env complete');
+    expect(body).toContain('Commit gate');
+    expect(body).toContain('Proofs');
+    expect(body).toContain('work unit');
     expect(body).toContain('Mission Control');
-    expect(body).toContain('add-plugin');
+    expect(body).toContain('HAR HQ');
   });
 
-  it('tells the user Docker is required', () => {
-    const requirements = ONBOARDING_GUIDE_STEPS.find((step) => step.title === 'What you need');
-    expect(requirements?.body).toContain('Docker is required');
-    expect(requirements?.body).toContain(DOCKER_INSTALL_URL);
+  it('tells the user Docker is required, with a docs link', () => {
+    const body = ONBOARDING_WELCOME_LINES.join('\n');
+    expect(body).toContain('Docker');
+    expect(body).toContain(DOCKER_INSTALL_URL);
+    expect(body).toContain('https://harproject.dev/docs/');
   });
 
   it('lists shipped plugins with descriptions', () => {
@@ -154,8 +152,8 @@ describe('telemetry level defaults and flags', () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  it('offers full on a machine with no choice yet', () => {
-    expect(defaultTelemetryLevel()).toBe('full');
+  it('offers outline on a machine with no choice yet', () => {
+    expect(defaultTelemetryLevel()).toBe('outline');
   });
 
   it('offers the level already chosen on this machine', async () => {

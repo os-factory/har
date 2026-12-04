@@ -1,0 +1,603 @@
+import { execFileSync } from 'child_process';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import yargs from 'yargs';
+
+// The seven onboarding steps (`har onboard`) and their reuse by
+// `har env maintain`, through yargs, in a sandbox HOME, with every terminal
+// question answered by a stubbed prompter and the HAR HQ sign-in stubbed at
+// its module seam.
+
+let mockHome = '';
+jest.mock('os', () => {
+  const actual = jest.requireActual('os');
+  return { ...actual, homedir: jest.fn(() => mockHome || actual.homedir()) };
+});
+
+const finishCommand = jest.fn(async (_code: number) => undefined);
+jest.mock('../src/cli/finish-command', () => ({
+  finishCommand: (code: number) => finishCommand(code),
+  finishWithError: (err: unknown) => {
+    throw err;
+  },
+}));
+
+// No clipboard, Docker probe, Mission Control, git-factory or browser from a test.
+jest.mock('../src/utils/clipboard', () => ({
+  ...jest.requireActual('../src/utils/clipboard'),
+  copyTextToClipboard: jest.fn(() => ({ ok: false, detail: 'test' })),
+}));
+jest.mock('../src/core/docker-status', () => ({
+  ...jest.requireActual('../src/core/docker-status'),
+  detectDockerStatus: jest.fn(() => ({
+    cliInstalled: true,
+    daemonRunning: true,
+    version: '27.3.1',
+  })),
+  warnIfDockerUnavailable: jest.fn(() => null),
+}));
+jest.mock('../src/core/control-sync', () => ({
+  ...jest.requireActual('../src/core/control-sync'),
+  isControlApiReachable: jest.fn(async () => false),
+  ensureRepoRegisteredWithControl: jest.fn(async () => undefined),
+}));
+jest.mock('../src/core/proof', () => ({
+  ...jest.requireActual('../src/core/proof'),
+  ensureFactoryProof: jest.fn(() => ({ status: 'skipped', reason: 'test' })),
+}));
+jest.mock('../src/core/otel-hooks', () => {
+  const actual = jest.requireActual('../src/core/otel-hooks');
+  return {
+    ...actual,
+    ensureOtelHooks: jest.fn(() => {
+      const { readAgentHookConsent } = jest.requireActual('../src/core/agent-hook-consent');
+      const consent = readAgentHookConsent();
+      return {
+        ok: true,
+        agentsSetup: [],
+        providersSetup: [],
+        errors: [],
+        route: { mode: 'off' },
+        consent,
+        settingsChanges: [],
+      };
+    }),
+  };
+});
+// The browser sign-in of `har hq connect`: stores a connection the way a completed login does.
+const signIns: string[] = [];
+jest.mock('../src/core/portal-connect', () => {
+  const actual = jest.requireActual('../src/core/portal-connect');
+  return {
+    ...actual,
+    runPortalConnect: jest.fn(async (input: { portalUrl: string }) => {
+      signIns.push(input.portalUrl);
+      const { connectPortal } = jest.requireActual('../src/core/portal-targets');
+      return connectPortal({
+        portalUrl: input.portalUrl,
+        workspaceId: 'ws-1',
+        workspaceSlug: 'acme',
+        workspaceName: 'Acme',
+        token: 'test-token',
+        email: 'dev@example.test',
+      });
+    }),
+  };
+});
+
+import { envCommand } from '../src/cli/commands/env';
+import { onboardCommand } from '../src/cli/commands/onboard';
+import { prompter } from '../src/cli/feature-questions';
+
+const ENV_KEYS = [
+  'HOME',
+  'HAR_TELEMETRY',
+  'HAR_TELEMETRY_CONFIG_PATH',
+  'HAR_OTEL_HOOKS_HOME',
+  'HAR_AGENT_SETTINGS_HOME',
+  'HAR_AGENT_HOME',
+  'HAR_DESTINATIONS_DIR',
+  'HAR_FACTORY_PROOF_HOME',
+  'HAR_CONTROL_DISABLED',
+  'HAR_CONTROL_API_URL',
+  'HAR_ERROR_REPORTING',
+  'HAR_ERROR_REPORTING_CONFIG_PATH',
+  'HAR_SENTRY_DSN',
+  'HAR_PORTAL_TARGETS_PATH',
+  'HAR_CREDENTIALS_PATH',
+  'HAR_PORTAL_URL',
+  'HAR_PORTAL_TOKEN',
+] as const;
+
+let home: string;
+const saved: Record<string, string | undefined> = {};
+const read = (file: string) => fs.readFileSync(file, 'utf8');
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const readJson = (file: string) => JSON.parse(read(file)) as Record<string, any>;
+const harHome = () => path.join(home, '.har');
+const telemetryJson = () => {
+  const file = path.join(harHome(), 'telemetry.json');
+  return fs.existsSync(file) ? readJson(file) : {};
+};
+
+function git(cwd: string, ...args: string[]): string {
+  return execFileSync('git', args, {
+    cwd,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  }).trim();
+}
+
+function gitRepo(): string {
+  const repo = fs.mkdtempSync(path.join(home, 'repo-'));
+  git(repo, 'init', '-q', '-b', 'main');
+  git(repo, 'config', 'user.email', 'har@test.local');
+  git(repo, 'config', 'user.name', 'har');
+  git(repo, 'config', 'commit.gpgsign', 'false');
+  git(repo, 'remote', 'add', 'origin', 'https://example.test/acme/widget.git');
+  fs.writeFileSync(path.join(repo, 'package.json'), JSON.stringify({ name: 'fixture', scripts: { test: 'true' } }));
+  fs.writeFileSync(path.join(repo, 'README.md'), '# fixture\n');
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-q', '-m', 'init');
+  return repo;
+}
+
+/** Every file under `dir` (skipping .git objects), with its bytes: a write anywhere changes it. */
+function snapshot(dir: string): Record<string, string> {
+  const files: Record<string, string> = {};
+  const walk = (current: string) => {
+    if (!fs.existsSync(current)) return;
+    for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
+      const full = path.join(current, entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name === 'objects' || entry.name === 'logs') continue;
+        walk(full);
+      } else if (entry.isFile()) {
+        files[path.relative(dir, full)] = read(full);
+      }
+    }
+  };
+  walk(dir);
+  return files;
+}
+
+// eslint-disable-next-line no-control-regex
+const strip = (line: string) => line.replace(/\x1b\[[0-9;]*m/g, '');
+
+async function run(command: object, args: string[]): Promise<string> {
+  const lines: string[] = [];
+  const capture = (...parts: unknown[]) => {
+    lines.push(strip(parts.map(String).join(' ')));
+  };
+  const spies = [
+    jest.spyOn(console, 'log').mockImplementation(capture),
+    jest.spyOn(console, 'error').mockImplementation(capture),
+    jest.spyOn(console, 'warn').mockImplementation(capture),
+    jest.spyOn(process.stdout, 'write').mockImplementation((chunk: string | Uint8Array) => {
+      lines.push(strip(String(chunk)));
+      return true;
+    }),
+    jest.spyOn(process.stderr, 'write').mockImplementation((chunk: string | Uint8Array) => {
+      lines.push(strip(String(chunk)));
+      return true;
+    }),
+  ];
+  try {
+    await yargs(args)
+      .command(command as never)
+      .strict()
+      .fail((message, err) => {
+        throw err ?? new Error(message);
+      })
+      .parseAsync();
+  } finally {
+    for (const spy of spies) spy.mockRestore();
+  }
+  return lines.join('\n');
+}
+
+const onboard = (repo: string, ...flags: string[]) => run(onboardCommand, ['onboard', '--repo', repo, ...flags]);
+const maintain = (repo: string, ...flags: string[]) => run(envCommand, ['env', 'maintain', '--repo', repo, ...flags]);
+
+type Choices = ReadonlyArray<{
+  name: string;
+  value: string;
+  checked?: boolean;
+  disabled?: string;
+}>;
+
+/** The terminal: answers keyed by question name; an unexpected question fails the test. */
+function answer(answers: Record<string, unknown>): {
+  asked: string[];
+  choices: Record<string, Choices>;
+} {
+  const asked: string[] = [];
+  const choices: Record<string, Choices> = {};
+  const reply = (name: string) => {
+    asked.push(name);
+    if (!(name in answers)) throw new Error(`unexpected question: ${name}`);
+    const value = answers[name];
+    return typeof value === 'function' ? (value as () => unknown)() : value;
+  };
+  jest.spyOn(prompter, 'interactive').mockReturnValue(true);
+  jest.spyOn(prompter, 'select').mockImplementation(async (name, _message, offered) => {
+    choices[name] = offered;
+    return reply(name) as never;
+  });
+  jest.spyOn(prompter, 'confirm').mockImplementation(async (name) => reply(name) as boolean);
+  jest.spyOn(prompter, 'checkbox').mockImplementation(async (name, _message, offered) => {
+    choices[name] = offered;
+    return reply(name) as never;
+  });
+  jest.spyOn(prompter, 'number').mockImplementation(async (name) => reply(name) as number);
+  jest.spyOn(prompter, 'pause').mockImplementation(async (name) => {
+    reply(name);
+  });
+  return { asked, choices };
+}
+
+// The real HOME must come out untouched.
+const REAL_HOME = jest.requireActual<typeof os>('os').userInfo().homedir;
+const REAL_FILES = [
+  '.claude/settings.json',
+  '.codex/hooks.json',
+  '.cursor/hooks.json',
+  '.har/telemetry.json',
+  '.har/error-reporting.json',
+  '.har/destinations/destinations.json',
+  '.har/portal-targets.json',
+  '.gitconfig',
+].map((relative) => path.join(REAL_HOME, relative));
+const fingerprint = () => REAL_FILES.map((file) => (fs.existsSync(file) ? read(file) : null));
+const realBefore = fingerprint();
+
+afterAll(() => {
+  expect(fingerprint()).toEqual(realBefore);
+});
+
+beforeEach(() => {
+  for (const key of ENV_KEYS) saved[key] = process.env[key];
+  home = fs.mkdtempSync(path.join(os.tmpdir(), 'har-onboard-flow-'));
+  mockHome = home;
+  expect(os.homedir()).toBe(home);
+  process.env.HOME = home;
+  delete process.env.HAR_TELEMETRY;
+  delete process.env.HAR_PORTAL_TOKEN;
+  process.env.HAR_TELEMETRY_CONFIG_PATH = path.join(home, '.har', 'telemetry.json');
+  process.env.HAR_AGENT_SETTINGS_HOME = path.join(home, '.har', 'agent-settings');
+  process.env.HAR_AGENT_HOME = home;
+  process.env.HAR_OTEL_HOOKS_HOME = path.join(home, '.har', 'otel-hooks');
+  process.env.HAR_DESTINATIONS_DIR = path.join(home, '.har', 'destinations');
+  process.env.HAR_FACTORY_PROOF_HOME = path.join(home, '.har', 'factory-proof');
+  process.env.HAR_PORTAL_TARGETS_PATH = path.join(home, '.har', 'portal-targets.json');
+  process.env.HAR_CREDENTIALS_PATH = path.join(home, '.har', 'credentials.json');
+  process.env.HAR_PORTAL_URL = 'https://hq.example.test';
+  process.env.HAR_CONTROL_DISABLED = 'true';
+  process.env.HAR_CONTROL_API_URL = 'http://127.0.0.1:9';
+  process.env.HAR_ERROR_REPORTING_CONFIG_PATH = path.join(home, '.har', 'error-reporting.json');
+  // Crash reports are asked only by builds with a DSN: stand one in, never sent.
+  process.env.HAR_SENTRY_DSN = 'https://public@o1.ingest.sentry.io/1';
+  delete process.env.HAR_ERROR_REPORTING;
+  // Claude Code and Codex are installed on this machine; Cursor is not.
+  fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
+  fs.mkdirSync(path.join(home, '.codex'), { recursive: true });
+  signIns.length = 0;
+  finishCommand.mockClear();
+});
+
+afterEach(() => {
+  jest.restoreAllMocks();
+  for (const key of ENV_KEYS) {
+    if (saved[key] === undefined) delete process.env[key];
+    else process.env[key] = saved[key];
+  }
+  mockHome = '';
+  fs.rmSync(home, { recursive: true, force: true });
+});
+
+const STEP_HEADERS = [
+  'Step 1 of 7 — Welcome to HAR',
+  'Step 2 of 7 — This repository',
+  'Step 3 of 7 — Your agents',
+  'Step 4 of 7 — Telemetry, a feature for you',
+  'Step 5 of 7 — Commit gate and proofs',
+  'Step 6 of 7 — Apply',
+  'Step 7 of 7 — Help us improve HAR',
+];
+
+describe('har onboard: seven steps', () => {
+  it('asks in step order, one screen each, and writes nothing before step 6', async () => {
+    const repo = gitRepo();
+    const repoBefore = snapshot(repo);
+    const homeBefore = snapshot(home);
+    // Every question before the Apply step checks that nothing was written yet.
+    const untouched =
+      <T>(value: T) =>
+      () => {
+        expect(snapshot(repo)).toEqual(repoBefore);
+        expect(snapshot(home)).toEqual(homeBefore);
+        return value;
+      };
+    const { asked } = answer({
+      continue: untouched(''),
+      profile: untouched('cli'),
+      agentSlotsMax: untouched(2),
+      plugins: untouched([]),
+      agentTargets: untouched(['claude', 'codex']),
+      installSkills: untouched(true),
+      telemetry: untouched(true),
+      telemetryLevel: untouched('outline'),
+      missionControl: untouched(true),
+      commitGate: untouched('warn'),
+      proofs: untouched('notes'),
+      proofStorage: untouched(['push']),
+      errorReporting: () => {
+        // Asked last: everything else is already written.
+        expect(fs.existsSync(path.join(repo, '.har', 'stages.json'))).toBe(true);
+        expect(telemetryJson().agentHooks).toMatchObject({
+          consent: 'granted',
+          origin: 'onboard',
+        });
+        return true;
+      },
+    });
+
+    const output = await onboard(repo);
+
+    expect(asked).toEqual([
+      'continue',
+      'profile',
+      'agentSlotsMax',
+      'plugins',
+      'agentTargets',
+      'installSkills',
+      'telemetry',
+      'telemetryLevel',
+      'missionControl',
+      'commitGate',
+      'proofs',
+      'proofStorage',
+      'errorReporting',
+    ]);
+    const positions = STEP_HEADERS.map((title) => output.indexOf(title));
+    expect(positions.every((position) => position >= 0)).toBe(true);
+    expect([...positions].sort((a, b) => a - b)).toEqual(positions);
+    // Crash reports come after every write of the Apply step.
+    expect(output.indexOf('Step 7 of 7')).toBeGreaterThan(
+      output.indexOf('Commit gate: warn (commitGate in .har/stages.json)'),
+    );
+    expect(output.indexOf('Step 7 of 7')).toBeGreaterThan(output.indexOf('AGENTS.md: created'));
+    // The slot explanation sits with the slot question, after the profile.
+    expect(output.indexOf('Each slot runs its own copy of your stack')).toBeGreaterThan(output.indexOf('Step 2 of 7'));
+    // No registration attempt before the scaffold existed.
+    expect(output).not.toContain('repo registration skipped');
+    // The welcome covers proofs, the gate and HAR HQ.
+    expect(output).toContain('Proofs      a git note on each verified commit, bound to its work unit');
+  });
+
+  it('hands off with each choice and the command that owns it, and never prints the adaptation prompt', async () => {
+    const repo = gitRepo();
+    answer({
+      agentTargets: ['claude'],
+      installSkills: true,
+      telemetry: true,
+      telemetryLevel: 'usage',
+      missionControl: true,
+      commitGate: 'block',
+      proofs: 'notes+trailers',
+      proofStorage: ['push'],
+      errorReporting: false,
+    });
+
+    const output = await onboard(repo, '--skip-guide', '--profile', 'cli', '--agent-slots', '2', '--no-plugins');
+
+    expect(output).toContain('Step 1 of 6 — This repository');
+    expect(output).not.toContain('Welcome to HAR');
+    expect(output).toContain('Adaptation prompt for your coding agent: .har/ADAPT-PROMPT.md');
+    expect(output).not.toContain('## Your mission');
+    expect(fs.readFileSync(path.join(repo, '.har', 'ADAPT-PROMPT.md'), 'utf8')).toContain('## Your mission');
+    expect(output).toContain('(change: har telemetry enable --level full|outline|usage)');
+    expect(output).toContain('(change: har env maintain --commit-gate off|warn|block)');
+    expect(output).toContain('(change: har env maintain --proofs off|notes|notes+trailers; off: har proof disable)');
+    expect(output).toContain('push now: har proof sync');
+    expect(output).toContain('Crash reports: off (change: har error-reporting on)');
+    expect(output).not.toContain('har onboard --commit-gate');
+    expect(output).toMatch(/Next:\n {2}1\. Commit the harness: git add \.har AGENTS\.md/);
+    expect(output).toContain('Launch a slot: har env launch 1');
+    expect(output).toContain('Verify it: har env verify 1 --full');
+    // Hooks only for the chosen agents: Codex is installed but was left out.
+    expect(telemetryJson().agentHooks).toMatchObject({
+      consent: 'granted',
+      origin: 'onboard',
+      skipAgents: ['codex'],
+    });
+    expect(telemetryJson().level).toBe('usage');
+    // Skills for the chosen agent only.
+    expect(fs.existsSync(path.join(repo, '.claude', 'skills', 'har-wt', 'SKILL.md'))).toBe(true);
+    expect(fs.existsSync(path.join(home, '.codex', 'prompts', 'har-wt.md'))).toBe(false);
+  });
+
+  it('offers HAR HQ when Mission Control is declined, and says "recorded nowhere yet" when that is declined too', async () => {
+    const repo = gitRepo();
+    const { asked } = answer({
+      agentTargets: ['claude', 'codex'],
+      installSkills: false,
+      telemetry: true,
+      telemetryLevel: 'outline',
+      missionControl: false,
+      hq: false,
+      commitGate: 'warn',
+      proofs: 'notes',
+      proofStorage: ['push'],
+      errorReporting: true,
+    });
+
+    const output = await onboard(repo, '--skip-guide', '--profile', 'cli', '--agent-slots', '2', '--no-plugins');
+
+    expect(asked.slice(asked.indexOf('missionControl'), asked.indexOf('missionControl') + 2)).toEqual([
+      'missionControl',
+      'hq',
+    ]);
+    expect(signIns).toEqual([]);
+    expect(output).toContain('Recorded nowhere yet — Mission Control is not running and no other destination is set.');
+    expect(output).toContain('Fix: har control up');
+    expect(output).toContain('har hq connect');
+    expect(output).toContain('har telemetry destination add');
+  });
+
+  it('signs in to HAR HQ when chosen, preselects HQ for proofs, and sends this repository at the chosen level', async () => {
+    const repo = gitRepo();
+    const homeBefore = snapshot(home);
+    const { asked, choices } = answer({
+      agentTargets: ['claude', 'codex'],
+      installSkills: true,
+      telemetry: true,
+      telemetryLevel: 'outline',
+      missionControl: false,
+      hq: true,
+      commitGate: 'warn',
+      proofs: () => {
+        // The sign-in is the only write before the Apply step.
+        const written = Object.keys(snapshot(home)).filter((file) => !(file in homeBefore));
+        // The login HAR HQ keeps (and the HQ destination it aligns): nothing else.
+        expect(written).toContain('.har/portal-targets.json');
+        for (const file of written) {
+          expect(['.har/portal-targets.json', '.har/credentials.json', '.har/destinations/destinations.json']).toContain(
+            file,
+          );
+        }
+        expect(telemetryJson().agentHooks).toBeUndefined();
+        expect(fs.existsSync(path.join(repo, '.har'))).toBe(false);
+        return 'notes';
+      },
+      proofStorage: ['push'],
+      errorReporting: true,
+    });
+
+    const output = await onboard(repo, '--skip-guide', '--profile', 'cli', '--agent-slots', '2', '--no-plugins');
+
+    expect(asked).toContain('hq');
+    expect(signIns).toEqual(['https://hq.example.test']);
+    expect(output).toContain('Logged in to');
+    // Step 5: HAR HQ already on, from step 4.
+    const hqChoice = choices.proofStorage.find((choice) => choice.value === 'hq');
+    expect(hqChoice).toMatchObject({
+      checked: true,
+      disabled: expect.stringContaining('already on'),
+    });
+    // Apply: this repository goes to HQ at the telemetry level — agent telemetry, runs and proofs.
+    const destinations = readJson(path.join(home, '.har', 'destinations', 'destinations.json'));
+    const hq = destinations.destinations.find((destination: { preset: string }) => destination.preset === 'hq');
+    expect(hq.repositories).toEqual([expect.objectContaining({ scope: 'outline' })]);
+    expect(output).toContain('this repository at scope outline');
+    expect(output).not.toContain('Recorded nowhere yet');
+  });
+
+  it('skips "how much" and "where" when recording is declined', async () => {
+    const repo = gitRepo();
+    const { asked } = answer({
+      agentTargets: ['claude'],
+      installSkills: true,
+      telemetry: false,
+      commitGate: 'off',
+      proofs: 'off',
+      errorReporting: true,
+    });
+
+    await onboard(repo, '--skip-guide', '--profile', 'cli', '--agent-slots', '2', '--no-plugins');
+
+    expect(asked).not.toContain('telemetryLevel');
+    expect(asked).not.toContain('missionControl');
+    expect(asked).not.toContain('hq');
+    expect(telemetryJson().agentHooks).toMatchObject({
+      consent: 'declined',
+      origin: 'onboard',
+    });
+  });
+
+  it('asks no crash-report question in a build without crash reporting, and numbers six steps', async () => {
+    delete process.env.HAR_SENTRY_DSN;
+    const repo = gitRepo();
+    const { asked } = answer({
+      continue: '',
+      agentTargets: [],
+      telemetry: false,
+      commitGate: 'off',
+      proofs: 'off',
+    });
+
+    const output = await onboard(repo, '--profile', 'cli', '--agent-slots', '2', '--no-plugins');
+
+    expect(asked).not.toContain('errorReporting');
+    expect(output).toContain('Step 6 of 6 — Apply');
+    expect(output).not.toContain('Help us improve HAR');
+  });
+});
+
+describe('har env maintain reuses the steps and skips the answered ones', () => {
+  async function onboarded(): Promise<string> {
+    const repo = gitRepo();
+    answer({
+      agentTargets: ['claude'],
+      installSkills: true,
+      telemetry: true,
+      telemetryLevel: 'outline',
+      missionControl: true,
+      commitGate: 'warn',
+      proofs: 'notes',
+      proofStorage: [],
+      errorReporting: true,
+    });
+    await onboard(repo, '--skip-guide', '--profile', 'cli', '--agent-slots', '2', '--no-plugins');
+    jest.restoreAllMocks();
+    git(repo, 'add', '-A');
+    git(repo, '-c', 'core.hooksPath=/dev/null', 'commit', '-q', '-m', 'har');
+    return repo;
+  }
+
+  it('asks nothing and numbers no step once onboarding answered everything', async () => {
+    const repo = await onboarded();
+    const { asked } = answer({});
+
+    const output = await maintain(repo);
+
+    expect(asked).toEqual([]);
+    expect(output).not.toMatch(/Step \d of \d/);
+  });
+
+  it('asks only the open steps, in onboarding order, before the maintenance prompt', async () => {
+    const repo = await onboarded();
+    // Forget the crash-report answer and the telemetry consent: those two steps are open again.
+    fs.rmSync(path.join(home, '.har', 'error-reporting.json'), { force: true });
+    const telemetry = telemetryJson();
+    delete telemetry.agentHooks;
+    fs.writeFileSync(path.join(home, '.har', 'telemetry.json'), JSON.stringify(telemetry));
+    const { asked } = answer({ telemetry: true, errorReporting: true });
+
+    const output = await maintain(repo);
+
+    // The level was chosen already, so it is not asked again; the gate and proofs neither.
+    expect(asked).toEqual(['telemetry', 'errorReporting']);
+    expect(output).toContain('Step 1 of 3 — Telemetry, a feature for you');
+    expect(output).toContain('Step 2 of 3 — Apply');
+    expect(output).toContain('Step 3 of 3 — Help us improve HAR');
+    expect(output).not.toContain('Commit gate and proofs');
+    expect(output.indexOf('Step 3 of 3')).toBeLessThan(output.indexOf('Review harness drift with your coding agent'));
+    expect(telemetryJson().agentHooks).toMatchObject({
+      consent: 'granted',
+      origin: 'maintain',
+    });
+  });
+
+  it('--yes asks nothing and turns nothing new on', async () => {
+    const repo = await onboarded();
+    fs.rmSync(path.join(home, '.har', 'error-reporting.json'), { force: true });
+    const { asked } = answer({});
+
+    await maintain(repo, '--yes');
+
+    expect(asked).toEqual([]);
+    expect(fs.existsSync(path.join(home, '.har', 'error-reporting.json'))).toBe(false);
+  });
+});

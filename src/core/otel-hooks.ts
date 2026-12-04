@@ -242,6 +242,8 @@ export interface EnsureOtelHooksResult {
    * next launch or `har telemetry enable` registers one installed later.
    */
   agentsNotInstalled?: OtelHooksAgent[];
+  /** Agents installed here but left out when telemetry was granted (`skipAgents` in the consent). */
+  agentsNotChosen?: OtelHooksAgent[];
 }
 
 /**
@@ -992,6 +994,8 @@ export function ensureOtelHooks(options?: {
   const signals = getTelemetrySignals();
   let settingsChanges: AgentSettingsChange[] = [];
   const agentsNotInstalled: OtelHooksAgent[] = [];
+  const agentsNotChosen: OtelHooksAgent[] = [];
+  const skipAgents = new Set<string>(consent?.skipAgents ?? []);
   if (setupAgents) {
     let removedEnv: Record<string, string> = {};
     const tracked = trackAgentSettingsEdit(
@@ -1004,6 +1008,11 @@ export function ensureOtelHooks(options?: {
               // machine without that agent.
               if (!providerAgentInstalled(provider.id)) {
                 agentsNotInstalled.push(providerLabel(provider.id));
+                continue;
+              }
+              // Left out by the user when granting: never hooked.
+              if (skipAgents.has(providerLabel(provider.id))) {
+                agentsNotChosen.push(providerLabel(provider.id));
                 continue;
               }
               const setup = runSetupProvider(provider.id, resolvedCommand, wrapperPath);
@@ -1037,7 +1046,7 @@ export function ensureOtelHooks(options?: {
           agentsNotInstalled.length > 0
             ? `; not installed here, so skipped: ${agentsNotInstalled.join(', ')} (hooked at the next har env launch once installed)`
             : ''
-        }`
+        }${agentsNotChosen.length > 0 ? `; not chosen, so skipped: ${agentsNotChosen.join(', ')}` : ''}`
       : undefined,
     warning: errors.length ? errors.join('; ') : undefined,
     agentsSetup,
@@ -1048,6 +1057,7 @@ export function ensureOtelHooks(options?: {
     ...(consent ? { consent } : {}),
     settingsChanges,
     ...(agentsNotInstalled.length > 0 ? { agentsNotInstalled } : {}),
+    ...(agentsNotChosen.length > 0 ? { agentsNotChosen } : {}),
   };
 }
 

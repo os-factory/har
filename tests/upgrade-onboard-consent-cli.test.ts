@@ -179,6 +179,10 @@ async function run(command: object, args: string[]): Promise<string> {
     await yargs(args)
       .command(command as never)
       .strict()
+      // Fail the test with the error instead of letting yargs exit the worker.
+      .fail((message, err) => {
+        throw err ?? new Error(message);
+      })
       .parseAsync();
   } finally {
     for (const spy of spies) spy.mockRestore();
@@ -282,6 +286,7 @@ describe('har env maintain on a repository last maintained by 1.x', () => {
       proofs: 'notes',
       proofStorage: ['push'],
       telemetry: true,
+      telemetryLevel: 'outline',
       errorReporting: false,
     });
 
@@ -292,16 +297,22 @@ describe('har env maintain on a repository last maintained by 1.x', () => {
     expect(output).toContain('.github/workflows/ci.yml: HAR_CLOUD_API_URL is removed and ignored');
     expect(output).toContain('https://harproject.dev/docs/guides/upgrading-to-2-0/');
     expect(output).toContain('every stage has a 30-minute time limit');
-    expect(output).toMatch(/At the end, maintain asks once about: commit gate .*proofs .*telemetry consent, crash reports/);
-    // Each question explained before it is asked.
-    expect(output).toContain('Commit gate — HAR’s pre-commit hook checks');
-    expect(output).toContain('Factory proofs — each passing full verify produces an attestation');
-    expect(output).toContain('Where proofs are stored.');
-    expect(output).toContain('Telemetry on this machine today:');
-    expect(output).toContain('By default everything is stored locally, in Mission Control');
-    expect(output).toContain('har telemetry destination add <name> --preset otlp --endpoint <url>');
-    expect(output).toContain('Crash reports — when the HAR CLI or MCP server crashes');
-    expect(asked).toEqual(['commitGate', 'proofs', 'proofStorage', 'telemetry', 'errorReporting']);
+    expect(output).toMatch(
+      /Maintain asks once, before it changes anything, about: commit gate .*proofs .*telemetry consent, crash reports/,
+    );
+    // The open onboarding steps, numbered, each explained in a few lines before it is asked.
+    expect(output).toContain('Step 1 of 4 — Telemetry, a feature for you');
+    expect(output).toContain('See what your agents did, step by step, and what it cost.');
+    expect(output).toContain('Step 2 of 4 — Commit gate and proofs');
+    expect(output).toContain('The commit gate checks that the exact change being committed passed a full verify.');
+    expect(output).toContain('A proof lets a reviewer or CI check that this exact commit passed a full verify');
+    expect(output).toContain('Local git notes (refs/notes/factory) are always written.');
+    expect(output).toContain('Step 3 of 4 — Apply');
+    expect(output).toContain('Step 4 of 4 — Help us improve HAR');
+    expect(output).toContain('Sent: the error, its stack trace, the command or tool name, the HAR version and the OS.');
+    expect(asked).toEqual(['telemetry', 'telemetryLevel', 'commitGate', 'proofs', 'proofStorage', 'errorReporting']);
+    // The questions come before the long maintenance prompt.
+    expect(output.indexOf('Step 2 of 4')).toBeLessThan(output.indexOf('Review harness drift with your coding agent'));
 
     expect(readJson(stagesFile(repo)).commitGate).toEqual({
       enabled: true,
@@ -313,6 +324,7 @@ describe('har env maintain on a repository last maintained by 1.x', () => {
     expect(harnessEnv(repo)).toMatch(/^HAR_FACTORY_PROOF_PUSH=on$/m);
     expect(preCommitInstalled(repo)).toBe(true);
     expect(telemetryJson().agentHooks).toMatchObject({ consent: 'granted', origin: 'maintain' });
+    expect(telemetryJson().level).toBe('outline');
     expect(errorReportingJson().enabled).toBe(false);
 
     expect(output).toContain('Commit gate:   warn, hooks installed (change: har env maintain --commit-gate off|warn|block)');
@@ -470,9 +482,9 @@ describe('har onboard', () => {
 
     const output = await onboard(repo);
 
-    expect(asked).toEqual(['telemetry', 'errorReporting', 'commitGate', 'proofs', 'proofStorage']);
-    expect(output).toContain('Telemetry — HAR’s hooks record your coding agents’ sessions');
-    expect(output).toContain('Telemetry on this machine today:');
+    expect(asked).toEqual(['telemetry', 'commitGate', 'proofs', 'proofStorage', 'errorReporting']);
+    expect(output).toContain('See what your agents did, step by step, and what it cost.');
+    expect(output).toContain('Now: not answered yet — no hooks installed');
     expect(agentBytes()).toEqual(before);
     expect(consentWhenHooksRan).toEqual([]);
     expect(telemetryJson().agentHooks).toMatchObject({ consent: 'declined', origin: 'onboard' });
@@ -484,7 +496,8 @@ describe('har onboard', () => {
 
   it('a "yes" records consent (origin onboard) before the hooks are set up, then asks the level', async () => {
     const repo = gitRepo();
-    answer({ telemetry: true, telemetryLevel: 'outline', commitGate: 'off', proofs: 'off', errorReporting: true });
+    // --no-control declines Mission Control, so step 4 offers HAR HQ instead: no.
+    answer({ telemetry: true, telemetryLevel: 'outline', hq: false, commitGate: 'off', proofs: 'off', errorReporting: true });
 
     await onboard(repo);
 
@@ -508,7 +521,7 @@ describe('har onboard', () => {
     expect(telemetryJson().agentHooks).toBeUndefined();
   });
 
-  it('--yes applies the documented defaults: telemetry on, proofs off, gate warn, crash reports on', async () => {
+  it('--yes applies the documented defaults: telemetry on at Outline, proofs off, gate warn, crash reports on', async () => {
     const repo = gitRepo();
     const asked = answer({});
 
@@ -517,7 +530,7 @@ describe('har onboard', () => {
     expect(asked).toEqual([]);
     // Nobody was asked: the consent says --yes gave it, and the output says so with the undo.
     expect(telemetryJson().agentHooks).toMatchObject({ consent: 'granted', origin: 'onboard-yes' });
-    expect(telemetryJson().level).toBe('full');
+    expect(telemetryJson().level).toBe('outline');
     expect(output).toContain('granted by --yes (not by a question)');
     expect(output).toContain('Undo: har telemetry disable');
     // No terminal on stdin and no --telemetry: a warning says --yes chose for this machine.
@@ -528,8 +541,8 @@ describe('har onboard', () => {
     expect(harnessEnv(repo)).toMatch(/^HAR_FACTORY_PROOF=off$/m);
     expect(preCommitInstalled(repo)).toBe(true);
     expect(errorReportingJson().enabled).toBeUndefined();
-    expect(output).toContain('Commit gate:   warn, hooks installed (change: har onboard --commit-gate off|warn|block)');
-    expect(output).toContain('Proofs:        off (change: har onboard --proofs off|notes|notes+trailers)');
+    expect(output).toContain('Commit gate:   warn, hooks installed (change: har env maintain --commit-gate off|warn|block)');
+    expect(output).toContain('Proofs:        off (change: har env maintain --proofs off|notes|notes+trailers)');
     expect(output).toContain('Crash reports: on (default)');
   });
 

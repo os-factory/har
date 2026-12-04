@@ -68,15 +68,19 @@ time limit, signal-killed stages fail, stdin closed), a `.har/lib/verify-runner.
 it deletes when it is the stock copy, every removed `HAR_*` variable still set in
 the environment or named in `.har/harness.env`, a CI workflow, `package.json` or a
 `Makefile`, `har control sync --full|--cloud` in those files, the HAR HQ logout, and
-that proofs are opt-in. It lists the questions it will ask, then, after the usual
-validation and drift report, asks each one once, explaining it in a few lines:
+that proofs are opt-in. It lists the questions it will ask, then asks each one once,
+before it changes anything and before it prints the maintenance or migration prompt.
+The questions are the open steps of [`har onboard`](/docs/reference/cli/#har-onboard),
+in the same order and with the same screens (`Step n of N`); a step already answered
+is skipped. Crash reports come last, after the harness is updated:
 
 | Question | Answers | Recorded in |
 | --- | --- | --- |
+| Telemetry consent | yes, no | `agentHooks` in `~/.har/telemetry.json` (origin `maintain`; `har onboard --yes` records `onboard-yes`) |
+| How much (only on a yes, and only when no level was chosen) | Full, **Outline** (default), Usage | `level` in `~/.har/telemetry.json` |
 | Commit gate | `off`, `warn`, `block` | `commitGate` in `.har/stages.json` (`recordedBy: maintain`) |
 | Proofs | `off` (default), `notes`, `notes+trailers` | `HAR_FACTORY_PROOF` in `.har/harness.env` |
 | Where proofs are stored (only when proofs are on) | local notes (always), pushed with the repository, HAR HQ | `HAR_FACTORY_PROOF_PUSH` (`on` or `off`) in `.har/harness.env`; HAR HQ's repository list |
-| Telemetry consent | yes, no | `agentHooks` in `~/.har/telemetry.json` (origin `maintain`; `har onboard --yes` records `onboard-yes`) |
 | Crash reports | on (default), off | `~/.har/error-reporting.json` |
 
 - **Commit gate.** HAR's pre-commit hook checks that the change being committed
@@ -95,20 +99,17 @@ validation and drift report, asks each one once, explaining it in a few lines:
   never forced, never deleting); a failed sync is a warning. HAR HQ adds this
   repository to the hosted HAR HQ portal at scope `usage` when this machine is
   connected; otherwise the checklist says to run `har hq connect`.
-- **Telemetry consent.** Before the question it shows where telemetry goes today:
-  each destination with the signals it receives (and, for HAR HQ, the repositories
-  sent), the agents with HAR hooks, the otel-hook version, the recorded consent,
-  and that everything stays in local Mission Control until you add a destination.
-  It lists what you can add (Langfuse, Datadog, Grafana, Honeycomb or an
-  OpenTelemetry Collector, HAR HQ) and how to turn telemetry off or uninstall the
-  hooks. Yes records consent; the next `har env launch` (or `har telemetry enable`)
-  installs the hooks. No sets the level to `off` and stops export; hooks already in
-  your agents' settings stay until `har telemetry uninstall`. A machine whose 1.x
-  hooks were kept without a question (origin `grandfathered`), or whose consent
-  `har onboard --yes` recorded without asking (origin `onboard-yes`), is asked once.
+- **Telemetry consent.** "See what your agents did, step by step, and what it
+  cost": the step shows the recorded consent, then asks. Yes records consent; the
+  next `har env launch` (or `har telemetry enable`) installs the hooks. No sets the
+  level to `off` and stops export; hooks already in your agents' settings stay until
+  `har telemetry uninstall`. A machine whose 1.x hooks were kept without a question
+  (origin `grandfathered`), or whose consent `har onboard --yes` recorded without
+  asking (origin `onboard-yes`), is asked once. Where telemetry goes and what you can
+  add (Langfuse, an OTLP backend, HAR HQ) is in `har telemetry status`.
 - **Crash reports.** The error, its stack trace, the command or tool name, the HAR
-  version and the OS go to the HAR maintainers; no arguments, repository content or
-  prompts. Only published builds ask, and `DO_NOT_TRACK` or `HAR_ERROR_REPORTING`
+  version and the OS go to the HAR maintainers; never arguments, repository content,
+  file contents or prompts. Only published builds ask, and `DO_NOT_TRACK` or `HAR_ERROR_REPORTING`
   decide without a question. Change it later with `har error-reporting on|off`.
 
 Only open questions are asked. A recorded answer is never asked again and never
@@ -359,6 +360,20 @@ then run `har hooks install`. With proofs on:
 
 `har proof disable` turns proofs off again and removes that git config and the
 trailer hook; your notes stay.
+
+**`har onboard` now installs HAR skills and records at the Outline level by
+default.** Onboarding is seven steps, one screen each (see
+[`har onboard`](/docs/reference/cli/#har-onboard)), and two of its defaults changed:
+
+| Question | Default before | Default now |
+| --- | --- | --- |
+| Install HAR skills (step 3) | no | **yes** |
+| How much agent activity to record (step 4) | Full trajectory | **Outline** (every step and its timing, no text) |
+
+`har onboard --yes` takes the new defaults: skills for the detected agents, and the
+Outline level on a machine where no level was chosen (a level chosen earlier is
+kept). `har env maintain --yes` turns nothing new on. To record the text as before:
+`har telemetry enable --level full`; to remove the skills: `har agents remove`.
 
 **Coming from an earlier 2.0 prerelease?** Up to `2.0.0-next.19`, an unset
 `HAR_FACTORY_PROOF` meant `notes` whenever a `git-factory` was installed: launch and
