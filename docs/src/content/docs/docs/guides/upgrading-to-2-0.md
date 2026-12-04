@@ -76,7 +76,7 @@ is skipped. Crash reports come last, after the harness is updated:
 
 | Question | Answers | Recorded in |
 | --- | --- | --- |
-| Your agents (only for an installed agent this repository never answered about: a 1.x repository, an agent installed since onboarding) | set it up, with or without HAR skills; or leave it out | `agentsAnswered` in `.har/manifest.json`; a left-out agent in `skipAgents` in `~/.har/telemetry.json` |
+| Your agents (only for an installed agent this repository never answered about: a 1.x repository, an agent installed since onboarding) | set it up (the workflow is in `AGENTS.md`; no skills question); or leave it out | `agentsAnswered` in `.har/manifest.json`; a left-out agent in `skipAgents` in `~/.har/telemetry.json` |
 | Telemetry consent | yes, no | `agentHooks` in `~/.har/telemetry.json` (origin `maintain`; `har onboard --yes` records `onboard-yes`) |
 | How much (only on a yes, and only when no level was chosen) | Full, **Outline** (default), Usage | `level` in `~/.har/telemetry.json` |
 | Where (on a yes, or when telemetry is on and recorded nowhere) | Mission Control on this machine; else the hosted HAR HQ portal; else nowhere yet | Mission Control is started; HAR HQ's repository list |
@@ -395,13 +395,13 @@ then run `har hooks install`. With proofs on:
 `har proof disable` turns proofs off again and removes that git config and the
 trailer hook; your notes stay.
 
-**`har onboard` now installs HAR skills, and the default level is Outline
+**`har onboard` no longer asks about HAR skills, and the default level is Outline
 everywhere.** Onboarding is seven steps, one screen each (see
 [`har onboard`](/docs/reference/cli/#har-onboard)), and these defaults changed:
 
 | Question | Default before | Default now |
 | --- | --- | --- |
-| Install HAR skills (`har onboard`, step 3) | no | **yes** |
+| Install HAR skills (`har onboard`, step 3) | asked, no | **not asked**: the workflow is in `AGENTS.md`; `har agents install` adds skills |
 | How much agent activity to record (`har onboard` step 4, `har env maintain`) | Full trajectory | **Outline** (every step and its timing, no text) |
 | `har telemetry enable` without `--level` | Full trajectory | the level chosen earlier on this machine; else Full on a machine that already had HAR's hooks; else **Outline** |
 | The level of a machine where nobody chose one | Full trajectory | Full when it already had HAR's hooks (consent `grandfathered`); else **Outline** |
@@ -414,11 +414,11 @@ maintain` asking an open consent, and `har telemetry enable` on a machine with n
 hooks. `--yes`, a run without a terminal and `har telemetry enable` without
 `--level` keep the level in effect (Full on such a machine) and store it.
 
-`har onboard --yes` takes the new defaults: skills for the detected agents, and the
+`har onboard --yes` takes the new defaults: no skills, and the
 Outline level on a machine where no level was chosen and no earlier HAR installed
 hooks (a level chosen earlier, or Full on such a machine, is kept). `har env
 maintain --yes` turns nothing new on. To record the text as before:
-`har telemetry enable --level full`; to remove the skills: `har agents remove`.
+`har telemetry enable --level full`; to add the skills: `har agents install`.
 
 An agent you leave out in `har onboard`'s step 3 gets no telemetry hook, and
 `har telemetry enable` keeps it that way (also after `har telemetry disable`).

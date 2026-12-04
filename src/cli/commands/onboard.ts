@@ -4,7 +4,7 @@ import { finishWithError } from '../finish-command';
 import { harnessExists } from '../../harness/parser';
 import type { HarnessProfile } from '../../harness/generator';
 import { PluginId } from '../../harness/plugins';
-import { detectAgentTargets, recordAgentsAnswered } from '../../harness/agent-skills';
+import { detectAgentTargets, recordAgentsAnswered, scaffoldedAgents } from '../../harness/agent-skills';
 import {
   HAR_AGENT_SLOT_MIN,
   HAR_AGENT_SLOT_ONBOARD_MAX,
@@ -361,12 +361,13 @@ export async function handleOnboard(argv: OnboardArgs): Promise<void> {
             ...(agents.enabled === false
               ? { enabled: false }
               : { agents: agents.agents ?? detectAgentTargets(repoPath).join(',') }),
-            ...(agents.skills !== undefined ? { skills: agents.skills } : {}),
+            // No skills question: refresh only the HAR skills already installed (`har agents install` adds them).
+            skills: scaffoldedAgents(repoPath),
             quiet: true,
           });
           describeIntegrations(integrations);
           // Step 3 answered the agents question for this repository: maintain does not ask it again.
-          recordAgentsAnswered(repoPath, [...agents.hookAgents, ...agents.skipHookAgents, ...(agents.skills ?? [])]);
+          recordAgentsAnswered(repoPath, [...agents.hookAgents, ...agents.skipHookAgents]);
         }
         // Consent before the hooks: nothing writes an agent's settings without it.
         if (telemetry.record) {
@@ -546,7 +547,7 @@ export const onboardCommand = {
         type: 'boolean',
         default: false,
         describe:
-          'Accept defaults without prompting: telemetry on (current level, else outline; an earlier "no" is kept; recorded as granted by --yes, and said so), HAR skills for the detected agents, proofs off, commit gate warn, crash reports on, Mission Control when Docker is available, no plugins',
+          'Accept defaults without prompting: telemetry on (current level, else outline; an earlier "no" is kept; recorded as granted by --yes, and said so), the detected agents set up through AGENTS.md (no HAR skills), proofs off, commit gate warn, crash reports on, Mission Control when Docker is available, no plugins',
       })
       .option('profile', {
         type: 'string',
@@ -605,7 +606,7 @@ export const onboardCommand = {
       .option('agents', {
         type: 'string',
         describe:
-          'Scaffold agent skills for these targets (comma-separated: claude,cursor,codex); --no-agents to skip',
+          'Agents to set up for this repository (comma-separated: claude,cursor,codex); --no-agents to skip. HAR skills are not installed: run har agents install',
       })
       .option('commit-gate', {
         choices: COMMIT_GATE_FLAG_VALUES,

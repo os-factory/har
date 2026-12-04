@@ -28,7 +28,8 @@ shows the default and the current state with each question, and links the docs:
    agents may run in parallel (`--agent-slots`), optional plugins (for example
    Playwright).
 3. **Your agents**: the agents to set up (those installed on this machine are
-   preselected) and whether to install HAR's skills (yes by default).
+   preselected). No skills question: the HAR workflow goes into `AGENTS.md`, which
+   every agent reads.
 4. **Telemetry, a feature for you**: see what your agents did, step by step, and what
    it cost. Record agent sessions (HAR's hooks go into the global settings of the
    agents you chose; nothing is written there until you agree), how much — `full`
@@ -50,9 +51,8 @@ that changes it, then the next steps. The adaptation prompt for your coding agen
 written to `.har/ADAPT-PROMPT.md`, and onboarding offers to copy it to the clipboard
 (never with `--yes`).
 
-Non-interactive defaults (telemetry on at `outline`, HAR skills for the detected
-agents, proofs off, commit gate `warn`, crash reports on), printed one line per
-feature with how to change it:
+Non-interactive defaults (telemetry on at `outline`, no HAR skills, proofs off, commit
+gate `warn`, crash reports on), printed one line per feature with how to change it:
 
 ```bash
 har onboard --yes --profile cli --no-control --no-plugins

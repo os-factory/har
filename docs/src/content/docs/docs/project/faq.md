@@ -75,7 +75,8 @@ and are normally gitignored. Active worktree locations are recorded, not inferre
 Codex CLI does not support repository-local custom prompt files. HAR writes them to
 `~/.codex/prompts/`; each developer installs them once. Repository `AGENTS.md` is the
 project-specific harness contract Codex auto-loads (HAR creates or updates a managed
-HAR section during init/onboard). Claude and Cursor skills stay in the
+HAR section during init/onboard). Skills are optional (`har agents install`;
+onboarding does not install them); Claude and Cursor skills stay in the
 repo (`.claude/skills/`, `.cursor/commands/`). Claude Code reads `AGENTS.md` directly,
 so it loads the same instructions as every other agent — HAR never creates or edits
 `CLAUDE.md`.
