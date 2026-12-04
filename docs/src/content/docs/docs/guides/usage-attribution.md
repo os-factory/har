@@ -33,6 +33,11 @@ from:
   command it runs its session id (`CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`,
   `CURSOR_CONVERSATION_ID`); HAR records it in the session context and sends
   it to every receiver as a `SessionSegment` record.
+  A launch is provisional: launching a slot does not show that the session
+  works there (an orchestrating session launches slots for other agents). The
+  launching session's usage is booked on the slot once its own tool events
+  target the slot's worktree, from the launch on; with none, its usage stays
+  unassigned. `har env work-bind` from the session confirms it at once.
   Teardown also releases the session that launched the slot, even when a human
   runs it from a terminal.
 - **workspace** — the session itself was started inside the slot's work dir.
@@ -71,8 +76,9 @@ is not configured either.
   worktrees within a turn has each observation attributed to the worktree it most
   recently touched.
 - **Subagents launching slots.** A Claude subagent's commands carry its parent's
-  session id, so a launch run by a subagent binds the parent session; the
-  subagent's own file events move it to its slot. A Codex subagent is its own
+  session id, so a launch run by a subagent is recorded for the parent session.
+  Only the usage of the subagent whose own tool events target the slot is
+  booked on it; the parent's stays where its own evidence puts it. A Codex subagent is its own
   thread; HAR reports it as a subagent of the root thread.
 - **Shell-only work in Claude Code.** Claude's hook `cwd` is the session's, so
   Bash-only work in a worktree is attributed through launch bindings and file

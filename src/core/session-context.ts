@@ -6,6 +6,7 @@ import {
   SESSION_CONTEXT_DIR,
   SESSION_CONTEXT_VERSION,
   SessionContextSchema,
+  isProvisionalLaunch,
   segmentInForce,
   sessionContextAttributeProblems,
   sessionContextRelativePath,
@@ -21,11 +22,14 @@ import { findWorkAttempt, findWorkUnit, markWorkAttemptEnded, workAttemptEndLook
 /**
  * Session context files (ADR 0004 section 2): the CLI is their only writer.
  *
- * `har env launch` opens a segment for the agent session that ran it (closing
- * that session's open segment first). `teardown` / `complete` close every open
- * segment of the ending attempt, in every session file, whoever runs them. A
- * segment whose attempt has ended counts as closed for every reader even while
- * its `to` is still empty; every write here repairs such segments first.
+ * `har env launch` records a provisional segment for the agent session that ran
+ * it (closing that session's open segment first): launching a slot does not
+ * show that the session works there, so the segment is in force at no instant
+ * (#565); `har env work-bind` from the session reopens it. `teardown` /
+ * `complete` close every open segment of the ending attempt, in every session
+ * file, whoever runs them. A segment whose attempt has ended counts as closed
+ * for every reader even while its `to` is still empty; every write here
+ * repairs such segments first.
  *
  * Files live at `~/.har/sessions/<agent-tool>/<session-id>.json`, mode 0600,
  * written atomically (temp file + rename). Every read-modify-write holds
@@ -311,7 +315,7 @@ export function buildSegmentAttributes(input: {
 function appendSegment(
   agent: AgentSessionRef,
   current: SessionContext | undefined,
-  segment: { at: string; reason: string; attributes: Record<string, string> },
+  segment: { at: string; reason: string; attributes: Record<string, string>; provisional?: boolean },
 ): SessionContext {
   let at = segment.at;
   const segments: SessionSegment[] = (current?.segments ?? []).map((s) => ({ ...s }));
@@ -321,7 +325,12 @@ function appendSegment(
     if (Date.parse(at) < Date.parse(floor)) at = new Date(floor).toISOString();
     if (last.to === null) last.to = at;
   }
-  segments.push({ from: at, to: null, reason: segment.reason, attributes: { ...segment.attributes } });
+  segments.push({
+    from: at,
+    to: segment.provisional ? at : null,
+    reason: segment.reason,
+    attributes: { ...segment.attributes },
+  });
   return { version: SESSION_CONTEXT_VERSION, agentTool: agent.agentTool, sessionId: agent.sessionId, segments };
 }
 
@@ -334,6 +343,11 @@ export interface OpenSegmentInput {
   home?: string;
   /** Why the segment opens (default `launch`). */
   reason?: string;
+  /**
+   * Record the segment closed at the instant it opens (see `isProvisionalLaunch`):
+   * the session's open segment is still closed, but nothing new is in force.
+   */
+  provisional?: boolean;
 }
 
 /**
@@ -352,6 +366,7 @@ export function openSessionSegment(input: OpenSegmentInput): SessionContext | un
       at: boundary(input.at),
       reason: input.reason ?? 'launch',
       attributes: input.attributes,
+      provisional: input.provisional,
     }),
   );
 }
@@ -528,6 +543,8 @@ export function computeSessionRefs(input: {
   for (const { context } of listSessionContexts(input.home)) {
     for (const segment of context.segments) {
       if (!segmentBelongsTo(segment, input.occupancy)) continue;
+      // A launch alone does not make the session one that worked on the run (#565).
+      if (isProvisionalLaunch(segment)) continue;
       const attemptId = segment.attributes[SEGMENT_ATTR.attemptId];
       const effectiveTo = segment.to ?? (attemptId ? ended(attemptId) : undefined) ?? null;
       const from = Date.parse(segment.from);
@@ -662,7 +679,13 @@ export function slotSegmentAttributes(session: SlotOccupancySource, harnessRoot:
 }
 
 /**
- * `har env launch` succeeded: open a segment for the agent session that ran it.
+ * `har env launch` succeeded: record a provisional segment for the agent
+ * session that ran it (#565). The session's open segment is closed, so a
+ * session that launches several slots in a row is bound to none of them, and
+ * nothing is stamped from the launch alone: an orchestrator launches slots for
+ * other sessions. A session that works in the slot it launched is confirmed by
+ * its own work there (`har env work-bind` reopens the segment; Mission Control
+ * counts it from the session's tool events in the slot's worktree).
  * No agent session (or an ambiguous process tree) → no file is written.
  */
 export function recordLaunchSegment(options: {
@@ -681,15 +704,18 @@ export function recordLaunchSegment(options: {
     at: options.at,
     attemptEndedAt: workAttemptEndLookup(options.harnessRoot),
     home: options.home,
+    provisional: true,
   });
 }
 
 /**
  * `har env work-bind` with the slot's own work unit, from an agent session that
  * does not work under the slot's attempt yet (a second agent, a resumed
- * session with a new id): open a segment for it, as launch does for the
- * session that launched. A session already working under the attempt keeps its
- * segment. Returns the joined session, or undefined when nothing changed.
+ * session with a new id): open a segment for it. A session whose last segment
+ * is its provisional launch of this slot has worked nowhere else since, so
+ * that segment is reopened from the launch instant (#565). A session already
+ * working under the attempt keeps its segment. Returns the joined session, or
+ * undefined when nothing changed.
  */
 export function joinSlotSegment(options: {
   harnessRoot: string;
@@ -705,6 +731,7 @@ export function joinSlotSegment(options: {
   const attemptEndedAt = workAttemptEndLookup(options.harnessRoot);
   const current = openSegmentOf(agent, { attemptEndedAt, home: options.home, at: options.at });
   if (current && segmentBelongsTo(current, occupancy)) return undefined;
+  if (confirmProvisionalLaunch(agent, occupancy, attemptEndedAt, options.home)) return agent;
   const context = openSessionSegment({
     agent,
     attributes: slotSegmentAttributes(options.session, options.harnessRoot),
@@ -714,6 +741,37 @@ export function joinSlotSegment(options: {
     reason: 'join',
   });
   return context ? agent : undefined;
+}
+
+/**
+ * Reopen the session's provisional launch of `occupancy` when it is still the
+ * session's last segment: from the launch on, the session worked nowhere else.
+ * True when the file now holds it open.
+ */
+function confirmProvisionalLaunch(
+  agent: AgentSessionRef,
+  occupancy: SegmentOccupancy,
+  attemptEndedAt: AttemptEndLookup,
+  home: string | undefined,
+): boolean {
+  const file = sessionContextFile(agent, home);
+  if (!file) return false;
+  if (occupancy.attemptId && attemptEndedAt(occupancy.attemptId) !== undefined) return false;
+  const segments = readSessionContextFile(file)?.segments ?? [];
+  const last = segments[segments.length - 1];
+  if (!last || !isProvisionalLaunch(last) || !segmentBelongsTo(last, occupancy)) return false;
+  let reopened = false;
+  updateSessionContextFile(file, (current) => {
+    if (!current) return undefined;
+    const fresh = repairEndedSegments(current, attemptEndedAt) ?? current;
+    const tail = fresh.segments[fresh.segments.length - 1];
+    if (!tail || !isProvisionalLaunch(tail) || !segmentBelongsTo(tail, occupancy)) {
+      return fresh === current ? undefined : fresh;
+    }
+    reopened = true;
+    return { ...fresh, segments: fresh.segments.map((s) => (s === tail ? { ...s, to: null } : s)) };
+  });
+  return reopened;
 }
 
 /**
