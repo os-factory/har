@@ -68,17 +68,28 @@ time limit, signal-killed stages fail, stdin closed), a `.har/lib/verify-runner.
 it deletes when it is the stock copy, every removed `HAR_*` variable still set in
 the environment or named in `.har/harness.env`, a CI workflow, `package.json` or a
 `Makefile`, `har control sync --full|--cloud` in those files, the HAR HQ logout, and
-that proofs are opt-in. It lists the questions it will ask, then, after the usual
-validation and drift report, asks each one once, explaining it in a few lines:
+that proofs are opt-in. It lists the questions it will ask, then asks each one once,
+before it changes anything and before it prints the maintenance or migration prompt.
+The questions are the open steps of [`har onboard`](/docs/reference/cli/#har-onboard),
+in the same order and with the same screens (`Step n of N`); a step already answered
+is skipped. Crash reports come last, after the harness is updated:
 
 | Question | Answers | Recorded in |
 | --- | --- | --- |
+| Your agents (only for an installed agent this repository never answered about: a 1.x repository, an agent installed since onboarding) | set it up, with or without HAR skills; or leave it out | `agentsAnswered` in `.har/manifest.json`; a left-out agent in `skipAgents` in `~/.har/telemetry.json` |
+| Telemetry consent | yes, no | `agentHooks` in `~/.har/telemetry.json` (origin `maintain`; `har onboard --yes` records `onboard-yes`) |
+| How much (only on a yes, and only when no level was chosen) | Full, **Outline** (default), Usage | `level` in `~/.har/telemetry.json` |
+| Where (on a yes, or when telemetry is on and recorded nowhere) | Mission Control on this machine; else the hosted HAR HQ portal; else nowhere yet | Mission Control is started; HAR HQ's repository list |
 | Commit gate | `off`, `warn`, `block` | `commitGate` in `.har/stages.json` (`recordedBy: maintain`) |
 | Proofs | `off` (default), `notes`, `notes+trailers` | `HAR_FACTORY_PROOF` in `.har/harness.env` |
 | Where proofs are stored (only when proofs are on) | local notes (always), pushed with the repository, HAR HQ | `HAR_FACTORY_PROOF_PUSH` (`on` or `off`) in `.har/harness.env`; HAR HQ's repository list |
-| Telemetry consent | yes, no | `agentHooks` in `~/.har/telemetry.json` (origin `maintain`; `har onboard --yes` records `onboard-yes`) |
 | Crash reports | on (default), off | `~/.har/error-reporting.json` |
 
+- **Your agents.** Onboarding's step 3, asked only about the agents installed on
+  this machine that this repository never answered about: neither skills installed
+  (`scaffoldedAgentFiles`), nor recorded as answered, nor left out on this machine.
+  The agents already set up keep their skills. An agent you leave out gets no HAR
+  skills and no telemetry hook; `har telemetry enable --agents <name>` hooks it later.
 - **Commit gate.** HAR's pre-commit hook checks that the change being committed
   passed a full verify. `warn` lets an unverified commit through with a warning;
   `block` refuses it in agent slots and warns in the main checkout (set
@@ -95,20 +106,32 @@ validation and drift report, asks each one once, explaining it in a few lines:
   never forced, never deleting); a failed sync is a warning. HAR HQ adds this
   repository to the hosted HAR HQ portal at scope `usage` when this machine is
   connected; otherwise the checklist says to run `har hq connect`.
-- **Telemetry consent.** Before the question it shows where telemetry goes today:
-  each destination with the signals it receives (and, for HAR HQ, the repositories
-  sent), the agents with HAR hooks, the otel-hook version, the recorded consent,
-  and that everything stays in local Mission Control until you add a destination.
-  It lists what you can add (Langfuse, Datadog, Grafana, Honeycomb or an
-  OpenTelemetry Collector, HAR HQ) and how to turn telemetry off or uninstall the
-  hooks. Yes records consent; the next `har env launch` (or `har telemetry enable`)
-  installs the hooks. No sets the level to `off` and stops export; hooks already in
-  your agents' settings stay until `har telemetry uninstall`. A machine whose 1.x
-  hooks were kept without a question (origin `grandfathered`), or whose consent
-  `har onboard --yes` recorded without asking (origin `onboard-yes`), is asked once.
+- **Telemetry consent.** "See what your agents did, step by step, and what it
+  cost": the step shows the recorded consent, then asks. Yes records consent; the
+  next `har env launch` (or `har telemetry enable`) installs the hooks. No sets the
+  level to `off` and stops export; hooks already in your agents' settings stay until
+  `har telemetry uninstall`. A machine whose 1.x hooks were kept without a question
+  (origin `grandfathered`), or whose consent `har onboard --yes` recorded without
+  asking (origin `onboard-yes`), is asked once. After a yes it asks where, as
+  onboarding does: Mission Control on this machine; if not, the hosted HAR HQ portal
+  (signing in opens your browser, and this repository is added at the chosen level);
+  if not, it says the sessions are recorded nowhere yet, with the fixes.
+  Choosing HAR HQ for a repository with no URL remote (no `origin`, or a local
+  path) says at once that HQ will get its runs and proofs but not its agent
+  sessions, because otel-hook matches a session to a repository by its remote URL.
+  The fix: `git remote add origin <url>` (or `git remote set-url origin <url>`),
+  then `har hq repos add . --scope <level>`.
+  The summary's "Traces go" line repeats it, and a later maintain prints it
+  instead of asking "where" again.
+- **Where telemetry goes.** Asked on its own when the consent is already answered
+  but telemetry is on and recorded nowhere: no Mission Control set up on this
+  machine and no destination (HAR HQ included). That is how an install from 1.x, or
+  one whose Mission Control never ran, gets the HAR HQ offer. Once anything receives
+  the sessions it is not asked again. Where telemetry goes and what you can add
+  (Langfuse, an OTLP backend, HAR HQ) is in `har telemetry status`.
 - **Crash reports.** The error, its stack trace, the command or tool name, the HAR
-  version and the OS go to the HAR maintainers; no arguments, repository content or
-  prompts. Only published builds ask, and `DO_NOT_TRACK` or `HAR_ERROR_REPORTING`
+  version and the OS go to the HAR maintainers; never arguments, repository content,
+  file contents or prompts. Only published builds ask, and `DO_NOT_TRACK` or `HAR_ERROR_REPORTING`
   decide without a question. Change it later with `har error-reporting on|off`.
 
 Only open questions are asked. A recorded answer is never asked again and never
@@ -117,7 +140,19 @@ hooks you removed are not reinstalled. A later `har env maintain` on a repositor
 where everything is recorded asks nothing.
 
 `--yes`, or a run without a terminal, asks nothing, keeps every feature as it is and
-turns on nothing new. Flags answer for scripts (`--telemetry` also takes a level:
+turns on nothing new. Its summary says what is not chosen yet: a commit gate set
+to `block` in `.har/stages.json` without the gate hooks installed reads "nothing is
+checked", since nothing enforces it; crash reports, when they were never asked,
+are one summary line (what is sent and how to turn them off) instead of a notice
+at the top. The maintenance and migration prompts are saved to
+`.har/ADAPT-PROMPT.md` and `.har/MIGRATE-PROMPT.md`; maintain prints the path, the
+length and what the prompt does, then offers to copy it to the clipboard on a
+terminal where a clipboard works (not on Linux without a display). `--yes` never
+copies to the clipboard, in maintain and onboard alike. When agent sessions reach
+nothing, maintain ends with a checklist item that says how to fix it. A 1.x
+commit gate is offered at the mode `.har/stages.json` records, even before its
+hooks are installed.
+Flags answer for scripts (`--telemetry` also takes a level:
 `full`, `outline` or `usage`):
 
 ```bash
@@ -359,6 +394,38 @@ then run `har hooks install`. With proofs on:
 
 `har proof disable` turns proofs off again and removes that git config and the
 trailer hook; your notes stay.
+
+**`har onboard` now installs HAR skills, and the default level is Outline
+everywhere.** Onboarding is seven steps, one screen each (see
+[`har onboard`](/docs/reference/cli/#har-onboard)), and these defaults changed:
+
+| Question | Default before | Default now |
+| --- | --- | --- |
+| Install HAR skills (`har onboard`, step 3) | no | **yes** |
+| How much agent activity to record (`har onboard` step 4, `har env maintain`) | Full trajectory | **Outline** (every step and its timing, no text) |
+| `har telemetry enable` without `--level` | Full trajectory | the level chosen earlier on this machine; else Full on a machine that already had HAR's hooks; else **Outline** |
+| The level of a machine where nobody chose one | Full trajectory | Full when it already had HAR's hooks (consent `grandfathered`); else **Outline** |
+
+The exact rule: a machine with no stored level reads as **Full** when its consent
+was carried over from hooks an earlier HAR installed (origin `grandfathered`), so
+an upgrade never records less than before. **Outline** is the default only where a
+choice is made now: a new consent, `har onboard`'s level question, `har env
+maintain` asking an open consent, and `har telemetry enable` on a machine with no
+hooks. `--yes`, a run without a terminal and `har telemetry enable` without
+`--level` keep the level in effect (Full on such a machine) and store it.
+
+`har onboard --yes` takes the new defaults: skills for the detected agents, and the
+Outline level on a machine where no level was chosen and no earlier HAR installed
+hooks (a level chosen earlier, or Full on such a machine, is kept). `har env
+maintain --yes` turns nothing new on. To record the text as before:
+`har telemetry enable --level full`; to remove the skills: `har agents remove`.
+
+An agent you leave out in `har onboard`'s step 3 gets no telemetry hook, and
+`har telemetry enable` keeps it that way (also after `har telemetry disable`).
+`har telemetry enable --agents codex` adds the agents it names: they are hooked and
+their exclusion is cleared, and every other agent keeps its state. An unknown
+name is refused. (`har onboard --agents` still names the full set for that
+onboarding.)
 
 **Coming from an earlier 2.0 prerelease?** Up to `2.0.0-next.19`, an unset
 `HAR_FACTORY_PROOF` meant `notes` whenever a `git-factory` was installed: launch and

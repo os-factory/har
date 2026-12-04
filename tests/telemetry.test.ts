@@ -112,17 +112,17 @@ describe('telemetry preference', () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  it('defaults to the full level when the preference file is missing', () => {
+  it('defaults to the outline level when the preference file is missing', () => {
     expect(readTelemetryPreference()).toEqual({
       enabled: true,
-      level: 'full',
-      signals: { metrics: true, logs: true, prompts: true, traces: true },
+      level: 'outline',
+      signals: { metrics: true, logs: true, prompts: false, traces: true },
     });
     expect(isTelemetryEnabled()).toBe(true);
   });
 
   it('never persists the default: reading leaves no file and no chosen level', () => {
-    expect(readTelemetryPreference().level).toBe('full');
+    expect(readTelemetryPreference().level).toBe('outline');
     expect(isTelemetryEnabled()).toBe(true);
     expect(hasTelemetryPreference()).toBe(false);
     expect(fs.existsSync(getTelemetryPreferencePath())).toBe(false);
@@ -213,7 +213,7 @@ describe('telemetry preference', () => {
     expect(getTelemetryLevel()).toBe('usage');
     writeTelemetryLevel('off');
     process.env.HAR_TELEMETRY = 'on';
-    expect(getTelemetryLevel()).toBe('full');
+    expect(getTelemetryLevel()).toBe('outline');
   });
 });
 

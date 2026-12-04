@@ -11,15 +11,3 @@ export function telemetryLevelChoices(): { name: string; value: TelemetryLevel; 
     short: entry.label,
   }));
 }
-
-export const TELEMETRY_LEVEL_QUESTION =
-  'How much agent activity should HAR record? (Cursor / Claude / Codex → local Mission Control, for every repo on this machine)';
-
-export function hqTrajectoryQuestion(orgLabel: string): string {
-  return `Send this repository's full trajectory to HAR HQ (${orgLabel})? Prompts, agent replies and tool output then leave this machine.`;
-}
-
-export const HQ_TRAJECTORY_CHOICES = [
-  { name: 'No — keep the text local (HQ gets this repository\'s usage and step outline)', value: false, short: 'No' },
-  { name: 'Yes — send this repository\'s full trajectory to HQ', value: true, short: 'Yes' },
-] as const;

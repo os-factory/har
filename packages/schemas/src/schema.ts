@@ -89,6 +89,14 @@ export const HarnessManifestSchema = z.object({
    */
   templateChecksums: z.record(z.string(), z.string()).optional(),
   scaffoldedAgentFiles: z.array(ScaffoldedAgentFileSchema).optional(),
+  /**
+   * Agents whose "set up this agent / install HAR skills" question was
+   * answered for this repository (onboarding's "Your agents" step, or `har
+   * env maintain` asking about an agent installed since). An installed agent
+   * in neither this list, `scaffoldedAgentFiles` nor the machine's left-out
+   * agents is asked about by the next maintain.
+   */
+  agentsAnswered: z.array(AgentSkillTargetSchema).optional(),
 });
 
 export type HarnessManifest = z.infer<typeof HarnessManifestSchema>;

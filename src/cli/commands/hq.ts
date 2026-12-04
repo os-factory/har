@@ -518,6 +518,29 @@ export async function handleHqConnect(argv: HqConnectArgs): Promise<void> {
   }
 }
 
+/**
+ * The sign-in half of `har hq connect`, for onboarding: the browser login and
+ * the HQ destination aligned with the org, without choosing repositories
+ * (onboarding adds this repository later, with the rest of its writes). The
+ * portal is the saved or default one; nothing is asked. Returns the org's
+ * label, or null when the sign-in did not complete (said, with the retry).
+ */
+export async function signInToHq(options: { repoPath: string }): Promise<{ label: string } | null> {
+  const { url: portalUrl, source } = await resolveConnectPortalUrl(undefined, true);
+  info(`Signing in to HAR HQ: ${portalUrl} (${PORTAL_SOURCE_LABEL[source]})`);
+  try {
+    const { record, replaced } = await runPortalConnect({ portalUrl, repoPath: options.repoPath });
+    alignHqDestinationAfterLogin({ switchedOrg: replaced !== null });
+    const label = displayPortalTargetLabel(record);
+    if (replaced) warn(`Switched org: ${displayPortalTargetLabel(replaced)} → ${label}. Nothing is sent to the previous org any more.`);
+    success(`Logged in to ${label}${record.email ? ` (${record.email})` : ''}`);
+    return { label };
+  } catch (err) {
+    warn(`HAR HQ sign-in did not complete: ${err instanceof Error ? err.message : String(err)}. Later: har hq connect`);
+    return null;
+  }
+}
+
 function printAgentTelemetryNote(status: HqStatus): void {
   if (status.agentTelemetryScoped === false && status.repositories.some((entry) => entry.scope !== 'off')) {
     info(

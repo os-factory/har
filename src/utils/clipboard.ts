@@ -40,6 +40,19 @@ export function writeOsc52Clipboard(text: string, stream: NodeJS.WritableStream 
   return true;
 }
 
+/**
+ * Whether a clipboard tool can work here: pbcopy on macOS, PowerShell or clip
+ * on Windows; on Linux and the BSDs wl-copy under Wayland, xclip or xsel under
+ * X11. False on a Linux machine with no display (SSH, containers, CI).
+ */
+export function clipboardAvailable(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (process.platform === 'darwin') return commandExists('pbcopy');
+  if (process.platform === 'win32') return commandExists('powershell') || commandExists('clip');
+  if (env.WAYLAND_DISPLAY && commandExists('wl-copy')) return true;
+  if (env.DISPLAY && (commandExists('xclip') || commandExists('xsel'))) return true;
+  return false;
+}
+
 function copyViaPlatformTools(text: string): ClipboardResult {
   if (process.platform === 'darwin' && commandExists('pbcopy')) {
     if (tryPipeCommand('pbcopy', [], text)) return { ok: true, method: 'pbcopy' };

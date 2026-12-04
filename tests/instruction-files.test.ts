@@ -151,7 +151,7 @@ describe('instruction-files', () => {
     expect(formatInstallPlan(plan, detection)).toContain('CLAUDE.md left untouched');
   });
 
-  it('preselects detected providers and leaves skill installation off by default', async () => {
+  it('preselects detected providers and offers skill installation, yes by default (a "no" installs none)', async () => {
     const repoPath = makeTempRepo('har-provider-selection');
     fs.mkdirSync(path.join(repoPath, '.claude'));
     fs.mkdirSync(path.join(repoPath, '.cursor'));
@@ -172,7 +172,7 @@ describe('instruction-files', () => {
       ]),
     );
     const skillsQuestion = prompt.mock.calls[1][0][0];
-    expect(skillsQuestion).toEqual(expect.objectContaining({ type: 'confirm', default: false }));
+    expect(skillsQuestion).toEqual(expect.objectContaining({ type: 'confirm', default: true }));
     expect(result.targets).toEqual(['claude', 'cursor']);
     expect(result.plan.skills).toEqual([]);
     expect(result.plan.cursorRule).toBe(true);

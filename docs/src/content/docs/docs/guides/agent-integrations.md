@@ -8,9 +8,18 @@ same repository-owned harness.
 
 ## Project instruction files
 
-During `har onboard`, HAR detects existing entrypoints (`AGENTS.md`,
+In its "Your agents" step, `har onboard` shows the coding agents installed on this
+machine (`~/.claude`, `~/.codex`, `~/.cursor`), asks which to set up (those are
+preselected) and whether to install HAR's skills for them (yes by default). The files
+are written in the Apply step, with the rest; an installed agent you leave out also
+gets no telemetry hook, and a later `har telemetry enable` keeps it out (preselected
+as left out the next time onboarding asks). `har telemetry enable --agents codex`
+hooks a left-out agent: it clears that agent's exclusion and leaves every other agent
+as it is. An agent installed after onboarding is asked about by the next `har env
+maintain` ("Your agents", for that agent only). `har env init` detects existing entrypoints (`AGENTS.md`,
 legacy `AGENT.md`, `CLAUDE.md`, `.cursor/`, `.claude/`, `~/.codex`), prints what it
-found, and shows where HAR instructions will be installed after you confirm targets:
+found, and shows where HAR instructions will be installed after you confirm targets.
+Either way:
 
 | File | Role |
 | --- | --- |

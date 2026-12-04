@@ -61,6 +61,13 @@ export interface InstructionFilesOptions {
    * project-specific content outside har:agent-environment markers.
    */
   finalize?: boolean;
+  /**
+   * Skill targets already answered (onboarding asks in its "Your agents" step,
+   * before anything is written): no question here.
+   */
+  skills?: AgentSkillTarget[];
+  /** Do not print the detection report and the install plan (onboarding lists what changed itself). */
+  quiet?: boolean;
 }
 
 export interface UpsertAgentsMdOptions {
@@ -447,7 +454,7 @@ async function confirmSkillInstallation(targets: AgentSkillTarget[]): Promise<bo
       type: 'confirm',
       name: 'installSkills',
       message: `Install HAR skills for ${targets.join(', ')}?`,
-      default: false,
+      default: true,
     },
   ]);
   return answers.installSkills;
@@ -470,8 +477,10 @@ export async function handleInstructionFiles(
   const detectedTargets = detectAgentTargets(repoPath);
   const explicitTargets = typeof options.agents === 'string';
 
-  divider();
-  process.stderr.write(`${formatDetectionReport(detection)}\n\n`);
+  if (!options.quiet) {
+    divider();
+    process.stderr.write(`${formatDetectionReport(detection)}\n\n`);
+  }
 
   let targets: AgentSkillTarget[];
   if (!integrationsEnabled) {
@@ -485,7 +494,9 @@ export async function handleInstructionFiles(
   }
 
   let skillTargets: AgentSkillTarget[] = [];
-  if (explicitTargets) {
+  if (options.skills !== undefined) {
+    skillTargets = options.skills.filter((target) => targets.includes(target));
+  } else if (explicitTargets) {
     skillTargets = targets;
   } else if (targets.length > 0 && mode === 'init' && !options.autoYes) {
     if (await confirmSkillInstallation(targets)) {
@@ -506,8 +517,10 @@ export async function handleInstructionFiles(
       integrationsEnabled && (explicitTargets || (mode === 'init' && !options.autoYes)),
   });
 
-  process.stderr.write(`${formatInstallPlan(plan, detection)}\n`);
-  divider();
+  if (!options.quiet) {
+    process.stderr.write(`${formatInstallPlan(plan, detection)}\n`);
+    divider();
+  }
 
   let migratedLegacy = false;
   let agentsMdAction: InstructionFilesResult['agentsMdAction'] = null;
@@ -520,7 +533,9 @@ export async function handleInstructionFiles(
       rejectSignificantShrink: options.finalize === true,
     });
 
-    if (agentsMdAction === 'created') {
+    if (options.quiet) {
+      // The caller reports it.
+    } else if (agentsMdAction === 'created') {
       success(`Wrote ${AGENTS_MD}`);
     } else if (agentsMdAction === 'updated' || agentsMdAction === 'appended') {
       info(

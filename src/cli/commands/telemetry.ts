@@ -5,6 +5,7 @@ import {
   describeAgentHookConsent,
   readAgentHookConsent,
   recordAgentHookConsent,
+  resolveAgentHookConsent,
   detectExistingHarHooks,
 } from '../../core/agent-hook-consent';
 import {
@@ -12,6 +13,7 @@ import {
   inspectAgentSettings,
   tildePath,
   uninstallAgentHooks,
+  type AgentSettingsAgent,
   type AgentSettingsChange,
   type AgentSettingsUninstallResult,
 } from '../../core/agent-settings';
@@ -39,6 +41,7 @@ import {
   getTelemetryPreferencePath,
   getTelemetrySignals,
   hasTelemetryPreference,
+  currentTelemetryLevelOrDefault,
   isTelemetryEnabled,
   readTelemetryPreference,
   writeTelemetryLevel,
@@ -202,7 +205,9 @@ async function handleStatus(argv: { json: boolean }): Promise<void> {
   info(
     `Preference:    ${getTelemetryPreferencePath()}${
       !hasTelemetryPreference()
-        ? ` (not chosen yet — reads as the default ${DEFAULT_TELEMETRY_LEVEL}; no hook is installed without consent)`
+        ? ` (not chosen yet — reads as ${preference.level}${
+            preference.level === DEFAULT_TELEMETRY_LEVEL ? ', the default' : ', kept from an earlier HAR install'
+          }; no hook is installed without consent)`
         : preference.updatedAt
           ? ` (updated ${preference.updatedAt})`
           : ''
@@ -301,10 +306,34 @@ export function printSettingsChanges(changes: AgentSettingsChange[]): void {
   for (const line of describeAgentSettingsChanges(changes)) info(line);
 }
 
-async function handleEnable(argv: { level: TelemetryLevel }): Promise<void> {
+const HOOK_AGENTS: readonly AgentSettingsAgent[] = ['claude', 'codex', 'cursor'];
+
+/** `--agents claude,codex`: the agents to hook. Throws on an unknown name. */
+export function parseHookAgents(raw: string): AgentSettingsAgent[] {
+  const names = raw
+    .split(',')
+    .map((part) => part.trim().toLowerCase())
+    .filter(Boolean);
+  const unknown = names.filter((name) => !(HOOK_AGENTS as readonly string[]).includes(name));
+  if (unknown.length > 0) {
+    throw new Error(`Unknown agent in --agents: ${unknown.join(', ')}. Use: ${HOOK_AGENTS.join(', ')}`);
+  }
+  return HOOK_AGENTS.filter((agent) => names.includes(agent));
+}
+
+async function handleEnable(argv: { level?: TelemetryLevel; agents?: AgentSettingsAgent[] }): Promise<void> {
   header('har telemetry enable');
-  recordAgentHookConsent('granted', 'command');
-  const preference = writeTelemetryLevel(argv.level);
+  // A machine with hooks from an earlier HAR is recorded as grandfathered first,
+  // so an unnamed level keeps what it records (Full when it never stored one).
+  resolveAgentHookConsent();
+  const level = argv.level ?? currentTelemetryLevelOrDefault();
+  // Agents left out during onboarding stay out; --agents adds the ones it
+  // names (their exclusion is cleared) and leaves every other agent as it is.
+  const skipAgents = argv.agents
+    ? (readAgentHookConsent().skipAgents ?? []).filter((agent) => !argv.agents!.includes(agent))
+    : undefined;
+  recordAgentHookConsent('granted', 'command', skipAgents ? { skipAgents } : {});
+  const preference = writeTelemetryLevel(level);
   const described = describeTelemetryLevel(preference.level);
   success(`Telemetry level: ${preference.level} — ${described.label}: ${described.summary}.`);
   if (preference.signals.prompts) {
@@ -318,6 +347,12 @@ async function handleEnable(argv: { level: TelemetryLevel }): Promise<void> {
   if (result.warning) warn(result.warning);
   if (hooks.message) success(hooks.message);
   if (hooks.warning) warn(hooks.warning);
+  if (hooks.agentsNotChosen) {
+    info(
+      `Left out when you set up your agents, so not hooked: ${hooks.agentsNotChosen.join(', ')}. ` +
+        `Hook them too: har telemetry enable --agents ${hooks.agentsNotChosen.join(',')}`,
+    );
+  }
   if (hooks.settingsChanges.length > 0) printSettingsChanges(hooks.settingsChanges);
   else if (hooks.ok) info('Agent settings already up to date — no file changed.');
   if (hooks.route.mode === 'fanout') success(`Agent traces: ${describeAgentTelemetryRoute(hooks.route)}`);
@@ -334,12 +369,15 @@ async function handleEnable(argv: { level: TelemetryLevel }): Promise<void> {
 
 /**
  * The level `har telemetry on` writes: `--level` wins; the older
- * `--prompts` / `--no-prompts` flags map to full / outline.
+ * `--prompts` / `--no-prompts` flags map to full / outline. Otherwise the
+ * level chosen earlier on this machine, else the default (Outline), as in
+ * onboarding.
  */
-export function resolveOnLevel(argv: { level?: string; prompts?: boolean }): TelemetryLevel {
+export function resolveOnLevel(argv: { level?: string; prompts?: boolean }): TelemetryLevel | undefined {
   if (argv.level) return argv.level as TelemetryLevel;
+  if (argv.prompts === true) return 'full';
   if (argv.prompts === false) return 'outline';
-  return DEFAULT_TELEMETRY_LEVEL;
+  return undefined;
 }
 
 /** Stop export and record the refusal: nothing exports, and launch never writes the agent settings. */
@@ -547,29 +585,39 @@ export const telemetryCommand = {
       )
       .command(
         ['enable', 'on'],
-        'Allow HAR to install its hooks into Claude Code / Codex / Cursor settings, turn telemetry on at a level (default full), ensure Mission Control',
+        'Allow HAR to install its hooks into Claude Code / Codex / Cursor settings, turn telemetry on at a level (default: the earlier choice, else outline), ensure Mission Control',
         (y: Argv) =>
           y
             .option('level', {
               type: 'string',
               choices: TELEMETRY_LEVELS.filter((level) => level !== 'off'),
               describe:
-                'full: prompts, replies, tool I/O · outline: steps and timing, no text · usage: tokens and cost (default full)',
+                'full: prompts, replies, tool I/O · outline: steps and timing, no text · usage: tokens and cost (default: the level chosen earlier, else outline)',
+            })
+            .option('agents', {
+              type: 'string',
+              describe:
+                'Also hook these agents, comma-separated (claude,codex,cursor), clearing their exclusion. Other agents keep their state: without it, agents left out during onboarding stay unhooked',
             })
             .option('prompts', {
               type: 'boolean',
               describe: 'Older spelling: --prompts = --level full, --no-prompts = --level outline',
             }),
         (argv) =>
-          handleEnable({
-            level: resolveOnLevel({
-              level: argv.level as string | undefined,
-              prompts: argv.prompts as boolean | undefined,
+          Promise.resolve()
+            .then(() =>
+              handleEnable({
+                level: resolveOnLevel({
+                  level: argv.level as string | undefined,
+                  prompts: argv.prompts as boolean | undefined,
+                }),
+                ...(typeof argv.agents === 'string' ? { agents: parseHookAgents(argv.agents) } : {}),
+              }),
+            )
+            .catch((err) => {
+              error(err instanceof Error ? err.message : String(err));
+              process.exitCode = 1;
             }),
-          }).catch((err) => {
-            error(err instanceof Error ? err.message : String(err));
-            process.exitCode = 1;
-          }),
       )
       .command(
         ['disable', 'off'],

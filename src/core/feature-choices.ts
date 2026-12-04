@@ -43,6 +43,8 @@ export interface CommitGateState {
    */
   recorded: boolean;
   recordedBy?: FeatureFlow;
+  /** `.har/stages.json` has a `commitGate` block (a 1.x harness often does, without the hooks). */
+  configured: boolean;
 }
 
 export function isCommitGateChoice(value: unknown): value is CommitGateChoice {
@@ -72,6 +74,7 @@ export function readCommitGateState(repoPath: string): CommitGateState {
     hooksInstalled,
     postCommitInstalled,
     recorded: Boolean(gate?.recordedBy) || gate?.enabled === false,
+    configured: gate !== undefined,
     ...(gate?.recordedBy ? { recordedBy: gate.recordedBy } : {}),
   };
 }

@@ -7,9 +7,25 @@ All repository commands accept `--repo <path>`; the default is the current direc
 
 ## `har onboard`
 
-Interactive first-run guide: how HAR works, telemetry, Mission Control, plugins,
-parallel agent slot capacity, then the adaptation prompt (clipboard +
-`.har/ADAPT-PROMPT.md`).
+Sets HAR up in a repository in seven steps, one screen each. Each step explains
+itself in at most three lines, shows the default and the current state with each
+question, and links the page with the details.
+
+| Step | Asks (default) |
+| --- | --- |
+| 1. Welcome to HAR | Nothing: slots and worktrees, verify → complete, the commit gate, proofs, Mission Control and HAR HQ. `--skip-guide` skips it. |
+| 2. This repository | Harness profile (an Xcode project suggests `ios`, else `default`), agents in parallel (`5`, `3` for `cli`/`ios`), optional plugins (none). |
+| 3. Your agents | Agents to set up (the ones installed on this machine), install HAR skills (**yes**). |
+| 4. Telemetry, a feature for you | Record agent sessions (yes), how much (**Outline**; Full or Usage), where: Mission Control on this machine (yes when Docker runs). Declining Mission Control offers the hosted HAR HQ instead. |
+| 5. Commit gate and proofs | Commit gate (`warn`), proofs (`off`), where proofs go. |
+| 6. Apply | Nothing: every write happens here, with one line per change. |
+| 7. Help us improve HAR | Send crash reports to the HAR maintainers (yes; published builds only). |
+
+Nothing is written before step 6, except the HAR HQ sign-in when you choose it in
+step 4. Step 6 writes in this order: `.har/`, the commit gate and proofs (git-factory,
+the notes refspec and `notes.rewriteRef`, the git hooks), `AGENTS.md`, skills, the
+telemetry consent, the agent hooks and otel-hook (for the agents chosen in step 3
+only), HAR HQ, then Mission Control.
 
 ```bash
 har onboard [--repo .] [--yes] [--skip-guide] [--skip-init]
@@ -30,60 +46,83 @@ har onboard [--repo .] [--yes] [--skip-guide] [--skip-init]
 Onboarding probes Docker first (`docker --version` + `docker info`). Docker is
 required — Mission Control runs as a container and harness infra uses Docker
 Compose — so a missing CLI or stopped daemon is warned about, reported in the
-summary, and Mission Control is not started by default until Docker works.
+summary, and Mission Control is not offered by default until Docker works.
 
-Onboarding explains each optional feature in a few plain lines, asks once, and
-records the answer, so `har env maintain` and `har env launch` follow it:
+What each answer records, so `har env maintain` and `har env launch` follow it:
 
-- **Telemetry**, asked first. It shows where telemetry goes today (each destination
-  in `~/.har/destinations/destinations.json` with the signals it receives, the agents
-  with HAR hooks, the otel-hook version) and what you can add (Langfuse, an OTLP
-  backend, HAR HQ), then asks for consent to install HAR's hooks into the global
-  settings of the coding agents installed on this machine — Claude Code, Codex and
-  Cursor, each counted as installed when its `~/.claude`, `~/.codex` or `~/.cursor`
-  directory exists. Nothing is written to those files before you agree, and nothing
-  at all for an agent that is not installed: one installed later gets its hooks at
-  the next `har env launch` (or `har telemetry enable`), under the same consent. A yes asks **how much agent activity to record** — the levels of
-  [`har telemetry`](#har-telemetry) — and, when logged in to HAR HQ at the `full`
-  level, whether HQ receives this repository's full trajectory (`--hq-trajectory`).
-  A no records `declined` and installs nothing. The answer is machine-wide
-  (`agentHooks` in `~/.har/telemetry.json`, origin `onboard`). `--telemetry <level>`
-  answers without asking (`off` declines; `on` means `full`).
-- **Crash reports** (published builds): on by default; `--error-reporting on|off`.
+- **Agents** (step 3). Skills go to `.claude/skills/`, `.cursor/commands/` and, for
+  Codex, `~/.codex/prompts/`. An installed agent you leave out gets no telemetry hook
+  (`skipAgents` in the consent), also from a later `har telemetry enable`, `har env
+  launch` or `har env maintain`. One you install later is asked about by the next
+  `har env maintain` (the agents answered are `agentsAnswered` in
+  `.har/manifest.json`). `--agents` answers both questions for this onboarding;
+  `--no-agents` installs no skills. Without a choice in this run (`--yes` without
+  `--agents`), the agents left out earlier stay out. `har telemetry enable --agents
+  codex` hooks a left-out agent later and leaves the others as they are.
+- **Telemetry** (step 4): consent to install HAR's hooks into the global settings of
+  the agents chosen in step 3 — Claude Code, Codex and Cursor, each counted as installed
+  when its `~/.claude`, `~/.codex` or `~/.cursor` directory exists. A no records
+  `declined`, installs nothing and skips "how much" and "where". The answer is
+  machine-wide (`agentHooks` in `~/.har/telemetry.json`, origin `onboard`).
+  The level offered is the one already chosen on this machine, else `outline`, the
+  default everywhere. `--telemetry <level>` answers without asking (`off` declines;
+  `on` means `full`).
+  Choosing HAR HQ runs the browser sign-in of [`har hq connect`](#har-hq) at once,
+  and step 6 adds this repository to HQ with everything — agent telemetry, runs and
+  proofs — at the scope of the chosen level (`har hq repos add . --scope <level>`).
+  With neither Mission Control nor HQ, it says the sessions are recorded nowhere yet,
+  with the fixes: `har control up`, `har hq connect`, `har telemetry destination add`.
+  HQ matches agent sessions to a repository by its remote URL: choosing HQ for a
+  repository with no URL remote (no `origin`, or a local path) says at once that HQ
+  gets its runs and proofs but not its agent sessions, with the fix (`git remote add
+  origin <url>`, or `git remote set-url origin <url>`, then `har hq repos add . --scope
+  <level>`); the hand-off's "Traces go" line says it again.
 - **Commit gate** — `off`, `warn` or `block` — recorded in `.har/stages.json`
   (`commitGate`, with `recordedBy: onboard`). `--commit-gate off|warn|block`
   answers; the older `prompt` / `always` / `never` still work.
-- **Proofs** — `off`, `notes` or `notes+trailers` — recorded as `HAR_FACTORY_PROOF`
-  in `.har/harness.env`. When proofs are on, it asks where they go: local notes are
-  always kept; you can also push them with the repository
+- **Proofs** — `off`, `notes` or `notes+trailers` (the `Work-Unit`, `Factory-Run`
+  and `Factory-Attestation` trailers) — recorded as `HAR_FACTORY_PROOF` in
+  `.har/harness.env`. A proof lets a reviewer or CI check that this exact commit
+  passed a full verify, bound to its work unit. Each note holds the stage names,
+  results and timings, digests of the stage logs, the git tree, the work unit and the
+  HAR version: no code and no log text. When proofs are on, it asks where they go:
+  local notes are always kept; you can also push them with the repository
   (`HAR_FACTORY_PROOF_PUSH=on`: `har env complete` runs `har proof sync`;
-  `--proofs-push` / `--no-proofs-push`) and send the repository to HAR HQ.
+  `--proofs-push` / `--no-proofs-push`) and send them to HAR HQ, already on when
+  step 4 chose HQ.
+- **Crash reports** (step 7, published builds): asked last, apart from telemetry.
+  Sent: the error, its stack trace, the command or tool name, the HAR version and the
+  OS. Never sent: arguments, repository content, file contents or prompts.
+  `--error-reporting on|off` answers. `har onboard` does not print the first-run
+  crash-report notice other commands show: its question covers it.
 
 `--yes` asks nothing and applies the documented defaults: telemetry on (the level
-already chosen on this machine, else `full`; a `declined` recorded earlier is kept),
-proofs `off`, commit gate `warn` on a newly scaffolded harness, crash reports on;
-Mission Control starts when Docker is available; no plugins. When nobody had answered
-the telemetry question yet, `--yes` records the consent with origin `onboard-yes`
-(not `onboard`), prints that `--yes` granted it with the commands that undo it, and —
-when stdin is not a terminal — adds a warning that `--telemetry off` (or a level)
-chooses explicitly. A later interactive `har onboard` or `har env maintain` asks the
-question again. Without `--yes`, without a terminal and without `--telemetry`,
-onboarding records no consent and installs no hooks. The summary prints one line per
-feature with the command that changes it; when telemetry is on but nothing receives
-the traces (Mission Control not running, no destination, no HAR HQ) it says so, with
-`har control up` / `har telemetry destination add` as the fix.
+already chosen on this machine, else `outline`; a `declined` recorded earlier is
+kept), HAR skills for the detected agents, proofs `off`, commit gate `warn` on a newly
+scaffolded harness, crash reports on; Mission Control starts when Docker is
+available; no plugins. When nobody had answered the telemetry question yet, `--yes`
+records the consent with origin `onboard-yes` (not `onboard`), prints that `--yes`
+granted it with the commands that undo it, and — when stdin is not a terminal — adds
+a warning that `--telemetry off` (or a level) chooses explicitly. A later interactive
+`har onboard` or `har env maintain` asks the question again. Without `--yes`, without
+a terminal and without `--telemetry`, onboarding records no consent and installs no
+hooks.
+
+The hand-off lists each choice with the command that owns it — `har telemetry …`,
+`har hq …`, `har env maintain --commit-gate` / `--proofs` / `--proofs-push`,
+`har proof disable` / `sync`, `har error-reporting on|off` — so changing one answer
+never means onboarding again. Then the next steps: commit `.har/`, adapt it with your
+agent, launch, verify. The adaptation prompt is written to `.har/ADAPT-PROMPT.md`
+(one line points to it, and onboarding offers to copy it on a terminal where a
+clipboard works; `--yes` never copies), not printed.
 
 This is the first-run command for a new repository — do not substitute `har env
 init` in user-facing copy.
 
 `--agent-slots <n>` sets how many agents may run in parallel (`1`–`10`), written to
-`.har/stages.json` as `agentSlots.max`. Interactive onboarding asks this when the
-flag is omitted (practical limit depends on machine resources and stack cost).
-With `--yes` and no `--agent-slots`, the profile template default is kept.
-
-Published builds also ask whether to send anonymous crash reports (see
-[`har error-reporting`](#har-error-reporting)); `--error-reporting on|off` answers without a
-prompt, and `--yes` keeps the current setting.
+`.har/stages.json` as `agentSlots.max`. Step 2 asks this when the flag is omitted
+(the practical limit depends on machine resources and stack cost). With `--yes` and
+no `--agent-slots`, the profile template default is kept.
 
 ## `har env`
 
@@ -142,13 +181,29 @@ har env maintain [--yes] [--finalize]
                  [--error-reporting on|off]
 ```
 
-Besides validating `.har/`, `maintain` asks the questions whose answer is not
-recorded yet — the commit gate, proofs and where they are stored, telemetry consent
-(also when it was only inferred from hooks an earlier HAR installed, origin
-`grandfathered`) and crash reports — with the same explanations as
-[`har onboard`](#har-onboard), and records each answer (origin `maintain`). A
-recorded answer is never asked again nor changed, unless a flag names a new one:
-a gate turned off stays off, and hooks you removed are not reinstalled.
+Besides validating `.har/`, `maintain` runs the steps of
+[`har onboard`](#har-onboard) whose answer is not recorded yet, in the same order and
+with the same screens, and skips the rest: your agents (only the installed agents this
+repository never answered about — a 1.x repository, or an agent installed since; the
+agents already set up keep their skills), telemetry (consent, also when it was only
+inferred from hooks an earlier HAR installed, origin `grandfathered`; the level only
+when none was chosen, default Outline; then where, as in onboarding: Mission Control
+on this machine, else the hosted HAR HQ portal, else "recorded nowhere yet" with the
+fixes), the commit gate, proofs and where they are stored, then crash reports last.
+When the consent is already answered, the telemetry step is skipped unless telemetry
+is on and recorded nowhere (no Mission Control set up on this machine and no
+destination, HAR HQ included): then it asks only where, so an existing install gets
+the HAR HQ offer. HAR HQ chosen for a repository with no URL remote counts as an
+answer: maintain then prints why HQ gets no agent sessions, and the fix, instead of
+asking again. A `--telemetry` level that turns recording on with nowhere to send
+it asks where too. It asks before it changes anything and before it
+prints the maintenance or migration prompt (saved to `.har/ADAPT-PROMPT.md` or
+`.har/MIGRATE-PROMPT.md`; maintain prints the path, the length and what it does, then
+offers the clipboard on a terminal where one works, never under `--yes`), then records each answer (origin
+`maintain`). A recorded answer is never asked again nor changed, unless a flag names a
+new one: a gate turned off stays off, and hooks you removed are not reinstalled.
+`maintain` is also how one answer changes later: `--commit-gate`, `--proofs`,
+`--proofs-push`, `--telemetry`, `--error-reporting`.
 
 On a repository last maintained by HAR 1.x (`cliVersion` in `.har/manifest.json`),
 it first prints a short 2.0 announcement with the breaking changes that apply to
@@ -764,7 +819,7 @@ available in the dashboard under **Settings → Danger zone**.
 
 ```bash
 har telemetry status [--json]
-har telemetry enable [--level full|outline|usage]      (old name: on)
+har telemetry enable [--level full|outline|usage] [--agents claude,codex,cursor]   (old name: on)
 har telemetry disable [--uninstall|--no-uninstall]     (old name: off)
 har telemetry uninstall
 har telemetry flush [--json]
@@ -793,8 +848,8 @@ One **level** is stored; each includes the ones below it:
 
 | Level | Records |
 |-------|---------|
-| `full` (default) | Everything in `outline`, plus prompts, agent replies and tool inputs/outputs |
-| `outline` | `usage`, plus the trajectory: one row per prompt, generation, tool call and subagent with timing — no text |
+| `full` | Everything in `outline`, plus prompts, agent replies and tool inputs/outputs |
+| `outline` (default) | `usage`, plus the trajectory: one row per prompt, generation, tool call and subagent with timing — no text |
 | `usage` | Tokens per turn and per subagent from the agent hook (otel-hook spans and token metrics, no event records, no text), priced by the receiver |
 | `off` | Nothing |
 
@@ -811,7 +866,14 @@ what changed, diff-style, and before its first change it keeps a copy of the fil
 
 `enable` records consent, stores the level (replacing the previous one outright), ensures
 Mission Control is running, registers the hooks and rewrites the hook config; start a new
-agent session to pick it up. `disable` records the refusal, sets the level to `off` and stops
+agent session to pick it up. Without `--level` it keeps the level in effect on this
+machine: the one chosen earlier; else `full` on a machine whose hooks an earlier HAR
+installed (consent `grandfathered`), so it records no less than before; else `outline`,
+the same default as `har onboard`. It does not hook an
+agent left out when you set up your agents (`skipAgents`, kept across `disable`); it says
+which, with the command that hooks it. `--agents codex` adds agents: the ones it names
+are hooked and their exclusion is cleared, every other agent keeps its state, and an
+unknown name is refused. `disable` records the refusal, sets the level to `off` and stops
 export; on a terminal it asks whether to remove the hooks too (`--uninstall` does it without
 asking, `--no-uninstall` keeps them). `uninstall` does what `disable` does and removes every
 hook entry HAR added, and only those: a file whose only change since HAR's first edit was

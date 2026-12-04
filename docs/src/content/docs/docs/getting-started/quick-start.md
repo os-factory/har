@@ -19,35 +19,40 @@ The wizard starts with a Docker check — Docker is required for Mission Control
 containerized harness infrastructure, so a missing CLI or stopped daemon is reported
 before anything else (see [Installation](/docs/getting-started/installation/)).
 
-The guided wizard walks through how HAR works, then explains each optional feature
-in a few lines and asks before turning it on:
+Onboarding is seven steps, one screen each. Each step says why in a few lines,
+shows the default and the current state with each question, and links the docs:
 
-- **telemetry**: it shows where telemetry goes today and what you can add, then asks
-  before installing HAR's hooks into the global settings of Claude Code, Codex and
-  Cursor. Nothing is written there until you agree. A yes asks how much agent activity
-  to record: `full` (prompts, replies, tool I/O), `outline` (every step, no text) or
-  `usage` (tokens, cost) — and, when connected to HAR HQ, whether HQ also gets the
-  full trajectory
-- **crash reports** to the HAR maintainers (on by default)
-- the **commit gate**: `off`, `warn` or `block` unverified commits
-- **proofs**: `off`, `notes` or `notes+trailers`, and, when on, whether notes are
-  pushed with the repository (`har env complete` runs `har proof sync`) or sent to
-  HAR HQ
+1. **Welcome to HAR**: slots, verify → complete, the commit gate, proofs, and where
+   to see it all (Mission Control here, or the hosted HAR HQ).
+2. **This repository**: the harness profile (`default`, `cli` or `ios`), how many
+   agents may run in parallel (`--agent-slots`), optional plugins (for example
+   Playwright).
+3. **Your agents**: the agents to set up (those installed on this machine are
+   preselected) and whether to install HAR's skills (yes by default).
+4. **Telemetry, a feature for you**: see what your agents did, step by step, and what
+   it cost. Record agent sessions (HAR's hooks go into the global settings of the
+   agents you chose; nothing is written there until you agree), how much — `full`
+   (prompts, replies, tool I/O), `outline` (every step, no text; the default) or
+   `usage` (tokens, cost) — and where: Mission Control on this machine, or else the
+   hosted HAR HQ (signing in opens your browser).
+5. **Commit gate and proofs**: `off`, `warn` or `block` unverified commits; proofs
+   `off`, `notes` or `notes+trailers`, and, when on, whether notes are pushed with the
+   repository (`har env complete` runs `har proof sync`) or sent to HAR HQ.
+6. **Apply**: every write happens here, one line each.
+7. **Help us improve HAR**: crash reports to the HAR maintainers (on by default).
 
 The answers are recorded (the gate in `.har/stages.json`, proofs in
 `.har/harness.env`, telemetry and crash reports in `~/.har/`), so `har env maintain`
-never asks again or overrides them. It also lets you:
+never asks again or overrides them. One exception: while telemetry is on and nothing
+receives it (no Mission Control and no destination), `har env maintain` asks where it
+should go, with the HAR HQ offer. The last screen lists each choice with the command
+that changes it, then the next steps. The adaptation prompt for your coding agent is
+written to `.har/ADAPT-PROMPT.md`, and onboarding offers to copy it to the clipboard
+(never with `--yes`).
 
-- start Mission Control
-- pick optional plugins (for example Playwright)
-- set how many agents may run in parallel (`--agent-slots`, or an interactive prompt)
-- scaffold `.har/` for a profile (`default`, `cli`, or `ios`)
-
-It finishes by writing `.har/ADAPT-PROMPT.md` and offering to copy that prompt
-to the clipboard so you can paste it into your coding agent.
-
-Non-interactive defaults (telemetry on, proofs off, commit gate `warn`, crash
-reports on), printed one line per feature with how to change it:
+Non-interactive defaults (telemetry on at `outline`, HAR skills for the detected
+agents, proofs off, commit gate `warn`, crash reports on), printed one line per
+feature with how to change it:
 
 ```bash
 har onboard --yes --profile cli --no-control --no-plugins
@@ -60,8 +65,8 @@ Answer any of them explicitly instead: `--telemetry off|on|full|outline|usage`,
 The default profile targets web applications. Use `--profile cli` for libraries
 and command-line tools or `--profile ios` for an Xcode project.
 
-Adapt the scaffold with your coding agent using the printed prompt (also saved to
-`.har/ADAPT-PROMPT.md`). Review and commit `.har/`, `AGENTS.md`, and any generated
+Adapt the scaffold with your coding agent using the prompt in
+`.har/ADAPT-PROMPT.md`. Review and commit `.har/`, `AGENTS.md`, and any generated
 agent workflows.
 
 User-level defaults (Cursor rules, agent skills, commit gate) live in

@@ -258,16 +258,16 @@ HAR attributes Cursor, Claude Code, and Codex activity to each worktree/session 
 Mission Control. Preference shape:
 
 ```json
-{ "enabled": true, "level": "full", "signals": { "metrics": true, "traces": true, "logs": true, "prompts": true } }
+{ "enabled": true, "level": "outline", "signals": { "metrics": true, "traces": true, "logs": true, "prompts": false } }
 ```
 
-You choose **how much agent activity is recorded** with one level (onboarding asks;
-each level includes the ones below it):
+You choose **how much agent activity is recorded** with one level (onboarding asks,
+and offers `outline`, the default everywhere; each level includes the ones below it):
 
 | Level | What Mission Control gets |
 |-------|---------------------------|
-| `full` (default) | Prompts, agent replies, tool inputs and outputs — plus everything below |
-| `outline` | The trajectory: one row per prompt, generation, tool call and subagent, with timing and outcome — no text |
+| `full` | Prompts, agent replies, tool inputs and outputs — plus everything below |
+| `outline` (the default: `har onboard`, and `har telemetry enable` with no level and no earlier choice; a machine whose hooks an earlier HAR installed keeps `full`) | The trajectory: one row per prompt, generation, tool call and subagent, with timing and outcome — no text |
 | `usage` | Tokens per turn and per subagent from the agent hook, priced by Mission Control — no trajectory, no text |
 | `off` | Nothing |
 
@@ -279,8 +279,8 @@ first captured user prompt.
 
 ```bash
 har telemetry status                  # level + warns when the hook config disagrees with it
-har telemetry on                      # full + Mission Control + @osfactory/otel-hook
-har telemetry on --level outline      # every step, no text
+har telemetry on                      # the earlier level, else outline + Mission Control + @osfactory/otel-hook
+har telemetry on --level full         # prompts, replies and tool I/O too
 har telemetry on --level usage        # tokens and cost only
 har telemetry install-hooks           # re-run Cursor / Claude / Codex hook registration
 har telemetry off                     # clear hooks OTLP export + stop MC auto-start; keeps historical rows

@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import { claudeManagedKeysPath } from './claude-native-telemetry';
-import { agentSettingsFiles, inspectAgentSettings, tildePath } from './agent-settings';
+import { agentSettingsFiles, inspectAgentSettings, tildePath, type AgentSettingsAgent } from './agent-settings';
 import { getOtelHooksHome } from './otel-hooks';
 import { readTelemetryPreference, writeAgentHooksRecord } from './telemetry-config';
 
@@ -44,6 +44,19 @@ export interface AgentHookConsent {
   recordedAt?: string;
   /** For `grandfathered`: where HAR's hooks were found. */
   detectedIn?: string[];
+  /**
+   * Agents the user left out when granting (onboarding's "agents to set up"):
+   * HAR writes no hook into their settings. An agent installed later is not
+   * in this list, so it gets its hooks like any other.
+   */
+  skipAgents?: AgentSettingsAgent[];
+}
+
+const SETTINGS_AGENTS: readonly AgentSettingsAgent[] = ['claude', 'codex', 'cursor'];
+const AGENT_ORDER = SETTINGS_AGENTS;
+
+function isSettingsAgent(value: unknown): value is AgentSettingsAgent {
+  return typeof value === 'string' && (SETTINGS_AGENTS as readonly string[]).includes(value);
 }
 
 /** The one line `har env launch` prints while consent is unset. */
@@ -69,28 +82,67 @@ export function readAgentHookConsent(): AgentHookConsent {
     ...(Array.isArray(record.detectedIn)
       ? { detectedIn: record.detectedIn.filter((item): item is string => typeof item === 'string') }
       : {}),
+    ...(Array.isArray(record.skipAgents) && record.skipAgents.some(isSettingsAgent)
+      ? { skipAgents: record.skipAgents.filter(isSettingsAgent) }
+      : {}),
   };
 }
 
-/** Record an answer. Replaces any earlier one, grandfathered or not. */
+/**
+ * Record an answer. Replaces any earlier one, grandfathered or not. The agents
+ * left out (`skipAgents`) are a separate choice: a caller that names them
+ * replaces the list (an empty list clears it); one that does not (`har
+ * telemetry enable` without `--agents`, `disable`, maintain) keeps it, so a
+ * later grant never hooks an agent the user left out.
+ */
 export function recordAgentHookConsent(
   state: 'granted' | 'declined',
   origin: AgentHookConsentOrigin,
-  detail: { detectedIn?: string[] } = {},
+  detail: { detectedIn?: string[]; skipAgents?: readonly AgentSettingsAgent[] } = {},
 ): AgentHookConsent {
+  const skipAgents = (detail.skipAgents ?? readAgentHookConsent().skipAgents ?? []).filter(isSettingsAgent);
   const consent: AgentHookConsent = {
     state,
     origin,
     recordedAt: new Date().toISOString(),
     ...(detail.detectedIn && detail.detectedIn.length > 0 ? { detectedIn: detail.detectedIn } : {}),
+    ...(skipAgents.length > 0 ? { skipAgents } : {}),
   };
   writeAgentHooksRecord({
     consent: state,
     origin,
     recordedAt: consent.recordedAt,
     ...(consent.detectedIn ? { detectedIn: consent.detectedIn } : {}),
+    ...(consent.skipAgents ? { skipAgents: consent.skipAgents } : {}),
   });
   return consent;
+}
+
+/**
+ * Change only the agents left out, keeping the recorded answer, its origin
+ * and its date. Nothing is written while consent is unset: there is no
+ * answer to attach the list to (the repository's manifest still records
+ * that the agents question was answered).
+ */
+export function recordSkippedAgents(skipAgents: readonly AgentSettingsAgent[]): AgentHookConsent {
+  const current = readAgentHookConsent();
+  if (current.state === 'unset') return current;
+  const skip = AGENT_ORDER.filter((agent) => skipAgents.includes(agent));
+  const next: AgentHookConsent = {
+    state: current.state,
+    ...(current.origin ? { origin: current.origin } : {}),
+    ...(current.recordedAt ? { recordedAt: current.recordedAt } : {}),
+    ...(current.detectedIn ? { detectedIn: current.detectedIn } : {}),
+    ...(skip.length > 0 ? { skipAgents: skip } : {}),
+  };
+  writeAgentHooksRecord({
+    consent: next.state,
+    ...(next.origin ? { origin: next.origin } : {}),
+    ...(next.recordedAt ? { recordedAt: next.recordedAt } : {}),
+    ...(next.detectedIn ? { detectedIn: next.detectedIn } : {}),
+    ...(next.skipAgents ? { skipAgents: next.skipAgents } : {}),
+  });
+  return next;
 }
 
 /**

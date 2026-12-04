@@ -172,6 +172,27 @@ function recordScaffoldedFiles(
   });
 }
 
+/**
+ * Record that the agents question was answered for these agents in this
+ * repository (chosen or not), so `har env maintain` does not ask it again.
+ * No-op when no harness manifest exists yet.
+ */
+export function recordAgentsAnswered(repoPath: string, agents: readonly AgentSkillTarget[]): void {
+  const manifest = readManifest(repoPath);
+  if (!manifest) return;
+  const answered = AGENT_SKILL_TARGETS.filter(
+    (agent) => agents.includes(agent) || (manifest.agentsAnswered ?? []).includes(agent),
+  );
+  if (answered.length === (manifest.agentsAnswered ?? []).length) return;
+  writeManifest(repoPath, { ...manifest, agentsAnswered: answered });
+}
+
+/** Agents with HAR skills scaffolded in this repository, per its manifest. */
+export function scaffoldedAgents(repoPath: string): AgentSkillTarget[] {
+  const scaffolded = new Set((readManifest(repoPath)?.scaffoldedAgentFiles ?? []).map((entry) => entry.agent));
+  return AGENT_SKILL_TARGETS.filter((agent) => scaffolded.has(agent));
+}
+
 export function removeAgentSkills(repoPath: string, agents: AgentSkillTarget[]): string[] {
   const removed: string[] = [];
   for (const file of renderSkillFiles(agents)) {
@@ -242,6 +263,8 @@ export interface AgentSkillsScaffoldOptions {
   autoYes?: boolean;
   force?: boolean;
   mode: 'init' | 'maintain';
+  /** Do not print each file written (onboarding prints one line for all of them). */
+  quiet?: boolean;
 }
 
 export async function handleAgentSkills(options: AgentSkillsScaffoldOptions): Promise<boolean> {
@@ -273,8 +296,10 @@ export async function handleAgentSkills(options: AgentSkillsScaffoldOptions): Pr
   if (targets.length === 0) return false;
 
   const result = scaffoldAgentSkills(repoPath, targets, { force: options.force });
-  for (const file of result.written) {
-    info(`${mode === 'maintain' ? 'Refreshed' : 'Wrote'} ${file}`);
+  if (!options.quiet) {
+    for (const file of result.written) {
+      info(`${mode === 'maintain' ? 'Refreshed' : 'Wrote'} ${file}`);
+    }
   }
   return result.written.length > 0;
 }
