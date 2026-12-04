@@ -147,7 +147,11 @@ are one summary line (what is sent and how to turn them off) instead of a notice
 at the top. The maintenance and migration prompts are saved to
 `.har/ADAPT-PROMPT.md` and `.har/MIGRATE-PROMPT.md`; maintain prints the path, the
 length and what the prompt does, then offers to copy it to the clipboard on a
-terminal. `--yes` never copies to the clipboard, in maintain and onboard alike.
+terminal where a clipboard works (not on Linux without a display). `--yes` never
+copies to the clipboard, in maintain and onboard alike. When agent sessions reach
+nothing, maintain ends with a checklist item that says how to fix it. A 1.x
+commit gate is offered at the mode `.har/stages.json` records, even before its
+hooks are installed.
 Flags answer for scripts (`--telemetry` also takes a level:
 `full`, `outline` or `usage`):
 

@@ -113,8 +113,8 @@ The hand-off lists each choice with the command that owns it — `har telemetry 
 `har proof disable` / `sync`, `har error-reporting on|off` — so changing one answer
 never means onboarding again. Then the next steps: commit `.har/`, adapt it with your
 agent, launch, verify. The adaptation prompt is written to `.har/ADAPT-PROMPT.md`
-(one line points to it, and onboarding offers to copy it on a terminal; `--yes` never
-copies), not printed.
+(one line points to it, and onboarding offers to copy it on a terminal where a
+clipboard works; `--yes` never copies), not printed.
 
 This is the first-run command for a new repository — do not substitute `har env
 init` in user-facing copy.
@@ -199,7 +199,7 @@ asking again. A `--telemetry` level that turns recording on with nowhere to send
 it asks where too. It asks before it changes anything and before it
 prints the maintenance or migration prompt (saved to `.har/ADAPT-PROMPT.md` or
 `.har/MIGRATE-PROMPT.md`; maintain prints the path, the length and what it does, then
-offers the clipboard on a terminal, never under `--yes`), then records each answer (origin
+offers the clipboard on a terminal where one works, never under `--yes`), then records each answer (origin
 `maintain`). A recorded answer is never asked again nor changed, unless a flag names a
 new one: a gate turned off stays off, and hooks you removed are not reinstalled.
 `maintain` is also how one answer changes later: `--commit-gate`, `--proofs`,

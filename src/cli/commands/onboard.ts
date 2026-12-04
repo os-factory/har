@@ -52,7 +52,9 @@ import {
   describeProofLines,
   describeTelemetryLine,
   describeTelemetryNowhereLine,
+  describeTelemetryNowhereTodo,
   errorReportingQuestionOpen,
+  hasUrlRemote,
   prompter,
   say,
   type CommitGateFlag,
@@ -480,7 +482,9 @@ function printHandOff(input: {
   const connection = getActivePortalConnection();
   if (result.hqScope && connection) {
     say(
-      `  ${pad('HAR HQ')}${displayPortalTargetLabel(connection)}: this repository at scope ${result.hqScope} — agent telemetry, runs and proofs (change: har hq repos add . --scope …; stop: har hq repos remove .)`,
+      `  ${pad('HAR HQ')}${displayPortalTargetLabel(connection)}: this repository at scope ${result.hqScope} — ${
+        hasUrlRemote(result.repoPath) ? 'agent telemetry, runs and proofs' : 'runs and proofs'
+      } (change: har hq repos add . --scope …; stop: har hq repos remove .)`,
     );
   } else if (result.hqTrajectory !== null) {
     say(
@@ -520,6 +524,13 @@ function printHandOff(input: {
   }
   next('Launch a slot: har env launch 1');
   next('Verify it: har env verify 1 --full');
+  const tracesTodo = describeTelemetryNowhereTodo({
+    consent: input.consent,
+    level: result.telemetry,
+    controlStarted: result.controlStarted,
+    repoPath: result.repoPath,
+  });
+  if (tracesTodo) next(tracesTodo);
   for (const note of notes) if (note !== commitNote) warn(note);
   console.error('');
 }

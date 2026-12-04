@@ -1,5 +1,6 @@
 import { spawnSync } from 'child_process';
 import {
+  clipboardAvailable,
   copyTextToClipboard,
   writeOsc52Clipboard,
 } from '../src/utils/clipboard';
@@ -103,11 +104,56 @@ describe('clipboard', () => {
 describe('offerAdaptationPromptClipboard', () => {
   const originalStdinIsTTY = process.stdin.isTTY;
   const originalStderrIsTTY = process.stderr.isTTY;
+  const originalPlatform = process.platform;
 
   afterEach(() => {
     Object.defineProperty(process.stdin, 'isTTY', { configurable: true, value: originalStdinIsTTY });
     Object.defineProperty(process.stderr, 'isTTY', { configurable: true, value: originalStderrIsTTY });
+    Object.defineProperty(process, 'platform', { value: originalPlatform });
+    mockedSpawnSync.mockReset();
     jest.restoreAllMocks();
+  });
+
+  it('clipboardAvailable: on Linux only with a display and a clipboard tool; on macOS with pbcopy', () => {
+    mockedSpawnSync.mockImplementation(() => ({ status: 0, error: undefined }) as ReturnType<typeof spawnSync>);
+    Object.defineProperty(process, 'platform', { value: 'linux' });
+    expect(clipboardAvailable({})).toBe(false);
+    expect(clipboardAvailable({ DISPLAY: ':0' })).toBe(true);
+    expect(clipboardAvailable({ WAYLAND_DISPLAY: 'wayland-0' })).toBe(true);
+    Object.defineProperty(process, 'platform', { value: 'darwin' });
+    expect(clipboardAvailable({})).toBe(true);
+    // No clipboard binary at all: nothing works, display or not.
+    mockedSpawnSync.mockImplementation(() => ({ status: 1, error: undefined }) as ReturnType<typeof spawnSync>);
+    Object.defineProperty(process, 'platform', { value: 'linux' });
+    expect(clipboardAvailable({ DISPLAY: ':0' })).toBe(false);
+  });
+
+  it('does not ask on a Linux terminal with no display: it prints where the prompt is', async () => {
+    Object.defineProperty(process, 'platform', { value: 'linux' });
+    Object.defineProperty(process.stdin, 'isTTY', { configurable: true, value: true });
+    Object.defineProperty(process.stderr, 'isTTY', { configurable: true, value: true });
+    mockedSpawnSync.mockImplementation(() => ({ status: 0, error: undefined }) as ReturnType<typeof spawnSync>);
+    const saved = { DISPLAY: process.env.DISPLAY, WAYLAND_DISPLAY: process.env.WAYLAND_DISPLAY };
+    delete process.env.DISPLAY;
+    delete process.env.WAYLAND_DISPLAY;
+    const lines: string[] = [];
+    const log = jest.spyOn(console, 'error').mockImplementation((...parts: unknown[]) => {
+      lines.push(parts.map(String).join(' '));
+    });
+    const write = jest.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    try {
+      const copied = await offerAdaptationPromptClipboard('prompt body', { noun: 'maintenance prompt' });
+      expect(copied).toBe(false);
+      expect(lines.join('\n')).toContain(
+        'No clipboard here (no display or clipboard tool): the prompt is in .har/ADAPT-PROMPT.md',
+      );
+      // No question was written to the terminal.
+      expect(write).not.toHaveBeenCalledWith(expect.stringContaining('Copy the maintenance prompt'));
+    } finally {
+      for (const [key, value] of Object.entries(saved)) if (value !== undefined) process.env[key] = value;
+      write.mockRestore();
+      log.mockRestore();
+    }
   });
 
   it('skips when not a TTY and autoYes is false', async () => {

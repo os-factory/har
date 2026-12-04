@@ -20,7 +20,16 @@ import {
   getActivePortalConnection,
 } from './portal-targets';
 import { ensureTelemetryInfrastructure } from './telemetry-ensure';
-import { resolveRepositoryReference } from './destination-scopes';
+import { repositoryKey, resolveRepositoryReference } from './destination-scopes';
+
+/** HAR HQ matches agent sessions to a repository by its remote URL. */
+function hasUrlOrigin(repoPath: string): boolean {
+  try {
+    return Boolean(repositoryKey(resolveRepositoryReference(repoPath).url));
+  } catch {
+    return false;
+  }
+}
 import { chooseHqRepositories } from './hq-repositories';
 import {
   DOCKER_INSTALL_URL,
@@ -246,7 +255,11 @@ export function applyOnboardingHqScope(scope: 'usage' | 'outline' | 'full', repo
     warn(`Could not add this repository to HAR HQ: ${err instanceof Error ? err.message : String(err)}`);
     return null;
   }
-  success(`${displayPortalTargetLabel(connection)} receives this repository at scope ${scope}: agent telemetry, runs and proofs`);
+  success(
+    `${displayPortalTargetLabel(connection)} receives this repository at scope ${scope}: ${
+      hasUrlOrigin(repoPath) ? 'agent telemetry, runs and proofs' : 'runs and proofs (agent sessions need a URL origin)'
+    }`,
+  );
   return scope;
 }
 

@@ -67,6 +67,7 @@ import {
   describeProofLines,
   describeTelemetryLine,
   describeTelemetryNowhereLine,
+  describeTelemetryNowhereTodo,
   errorReportingPending,
   pendingRepoQuestions,
   prompter,
@@ -996,11 +997,22 @@ export async function handleMaintain(argv: {
       }
     }
 
+    const tracesTodo = describeTelemetryNowhereTodo({
+      consent: telemetry.consent,
+      level: getTelemetryLevel(),
+      controlStarted,
+      repoPath,
+    });
     if (previous.from1x) {
       printUpgradeChecklist(repoPath, breaking, {
         telemetryChanged: telemetry.changed,
         hqConnectNeeded: repoFeatures.hqConnectNeeded === true,
+        ...(tracesTodo ? { tracesTodo } : {}),
       });
+    } else if (tracesTodo) {
+      divider();
+      info('Checklist:');
+      info(`  [ ] ${tracesTodo}`);
     }
   } catch (err: unknown) {
     return finishWithError(err);
@@ -1065,14 +1077,14 @@ function printUpgradeAnnouncement(
       info(`Maintain asks once, before it changes anything, about: ${pending.join(', ')}`);
     }
   }
-  divider();
+  // No divider here: the next step screen, or the validation, opens with its own.
 }
 
 /** What is left to do after an upgrade from 1.x. */
 function printUpgradeChecklist(
   repoPath: string,
   breaking: BreakingChange[],
-  state: { telemetryChanged: boolean; hqConnectNeeded: boolean },
+  state: { telemetryChanged: boolean; hqConnectNeeded: boolean; tracesTodo?: string },
 ): void {
   const todo: string[] = [];
   const changed = changedHarnessPaths(repoPath);
@@ -1081,6 +1093,7 @@ function printUpgradeChecklist(
     const item = breakingChangeTodo(repoPath, change);
     if (item) todo.push(item);
   }
+  if (state.tracesTodo) todo.push(state.tracesTodo);
   if (state.hqConnectNeeded && !todo.some((item) => item.includes('har hq connect'))) {
     todo.push('Connect HAR HQ and pick this repository: har hq connect');
   }

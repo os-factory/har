@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as readline from 'readline';
-import { copyTextToClipboard } from '../utils/clipboard';
+import { clipboardAvailable, copyTextToClipboard } from '../utils/clipboard';
 import { writeFileSafe } from '../utils/file-ops';
 import { info, success, warn } from '../utils/logging';
 import { resolveTemplateFile } from '../utils/paths';
@@ -121,6 +121,11 @@ export async function offerAdaptationPromptClipboard(
     return false;
   }
 
+  // No display or no clipboard tool: asking would only end in a failure line.
+  if (!clipboardAvailable()) {
+    info(`No clipboard here (no display or clipboard tool): the prompt is in ${fileLabel}`);
+    return false;
+  }
   const noun = options.noun ?? 'adaptation prompt';
   const shouldCopy = await askYesNo(`Copy the ${noun} to the clipboard for your coding agent? [Y/n]`);
   if (!shouldCopy) {

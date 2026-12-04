@@ -213,9 +213,11 @@ type Choices = ReadonlyArray<{
 function answer(answers: Record<string, unknown>): {
   asked: string[];
   choices: Record<string, Choices>;
+  defaults: Record<string, unknown>;
 } {
   const asked: string[] = [];
   const choices: Record<string, Choices> = {};
+  const defaults: Record<string, unknown> = {};
   const reply = (name: string) => {
     asked.push(name);
     if (!(name in answers)) throw new Error(`unexpected question: ${name}`);
@@ -223,8 +225,9 @@ function answer(answers: Record<string, unknown>): {
     return typeof value === 'function' ? (value as () => unknown)() : value;
   };
   jest.spyOn(prompter, 'interactive').mockReturnValue(true);
-  jest.spyOn(prompter, 'select').mockImplementation(async (name, _message, offered) => {
+  jest.spyOn(prompter, 'select').mockImplementation(async (name, _message, offered, preselected) => {
     choices[name] = offered;
+    defaults[name] = preselected;
     return reply(name) as never;
   });
   jest.spyOn(prompter, 'confirm').mockImplementation(async (name) => reply(name) as boolean);
@@ -236,7 +239,7 @@ function answer(answers: Record<string, unknown>): {
   jest.spyOn(prompter, 'pause').mockImplementation(async (name) => {
     reply(name);
   });
-  return { asked, choices };
+  return { asked, choices, defaults };
 }
 
 // The real HOME must come out untouched.
@@ -447,6 +450,8 @@ describe('har onboard: seven steps', () => {
     expect(output).toContain('Fix: har control up');
     expect(output).toContain('har hq connect');
     expect(output).toContain('har telemetry destination add');
+    // And the Next list says what to do about it.
+    expect(output).toMatch(/\d\. Send the agent sessions somewhere: har control up, or har hq connect/);
   });
 
   it('signs in to HAR HQ when chosen, preselects HQ for proofs, and sends this repository at the chosen level', async () => {
@@ -521,6 +526,11 @@ describe('har onboard: seven steps', () => {
     expect(output.indexOf(explanation)).toBeLessThan(output.indexOf('— Commit gate and proofs'));
     expect(output).toContain(`Traces go:     ${explanation}`);
     expect(output).not.toContain('Traces go:     nowhere yet');
+    expect(output).toContain('will receive this repository at scope outline: its runs and proofs (har hq repos add');
+    expect(output).not.toContain('its agent telemetry, runs and proofs');
+    expect(output).toContain('receives this repository at scope outline: runs and proofs (agent sessions need a URL origin)');
+    expect(output).toContain('this repository at scope outline — runs and proofs (change:');
+    expect(output).toMatch(/\d\. Give this repository a URL origin so HAR HQ gets its agent sessions: git remote add origin <url>/);
   });
 
   it('--yes never copies the adaptation prompt to the clipboard and prints its path', async () => {
@@ -751,6 +761,11 @@ describe('har env maintain reuses the steps and skips the answered ones', () => 
     const second = await maintain(repo);
     expect(again.asked).toEqual([]);
     expect(second).toContain(`Traces go:     ${explanation}`);
+    expect(output).toContain('will receive this repository at scope outline: its runs and proofs (har hq repos add');
+    expect(output).not.toContain('its agent telemetry, runs and proofs');
+    expect(second).toContain(
+      '[ ] Give this repository a URL origin so HAR HQ gets its agent sessions: git remote add origin <url> (or git remote set-url origin <url>), then har hq repos add . --scope outline',
+    );
   });
 
   it('telemetry on but recorded nowhere: asks only "where", offers HAR HQ, and sends this repository there', async () => {
@@ -786,6 +801,30 @@ describe('har env maintain reuses the steps and skips the answered ones', () => 
     expect(output).toContain('Recorded nowhere yet — Mission Control is not running and no other destination is set.');
     expect(output).toContain('Traces go:     nowhere yet');
     expect(output).toContain('har hq connect');
+    expect(output).toContain('Checklist:');
+    expect(output).toContain('[ ] Send the agent sessions somewhere: har control up, or har hq connect');
+  });
+
+  it('preselects the gate mode .har/stages.json records when its hooks are not installed, and off when nothing is', async () => {
+    const repo = await onboarded();
+    const stagesPath = path.join(repo, '.har', 'stages.json');
+    const stages = readJson(stagesPath);
+    // As a 1.x harness leaves it: block configured, not recorded, no gate hooks.
+    stages.commitGate = { enabled: true, mode: 'block', scope: 'worktrees' };
+    fs.writeFileSync(stagesPath, JSON.stringify(stages, null, 2));
+    fs.rmSync(path.join(repo, '.git', 'hooks', 'pre-commit'), { force: true });
+    const first = answer({ commitGate: 'block' });
+    await maintain(repo);
+    expect(first.asked).toEqual(['commitGate']);
+    expect(first.defaults.commitGate).toBe('block');
+
+    jest.restoreAllMocks();
+    delete stages.commitGate;
+    fs.writeFileSync(stagesPath, JSON.stringify(stages, null, 2));
+    fs.rmSync(path.join(repo, '.git', 'hooks', 'pre-commit'), { force: true });
+    const second = answer({ commitGate: 'off' });
+    await maintain(repo);
+    expect(second.defaults.commitGate).toBe('off');
   });
 
   it('does not ask "where" when telemetry is off', async () => {

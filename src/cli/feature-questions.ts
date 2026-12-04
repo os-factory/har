@@ -373,8 +373,14 @@ export async function askRepoFeatureQuestions(options: RepoFeatureOptions): Prom
     if (ask) {
       explain(COMMIT_GATE_EXPLANATION);
       say(`More: ${COMMIT_GATE_DOCS_URL}`);
-      // Offer what runs today; a gate whose hooks are not installed is off in practice.
-      const current = gateBefore.hooksInstalled ? gateBefore.choice : flow === 'onboard' ? 'warn' : 'off';
+      // Offer what is configured: the installed gate, else the mode .har/stages.json
+      // records (a 1.x upgrade keeps its block); off in maintain only when nothing is.
+      const current =
+        gateBefore.hooksInstalled || (flow === 'maintain' && gateBefore.configured)
+          ? gateBefore.choice
+          : flow === 'onboard'
+            ? 'warn'
+            : 'off';
       answers.gate = await prompter.select<CommitGateChoice>(
         'commitGate',
         'Commit gate for this repository?',
@@ -694,6 +700,19 @@ export function hqSessionsBlockedByRemote(repoPath: string): { scope: string; re
   } catch {
     return undefined;
   }
+}
+
+/**
+ * The to-do for agent sessions that reach nothing, for maintain's checklist
+ * and onboard's Next list. Undefined when they reach something.
+ */
+export function describeTelemetryNowhereTodo(options: Parameters<typeof describeTelemetryNowhereLine>[0]): string | undefined {
+  if (!describeTelemetryNowhereLine(options)) return undefined;
+  const blocked = options.repoPath ? hqSessionsBlockedByRemote(options.repoPath) : undefined;
+  if (blocked) {
+    return `Give this repository a URL origin so HAR HQ gets its agent sessions: git remote add origin <url> (or git remote set-url origin <url>), then har hq repos add . --scope ${blocked.scope}`;
+  }
+  return 'Send the agent sessions somewhere: har control up, or har hq connect';
 }
 
 /** Whether `repoPath` has a URL remote (`origin`) HAR HQ can match its agent sessions by. */

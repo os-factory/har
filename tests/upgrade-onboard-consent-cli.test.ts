@@ -324,6 +324,12 @@ describe('har env maintain on a repository last maintained by 1.x', () => {
       'errorReporting',
     ]);
     expect(output).toContain('Recorded nowhere yet — Mission Control is not running and no other destination is set.');
+    // One rule between the announcement and the first step, not two.
+    const rule = '─'.repeat(60);
+    const beforeStep = output.slice(0, output.indexOf('Step 1 of 4')).trimEnd().split('\n');
+    expect(beforeStep[beforeStep.length - 1]).toBe(rule);
+    expect(beforeStep.slice(-3, -1).filter((line) => line === rule)).toEqual([]);
+    expect(output).toContain('[ ] Send the agent sessions somewhere: har control up, or har hq connect');
     // The questions come before the long maintenance prompt.
     expect(output.indexOf('Step 2 of 4')).toBeLessThan(output.indexOf('Maintenance prompt for your coding agent'));
 

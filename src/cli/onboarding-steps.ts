@@ -637,7 +637,9 @@ async function askTelemetryWhere(options: {
       if (signedIn) {
         hqScope = hqLevel;
         say(
-          `${signedIn.label} will receive this repository at scope ${hqScope}: its agent telemetry, runs and proofs (har hq repos add . --scope ${hqScope}, in the Apply step).`,
+          `${signedIn.label} will receive this repository at scope ${hqScope}: ${
+            hasUrlRemote(options.repoPath) ? 'its agent telemetry, runs and proofs' : 'its runs and proofs'
+          } (har hq repos add . --scope ${hqScope}, in the Apply step).`,
         );
         if (!hasUrlRemote(options.repoPath)) warn(describeHqWithoutRemote({ scope: hqScope, repoPath: options.repoPath }));
       }
@@ -646,7 +648,9 @@ async function askTelemetryWhere(options: {
   } else if (connection) {
     const alsoHq = await prompter.confirm(
       'hq',
-      `Also send this repository to HAR HQ (${displayPortalTargetLabel(connection)})? Its agent telemetry, runs and proofs, at scope ${hqLevel}`,
+      `Also send this repository to HAR HQ (${displayPortalTargetLabel(connection)})? ${
+        hasUrlRemote(options.repoPath) ? 'Its agent telemetry, runs and proofs' : 'Its runs and proofs'
+      }, at scope ${hqLevel}`,
       sent,
     );
     if (alsoHq) {
