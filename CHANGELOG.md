@@ -1,3 +1,9 @@
+## [2.0.1](https://github.com/os-factory/har/compare/v2.0.0...v2.0.1) (2026-12-04)
+
+### Bug Fixes
+
+* stop asking to install HAR skills during onboarding ([#663](https://github.com/os-factory/har/issues/663)) ([cb46db7](https://github.com/os-factory/har/commit/cb46db7ffc65d636bcacd06995948e4950e6da84))
+
 ## [2.0.0](https://github.com/os-factory/har/compare/v1.43.0...v2.0.0) (2026-12-04)
 
 ### ⚠ BREAKING CHANGES
