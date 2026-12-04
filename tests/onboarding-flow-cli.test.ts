@@ -328,7 +328,6 @@ describe('har onboard: seven steps', () => {
       continue: untouched(''),
       profile: untouched('cli'),
       agentSlotsMax: untouched(2),
-      plugins: untouched([]),
       agentTargets: untouched(['claude', 'codex']),
       telemetry: untouched(true),
       telemetryLevel: untouched('outline'),
@@ -353,7 +352,6 @@ describe('har onboard: seven steps', () => {
       'continue',
       'profile',
       'agentSlotsMax',
-      'plugins',
       'agentTargets',
       'telemetry',
       'telemetryLevel',
@@ -371,12 +369,47 @@ describe('har onboard: seven steps', () => {
       output.indexOf('Commit gate: warn (commitGate in .har/stages.json)'),
     );
     expect(output.indexOf('Step 7 of 7')).toBeGreaterThan(output.indexOf('AGENTS.md: created'));
+    // Plugins are detected, never asked (#661): an empty repo has no tool to wire.
+    expect(output).toContain('Verify plugins: no supported verification tool found in this repository.');
     // The slot explanation sits with the slot question, after the profile.
     expect(output.indexOf('Each slot runs its own copy of your stack')).toBeGreaterThan(output.indexOf('Step 2 of 7'));
     // No registration attempt before the scaffold existed.
     expect(output).not.toContain('repo registration skipped');
     // The welcome covers proofs, the gate and HAR HQ.
     expect(output).toContain('Proofs      a git note on each verified commit, bound to its work unit');
+  });
+
+  it('adds the plugins for the tools the repository already uses, without asking or touching its setup (#661)', async () => {
+    const repo = gitRepo();
+    const config = "export default { testDir: './e2e' };\n";
+    fs.writeFileSync(path.join(repo, 'playwright.config.ts'), config);
+    fs.writeFileSync(path.join(repo, '.gitleaks.toml'), 'title = "acme"\n');
+    const pkg = JSON.stringify({ name: 'fixture', devDependencies: { '@playwright/test': '^1.50.0' } });
+    fs.writeFileSync(path.join(repo, 'package.json'), pkg);
+    const { asked } = answer({
+      agentTargets: ['claude'],
+      telemetry: false,
+      commitGate: 'warn',
+      proofs: 'off',
+      errorReporting: false,
+    });
+
+    const output = await onboard(repo, '--skip-guide', '--profile', 'cli', '--agent-slots', '2');
+
+    expect(asked).not.toContain('plugins');
+    expect(output).toContain('Verification tools found in this repository; their stages join the verify pipeline:');
+    expect(output).toMatch(/gitleaks\s+→ secrets-scan\s+\(found: \.gitleaks\.toml\)/);
+    expect(output).toMatch(/playwright\s+→ browser-e2e\s+\(found: playwright\.config\.ts, @playwright\/test in package\.json\)/);
+    const registry = JSON.parse(fs.readFileSync(path.join(repo, '.har', 'stages.json'), 'utf8')) as {
+      verificationStages: string[];
+    };
+    expect(registry.verificationStages).toEqual(expect.arrayContaining(['browser-e2e', 'secrets-scan']));
+    expect(fs.existsSync(path.join(repo, '.har', 'stages', 'browser-e2e.sh'))).toBe(true);
+    // The repository's own setup is kept: no sample tests, config or package.json edits.
+    expect(fs.readFileSync(path.join(repo, 'playwright.config.ts'), 'utf8')).toBe(config);
+    expect(fs.readFileSync(path.join(repo, 'package.json'), 'utf8')).toBe(pkg);
+    expect(fs.existsSync(path.join(repo, 'playwright.config.js'))).toBe(false);
+    expect(fs.existsSync(path.join(repo, 'tests', 'frontend'))).toBe(false);
   });
 
   it('hands off with each choice and the command that owns it, and never prints the adaptation prompt', async () => {

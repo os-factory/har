@@ -245,6 +245,40 @@ describe('runOnboarding', () => {
     expect(clipboardCalls[0]).toContain('AGENTS.md');
   });
 
+  it('installs detected plugins with only their .har/ side, and an explicit plugin with its full scaffold (#661)', async () => {
+    fs.writeFileSync(
+      path.join(tmpDir, 'package.json'),
+      JSON.stringify({ name: 'onboard-detect', version: '1.0.0' }, null, 2) + '\n',
+    );
+    const result = await runOnboarding(
+      {
+        repoPath: tmpDir,
+        profile: 'cli',
+        telemetry: 'off',
+        startControl: false,
+        plugins: ['playwright'],
+        detectedPlugins: [
+          { id: 'playwright', stageIds: ['browser-e2e'], reasons: ['playwright.config.ts'] },
+          { id: 'gitleaks', stageIds: ['secrets-scan'], reasons: ['.gitleaks.toml'] },
+        ],
+        deferAdaptationPrompt: true,
+        autoYes: true,
+      },
+      {
+        applyTelemetry: async () => {},
+        detectDocker: () => DOCKER_OK,
+        ensureControl: async () => ({ started: false, apiUrl: 'http://127.0.0.1:3847' }),
+      },
+    );
+
+    expect(result.pluginsApplied).toEqual(['playwright', 'gitleaks']);
+    // Named explicitly: the full scaffold, sample tests included.
+    expect(fs.existsSync(path.join(tmpDir, 'playwright.config.js'))).toBe(true);
+    // Detected: HAR's side only, the optional .gitleaks.toml is not written.
+    expect(fs.existsSync(path.join(tmpDir, '.har', 'stages', 'secrets-scan.sh'))).toBe(true);
+    expect(fs.existsSync(path.join(tmpDir, '.gitleaks.toml'))).toBe(false);
+  });
+
   it('applies agentSlotsMax to stages.json after scaffold', async () => {
     fs.writeFileSync(
       path.join(tmpDir, 'package.json'),

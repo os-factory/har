@@ -71,5 +71,19 @@
     "./.har/stages/browser-e2e.sh 1",
     "npx playwright show-report .har/artifacts/browser-e2e/playwright-report"
   ],
-  "docsPath": ".har/stages/PLAYWRIGHT.md"
+  "docsPath": ".har/stages/PLAYWRIGHT.md",
+  "detect": {
+    "paths": [
+      "playwright.config.ts",
+      "playwright.config.js",
+      "playwright.config.mjs",
+      "playwright.config.cjs",
+      "playwright.config.mts",
+      "playwright.config.cts"
+    ],
+    "packageDependencies": [
+      "@playwright/test",
+      "playwright"
+    ]
+  }
 }

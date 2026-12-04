@@ -14,7 +14,7 @@ question, and links the page with the details.
 | Step | Asks (default) |
 | --- | --- |
 | 1. Welcome to HAR | Nothing: slots and worktrees, verify → complete, the commit gate, proofs, Mission Control and HAR HQ. `--skip-guide` skips it. |
-| 2. This repository | Harness profile (an Xcode project suggests `ios`, else `default`), agents in parallel (`5`, `3` for `cli`/`ios`), optional plugins (none). |
+| 2. This repository | Harness profile (an Xcode project suggests `ios`, else `default`), agents in parallel (`5`, `3` for `cli`/`ios`). Not asked: the plugins for the verification tools the repository already uses are added ([detection](/docs/guides/plugins/#detected-at-onboarding)). |
 | 3. Your agents | Agents to set up (the ones installed on this machine). No skills question: the HAR workflow goes into `AGENTS.md`, the agent config file every agent reads; add skills with `har agents install`. |
 | 4. Telemetry, a feature for you | Record agent sessions (yes), how much (**Outline**; Full or Usage), where: Mission Control on this machine (yes when Docker runs). Declining Mission Control offers the hosted HAR HQ instead. |
 | 5. Commit gate and proofs | Commit gate (`warn`), proofs (`off`), where proofs go. |
@@ -100,7 +100,8 @@ What each answer records, so `har env maintain` and `har env launch` follow it:
 already chosen on this machine, else `outline`; a `declined` recorded earlier is
 kept), HAR skills for the detected agents, proofs `off`, commit gate `warn` on a newly
 scaffolded harness, crash reports on; Mission Control starts when Docker is
-available; no plugins. When nobody had answered the telemetry question yet, `--yes`
+available; plugins for the verification tools the repository already uses. `--plugins a,b`
+names the plugins instead (full scaffold), `--no-plugins` adds none. When nobody had answered the telemetry question yet, `--yes`
 records the consent with origin `onboard-yes` (not `onboard`), prints that `--yes`
 granted it with the commands that undo it, and — when stdin is not a terminal — adds
 a warning that `--telemetry off` (or a level) chooses explicitly. A later interactive

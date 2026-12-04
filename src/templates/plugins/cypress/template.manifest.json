@@ -70,5 +70,19 @@
     "har env launch 1",
     "./.har/stages/cypress-e2e.sh 1"
   ],
-  "docsPath": ".har/stages/CYPRESS.md"
+  "docsPath": ".har/stages/CYPRESS.md",
+  "detect": {
+    "paths": [
+      "cypress.config.ts",
+      "cypress.config.js",
+      "cypress.config.mjs",
+      "cypress.config.cjs",
+      "cypress.config.mts",
+      "cypress.config.cts",
+      "cypress.json"
+    ],
+    "packageDependencies": [
+      "cypress"
+    ]
+  }
 }

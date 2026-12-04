@@ -48,5 +48,12 @@
     "Open .har/artifacts/secrets-scan/report.json for findings (secrets are redacted)",
     "Tune allowlists in .gitleaks.toml — read .har/stages/GITLEAKS.md for the adaptation guide"
   ],
-  "docsPath": ".har/stages/GITLEAKS.md"
+  "docsPath": ".har/stages/GITLEAKS.md",
+  "detect": {
+    "paths": [
+      ".gitleaks.toml",
+      "gitleaks.toml",
+      ".gitleaksignore"
+    ]
+  }
 }

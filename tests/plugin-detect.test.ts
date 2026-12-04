@@ -1,0 +1,121 @@
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import { scaffoldHarnessBoilerplate } from '../src/harness/generator';
+import { detectPlugins, matchPluginDetect } from '../src/harness/plugin-detect';
+import { comparePluginToTemplate } from '../src/harness/plugin-drift';
+import { readPluginLedger } from '../src/harness/plugin-ledger';
+import {
+  applyPlugin,
+  isHarnessOwnedPluginFile,
+  listPluginIds,
+  PluginDetectSchema,
+  readPluginManifest,
+} from '../src/harness/plugins';
+import { readStageRegistry } from '../src/harness/stages';
+
+let repo: string;
+
+beforeEach(() => {
+  repo = fs.mkdtempSync(path.join(os.tmpdir(), 'har-plugin-detect-'));
+});
+
+afterEach(() => {
+  fs.rmSync(repo, { recursive: true, force: true });
+});
+
+function write(rel: string, content = ''): void {
+  const file = path.join(repo, rel);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, content);
+}
+
+describe('plugin detect rules (#661)', () => {
+  it('every bundled plugin manifest with a detect rule parses, and the file-marker tools all have one', () => {
+    const withDetect = listPluginIds().filter((id) => readPluginManifest(id).detect !== undefined);
+    expect(withDetect).toEqual(
+      expect.arrayContaining(['cypress', 'gitleaks', 'kerno', 'playwright', 'semgrep', 'trivy']),
+    );
+  });
+
+  it('rejects absolute or escaping paths and empty rules', () => {
+    expect(PluginDetectSchema.safeParse({ paths: ['/etc/passwd'] }).success).toBe(false);
+    expect(PluginDetectSchema.safeParse({ paths: ['../other/repo'] }).success).toBe(false);
+    expect(PluginDetectSchema.safeParse({}).success).toBe(false);
+    expect(PluginDetectSchema.safeParse({ paths: ['.semgrep'] }).success).toBe(true);
+  });
+
+  it('matches files, directories and package.json dependencies, and reports each', () => {
+    write('.semgrep/rules.yml');
+    write('package.json', JSON.stringify({ devDependencies: { cypress: '^13.0.0' } }));
+    expect(matchPluginDetect(repo, { paths: ['.semgrep', '.semgrep.yml'] })).toEqual(['.semgrep']);
+    expect(matchPluginDetect(repo, { packageDependencies: ['cypress', 'playwright'] })).toEqual([
+      'cypress in package.json',
+    ]);
+  });
+
+  it('finds nothing in an empty repository, even with an unreadable package.json', () => {
+    write('package.json', '{ not json');
+    expect(detectPlugins(repo)).toEqual([]);
+  });
+
+  it('detects the tools a repository uses, with the stages they add', () => {
+    write('playwright.config.ts');
+    write('.gitleaks.toml');
+    write('trivy.yaml');
+    const detected = detectPlugins(repo);
+    expect(detected.map((plugin) => plugin.id).sort()).toEqual(['gitleaks', 'playwright', 'trivy']);
+    expect(detected.find((plugin) => plugin.id === 'playwright')).toEqual({
+      id: 'playwright',
+      stageIds: ['browser-e2e'],
+      reasons: ['playwright.config.ts'],
+    });
+  });
+
+  it('skips a plugin the harness already has', () => {
+    scaffoldHarnessBoilerplate(repo, { force: true, profile: 'cli' });
+    write('.gitleaks.toml');
+    expect(detectPlugins(repo).map((plugin) => plugin.id)).toEqual(['gitleaks']);
+    applyPlugin(repo, 'gitleaks', { existingTool: true });
+    expect(detectPlugins(repo)).toEqual([]);
+  });
+});
+
+describe('applyPlugin existingTool (#661)', () => {
+  it('installs only the .har/ side and keeps the repository setup untouched', () => {
+    scaffoldHarnessBoilerplate(repo, { force: true, profile: 'cli' });
+    const pkg = JSON.stringify({ name: 'app', devDependencies: { '@playwright/test': '^1.50.0' } });
+    write('package.json', pkg);
+    write('playwright.config.ts', 'export default {};\n');
+
+    const result = applyPlugin(repo, 'playwright', { existingTool: true, skipCi: false });
+
+    expect(result.filesWritten.every(isHarnessOwnedPluginFile)).toBe(true);
+    expect(result.filesWritten).toEqual(
+      expect.arrayContaining(['.har/stages/browser-e2e.sh', '.har/stages/PLAYWRIGHT.md']),
+    );
+    expect(fs.readFileSync(path.join(repo, 'package.json'), 'utf8')).toBe(pkg);
+    expect(fs.existsSync(path.join(repo, 'playwright.config.js'))).toBe(false);
+    expect(fs.existsSync(path.join(repo, 'tests'))).toBe(false);
+    expect(fs.existsSync(path.join(repo, '.github', 'workflows', 'playwright.yml'))).toBe(false);
+    expect(readStageRegistry(repo).verificationStages).toContain('browser-e2e');
+  });
+
+  it('records the mode, so drift never asks for the tool files it left out', () => {
+    scaffoldHarnessBoilerplate(repo, { force: true, profile: 'cli' });
+    write('package.json', JSON.stringify({ name: 'app' }));
+    applyPlugin(repo, 'playwright', { existingTool: true });
+
+    expect(readPluginLedger(repo)?.plugins.find((entry) => entry.id === 'playwright')?.existingTool).toBe(true);
+    const drift = comparePluginToTemplate(repo, 'playwright');
+    expect(drift.missing).toEqual([]);
+    expect(drift.unchanged).toEqual(['.har/stages/PLAYWRIGHT.md', '.har/stages/browser-e2e.sh']);
+  });
+
+  it('tells HAR-owned files from the tool files', () => {
+    expect(isHarnessOwnedPluginFile('.har/stages/x.sh')).toBe(true);
+    expect(isHarnessOwnedPluginFile('./.har/stages/x.sh')).toBe(true);
+    expect(isHarnessOwnedPluginFile('.harness/x')).toBe(false);
+    expect(isHarnessOwnedPluginFile('playwright.config.js')).toBe(false);
+  });
+});

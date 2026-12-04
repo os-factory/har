@@ -13,6 +13,11 @@ export const PluginLedgerEntrySchema = z.object({
   version: z.string().optional(),
   stageIds: z.array(z.string().min(1)).min(1),
   installedAt: z.string(),
+  /**
+   * Installed for a tool the repository already used (#661): only the plugin's
+   * `.har/` files were written, so drift tracks only those.
+   */
+  existingTool: z.boolean().optional(),
 });
 
 export type PluginLedgerEntry = z.infer<typeof PluginLedgerEntrySchema>;

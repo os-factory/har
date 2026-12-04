@@ -49,5 +49,13 @@
     "Read .har/stages/SEMGREP.md to pin rulesets (HARNESS_SEMGREP_CONFIG) or add local rules",
     "CI: set the SEMGREP_APP_TOKEN secret so semgrep ci reports to the Semgrep AppSec Platform (compliance evidence, e.g. Vanta)"
   ],
-  "docsPath": ".har/stages/SEMGREP.md"
+  "docsPath": ".har/stages/SEMGREP.md",
+  "detect": {
+    "paths": [
+      ".semgrep.yml",
+      ".semgrep.yaml",
+      ".semgrep",
+      ".semgrepignore"
+    ]
+  }
 }
