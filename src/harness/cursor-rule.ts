@@ -47,6 +47,12 @@ export async function handleCursorRule(options: CursorRuleScaffoldOptions): Prom
   const exists = cursorRuleExists(repoPath);
   const isCursor = isCursorWorkspace(repoPath);
 
+  // Maintain refreshes a rule that is there and creates one only on
+  // --cursor-rule: --yes, or a .cursor/ directory, is no request for it (#588).
+  if (mode === 'maintain' && cursorRule !== true && !exists) {
+    return false;
+  }
+
   if (cursorRule === true || autoYes) {
     scaffoldCursorRule(repoPath);
     info(`Wrote ${CURSOR_RULE_RELATIVE_PATH}`);

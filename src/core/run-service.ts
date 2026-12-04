@@ -1,10 +1,26 @@
+import { AGENT_HOOKS_NOT_INSTALLED_NOTICE, resolveAgentHookConsent } from './agent-hook-consent';
+import { describeAgentSettingsChanges } from './agent-settings';
 import { parseVerificationResult } from './results';
 import * as crypto from 'crypto';
-import { localScriptExecutor } from './local-executor';
-import { createRun, finishRun, resolveAgentWorkDir } from './runs';
+import { localScriptExecutor, stageDefinitionRoot } from './local-executor';
+import { createRun, finishRun, getRun, resolveAgentWorkDir } from './runs';
+import {
+  buildFactoryRunStageResults,
+  describeUnboundSlotTrailers,
+  factoryProofNoWorkUnitHint,
+  produceValidationProof,
+} from './proof';
+import {
+  discardStageLogStaging,
+  finalizeStageEvidence,
+  prepareStageLogStaging,
+  type StageEvidence,
+} from './stage-evidence';
+import { resolveVerifyLineStation } from './line-programs';
 import {
   listSlotRegistryEntries,
   readSlotRegistry,
+  resolveSlotDefinitionRoot,
   resolveSlotRegistryContext,
 } from './slot-registry';
 import { checkLaunchGuard } from './slot-launch-guard';
@@ -13,6 +29,7 @@ import {
   findPassingFullValidation,
   recordValidation,
   resolveValidationCheckoutDir,
+  updateValidationFactoryRun,
 } from './validations';
 import {
   bindValidationToAttempt,
@@ -23,7 +40,8 @@ import {
 } from './work-units';
 import { resolveHarnessRoot } from '../harness/manifest';
 import { runDoctor, summarizeDoctorReport } from '../harness/doctor';
-import { resolveStage } from '../harness/stages';
+import { describeAgentTelemetryRoute } from './telemetry-route';
+import { getArtifactsDir, readStageRegistry, resolveStage } from '../harness/stages';
 import { collectEnvironmentStatus, renderEnvironmentStatusText } from './slot-status';
 import { HarnessStage } from '../harness/schema';
 import { validateAgentId } from '../utils/validation';
@@ -31,6 +49,13 @@ import { ensureTelemetryInfrastructure } from './telemetry-ensure';
 import { isTelemetryEnabled } from './telemetry-config';
 import { resolveWorktreeMode } from './worktree-mode';
 import { recordLaunchBinding, recordReleaseBindings } from './session-bindings';
+import {
+  SessionContextLockError,
+  endSlotOccupancySegments,
+  recordLaunchSegment,
+  verifySessionRefs,
+} from './session-context';
+import { publishFactoryRun, publishSlotRecords } from './ingest-publish';
 import {
   appendTelemetryEnvToFile,
   buildSessionKey,
@@ -49,7 +74,21 @@ import {
   StageRunOptions,
   VerificationRunResult,
 } from './types';
-import { StageResult, VerificationResult } from '../harness/schema';
+import {
+  FactoryRunSessionRef,
+  SlotRegistryEntry,
+  StageResult,
+  ValidationRecord,
+  VerificationResult,
+} from '../harness/schema';
+import {
+  collectVerificationTraceInput,
+  deliverVerificationTrace,
+  flushVerificationTraceSpool,
+  verificationTraceId,
+  willExportVerificationSpans,
+  type VerificationTraceInput,
+} from './verification-spans';
 
 function extractShellOutput(result: StageResult): { stdout: string; stderr: string; code: number } {
   const stdout =
@@ -121,7 +160,10 @@ export class RunService {
       throw new Error('Provide stageId or kind');
     }
 
-    const stage = resolveStage(options.repoPath, stageLookup);
+    const stage = resolveStage(
+      stageDefinitionRoot(options.repoPath, { agentId: options.agentId, kind: options.kind }),
+      stageLookup,
+    );
     if (!stage) {
       const hint = options.stageId
         ? `Stage id "${options.stageId}" not found in .har/stages.json`
@@ -207,6 +249,9 @@ export class RunService {
       };
     }
 
+    // Opportunistic retry of spooled verification traces; bounded, fail-open.
+    await flushVerificationTraceSpool();
+
     // Doctor contract validation runs before every launch (#232) so a broken
     // adaptation is caught here, not mid-session. Pre-1.0 harnesses degrade
     // contract findings to warnings inside runDoctor, so only real breakage
@@ -231,27 +276,60 @@ export class RunService {
       .join('');
     const doctorSummary = summarizeDoctorReport(doctor);
     if (doctorSummary) launchBanner += `WARN: ${doctorSummary}\n`;
+    // Informational banner lines (tool versions, telemetry), kept structured so
+    // a surface prints each one exactly once instead of scraping stderr.
+    const bannerLines: string[] = [];
+    const addBanner = (text: string) => {
+      for (const line of text.split('\n').filter(Boolean)) {
+        bannerLines.push(line);
+        launchBanner += `${line}\n`;
+      }
+    };
     // Advisory notices produced while binding work (#352); rendered like warnings.
     const launchNotices: string[] = [];
     if (isTelemetryEnabled() && process.env.NODE_ENV !== 'test') {
+      // The agents' global settings are written only with recorded consent
+      // (a machine an earlier HAR already set up counts, see agent-hook-consent.ts).
+      const consent = resolveAgentHookConsent();
       const ensured = await ensureTelemetryInfrastructure({ startIfNeeded: true });
       if (ensured.message) {
-        launchBanner += `${ensured.message}\nUsage from Cursor / Claude / Codex (@osfactory/otel-hook) will appear under Worktrees. Disable: har telemetry off\n`;
+        addBanner(ensured.message);
+        if (consent.state === 'granted') {
+          addBanner('Usage from Cursor / Claude / Codex (@osfactory/otel-hook) will appear under Worktrees. Disable: har telemetry disable');
+        }
       }
       if (ensured.warning) {
-        launchBanner += `${ensured.warning}\n`;
+        addBanner(ensured.warning);
       }
-      try {
-        const { ensureOtelHooks } = await import('./otel-hooks');
-        const hooks = ensureOtelHooks({ setupAgents: true });
-        if (hooks.message) launchBanner += `${hooks.message}\n`;
-        if (hooks.warning) launchBanner += `${hooks.warning}\n`;
-      } catch (err) {
-        launchBanner += `@osfactory/otel-hook setup skipped: ${err instanceof Error ? err.message : String(err)}\n`;
+      if (consent.state === 'unset') {
+        addBanner(AGENT_HOOKS_NOT_INSTALLED_NOTICE);
+      } else if (consent.state === 'granted') {
+        try {
+          const { describeOtelHookVersion, ensureOtelHooks } = await import('./otel-hooks');
+          const hooks = ensureOtelHooks({ setupAgents: true });
+          const hookVersion = describeOtelHookVersion(hooks);
+          if (hookVersion) addBanner(hookVersion);
+          if (hooks.message) addBanner(hooks.message);
+          if (hooks.warning) addBanner(hooks.warning);
+          for (const line of describeAgentSettingsChanges(hooks.settingsChanges)) addBanner(line);
+          if (hooks.route.mode === 'fanout') {
+            addBanner(`Agent traces: ${describeAgentTelemetryRoute(hooks.route)}`);
+          }
+          if (hooks.routeHint) addBanner(hooks.routeHint);
+        } catch (err) {
+          addBanner(`@osfactory/otel-hook setup skipped: ${err instanceof Error ? err.message : String(err)}`);
+        }
       }
     }
 
     const harnessRoot = resolveHarnessRoot(options.repoPath);
+    if (process.env.NODE_ENV !== 'test') {
+      // The pinned git-factory, for a repository that writes Factory Commits proofs.
+      const { describeEnsureFactoryProof, ensureFactoryProof } = await import('./proof');
+      // One line whatever happened (current, installed, upgraded, skipped), so a
+      // launch always says which git-factory runs.
+      addBanner(describeEnsureFactoryProof(ensureFactoryProof(harnessRoot)));
+    }
     const resumableSession = options.resume
       ? readSlotRegistry(harnessRoot, options.agentId)
       : undefined;
@@ -368,7 +446,23 @@ export class RunService {
         } catch {
           // Attribution evidence is best-effort; launch still succeeded.
         }
+        try {
+          // ADR 0004 §2: the calling agent session works under this slot's attempt from now on.
+          recordLaunchSegment({ harnessRoot, session, env: process.env });
+        } catch (err) {
+          // Launch still succeeded; a session file that stayed locked was not written, and says so.
+          if (err instanceof SessionContextLockError) launchNotices.push(err.message);
+        }
+        // ADR 0004 §6: WorkUnit, Attempt and SessionSegments straight to every receiver (fail-open).
+        await publishSlotRecords({ harnessRoot, session });
       }
+      // #581: under notes+trailers an unbound slot commits without a Work-Unit trailer.
+      const unboundTrailers = describeUnboundSlotTrailers(
+        harnessRoot,
+        options.agentId,
+        session?.workUnitId ?? workUnitId,
+      );
+      if (unboundTrailers) launchNotices.push(unboundTrailers);
       if (launchNotices.length) {
         launchBanner += launchNotices.map((notice) => `NOTE: ${notice}\n`).join('');
       }
@@ -377,9 +471,16 @@ export class RunService {
       }
       // Structured copy of the readiness warnings (and work-binding notices) so
       // surfaces can render them without scraping lines out of stderr.
-      const warnings = [...(guard.readiness?.warnings ?? []), ...launchNotices];
+      const warnings = [
+        ...(guard.readiness?.warnings ?? []),
+        ...(doctorSummary ? [doctorSummary] : []),
+        ...launchNotices,
+      ];
       if (warnings.length) {
         envResult.warnings = warnings;
+      }
+      if (bannerLines.length) {
+        envResult.banner = bannerLines;
       }
     }
     return envResult;
@@ -391,16 +492,50 @@ export class RunService {
     full?: boolean;
     capture?: boolean;
     trigger?: ExecutionContext['trigger'];
+    /** Factory line the verify runs under; needs `station`. */
+    line?: string;
+    /** Station of the line (ADR 0005 §3: `FactoryRun` factory line and station). */
+    station?: string;
   }): Promise<VerificationRunResult> {
-    const args = options.full ? ['--full'] : undefined;
-    const result = await this.runStage({
-      repoPath: options.repoPath,
-      kind: 'verify',
-      agentId: options.agentId,
-      args,
-      capture: options.capture ?? true,
-      trigger: options.trigger ?? 'cli',
+    const slotBefore = resolveSlotRegistryContext(options.repoPath, options.agentId);
+    const stateRoot = slotBefore?.harnessRoot ?? resolveHarnessRoot(options.repoPath);
+    // The harness definition verify runs (#611): the slot work dir's own
+    // stages.json and scripts when it has them, the main checkout's otherwise.
+    // The stage list, the policy digest and the line programs all come from it;
+    // state (runs, validations, the slot registry) stays under stateRoot.
+    const definitionRoot = resolveSlotDefinitionRoot(slotBefore?.session.workDir, stateRoot);
+    // Validate line/station before running anything: a typo must not cost a full verify.
+    const lineStation = resolveVerifyLineStation(definitionRoot, {
+      line: options.line,
+      station: options.station,
     });
+    // Opportunistic retry of traces an earlier verify could not deliver; bounded, fail-open.
+    await flushVerificationTraceSpool();
+    const args = options.full ? ['--full'] : undefined;
+    let staging: ReturnType<typeof prepareStageLogStaging>;
+    try {
+      staging = prepareStageLogStaging({
+        workDir: slotBefore?.session.workDir ?? resolveAgentWorkDir(stateRoot, options.agentId),
+        artifactsDirName: getArtifactsDir(definitionRoot),
+      });
+    } catch {
+      staging = undefined;
+    }
+    let result: StageResult;
+    try {
+      result = await this.runStage({
+        repoPath: options.repoPath,
+        kind: 'verify',
+        agentId: options.agentId,
+        args,
+        capture: options.capture ?? true,
+        trigger: options.trigger ?? 'cli',
+        stageLogDir: staging?.stagingDir,
+      });
+    } catch (err) {
+      if (staging) discardStageLogStaging(staging.stagingDir);
+      throw err;
+    }
     const shell = extractShellOutput(result);
     let verification: VerificationResult | null = parseVerificationResult(shell.stdout);
     if (
@@ -414,6 +549,14 @@ export class RunService {
       }
     }
 
+    const runId =
+      typeof result.data === 'object' && result.data !== null && !Array.isArray(result.data)
+        ? (result.data as { runId?: string }).runId
+        : undefined;
+    let validation: ValidationRecord | undefined;
+    let proof: VerificationRunResult['proof'];
+    let proofNote: VerificationRunResult['proofNote'];
+    let proofHint: VerificationRunResult['proofHint'];
     if (verification) {
       try {
         const registry = resolveSlotRegistryContext(options.repoPath, options.agentId);
@@ -424,11 +567,7 @@ export class RunService {
           workDir: resolveAgentWorkDir(harnessRoot, options.agentId),
           harnessRoot,
         });
-        const runId =
-          typeof result.data === 'object' && result.data !== null && !Array.isArray(result.data)
-            ? (result.data as { runId?: string }).runId
-            : undefined;
-        const validation = recordValidation({
+        const recorded = recordValidation({
           checkoutDir,
           harnessRoot,
           status: verification.status,
@@ -440,27 +579,193 @@ export class RunService {
           bindValidationToAttempt(harnessRoot, {
             workUnitId: session.workUnitId,
             attemptId: session.attemptId,
-            validation,
+            validation: recorded,
           });
         }
-        return {
-          code: shell.code,
-          stdout: shell.stdout,
-          stderr: shell.stderr,
-          verification,
-          validation,
-        };
+        validation = recorded;
+        const runRecord = runId ? getRun(harnessRoot, runId) : null;
+        validation =
+          this.recordFactoryRun({
+            harnessRoot,
+            checkoutDir,
+            validation: recorded,
+            verification,
+            session,
+            staging,
+            run: runRecord ? { startedAt: runRecord.startedAt, finishedAt: runRecord.finishedAt } : undefined,
+            lineStation,
+            definitionRoot,
+          }) ?? validation;
+        if (options.full) {
+          // Factory Commits proof (HAR_FACTORY_PROOF=notes|notes+trailers; unset means off); a no-op when off, never throws.
+          // The predicate lists each stage's log and artifacts from validation.stageResults.
+          const workUnitId = session?.workUnitId;
+          const produced = produceValidationProof({
+            harnessRoot,
+            definitionRoot,
+            checkoutDir,
+            validation,
+            verification,
+            run: runRecord
+              ? { startedAt: runRecord.startedAt, finishedAt: runRecord.finishedAt }
+              : undefined,
+            workUnit: workUnitId
+              ? {
+                  id: workUnitId,
+                  source: findWorkUnit(harnessRoot, workUnitId)?.source,
+                  attemptId: session?.attemptId,
+                }
+              : undefined,
+            // Link the proof to the verification trace only when that trace is sent.
+            ...(willExportVerificationSpans()
+              ? { telemetry: { traceId: verificationTraceId(recorded.validationId) } }
+              : {}),
+          });
+          validation = produced.validation;
+          proof = produced.outcome;
+          proofNote = produced.note;
+          if (produced.noWorkUnit) proofHint = factoryProofNoWorkUnitHint(options.agentId);
+        }
+        // ADR 0005 §§2-4: FactoryRun + StageResults, the proof, then (after a full
+        // verify, passing or failing: a failed run's logs are the ones a reader needs)
+        // the evidence — copied into each destination's queue now, since teardown
+        // deletes the slot's work dir. Only destinations whose scope for the
+        // repository takes evidence (`outline`, `full`) get it. Bounded and fail-open.
+        await publishFactoryRun(
+          {
+            harnessRoot,
+            definitionRoot,
+            checkoutDir,
+            validation,
+            workDir: session?.workDir,
+            attemptId: session?.attemptId,
+            evidence: options.full ?? false,
+          },
+        );
       } catch {
         // hashing must never fail the verify (e.g. not a git checkout)
       }
     }
+    // Logs of a verify that produced no factory run (no parsable result, not a checkout).
+    if (staging) discardStageLogStaging(staging.stagingDir);
 
-    return {
+    const runResult: VerificationRunResult = {
       code: shell.code,
       stdout: shell.stdout,
       stderr: shell.stderr,
       verification,
+      ...(validation ? { validation } : {}),
+      ...(proof ? { proof } : {}),
+      ...(proofNote ? { proofNote } : {}),
+      ...(proofHint ? { proofHint } : {}),
     };
+
+    // OTel CI/CD spans, after the result is final: fan-out at the producer,
+    // one copy to Mission Control and one to each trace destination, each
+    // queued in its own retry spool entry when it is not taken. Fail-open and
+    // bounded; no receiver → no work at all.
+    const delivered = await deliverVerificationTrace(() =>
+      this.verificationTraceInput(
+        options,
+        verification,
+        runId,
+        validation,
+        proof?.status === 'attested' ? proof.digest : undefined,
+      ),
+    );
+    if (delivered.spanExport) runResult.spanExport = delivered.spanExport;
+    if (delivered.delivery) runResult.traceDelivery = delivered.delivery;
+    return runResult;
+  }
+
+  /**
+   * What a verify adds to its factory run (the validation record): stage logs
+   * moved to `.har/<artifactsDir>/<factory-run-id>/` and hashed with the
+   * stage's artifacts (ADR 0005 §4), the stage results, the session refs
+   * (ADR 0004 §4, carried over from earlier runs of the same tree), the run window and
+   * the factory line and station. Never throws; undefined when nothing was written.
+   */
+  private recordFactoryRun(input: {
+    harnessRoot: string;
+    checkoutDir: string;
+    validation: ValidationRecord;
+    verification: VerificationResult;
+    session: SlotRegistryEntry | undefined;
+    staging: ReturnType<typeof prepareStageLogStaging>;
+    run?: { startedAt?: string; finishedAt?: string };
+    lineStation: { factoryLine: string | null; station: string | null };
+    /** Where the verified stages.json lives (`resolveSlotDefinitionRoot`). */
+    definitionRoot: string;
+  }): ValidationRecord | undefined {
+    let evidence: StageEvidence[] | undefined;
+    if (input.staging) {
+      try {
+        evidence = finalizeStageEvidence({
+          stagingDir: input.staging.stagingDir,
+          artifactsRoot: input.staging.artifactsRoot,
+          factoryRunId: input.validation.validationId,
+        });
+      } catch {
+        evidence = undefined;
+      }
+    }
+    try {
+      const finishedAt = input.run?.finishedAt ?? new Date().toISOString();
+      let sessions: FactoryRunSessionRef[] | undefined;
+      if (input.session) {
+        try {
+          sessions = verifySessionRefs({
+            harnessRoot: input.harnessRoot,
+            session: input.session,
+            runStartedAt: input.run?.startedAt,
+            runFinishedAt: finishedAt,
+            env: process.env,
+          });
+        } catch {
+          sessions = undefined;
+        }
+      }
+      return updateValidationFactoryRun(input.checkoutDir, input.harnessRoot, input.validation.treeHash, {
+        ...(sessions ? { sessions } : {}),
+        factoryLine: input.lineStation.factoryLine,
+        station: input.lineStation.station,
+        ...(input.run?.startedAt ? { startedAt: input.run.startedAt } : {}),
+        finishedAt,
+        stageResults: buildFactoryRunStageResults(
+          readStageRegistry(input.definitionRoot),
+          input.verification,
+          evidence,
+        ),
+      });
+    } catch {
+      return undefined;
+    }
+  }
+
+  private verificationTraceInput(
+    options: { repoPath: string; agentId: number; full?: boolean },
+    verification: VerificationResult | null,
+    runId: string | undefined,
+    validation: ValidationRecord | undefined,
+    attestationDigest?: string,
+  ): VerificationTraceInput {
+    const registry = resolveSlotRegistryContext(options.repoPath, options.agentId);
+    const harnessRoot = registry?.harnessRoot ?? resolveHarnessRoot(options.repoPath);
+    const session = registry?.session;
+    return collectVerificationTraceInput({
+      repoPath: options.repoPath,
+      harnessRoot,
+      definitionRoot: resolveSlotDefinitionRoot(session?.workDir, harnessRoot),
+      checkoutDir: validation?.workDir ?? session?.worktreePath,
+      full: options.full ?? false,
+      verification,
+      runId,
+      validation,
+      attestationDigest,
+      workUnitId: session?.workUnitId,
+      attemptId: session?.attemptId,
+      branch: session?.branch,
+    });
   }
 
   async teardownEnvironment(options: {
@@ -488,11 +793,26 @@ export class RunService {
 
     if (envResult.code === 0 && session) {
       try {
+        // ADR 0004 §2: close every open segment of this attempt, in every session
+        // file and whoever runs teardown, then mark the attempt ended.
+        endSlotOccupancySegments({ harnessRoot, session });
+      } catch (err) {
+        // Never fail teardown: the attempt is marked ended regardless, so readers
+        // treat its segments as closed. A locked session file is reported, not written.
+        if (err instanceof SessionContextLockError) {
+          const notice = `WARNING: ${err.message}\n`;
+          envResult.stderr = `${envResult.stderr ?? ''}${notice}`;
+          if (!(options.capture ?? false)) process.stderr.write(notice);
+        }
+      }
+      try {
         // ADR 0003: the occupancy ended, so no session works in it any more.
         recordReleaseBindings({ harnessRoot, session, env: process.env });
       } catch {
         // Attribution evidence must not fail an otherwise successful teardown.
       }
+      // ADR 0004 §6: closed segments and the attempt's end, straight to every receiver (fail-open).
+      await publishSlotRecords({ harnessRoot, session });
     }
 
     // Teardown is the only exit besides `complete`; close the open attempt so

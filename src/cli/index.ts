@@ -1,9 +1,9 @@
 import yargs from 'yargs';
 import { hideBin } from 'yargs/helpers';
 import { getHarPackageVersion } from '../core/package-version';
-import { ensureDefaultTelemetryPreference } from '../core/telemetry-config';
 import { commandPathFromArgs, initErrorReporting } from '../core/error-reporting';
 import { syncDirtyRepos } from '../core/sync-context';
+import { drainDueIngestQueues } from '../core/ingest-queue';
 import { agentsCommand } from './commands/agents';
 import { envCommand } from './commands/env';
 import { controlCommand } from './commands/control';
@@ -14,16 +14,22 @@ import { mcpCommand } from './commands/mcp';
 import { onboardCommand } from './commands/onboard';
 import { lineCommand } from './commands/line';
 import { pluginCommand } from './commands/plugin';
+import { proofCommand } from './commands/proof';
 import { preferencesCommand } from './commands/preferences';
 import { telemetryCommand } from './commands/telemetry';
 import { worktreeCommand } from './commands/worktree';
 import { HAR_ROOT_EPILOG } from './help-text';
+import { runHqUpgradeMigration } from '../core/hq-upgrade';
 
 export async function runCli(): Promise<void> {
-  ensureDefaultTelemetryPreference();
   const args = hideBin(process.argv);
   const command = commandPathFromArgs(args);
-  initErrorReporting({ surface: command === 'mcp' ? 'mcp' : 'cli', command });
+  // `har onboard` and `har env maintain` ask about crash reports themselves, last;
+  // when they do not ask (--yes, no terminal), their summary carries the notice.
+  const asksItself = command === 'onboard' || command === 'env maintain';
+  initErrorReporting({ surface: command === 'mcp' ? 'mcp' : 'cli', command, notice: !asksItself });
+  // 1.x → 2.0: keep sending to the hosted receiver a connected machine used (once).
+  runHqUpgradeMigration();
   await yargs(args)
     .scriptName('har')
     .usage('$0 <command> [options]')
@@ -36,6 +42,7 @@ export async function runCli(): Promise<void> {
     .command(mcpCommand)
     .command(pluginCommand)
     .command(lineCommand)
+    .command(proofCommand)
     .command(preferencesCommand)
     .command(telemetryCommand)
     .command(worktreeCommand)
@@ -48,4 +55,6 @@ export async function runCli(): Promise<void> {
     .parse();
 
   await syncDirtyRepos();
+  // Records, proofs and evidence a receiver missed earlier: retried on every command (bounded).
+  await drainDueIngestQueues();
 }

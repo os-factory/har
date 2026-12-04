@@ -4,16 +4,18 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { AttentionPanel } from '@/components/attention-panel';
 import { WorktreeGrid, type WorktreeRow } from '@/components/worktree-grid';
 import { attentionItems } from '@/lib/attention';
+import { onDiskWhenHostVisible } from '@/lib/repo-hygiene';
 import { classifyWorktreeCleanup } from '@/lib/worktree-cleanup-plan';
 import { listSessionWorktrees } from '@/server/repositories';
 import { loadLatestVerifyBySlot } from '@/server/slot-verify';
 import { loadUsageView, type UsageView } from '@/server/session-attribution';
 import { summarizeUsageForBranch } from '@/server/usage';
+import { loadLiveSlotTotals } from '@/server/work-units';
 
 export const dynamic = 'force-dynamic';
 
 export default async function NowPage() {
-  const slots = await listSessionWorktrees();
+  const [slots, live] = await Promise.all([listSessionWorktrees(), loadLiveSlotTotals()]);
   const latestVerify = await loadLatestVerifyBySlot(slots);
   // ADR 0003: slot usage is derived per repository — load each one's view once.
   const views = new Map<string, Promise<UsageView>>();
@@ -21,11 +23,17 @@ export default async function NowPage() {
     if (!views.has(repositoryId)) views.set(repositoryId, loadUsageView(repositoryId));
     return views.get(repositoryId)!;
   };
-  const rows: WorktreeRow[] = await Promise.all(
-    slots.map(async (s) => {
-      const usage = await summarizeUsageForBranch(s.repositoryId, s.branch, s.suffix, await viewFor(s.repositoryId));
+  // Inside the Docker image no host path is visible; then "missing" means unknown, not gone.
+  const onDiskBySlot = onDiskWhenHostVisible(
+    slots.map((s) => {
       const path = s.worktreePath ?? s.workDir;
-      const onDisk = path ? fs.existsSync(path) : false;
+      return path ? fs.existsSync(path) : false;
+    }),
+  );
+  const rows: WorktreeRow[] = await Promise.all(
+    slots.map(async (s, index) => {
+      const usage = await summarizeUsageForBranch(s.repositoryId, s.branch, s.suffix, await viewFor(s.repositoryId));
+      const onDisk = onDiskBySlot[index];
       const cleanup = classifyWorktreeCleanup({
         active: s.active,
         dirty: s.dirty,
@@ -70,15 +78,15 @@ export default async function NowPage() {
     }),
   );
 
-  const active = rows.filter((row) => row.active);
   const attention = attentionItems(rows);
   const safeToClean = rows.filter(
     (row) => row.cleanupRecommendation === 'teardown' || row.cleanupRecommendation === 'clear_missing',
   ).length;
   const summary = [
-    { label: 'Active slots', value: active.length },
+    // #557: a slot is active only while a live 2.0 attempt backs it, never because a 1.x row says so.
+    { label: 'Active slots', value: live.slots },
     { label: 'Needs attention', value: attention.length, alert: attention.length > 0 },
-    { label: 'Repositories in use', value: new Set(active.map((row) => row.repoId)).size },
+    { label: 'Repositories in use', value: live.repositories },
     { label: 'Safe to clean', value: safeToClean },
   ];
 

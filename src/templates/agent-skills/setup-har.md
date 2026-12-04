@@ -50,7 +50,7 @@ If `.har/` already exists, stop and suggest `/har-maintain` instead.
 
 ## 5. Perform the adaptation yourself
 
-`har_init_harness` writes an adaptation prompt to `.har/ADAPT-PROMPT.md`. Read that file and **execute its instructions yourself, now, in this session** — tailor the harness configuration surface (`harness.env`, `stages.json` + `.har/stages/`, `.har/hooks/`, `docker-compose.agent.yml`, `env.template`) and `AGENTS.md` to this repository's real stack, ports, and commands. The `./.har/*.sh` files are generated shims over the packaged runtime — never edit them.
+`har_init_harness` writes an adaptation prompt to `.har/ADAPT-PROMPT.md`. Read that file and **execute its instructions yourself, now, in this session** — tailor the harness configuration surface (`harness.env`, `stages.json` + `.har/stages/`, `.har/hooks/`, `docker-compose.agent.yml`, `env.template`) and `AGENTS.md` to this repository's real stack, ports, and commands. Drive the harness with `har env …` or MCP. Project-owned files under `.har/stages/` and `.har/hooks/` are yours — do not delete them.
 
 ## 6. Register the project's checks as stages
 
@@ -84,5 +84,7 @@ git commit -m "chore: add har agent harness"
 ```
 
 Init applies the user's `har preferences` commit-gate policy. Confirm with
-`har hooks status`; recommend `har hooks install --claude` separately when the
-Claude Code main-checkout worktree guard is useful.
+`har hooks status`. When it reports `core.hooksPath` (husky) with no HAR block,
+the gate is not active: with the user's approval, run `har hooks install --managed`
+and commit the `.husky/` changes it makes. Recommend `har hooks install --claude`
+separately when the Claude Code main-checkout worktree guard is useful.

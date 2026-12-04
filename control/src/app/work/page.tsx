@@ -10,25 +10,28 @@ export default async function WorkPage() {
   const rows: WorkRow[] = units.map((unit) => {
     const outcome = unit.outcome as { decision?: string } | null;
     const latestRun = unit.runs[0];
-    const cost = unit.usage.costUsd == null ? null : Number(unit.usage.costUsd);
     return {
       id: unit.id,
       workUnitId: unit.workUnitId,
       title: unit.title && unit.title !== unit.workUnitId ? unit.title : null,
-      repoId: unit.repository.id,
-      repoName: unit.repository.path.split('/').pop() ?? unit.repository.path,
-      repoPath: unit.repository.path,
+      repoId: unit.repository?.id ?? null,
+      repoName: unit.repository
+        ? (unit.repository.path.split('/').pop() ?? unit.repository.path)
+        : (unit.repositoryUrl?.split('/').pop() ?? 'unregistered'),
+      repoPath: unit.repository?.path ?? unit.repositoryUrl ?? '',
       state: deriveWorkUnitState({
         decision: outcome?.decision,
         hasActiveSlot: Boolean(unit.slot),
         hasFullProof: unit.validations.some((v) => v.status === 'pass' && v.full),
         latestRunStatus: latestRun?.status,
       }),
+      // #557: only a live 2.0 attempt puts a unit on a slot.
       activeSlotId: unit.slot?.slotId ?? null,
+      activeSlotLabel: unit.slot?.slotLabel ?? null,
       attempts: unit.attempts.length,
       validations: unit.validationBindings.length,
-      durationMs: unit.runs.reduce((sum, run) => sum + (run.durationMs ?? 0), 0),
-      costUsd: cost,
+      durationMs: unit.totals.durationMs,
+      costUsd: unit.totals.costUsd,
       updatedAt: unit.sourceUpdatedAt,
       sourceUrl: unit.sourceUrl,
     };

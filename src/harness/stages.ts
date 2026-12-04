@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import {
+  DEFAULT_STAGE_TIMEOUT_MS,
   HAR_AGENT_SLOT_MIN,
   HarnessAgentSlotsSchema,
   HarnessStage,
@@ -12,7 +13,12 @@ import {
   HarnessStageSchema,
 } from './schema';
 import { parseHarnessEnvInt, readHarnessEnv } from './env';
-import { getHarnessDir } from './manifest';
+import {
+  findSessionWorktreeOwner,
+  getHarnessDir,
+  getManifestPath,
+  resolveCheckoutHarnessRoot,
+} from './manifest';
 import { ensureHarLocalIgnored, HAR_LOCAL_DIR, personalHarRoot } from './line-scope';
 
 export { HAR_AGENT_SLOT_MIN };
@@ -37,6 +43,32 @@ const AGENT_REQUIRED_KINDS = new Set<HarnessStageKind>([
 export interface StageLookup {
   id?: string;
   kind?: HarnessStageKind;
+}
+
+/**
+ * No slot limits usually means no harness at all. Inside a session worktree
+ * whose launching checkout never committed `.har/`, say so — git left the
+ * harness out of the worktree — instead of pointing at config that is absent.
+ */
+function missingSlotLimitsError(repoPath: string): Error {
+  const own = resolveCheckoutHarnessRoot(repoPath);
+  if (!fs.existsSync(getManifestPath(own))) {
+    const from = findSessionWorktreeOwner(own)?.harnessRoot;
+    if (from) {
+      return new Error(
+        `This session worktree has no .har/: it was launched from ${from}, where .har/ is not committed, ` +
+          'so git left it out of the worktree.\n' +
+          `  Run har there instead:  har env verify <id> --repo ${from}\n` +
+          `  Or commit .har/ in ${from}, then teardown and relaunch the slot.`,
+      );
+    }
+    return new Error(
+      `No HAR harness found for ${path.resolve(repoPath)} (no .har/manifest.json). Run \`har onboard\` to set one up.`,
+    );
+  }
+  return new Error(
+    'Configure agent slot limits in .har/stages.json (agentSlots) or .har/harness.env (HARNESS_AGENT_SLOT_MIN/MAX)',
+  );
 }
 
 export function getStageRegistryPath(repoPath: string): string {
@@ -87,9 +119,7 @@ export function synthesizeStageRegistry(repoPath: string): HarnessStageRegistry 
   const harnessEnv = readHarnessEnv(repoPath);
   const agentSlots = readAgentSlotsFromHarnessEnv(harnessEnv);
   if (!agentSlots) {
-    throw new Error(
-      'Configure agent slot limits in .har/stages.json (agentSlots) or .har/harness.env (HARNESS_AGENT_SLOT_MIN/MAX)',
-    );
+    throw missingSlotLimitsError(repoPath);
   }
 
   return {
@@ -260,9 +290,7 @@ export function getAgentSlotRange(repoPath: string): { min: number; max: number 
     return fromEnv;
   }
 
-  throw new Error(
-    'Configure agent slot limits in .har/stages.json (agentSlots) or .har/harness.env (HARNESS_AGENT_SLOT_MIN/MAX)',
-  );
+  throw missingSlotLimitsError(repoPath);
 }
 
 export function getAgentSlotIds(repoPath: string): number[] {
@@ -338,6 +366,21 @@ export function applyAgentSlotMax(repoPath: string, max: number): void {
     agentSlots: slots,
   });
   syncAgentSlotsToHarnessEnv(repoPath);
+}
+
+/**
+ * The time limit for one run of `stage`, in ms: its own `timeoutMs`, else
+ * harness.env HARNESS_STAGE_TIMEOUT_MS (a positive integer), else
+ * DEFAULT_STAGE_TIMEOUT_MS. The packaged verify runner applies the same order.
+ */
+export function resolveStageTimeoutMs(
+  stage: Pick<HarnessStage, 'timeoutMs'>,
+  harnessEnv: Record<string, string | undefined>,
+): number {
+  if (stage.timeoutMs !== undefined) return stage.timeoutMs;
+  const raw = harnessEnv.HARNESS_STAGE_TIMEOUT_MS;
+  if (raw !== undefined && /^\d+$/.test(raw) && Number(raw) > 0) return Number(raw);
+  return DEFAULT_STAGE_TIMEOUT_MS;
 }
 
 export function stageRequiresAgentId(stage: HarnessStage): boolean {

@@ -5,7 +5,6 @@
 // - Stage id: `browser-e2e` (`.har/stages/browser-e2e.sh`).
 // - Runs on FULL verify only:
 //     cd docs && har env verify <id> --full
-//     ./.har/verify.sh <id> --full
 // - Launch captures baseline screenshots ("before").
 // - Full verify / browser-e2e captures "after" screenshots for the handoff.
 //

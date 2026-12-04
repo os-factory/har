@@ -33,7 +33,14 @@ Philosophy: *plugins install stages; agents only talk to the stage registry.*
 ```
 
 Optional stage fields: `cwd` (working directory), `env` (extra env vars),
-`group`, `acceptsArgs` (extra CLI args the stage accepts, e.g. `["--full"]`).
+`group`, `acceptsArgs` (extra CLI args the stage accepts, e.g. `["--full"]`),
+`timeoutMs` (time limit in ms).
+
+Every stage run is time-limited: its `timeoutMs`, else
+`HARNESS_STAGE_TIMEOUT_MS` in `harness.env`, else 30 minutes. Past the limit
+HAR kills the stage's whole process tree (SIGTERM, then SIGKILL) and records
+the stage as failed with reason `timeout`. Raise `timeoutMs` for a stage that
+legitimately runs longer; do not rely on it to end a command that never exits.
 
 ## Two ways to define a stage
 

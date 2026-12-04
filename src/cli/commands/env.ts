@@ -8,6 +8,7 @@ import {
   listPluginIds,
 } from '../../harness/plugins';
 import { HarnessDriftResult } from '../../harness/drift';
+import { partitionHarnessExtras } from '../../harness/retired-files';
 import type { MaintainBundleReport } from '../../harness/maintain-bundle';
 import {
   buildInitAdaptationPrompt,
@@ -17,9 +18,11 @@ import {
   writeAdaptationPrompt,
 } from '../../harness/adaptation-prompt';
 import { handleCursorRule } from '../../harness/cursor-rule';
-import { handleAgentSkills } from '../../harness/agent-skills';
+import { handleAgentSkills, recordAgentsAnswered, scaffoldedAgents } from '../../harness/agent-skills';
+import type { AgentSkillTarget } from '../../harness/schema';
 import {
   handleInstructionFiles,
+  type InstructionFilesResult,
 } from '../../harness/instruction-files';
 import {
   completeEnvironment,
@@ -32,14 +35,22 @@ import {
   runVerification,
   teardownEnvironment,
 } from '../../core/run-service';
-import { listRuns, getRun } from '../../core/runs';
+import { listRuns, getRun, resolveAgentWorkDir } from '../../core/runs';
 import { runAgentOp } from '../../runtime';
 import { addWorkUnitLinks, parseWorkLinkSpec } from '../../core/work-units';
 import { bindWorkUnit } from '../../core/work-bind';
-import { resolveHarnessRoot } from '../../harness/manifest';
+import {
+  getManifestPath,
+  isHarnessAwaitingAdaptation,
+  resolveCheckoutHarnessRoot,
+  resolveHarnessRoot,
+} from '../../harness/manifest';
 import { adoptHarness, ejectHarness } from '../../harness/eject';
 import { formatDoctorReport, runDoctor, summarizeDoctorReport } from '../../harness/doctor';
+import { collectTelemetryHealth, withTelemetryHealth } from '../../core/telemetry-health';
+import { collectIngestHealth, withIngestHealth } from '../../core/ingest-health';
 import { describeWorktreeMode, resolveWorktreeMode } from '../../core/worktree-mode';
+import { harnessSetupNotes } from '../../core/worktree-untracked';
 import {
   confirmCleanupSelection,
   discoverCleanupCandidates,
@@ -49,12 +60,55 @@ import {
   selectAutoApprovedCandidates,
 } from '../../core/cleanup-service';
 import { handleCommitGateOnboarding } from '../../core/commit-gate-onboarding';
+import {
+  COMMIT_GATE_FLAG_VALUES,
+  describeErrorReportingSummaryLine,
+  describeGateLine,
+  describeProofLines,
+  describeTelemetryLine,
+  describeTelemetryNowhereLine,
+  describeTelemetryNowhereTodo,
+  errorReportingPending,
+  pendingRepoQuestions,
+  prompter,
+  resolveErrorReportingQuestion,
+  applyRepoFeatureAnswers,
+  applyTelemetryAnswer,
+  errorReportingQuestionOpen,
+  telemetryConsentPending,
+  type CommitGateFlag,
+} from '../feature-questions';
+import { detectExistingHarHooks, readAgentHookConsent, recordSkippedAgents } from '../../core/agent-hook-consent';
+import {
+  StepScreen,
+  maintainTelemetryPending,
+  stepMaintainAgents,
+  unansweredAgents,
+  stepGateAndProofs,
+  stepMaintainTelemetry,
+  telemetryRecordedNowhere,
+  type OnboardingStep,
+} from '../onboarding-steps';
+import { applyOnboardingHqScope, defaultEnsureControl } from '../../core/onboarding';
+import { getTelemetryLevel } from '../../core/telemetry-config';
+import {
+  ANNOUNCEMENT_LINES,
+  UPGRADE_GUIDE_URL,
+  breakingChangeTodo,
+  changedHarnessPaths,
+  detectBreakingChanges,
+  readPreviousHarnessVersion,
+  type BreakingChange,
+  type PreviousHarnessVersion,
+} from '../../core/upgrade-2-0';
+import { FACTORY_PROOF_MODES, runFactoryProofSync, type FactoryProofMode } from '../../core/proof';
+import { readProofState } from '../../core/feature-choices';
 import { warnIfDockerUnavailable } from '../../core/docker-status';
 import { readOnboardingPreferences } from '../../core/onboarding-preferences';
 import { EnvironmentStatusSchema, SlotReadinessSchema } from '../../harness/schema';
 import { validateAgentId } from '../../utils/validation';
 import { slimVerificationResult } from '../../core/results';
-import { info, success, error, header, divider, warn } from '../../utils/logging';
+import { info, success, error, header, divider, warn, dim } from '../../utils/logging';
 import { verifyLinesNextStep, type VerifyNextStepLine } from '../../core/verify-lines';
 import {
   HAR_ENV_EPILOG,
@@ -62,6 +116,7 @@ import {
   LAUNCH_EPILOG,
   LAUNCH_RESUME_DESCRIBE,
 } from '../help-text';
+import { noteSessionWorktreeRedirect } from '../session-worktree-note';
 
 // Operation × surface matrix (CLI ↔ MCP) is documented in AGENTS.md — keep it
 // current when adding or removing a subcommand here or a tool in mcp/server.ts.
@@ -86,6 +141,7 @@ export const envCommand = {
   describe: 'Manage agent environments (launch → verify → complete)',
   builder: (yargs: Argv) =>
     yargs
+      .middleware(noteSessionWorktreeRedirect)
       .command(
         'init',
         'Mechanical scaffold of .har/ (fixtures / --force). Humans use har onboard.',
@@ -94,7 +150,7 @@ export const envCommand = {
             .option('repo', { type: 'string', default: '.', describe: 'Path to the repository' })
             .option('verbose', { alias: 'v', type: 'boolean', default: false })
             .option('force', { type: 'boolean', default: false, describe: 'Overwrite existing .har/' })
-            .option('smoke', { type: 'boolean', default: false, describe: 'Run setup-infra.sh after adaptation' })
+            .option('smoke', { type: 'boolean', default: false, describe: 'Run `har env setup-infra` after adaptation' })
             .option('profile', {
               type: 'string',
               choices: ['default', 'cli', 'ios'] as const,
@@ -144,7 +200,8 @@ export const envCommand = {
             .option('yes', {
               type: 'boolean',
               default: false,
-              describe: 'Accept recommended maintenance actions without prompting',
+              describe:
+                'Ask nothing: keep every feature as it is and turn on nothing new (flags still apply)',
             })
             .option('finalize', {
               type: 'boolean',
@@ -173,16 +230,36 @@ export const envCommand = {
                 'Scaffold agent skills for these targets (comma-separated: claude,cursor,codex); auto-detected when omitted; --no-agents to skip',
             })
             .option('commit-gate', {
-              choices: ['prompt', 'always', 'never'] as const,
-              describe: 'Install or refresh commit hooks (defaults to user preferences)',
+              choices: COMMIT_GATE_FLAG_VALUES,
+              describe:
+                'Commit gate: off, warn or block (recorded in .har/stages.json; asked once when not chosen). The older prompt / always / never still work',
             })
             .option('gate-mode', {
               choices: ['block', 'warn'] as const,
-              describe: 'Policy for commits without a passing full verification',
+              describe: 'Policy for commits without a passing full verification (same as --commit-gate block|warn)',
             })
             .option('gate-scope', {
               choices: ['worktrees', 'all'] as const,
               describe: 'Apply the commit policy to HAR worktrees or every checkout',
+            })
+            .option('proofs', {
+              choices: FACTORY_PROOF_MODES,
+              describe: 'Factory proofs: off, notes or notes+trailers (HAR_FACTORY_PROOF in .har/harness.env)',
+            })
+            .option('proofs-push', {
+              type: 'boolean',
+              describe:
+                'Push factory notes with the repository: har env complete runs har proof sync (--no-proofs-push: keep them local)',
+            })
+            .option('telemetry', {
+              type: 'string',
+              describe:
+                'Telemetry consent on this machine: on, off, or a level (full, outline, usage). Asked when not recorded',
+            })
+            .option('error-reporting', {
+              type: 'string',
+              choices: ['on', 'off'] as const,
+              describe: 'Send crash reports to the HAR maintainers (published builds only)',
             }),
         handleMaintain,
       )
@@ -388,6 +465,14 @@ export const envCommand = {
             .positional('id', { type: 'number', describe: 'Agent slot id (see .har/stages.json agentSlots)' })
             .option('repo', { type: 'string', default: '.' })
             .option('full', { type: 'boolean', default: false })
+            .option('line', {
+              type: 'string',
+              describe: 'Factory line this verify runs under (needs --station; optional when one line is installed)',
+            })
+            .option('station', {
+              type: 'string',
+              describe: 'Station of the line, recorded on the factory run',
+            })
             .option('json', {
               type: 'boolean',
               default: false,
@@ -496,9 +581,11 @@ export const envCommand = {
       )
       .command(
         'run-stage <id> <stage> [args..]',
-        'Run one registered harness stage by id for an agent slot',
+        'Run one registered harness stage by id for an agent slot (args after -- are passed through verbatim)',
         (y: Argv) =>
           y
+            // `-- <args>` reaches the stage verbatim, flags included (otherwise yargs drops them).
+            .parserConfiguration({ 'populate--': true })
             .positional('id', { type: 'number', describe: 'Agent slot id (see .har/stages.json agentSlots)' })
             .positional('stage', { type: 'string', describe: 'Stage id from .har/stages.json' })
             .positional('args', { type: 'string', array: true, describe: 'Extra arguments passed to the stage' })
@@ -664,7 +751,7 @@ export async function handleInit(argv: {
       cursorRule: onboarding.cursorRule,
       ...onboarding.agentSkills,
     });
-    printNextSteps();
+    printNextSteps(repoPath);
   } catch (err: unknown) {
     return finishWithError(err);
   }
@@ -681,17 +768,59 @@ export async function handleMaintain(argv: {
   cursorRule?: boolean;
   /** String from --agents=…, or `false` when --no-agents (yargs negation). */
   agents?: string | false;
-  commitGate?: 'prompt' | 'always' | 'never';
+  commitGate?: CommitGateFlag;
   gateMode?: 'block' | 'warn';
   gateScope?: 'worktrees' | 'all';
+  proofs?: FactoryProofMode;
+  proofsPush?: boolean;
+  telemetry?: string;
+  errorReporting?: 'on' | 'off';
 }): Promise<void> {
   const repoPath = path.resolve(argv.repo);
-  const onboarding = resolveOnboardingOptions(argv);
+  const onboarding = resolveOnboardingOptions({
+    ...argv,
+    commitGate: argv.commitGate === 'prompt' || argv.commitGate === 'always' || argv.commitGate === 'never' ? argv.commitGate : undefined,
+  });
 
   header('har env maintain');
   info(`Repository: ${repoPath}`);
 
   try {
+    // Read before maintainHarness stamps the manifest with this version.
+    const previous = readPreviousHarnessVersion(repoPath);
+    const breaking = previous.from1x ? detectBreakingChanges(repoPath) : [];
+    if (previous.from1x) printUpgradeAnnouncement(repoPath, previous, breaking, argv.yes, argv);
+
+    // The onboarding steps still open for this repository, asked before any
+    // write and before the long prompts (#588, #640); answered ones are skipped.
+    const featureOptions = {
+      repoPath,
+      flow: 'maintain' as const,
+      yes: argv.yes,
+      flags: argv,
+      preferredMode: onboarding.commitGate.mode,
+      preferredScope: onboarding.commitGate.scope,
+    };
+    const ask = !argv.yes && prompter.interactive();
+    // "Your agents": only for an agent never answered here (a 1.x repository, an agent installed since).
+    const agentsAsked = ask && argv.agents === undefined && unansweredAgents(repoPath).length > 0;
+    const telemetryAsked = maintainTelemetryPending({ yes: argv.yes, flag: argv.telemetry });
+    const gateAsked = ask && pendingGateQuestions(repoPath, argv).length > 0;
+    const crashAsked = errorReportingQuestionOpen({ yes: argv.yes, flag: argv.errorReporting, onlyIfUnset: true });
+    const questions: OnboardingStep[] = [
+      ...(agentsAsked ? (['agents'] as const) : []),
+      ...(telemetryAsked ? (['telemetry'] as const) : []),
+      ...(gateAsked ? (['gate'] as const) : []),
+    ];
+    const steps: OnboardingStep[] =
+      questions.length > 0 || crashAsked ? [...questions, 'apply', ...(crashAsked ? (['crashReports'] as const) : [])] : [];
+    const screen = new StepScreen(steps, steps.length > 0);
+    const agentStep = await stepMaintainAgents(screen, { repoPath, show: agentsAsked });
+    const telemetryStep = await stepMaintainTelemetry(screen, { repoPath, yes: argv.yes, flag: argv.telemetry });
+    const telemetryRecord = telemetryStep.record;
+    const featureAnswers = await stepGateAndProofs(screen, { ...featureOptions, show: gateAsked });
+    if (steps.length > 0) screen.begin('apply');
+
     const result = await maintainHarness({
       repoPath,
       verbose: argv.verbose,
@@ -700,6 +829,11 @@ export async function handleMaintain(argv: {
       summary: argv.summary,
     });
 
+    if (result.removedStaleRunner) {
+      info(
+        `Removed .har/${result.removedStaleRunner}: a stale stage-runner copy from an older HAR (HAR runs its packaged runner).`,
+      );
+    }
     if (result.migration) {
       printMigrationSummary(result.migration);
     } else if (argv.migrate) {
@@ -715,6 +849,7 @@ export async function handleMaintain(argv: {
     if (result.doctor.ok) {
       const summary = summarizeDoctorReport(result.doctor);
       info(summary ? `Doctor: PASS (${summary})` : 'Doctor: PASS');
+      for (const hint of result.doctor.hints ?? []) info(`hint: ${hint}`);
     } else {
       warn('Doctor: FAIL — harness contract is broken:');
       for (const line of formatDoctorReport(result.doctor).split('\n')) {
@@ -732,27 +867,8 @@ export async function handleMaintain(argv: {
         return finishCommand(1);
       }
       info('Manifest updated — file checksums recorded.');
-    } else {
-      if (!result.validation.pass) {
-        warn('Harness has validation errors — fix them before running --finalize.');
-      }
-      if (result.migration) {
-        info('Migration prompt for your coding agent (also saved to .har/MIGRATE-PROMPT.md):');
-        printAdaptationPrompt(result.migration.prompt);
-        await offerAdaptationPromptClipboard(result.migration.prompt, { autoYes: argv.yes });
-        info(
-          'After your coding agent finishes the migration, record it with: har env maintain --finalize',
-        );
-      } else {
-        await emitManualAdaptationPrompt(
-          repoPath,
-          'maintain',
-          'default',
-          result.bundle?.report,
-          argv.yes,
-        );
-        info('After your coding agent finishes adapting, record it with: har env maintain --finalize');
-      }
+    } else if (!result.validation.pass) {
+      warn('Harness has validation errors — fix them before running --finalize.');
     }
 
     divider();
@@ -763,11 +879,6 @@ export async function handleMaintain(argv: {
     } else {
       success('Harness updated!');
     }
-    await handleCommitGateOnboarding({
-      repoPath,
-      ...onboarding.commitGate,
-      autoYes: argv.yes,
-    });
     await applyAgentIntegrations({
       repoPath,
       mode: 'maintain',
@@ -776,10 +887,223 @@ export async function handleMaintain(argv: {
       writeAgentsMd: !argv.finalize,
       finalize: argv.finalize,
       ...onboarding.agentSkills,
+      // Skills for the agents already set up, plus the ones chosen in "Your agents".
+      ...(agentStep && agentStep.skills.length > 0
+        ? { skills: [...new Set([...scaffoldedAgents(repoPath), ...agentStep.skills])] }
+        : {}),
     });
+
+    // The answers, recorded now that the harness is up to date.
+    const repoFeatures = applyRepoFeatureAnswers(featureOptions, featureAnswers);
+    // The agents not chosen in "Your agents" join the ones left out on this machine.
+    const skipAgents = agentStep
+      ? [
+          ...new Set([
+            ...(readAgentHookConsent().skipAgents ?? []),
+            ...agentStep.asked.filter((agent) => !agentStep.chosen.includes(agent)),
+          ]),
+        ]
+      : undefined;
+    if (agentStep) recordAgentsAnswered(repoPath, agentStep.asked);
+    if (!telemetryRecord && skipAgents) recordSkippedAgents(skipAgents);
+    if (telemetryRecord) {
+      applyTelemetryAnswer({ ...telemetryRecord, ...(skipAgents ? { skipAgents } : {}) }, 'maintain');
+      if (telemetryRecord.consent === 'granted') {
+        info(
+          detectExistingHarHooks().length > 0
+            ? 'Telemetry consent recorded; your existing hooks keep working.'
+            : 'Telemetry consent recorded; the next har env launch installs the hooks (or now: har telemetry enable).',
+        );
+      } else if (telemetryAsked) {
+        info('Telemetry off. Hooks already in your settings export nothing; remove them: har telemetry uninstall');
+      }
+    }
+    // Where: what the telemetry step chose, applied like onboarding's Apply step.
+    let controlStarted = false;
+    if (telemetryRecord?.consent !== 'declined') {
+      if (telemetryStep.hqScope) applyOnboardingHqScope(telemetryStep.hqScope, repoPath);
+      if (telemetryStep.startControl) {
+        const control = await defaultEnsureControl({ startControl: true, telemetry: getTelemetryLevel(), cwd: repoPath });
+        if (control.warning) warn(control.warning);
+        controlStarted = control.started;
+      }
+    }
+    const telemetry = {
+      consent: readAgentHookConsent(),
+      changed: telemetryRecord !== undefined || telemetryStep.startControl || telemetryStep.hqScope !== undefined,
+    };
+
+    // Crash reports: last, apart from telemetry.
+    await resolveErrorReportingQuestion({
+      yes: argv.yes,
+      flag: argv.errorReporting,
+      onlyIfUnset: true,
+      onAsk: () => screen.begin('crashReports'),
+    });
+
+    divider();
+    info('Features (one line each, with how to change it):');
+    if (agentStep) {
+      const left = agentStep.asked.filter((agent) => !agentStep.chosen.includes(agent));
+      info(
+        `Agents:        ${agentStep.chosen.length > 0 ? `set up ${agentStep.chosen.join(', ')}${agentStep.skills.length > 0 ? ' (HAR skills installed)' : ' (no HAR skills)'}` : 'none of the new ones set up'}${left.length > 0 ? `; left out ${left.join(', ')} (hook: har telemetry enable --agents ${left.join(',')})` : ''}`,
+      );
+    }
+    info(describeGateLine(repoFeatures.gate, 'har env maintain'));
+    for (const line of describeProofLines(repoFeatures.proofs, 'har env maintain')) info(line);
+    info(describeTelemetryLine(telemetry.consent));
+    const nowhere = describeTelemetryNowhereLine({
+      consent: telemetry.consent,
+      level: getTelemetryLevel(),
+      controlStarted,
+      repoPath,
+    });
+    if (nowhere) warn(nowhere);
+    info(describeErrorReportingSummaryLine());
+    if (
+      argv.yes &&
+      (!repoFeatures.gate.recorded ||
+        !repoFeatures.proofs.recorded ||
+        telemetryConsentPending(telemetry.consent) ||
+        unansweredAgents(repoPath).length > 0)
+    ) {
+      info('--yes kept every feature as it was and turned on nothing new; run har env maintain without --yes to choose.');
+    }
+
+    // The long prompts come after every question.
+    if (!argv.finalize) {
+      if (result.migration) {
+        info(
+          `Migration prompt for your coding agent: .har/MIGRATE-PROMPT.md (${result.migration.prompt.split('\n').length} lines) — it moves this harness to the current shape`,
+        );
+        await offerAdaptationPromptClipboard(result.migration.prompt, {
+          autoYes: argv.yes,
+          fileLabel: '.har/MIGRATE-PROMPT.md',
+          noun: 'migration prompt',
+        });
+        info(
+          'After your coding agent finishes the migration, record it with: har env maintain --finalize',
+        );
+      } else {
+        await emitManualAdaptationPrompt(
+          repoPath,
+          'maintain',
+          'default',
+          result.bundle?.report,
+          argv.yes,
+          false,
+        );
+        info('After your coding agent finishes adapting, record it with: har env maintain --finalize');
+      }
+    }
+
+    const tracesTodo = describeTelemetryNowhereTodo({
+      consent: telemetry.consent,
+      level: getTelemetryLevel(),
+      controlStarted,
+      repoPath,
+    });
+    if (previous.from1x) {
+      printUpgradeChecklist(repoPath, breaking, {
+        telemetryChanged: telemetry.changed,
+        hqConnectNeeded: repoFeatures.hqConnectNeeded === true,
+        ...(tracesTodo ? { tracesTodo } : {}),
+      });
+    } else if (tracesTodo) {
+      divider();
+      info('Checklist:');
+      info(`  [ ] ${tracesTodo}`);
+    }
   } catch (err: unknown) {
     return finishWithError(err);
   }
+}
+
+interface FeatureFlagArgs {
+  commitGate?: CommitGateFlag;
+  gateMode?: 'block' | 'warn';
+  proofs?: FactoryProofMode;
+  proofsPush?: boolean;
+  telemetry?: string;
+  errorReporting?: 'on' | 'off';
+  agents?: string | false;
+}
+
+/** The commit-gate and proof questions this run will still ask; a flag answers its own. */
+function pendingGateQuestions(repoPath: string, flags: FeatureFlagArgs): string[] {
+  const gateFlagged = (flags.commitGate !== undefined && flags.commitGate !== 'prompt') || flags.gateMode !== undefined;
+  return pendingRepoQuestions(repoPath).filter(
+    (question) =>
+      !(gateFlagged && question.startsWith('commit gate')) &&
+      !(flags.proofs !== undefined && question.startsWith('proofs')) &&
+      !(flags.proofsPush !== undefined && question.startsWith('where proofs')),
+  );
+}
+
+/** The questions this run will still ask (or, under --yes, leave unanswered); a flag answers its own. */
+function pendingFeatureQuestions(repoPath: string, flags: FeatureFlagArgs): string[] {
+  const gate = pendingGateQuestions(repoPath, flags);
+  const open = flags.agents === undefined ? unansweredAgents(repoPath) : [];
+  const pending = [...(open.length > 0 ? [`which agents to set up (${open.join(', ')})`] : []), ...gate];
+  if (flags.telemetry === undefined && telemetryConsentPending()) pending.push('telemetry consent');
+  else if (telemetryRecordedNowhere()) pending.push('where agent sessions go');
+  if (flags.errorReporting === undefined && errorReportingPending()) pending.push('crash reports');
+  return pending;
+}
+
+/** The 2.0 announcement for a repository last maintained by HAR 1.x. */
+function printUpgradeAnnouncement(
+  repoPath: string,
+  previous: PreviousHarnessVersion,
+  breaking: BreakingChange[],
+  yes: boolean,
+  flags: FeatureFlagArgs,
+): void {
+  divider();
+  success(
+    `HAR 2.0 — this repository was last maintained by HAR ${previous.cliVersion ?? '1.x (no version recorded)'}`,
+  );
+  for (const line of ANNOUNCEMENT_LINES) info(line);
+  if (breaking.length > 0) {
+    info('Changes that affect this repository:');
+    for (const change of breaking) info(`  • ${change.line}`);
+  }
+  info(`Upgrade guide: ${UPGRADE_GUIDE_URL}`);
+  const pending = pendingFeatureQuestions(repoPath, flags);
+  if (pending.length > 0) {
+    if (yes || !prompter.interactive()) {
+      info(`Not chosen yet (kept as they are; ${yes ? '--yes' : 'no terminal'} asks nothing): ${pending.join(', ')}`);
+    } else {
+      info(`Maintain asks once, before it changes anything, about: ${pending.join(', ')}`);
+    }
+  }
+  // No divider here: the next step screen, or the validation, opens with its own.
+}
+
+/** What is left to do after an upgrade from 1.x. */
+function printUpgradeChecklist(
+  repoPath: string,
+  breaking: BreakingChange[],
+  state: { telemetryChanged: boolean; hqConnectNeeded: boolean; tracesTodo?: string },
+): void {
+  const todo: string[] = [];
+  const changed = changedHarnessPaths(repoPath);
+  if (changed.length > 0) todo.push(`Commit the updated harness: git add .har AGENTS.md && git commit (${changed.length} changed)`);
+  for (const change of breaking) {
+    const item = breakingChangeTodo(repoPath, change);
+    if (item) todo.push(item);
+  }
+  if (state.tracesTodo) todo.push(state.tracesTodo);
+  if (state.hqConnectNeeded && !todo.some((item) => item.includes('har hq connect'))) {
+    todo.push('Connect HAR HQ and pick this repository: har hq connect');
+  }
+  const proofs = readProofState(repoPath);
+  if (proofs.mode !== 'off' && proofs.push) todo.push('Push the notes you already have: har proof sync');
+  if (state.telemetryChanged) todo.push('Start new agent sessions: running ones keep the hook settings they started with');
+  todo.push('Verify once on 2.0: har env launch 1, then har env verify 1 --full');
+  divider();
+  info('Checklist:');
+  for (const item of todo) info(`  [ ] ${item}`);
 }
 
 /**
@@ -846,6 +1170,7 @@ async function emitManualAdaptationPrompt(
   profile: 'default' | 'cli' | 'ios' = 'default',
   bundleReport?: MaintainBundleReport,
   autoYes = false,
+  print = true,
 ): Promise<void> {
   const prompt =
     mode === 'init'
@@ -853,6 +1178,23 @@ async function emitManualAdaptationPrompt(
       : buildMaintainAdaptationPrompt(repoPath, bundleReport);
 
   writeAdaptationPrompt(repoPath, prompt);
+
+  if (!print) {
+    // One line, as onboarding does: the prompt is in the file.
+    process.stderr.write('\n');
+    info(
+      mode === 'init'
+        ? `Adaptation prompt for your coding agent: .har/ADAPT-PROMPT.md (${prompt.split('\n').length} lines) — it adapts the scaffold to this repository`
+        : `Maintenance prompt for your coding agent: .har/ADAPT-PROMPT.md (${prompt.split('\n').length} lines) — it reviews the drift this run found and refreshes .har/ and AGENTS.md${
+            bundleReport ? ' (reference templates: .har/maintain/templates/)' : ''
+          }`,
+    );
+    await offerAdaptationPromptClipboard(prompt, {
+      autoYes,
+      noun: mode === 'init' ? 'adaptation prompt' : 'maintenance prompt',
+    });
+    return;
+  }
 
   process.stderr.write('\n');
   if (mode === 'init') {
@@ -886,7 +1228,11 @@ export async function applyAgentIntegrations(options: {
   /** Skip AGENTS.md writes (e.g. already handled during maintain --finalize). */
   writeAgentsMd?: boolean;
   finalize?: boolean;
-}): Promise<void> {
+  /** Skill targets already answered (onboarding's "Your agents" step). */
+  skills?: AgentSkillTarget[];
+  /** Print no detection report, install plan or per-file lines (onboarding lists what changed). */
+  quiet?: boolean;
+}): Promise<{ agentsMd: InstructionFilesResult['agentsMdAction']; cursorRule: boolean; skills: AgentSkillTarget[] }> {
   const instruction = await handleInstructionFiles({
     repoPath: options.repoPath,
     agents: options.agents,
@@ -896,22 +1242,29 @@ export async function applyAgentIntegrations(options: {
     mode: options.mode,
     writeAgentsMd: options.writeAgentsMd,
     finalize: options.finalize,
+    ...(options.skills !== undefined ? { skills: options.skills } : {}),
+    ...(options.quiet ? { quiet: true } : {}),
   });
 
+  // On maintain the plan only refreshes an existing rule (handleCursorRule):
+  // a detected .cursor/ directory is no request to create one (#588).
   const cursorRuleFlag =
     options.cursorRule === false
       ? false
-      : options.cursorRule === true || instruction.plan.cursorRule
+      : options.cursorRule === true || (options.mode === 'init' && instruction.plan.cursorRule)
         ? true
-        : false;
+        : options.mode === 'maintain'
+          ? undefined
+          : false;
 
-  await handleCursorRule({
+  const cursorRule = await handleCursorRule({
     repoPath: options.repoPath,
     cursorRule: cursorRuleFlag,
     autoYes: options.autoYes,
     mode: options.mode,
   });
 
+  let skills: AgentSkillTarget[] = [];
   if (instruction.plan.skills.length > 0) {
     await handleAgentSkills({
       repoPath: options.repoPath,
@@ -919,10 +1272,11 @@ export async function applyAgentIntegrations(options: {
       autoYes: options.autoYes,
       force: options.force,
       mode: options.mode,
+      ...(options.quiet ? { quiet: true } : {}),
     });
-  } else if (options.enabled === false) {
-    // explicit --no-agents: nothing to scaffold
+    skills = instruction.plan.skills;
   }
+  return { agentsMd: instruction.agentsMdAction, cursorRule, skills };
 }
 
 export async function handleAddPlugin(argv: {
@@ -1104,13 +1458,10 @@ export async function handleLaunch(argv: {
     warn(warning);
   }
   if (result.code === 0 && result.workDir) {
-    if (result.stderr) {
-      for (const line of result.stderr.split('\n').filter(Boolean)) {
-        if (/telemetry|mission control|otel/i.test(line)) {
-          info(line);
-        }
-      }
-    }
+    // The runtime's own output was streamed as it ran; print only the banner,
+    // structured, rather than picking lines out of stderr (which dropped every
+    // line that did not mention telemetry, e.g. the git factory version).
+    for (const line of result.banner ?? []) info(line);
     divider();
     success(`Session ready — make ALL file edits under: ${result.workDir}`);
     if (result.branch) info(`Branch: ${result.branch}`);
@@ -1230,6 +1581,8 @@ export async function handleVerify(argv: {
   repo: string;
   full: boolean;
   json?: boolean;
+  line?: string;
+  station?: string;
 }): Promise<void> {
   const repo = path.resolve(argv.repo);
   const agentId = validateAgentId(argv.id, repo);
@@ -1238,6 +1591,8 @@ export async function handleVerify(argv: {
     agentId,
     full: argv.full,
     capture: Boolean(argv.json),
+    line: argv.line,
+    station: argv.station,
   });
   const passed = result.code === 0 && result.verification?.status !== 'fail';
   const lines = passed ? verifyLinesNextStep(repo, agentId) : [];
@@ -1263,6 +1618,26 @@ export async function handleVerify(argv: {
       success(`Verification ${result.verification.status}${elapsed}`);
     }
   }
+  if (result.proof) {
+    if (result.proof.status === 'attested') info(result.proof.message);
+    else warn(result.proof.message);
+  }
+  if (result.proofNote) {
+    if (result.proofNote.status === 'attested') info(result.proofNote.message);
+    else warn(result.proofNote.message);
+  }
+  if (result.proofHint) warn(result.proofHint);
+  if (result.spanExport && result.spanExport.failed.length > 0) {
+    dim(`  verification trace not delivered to: ${result.spanExport.failed.join(', ')}`);
+  }
+  if (result.traceDelivery && result.traceDelivery.spooled > 0) {
+    dim('  verification trace queued for retry (next verify or `har telemetry destination flush`)');
+  }
+
+  if (!passed) {
+    const hint = unadaptedHarnessHint(repo, agentId);
+    if (hint) warn(hint);
+  }
 
   const nextStep = renderLinesNextStep(lines);
   if (nextStep.length > 0) {
@@ -1271,6 +1646,23 @@ export async function handleVerify(argv: {
   }
 
   return finishCommand(result.code);
+}
+
+/**
+ * A failed verify on a harness nobody has adapted yet is usually the scaffold
+ * not fitting the project, not the change. The slot's own copy of `.har/` is
+ * the one an agent adapts, so it is read first.
+ */
+export function unadaptedHarnessHint(repo: string, agentId: number): string | undefined {
+  let dir = repo;
+  try {
+    const workDir = resolveAgentWorkDir(repo, agentId);
+    if (workDir && fs.existsSync(getManifestPath(workDir))) dir = workDir;
+  } catch {
+    // fall back to the main checkout's manifest
+  }
+  if (!isHarnessAwaitingAdaptation(dir)) return undefined;
+  return 'This harness is not adapted to the project yet; its stages are the scaffold\'s. Adapt it with .har/ADAPT-PROMPT.md, then run: har env maintain --finalize';
 }
 
 export async function handleTeardown(argv: {
@@ -1311,10 +1703,30 @@ export async function handleComplete(argv: {
       info(`Branch kept: ${result.branch}`);
       info(`Push it with: git push -u origin ${result.branch}`);
     }
+    syncProofNotesAfterComplete(repo);
   } else if (result.stderr) {
     error(result.stderr.trim());
   }
   return finishCommand(result.code);
+}
+
+/**
+ * `HAR_FACTORY_PROOF_PUSH=on`: push the factory notes with the repository
+ * (`har proof sync`) once the session is complete. Best effort: a failed sync
+ * is a warning, never a failed complete. Nothing runs when proofs are off or
+ * notes stay local.
+ */
+export function syncProofNotesAfterComplete(repoPath: string): void {
+  const proofs = readProofState(repoPath);
+  if (proofs.mode === 'off' || proofs.push !== true) return;
+  info('Pushing factory notes (HAR_FACTORY_PROOF_PUSH=on): har proof sync');
+  const sync = runFactoryProofSync({ repoPath });
+  if (sync.status !== 'ran') {
+    warn(`Factory notes not pushed: ${sync.message}. Retry: har proof sync`);
+    return;
+  }
+  if (sync.code === 0) success('Factory notes synced with the remote');
+  else warn(`Factory notes not pushed (git factory sync exited ${sync.code}): ${sync.stderr.trim().split('\n')[0] ?? ''}. Retry: har proof sync`);
 }
 
 export async function handleSetupInfra(argv: { repo: string }): Promise<void> {
@@ -1347,7 +1759,11 @@ export async function handleAgent(argv: {
 
 export async function handleDoctor(argv: { repo: string; json?: boolean }): Promise<void> {
   const repoPath = path.resolve(argv.repo);
-  const report = runDoctor(repoPath);
+  // Destination health is advisory: it never turns the contract verdict.
+  const report = withIngestHealth(
+    withTelemetryHealth(runDoctor(repoPath), collectTelemetryHealth()),
+    await collectIngestHealth({ checkCapabilities: true }),
+  );
 
   if (argv.json) {
     console.log(JSON.stringify(report, null, 2));
@@ -1380,7 +1796,8 @@ async function confirm(question: string): Promise<boolean> {
 }
 
 export async function handleEject(argv: { repo: string; yes: boolean }): Promise<void> {
-  const repoPath = resolveHarnessRoot(path.resolve(argv.repo));
+  // The checkout's own .har/: ejecting from a slot worktree changes files on the session branch.
+  const repoPath = resolveCheckoutHarnessRoot(path.resolve(argv.repo));
 
   header('har env eject');
   warn('This vendors the complete HAR runtime into .har/runtime/ — from then on');
@@ -1414,7 +1831,8 @@ export async function handleEject(argv: { repo: string; yes: boolean }): Promise
 }
 
 export async function handleAdopt(argv: { repo: string }): Promise<void> {
-  const repoPath = resolveHarnessRoot(path.resolve(argv.repo));
+  // The checkout's own .har/: ejecting from a slot worktree changes files on the session branch.
+  const repoPath = resolveCheckoutHarnessRoot(path.resolve(argv.repo));
   try {
     const result = adoptHarness(repoPath);
     success('Returned to the packaged runtime — .har/runtime/ removed, eject flag cleared.');
@@ -1464,17 +1882,24 @@ export async function handleLogs(argv: {
   return finishCommand(result.code);
 }
 
+/** Stage args: positionals after the stage id, then everything after `--`, in order. */
+export function runStageArgs(argv: { args?: Array<string | number>; '--'?: Array<string | number> }): string[] | undefined {
+  const args = [...(argv.args ?? []), ...(argv['--'] ?? [])].map(String);
+  return args.length > 0 ? args : undefined;
+}
+
 export async function handleRunStage(argv: {
   id?: number;
   stage?: string;
   repo: string;
   args?: string[];
+  '--'?: Array<string | number>;
   json?: boolean;
 }): Promise<void> {
   const repo = path.resolve(argv.repo);
   const agentId = validateAgentId(argv.id, repo);
   if (!argv.stage) {
-    error('Missing stage id. Usage: har env run-stage <id> <stage> [args..]');
+    error('Missing stage id. Usage: har env run-stage <id> <stage> [args..] [-- args..]');
     return finishCommand(1);
   }
 
@@ -1483,7 +1908,7 @@ export async function handleRunStage(argv: {
       repoPath: repo,
       stageId: argv.stage,
       agentId,
-      args: argv.args,
+      args: runStageArgs(argv),
       capture: Boolean(argv.json),
     });
     if (argv.json) {
@@ -1667,8 +2092,14 @@ function printDrift(drift: HarnessDriftResult): void {
   if (drift.missing.length > 0) {
     warn(`  Missing from .har/: ${drift.missing.join(', ')}`);
   }
-  if (drift.extra.length > 0) {
-    warn(`  Extra/stale files: ${drift.extra.join(', ')}`);
+  const extras = partitionHarnessExtras(drift.extra);
+  if (extras.stale.length > 0) {
+    warn(`  Stale HAR scaffold files: ${extras.stale.join(', ')}`);
+  }
+  if (extras.projectOwned.length > 0) {
+    info(
+      `  Project-owned files (not part of the template — keep): ${extras.projectOwned.join(', ')}`,
+    );
   }
   if (drift.missingPortVars.length > 0) {
     warn(
@@ -1686,14 +2117,16 @@ function printDrift(drift: HarnessDriftResult): void {
     drift.conflict.length === 0 &&
     drift.upstreamUpdated.length === 0 &&
     drift.missing.length === 0 &&
-    drift.extra.length === 0 &&
+    extras.stale.length === 0 &&
     drift.missingPortVars.length === 0 &&
     !drift.agentSlotMismatch
   ) {
     success(
       drift.userAdapted.length > 0
         ? '  No actionable drift (local adaptations are current with upstream)'
-        : '  Harness matches bundled templates',
+        : extras.projectOwned.length > 0
+          ? '  No actionable drift (project-owned files are not stale)'
+          : '  Harness matches bundled templates',
     );
   }
 }
@@ -1745,11 +2178,12 @@ function printMigrationSummary(migration: MaintainMigrationInfo): void {
   }
 }
 
-function printNextSteps(): void {
+function printNextSteps(repoPath: string): void {
   console.error('');
   console.error('  Read:         .har/README.md');
   console.error('  Adapt:        paste clipboard / prompt above into your coding agent');
   console.error('  Prompt file:  .har/ADAPT-PROMPT.md');
+  for (const note of harnessSetupNotes(repoPath)) warn(note);
   console.error('  Setup infra:  har env setup-infra      # when Docker infra is enabled');
   console.error('  Launch:       har env launch 1');
   console.error('  Verify:       har env verify 1 --full');

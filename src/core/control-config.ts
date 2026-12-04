@@ -45,19 +45,7 @@ export function resolvePortalUrl(explicit?: string): {
 }
 
 export function getPortalTarget(repoPath?: string): PortalTarget | null {
-  const resolved = resolvePortalTarget(repoPath);
-  if (resolved) return resolved;
-
-  if (process.env.HAR_CLOUD_API_URL && process.env.HAR_CLOUD_API_KEY) {
-    const url = normalizePortalUrl(process.env.HAR_CLOUD_API_URL);
-    return {
-      url,
-      token: process.env.HAR_CLOUD_API_KEY,
-      identityKey: url,
-    };
-  }
-
-  return null;
+  return resolvePortalTarget(repoPath);
 }
 
 export function describePortalTarget(target: PortalTarget): string {
@@ -69,4 +57,28 @@ export function describePortalTarget(target: PortalTarget): string {
   }
   const workspace = target.workspaceId ? ` (${target.workspaceId})` : '';
   return `${target.url}${workspace}`;
+}
+
+const CONTROL_ERROR_BODY_LIMIT = 300;
+
+/**
+ * One-line error for a failed Mission Control API call. An unknown route returns the web
+ * app's whole HTML page (tens of KB); printing it buries the cause, so HTML bodies are
+ * replaced by a short note and other bodies are capped.
+ */
+export function controlApiErrorMessage(status: number, statusText: string, body: string): string {
+  const trimmed = body.trim();
+  let detail: string;
+  if (/^<(!doctype|html)/i.test(trimmed)) {
+    detail = `${statusText || 'error'} (HTML page)`;
+  } else if (trimmed.length > CONTROL_ERROR_BODY_LIMIT) {
+    detail = `${trimmed.slice(0, CONTROL_ERROR_BODY_LIMIT)}…`;
+  } else {
+    detail = trimmed || statusText;
+  }
+  const hint =
+    status === 404
+      ? ' — this Mission Control does not serve that route; the CLI and Mission Control versions may differ (har control up)'
+      : '';
+  return `Control API ${status}: ${detail}${hint}`;
 }

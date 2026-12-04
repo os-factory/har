@@ -22,6 +22,49 @@ har control up --build
 
 Stop it with `har control down`.
 
+## Receive OpenTelemetry (OTLP)
+
+Mission Control is a standard OTLP receiver. Point any OpenTelemetry SDK, agent or
+Collector at it, with JSON or protobuf:
+
+| Transport | Endpoint |
+|---|---|
+| OTLP/gRPC | `grpc://localhost:4317` (the OTLP default) |
+| OTLP/HTTP | `http://localhost:3847/api/otel` (`/v1/traces`, `/v1/metrics`, `/v1/logs`) |
+
+```bash
+# gRPC
+export OTEL_EXPORTER_OTLP_PROTOCOL=grpc OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317
+# or HTTP
+export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:3847/api/otel
+```
+
+`har control up` prints both endpoints. It publishes the gRPC port on `4317`; set
+`HAR_CONTROL_OTLP_GRPC_PORT` to use another host port, or `off` to not publish it.
+If the port is already taken, `up` prints a hint and starts without it: OTLP/HTTP
+keeps working.
+
+Responses follow the OTLP spec: every export is answered `200` with an
+`Export*ServiceResponse` in the request's encoding. Records Mission Control cannot
+attribute to a registered repository are not stored. They are counted in
+`partial_success` (`rejected_spans`, `rejected_data_points`, `rejected_log_records`)
+with a short `error_message`.
+
+Mission Control stores what it receives and **forwards nothing**. HAR's own
+producers fan out themselves: the agent hook and the CLI send each trace to
+Mission Control and to every [destination](/docs/guides/otlp-backends/), Langfuse
+or a Collector, with a retry spool per destination. Mission Control is one
+destination among them, so your backends keep receiving whether it runs or not. An
+SDK you point at Mission Control yourself reaches only Mission Control: point it at
+your backend too, or at a Collector that fans out.
+
+**Local paths.** Agent telemetry carries no `factory.local.*` keys (checkout and
+worktree paths) by default, Mission Control included: otel-hook stamps work identity
+(work unit, attempt, slot) from the session context HAR writes in `~/.har/sessions`.
+Mission Control is one entry of the [destination list](/docs/reference/cli/#destinations-one-list-for-everything-har-sends);
+the hook sends local paths only when every destination opts in with
+`--include-local-paths`.
+
 ## Register and sync
 
 Onboarding a repository remembers it for synchronization. You can also register
@@ -32,6 +75,19 @@ har control register --repo /path/to/project
 har control sync --repo /path/to/project
 ```
 
+Registration and the live slot view are the only things `har control sync`
+sends: they are local to Mission Control and outside the ingest contract.
+Everything else — runs, work units, attempts, factory runs and stages, commit
+bindings, proofs, evidence, usage and the trajectory — reaches Mission Control
+like any other receiver, as ingest v2 records from the CLI and OTLP from
+otel-hook (ADR 0005 section 7). Slot "last verify", History, the verification
+trend, stage badges and factory lines read each factory run as a verify run, with
+its stage results; the slot, occupancy and work dir of a factory run follow from its
+attempt and the live slot view. Runs a 1.x CLI synced stay in a migrated database
+and still display next to them. A 2.0 factory run records no list of changed files:
+the diff view computes the diff from Git, from the verified tree and the head
+commit its verification span reports.
+
 Sync also runs automatically at every activity edge — login, launch, verify,
 commit, complete — so registered repositories stay current without a manual
 `sync` or a background watcher. `--dry-run` previews registration or sync, and
@@ -41,25 +97,22 @@ commit, complete — so registered repositories stay current without a manual
 terminal and saves the choice in `~/.har/sync-selection.json` (change it with
 `har control sync --select`). Once saved, every sync — manual, automatic, and the
 all-repos sync after `har control up` or `har hq connect` — touches only those
-repositories, both for Mission Control and for HAR HQ. HAR HQ additionally
-receives only the repositories attached to the connected org. `har control
-register` and attaching a repository with `har hq connect` add it to a saved
-selection; an automatic sync that skips a repository outside the selection says
-so on one `[har control] sync skipped` line.
+repositories. `har control register`, opting into Mission Control during
+`har onboard`, and attaching a repository with `har hq connect` add it to a saved
+selection. An automatic sync that skips a repository outside the selection says
+so once, on a `[har control] sync skipped` line, and only while Mission Control
+is running.
 
 An automatic sync that fails prints one `[har control] sync of <repo> failed`
 line and leaves the rest for the next sync; run `har control sync` to retry and
 see the details. Every request has a 30-second timeout
 (`HAR_SYNC_REQUEST_TIMEOUT_MS`), and a sync that runs out of time stops sending
-instead of continuing in the background. When Mission Control rejects part of a
-sync, HAR HQ still receives that repository, and the error is reported once both
-have run.
+instead of continuing in the background.
 
-Sync reads local Claude Code and Codex transcripts. It remembers which workspace
-each transcript belongs to in `~/.har/cache/transcript-index.json`, so only new
-or changed transcripts are read again, and it re-sends a usage observation to
-Mission Control only when it changed (`~/.har/cache/observation-ledger.json`).
-Both files are caches: deleting them only makes the next sync slower.
+`har control sync` sends to Mission Control only. HAR HQ does not read anything
+through Mission Control: when HQ is a destination (`har telemetry destination add
+hq`), the CLI and the agent hook send to it directly, whether Mission Control runs
+or not.
 
 Linked worktrees that store their own `.har/` evidence (an in-place launch inside
 an external orchestrator's checkout) are included in that sync. Repository
@@ -134,8 +187,11 @@ Bind on launch when the task names a tracker issue or ticket. Use a repo-scoped
 pass the provider in `--work-source` and the canonical link in `--work-url`. Skip
 binding for ad-hoc work with no tracker identity.
 
-Every fresh launch creates an immutable attempt ID. Runs and telemetry inherit the
-work and attempt correlation. Full verification produces exact-tree proof, and
+Every fresh launch bound to a work unit creates an immutable attempt ID; so does
+`har env work-bind` on a running slot. Runs and telemetry inherit the work and
+attempt correlation, and so does the
+[Factory Commits proof](/docs/guides/factory-commits/#bind-a-work-unit): a slot that
+is never bound writes proofs with no work unit or attempt. Full verification produces exact-tree proof, and
 `har env complete 1` records the completed outcome before teardown.
 
 ```text
@@ -202,17 +258,17 @@ HAR attributes Cursor, Claude Code, and Codex activity to each worktree/session 
 Mission Control. Preference shape:
 
 ```json
-{ "enabled": true, "level": "full", "signals": { "metrics": true, "traces": true, "logs": true, "prompts": true } }
+{ "enabled": true, "level": "outline", "signals": { "metrics": true, "traces": true, "logs": true, "prompts": false } }
 ```
 
-You choose **how much agent activity is recorded** with one level (onboarding asks;
-each level includes the ones below it):
+You choose **how much agent activity is recorded** with one level (onboarding asks,
+and offers `outline`, the default everywhere; each level includes the ones below it):
 
 | Level | What Mission Control gets |
 |-------|---------------------------|
-| `full` (default) | Prompts, agent replies, tool inputs and outputs — plus everything below |
-| `outline` | One row per prompt, generation and tool call, with timing and outcome — no text |
-| `usage` | Tokens and cost per request (Claude Code native telemetry; Claude / Codex session files at sync) |
+| `full` | Prompts, agent replies, tool inputs and outputs — plus everything below |
+| `outline` (the default: `har onboard`, and `har telemetry enable` with no level and no earlier choice; a machine whose hooks an earlier HAR installed keeps `full`) | The trajectory: one row per prompt, generation, tool call and subagent, with timing and outcome — no text |
+| `usage` | Tokens per turn and per subagent from the agent hook, priced by Mission Control — no trajectory, no text |
 | `off` | Nothing |
 
 The `signals` in the file are derived from the level and never set on their own, so a
@@ -223,8 +279,8 @@ first captured user prompt.
 
 ```bash
 har telemetry status                  # level + warns when the hook config disagrees with it
-har telemetry on                      # full + Mission Control + @osfactory/otel-hook
-har telemetry on --level outline      # every step, no text
+har telemetry on                      # the earlier level, else outline + Mission Control + @osfactory/otel-hook
+har telemetry on --level full         # prompts, replies and tool I/O too
 har telemetry on --level usage        # tokens and cost only
 har telemetry install-hooks           # re-run Cursor / Claude / Codex hook registration
 har telemetry off                     # clear hooks OTLP export + stop MC auto-start; keeps historical rows
@@ -246,8 +302,9 @@ is bounded on both sides:
 
 The practical consequence: if Mission Control is not running, a turn costs a
 fraction of a second per hook rather than stalling. `har telemetry status` warns
-when hooks are installed and the collector is unreachable, since that
-combination is pure cost.
+when hooks are installed and Mission Control is unreachable, and it and
+`har env doctor` report what each destination has queued, for example
+`mission-control: 12 batches queued, last failure 3 min ago (ECONNREFUSED)`.
 
 Hooks config lives at `~/.har/otel-hooks/otel_config.json` (`HAR_OTEL_HOOKS_HOME` to override).
 The package itself is installed under `~/.har/otel-hooks/node_modules` (pinned
@@ -268,18 +325,33 @@ with `npm install -g @osfactory/otel-hook`.
 When telemetry is on:
 
 1. `har env launch` auto-starts Mission Control if it is not reachable (`har control up`).
+   It never replaces a running one: when the Mission Control it reaches is a 1.x version,
+   launch warns that records wait in `~/.har/queue/` and tells you to run `har control up`.
 2. `har telemetry on` (and launch) install `@osfactory/otel-hook` and register Cursor / Claude / Codex hooks
-   to export OTLP `http/protobuf` to `{HAR_CONTROL_API_URL}/api/otel`.
-3. Launch writes session attribution into `.env.agent.<id>` (`HAR_SESSION_KEY`, resource attrs).
-   Mission Control matches sessions by `har.session_key` or by workspace/cwd → slot work dir.
-4. Token usage arrives per request or turn — Claude Code's native `api_request` events,
-   otel-hook spans — and `har control sync` also **harvests** local Claude/Codex session
-   files. Each piece is booked on the slot the agent worked in at that moment; see
-   [Usage attribution](/docs/guides/usage-attribution/).
+   to export OTLP `http/protobuf` to `{HAR_CONTROL_API_URL}/api/otel` and to each of your
+   [destinations](/docs/guides/otlp-backends/#agent-session-traces), as one destination list
+   (`har telemetry status` prints it: `Agent traces: → mission-control, langfuse`).
+3. Launch opens a session segment in `~/.har/sessions` for the calling agent session, and
+   otel-hook stamps its work unit, attempt and slot on every record while it is in force.
+   `.env.agent.<id>` keeps only `session.id`, the branch and the repository in
+   `OTEL_RESOURCE_ATTRIBUTES` (no work identity). Unstamped data (an older otel-hook, a
+   session that never called `har`) is still matched by workspace/cwd → slot work dir,
+   then by the Resource `session.id`.
+4. Token usage arrives per turn (and per subagent run) from otel-hook generation spans,
+   Claude Code included: HAR turns no agent's native telemetry on, and Mission Control
+   ignores Claude Code's own `api_request` events and `claude_code.*` metrics. Each
+   piece is booked on the slot the agent worked in at that moment and priced with
+   genai-prices; see [Usage attribution](/docs/guides/usage-attribution/).
+5. The trajectory is built from otel-hook's event records (`otel/v1/logs`): one row
+   per `otelhook.event.id`, in `otelhook.event.sequence` order, with a subagent's steps
+   nested under its `otelhook.subagent.id`.
 
 **Privacy:** prompt text is included by default and stays in local Mission Control (SQLite).
 Record less with `har telemetry on --level outline` / `--level usage`, or nothing with
 `har telemetry off`.
+
+To send a copy to another backend, see [Send telemetry to Langfuse](/docs/guides/langfuse/)
+and [Send telemetry to any OTLP backend](/docs/guides/otlp-backends/) (HAR 2.0).
 
 ### No agent content? Check the level
 
@@ -294,11 +366,10 @@ none. Turning it off is the deliberate opt-out, and it is silent by design:
   still appears is mirrored from otel spans, so turn counts read 0 for sessions
   that really had turns.
 - `har telemetry status` prints the effective level and warns when the hook config
-  agents read disagrees with it; `har control sync --full` warns when the level is the
-  reason no content is leaving the machine.
+  agents read disagrees with it.
 - A harvested stream longer than 1000 events keeps the most recent 1000 and marks
-  the oldest surviving event with `har.harvest.truncated`,
-  `har.harvest.dropped_events` and `har.harvest.total_events`, so a clipped
+  the oldest surviving event with `factory.usage.harvest.truncated`,
+  `factory.usage.harvest.dropped_events` and `factory.usage.harvest.total_events`, so a clipped
   session is labelled as clipped rather than looking complete.
 
 Harvested events cover every transcript the slot owns, and fall back to the main
@@ -321,36 +392,27 @@ span, and usage rows are projections of those facts.
 | Size | Bodies over `HAR_TRAJECTORY_MAX_PAYLOAD_BYTES` (default 64 KiB) are truncated. Binary tool payloads are omitted. |
 | Retention | `HAR_TRAJECTORY_RETENTION_DAYS=0` (default) keeps rows. A positive value expires ledger, event, and span rows older than that. Usage totals stay. |
 | Export / delete | The slot viewer can download the session as local JSONL or delete that session's trajectory. Factory reset still wipes the whole database. |
-| Local vs remote | Default Mission Control is local SQLite. Export is a local download. A hosted portal receives these bodies only after you opt in (see below). |
+| Local vs remote | Default Mission Control is local SQLite. Export is a local download. Mission Control forwards nothing; a remote destination receives what the agent hook and the CLI send it directly. |
 
-#### Forwarding the ledger to a hosted portal
+### Verification runs
 
-`har control sync` pushes runs, slots and token counts to a hosted portal, but the
-ledger's prompts, tool arguments and tool results stay local until you say
-otherwise:
+`har env verify` posts its verification trace to Mission Control's OTLP receiver,
+next to one copy per trace destination; a copy Mission Control could not take is
+queued and sent once it runs (see
+[How verification traces are delivered](/docs/guides/otlp-backends/#how-verification-traces-are-delivered)).
+Mission Control recognizes the run span (instrumentation scope `@osfactory/har`
+with `cicd.pipeline.run.id`) and stores it as a verification run with its stage
+spans: run id (the validation id), tree, verdict, result, attestation digest, trace
+id, work unit, attempt, branch, start and end, and each stage's result. The run span
+also carries the verify policy, `factory.policy.id` and `factory.policy.digest`, as
+the proof's predicate names it. The run is
+attributed to its repository by the Resource `factory.local.checkout_path`, or, for
+a copy the CLI queued while Mission Control was down, by `vcs.repository.url.full`
+matched against the repository's git remote. A trace delivered twice is stored once.
 
-```bash
-har control trajectory          # show the current setting
-har control trajectory on       # forward prompts / tool payloads
-har control trajectory off      # back to counts and events only (default)
-```
-
-`HAR_PORTAL_TRAJECTORY=on|off` overrides the stored choice for one sync, and
-telemetry must be on either way. Forwarding is stored with the connected HQ org,
-so switching to another org starts with it off. What is forwarded goes through the same policy as
-what is stored: bodies are capped at `HAR_TRAJECTORY_MAX_PAYLOAD_BYTES`, secret
-attributes are `[redacted]`, and `contentDisclosure` travels with each record so a
-truncated or withheld body is labelled as such remotely instead of arriving as
-apparently-complete text. The policy is applied again on the way out, so tightening
-the cap also bounds records stored under a looser one.
-
-Forwarding is idempotent on `(source, sourceEventId, contentKey)` and watermarked
-independently of the event and run batches — enabling it later still sends the
-backlog rather than starting from that moment.
-
-Projected **spans** ride along with telemetry rather than with this opt-in: they
-carry call structure and timing, and their attributes were already redacted when
-the span was projected.
+`GET /api/repos/<id>/verification-runs` lists a repository's runs with their
+stages, paged on `since` / `sinceId` like the other repository reads. There is no
+dedicated page in the dashboard yet.
 
 ## Local development
 
@@ -367,24 +429,30 @@ conflict and can select another port in the slot lane.
 
 ## HAR HQ
 
-`har hq connect` opens browser SSO and attaches the current repository to the org
-you pick in the portal. With `--api-key <portal API key>` there is no browser: the
-key decides the org, which suits CI (see the
-[CLI reference](/docs/reference/cli/#har-hq)). The CLI holds one org connection at
-a time: every sync, OTel and trajectory upload goes to that org only. Other locally
-registered repositories are offered so you can attach them to the same org;
-unattached checkouts are never ingested. Connecting to a different org replaces
-the connection — nothing more is sent to the previous org, and its repositories
-stop syncing until you attach them again. The connection lives in
-`~/.har/portal-targets.json`; `har hq list` / `har hq disconnect` manage it. It is
-never committed into `.har/`. `har control login` still works as a deprecated alias.
+HAR HQ is opt-in per repository. `har hq connect` opens browser SSO (or stores
+`--api-key`), then asks which repositories the org receives and at which scope:
+`off`, `usage` (records, verification verdicts, tokens and cost; no stage logs or
+artifacts), `outline` (plus every step, stage logs and artifacts; no agent text) or
+`full` (plus the text: `none`, `redacted`, `masked` or `raw`). Nothing
+else is sent: a repository registered later waits until you add it with
+`har hq repos add <path|url> --scope …`. A repository is its remote: every
+clone of it on the machine is sent at the scope chosen last, and removing it from
+one clone stops them all. Without a terminal, pass `--repo`,
+`--scope` and `--content`; without them `connect` only logs in and prints the
+command to choose.
+With `--api-key <portal API key>` there is no browser: the key decides the org,
+which suits CI (see the [CLI reference](/docs/reference/cli/#har-hq)).
 
-Attaching a repository clears a local-only opt-out left by `har control register
---no-portal`, so an attached repository always syncs. `har hq list` shows, per
-repository, whether anything is sent, plus what HQ receives for agent sessions: usage
-and the step outline by default, the full trajectory only when the local level is
-`full` **and** forwarding is on (`har control trajectory on`, or answer yes when
-`har hq connect` / `har onboard` asks).
+The CLI holds one org login at a time. Logging in to a different org forgets the
+repositories chosen for the previous one. The login lives in
+`~/.har/portal-targets.json`, the choice in the `hq` destination of
+`~/.har/destinations/destinations.json`; neither is committed into `.har/`.
+`har hq status` shows both, `har hq disconnect` logs out and keeps the choice for
+the next login. Anything queued for HAR HQ and not yet sent belongs to the login
+and repository it was queued for: logging out or switching org deletes it,
+`har hq repos remove` deletes that repository's, and nothing is queued while
+logged out. `har control login` still works as a deprecated alias. Mission
+Control is not affected by any of this: it receives what the local level records.
 
 ### A slot's trajectory starts at the prompt
 
@@ -394,5 +462,6 @@ An agent usually reads your prompt in the main checkout and only then runs
 opens with them: it includes the session's main-checkout steps from the last prompt
 before the launch, marked **Before launch · main checkout**. Records are never moved.
 
-`har control sync --cloud` targets HAR Cloud. Hosted coordination is separate from
-the local open-source dashboard and portable `.har/` contract.
+`har control sync` talks to local Mission Control only. To send to a hosted receiver,
+use `har hq connect` or `har telemetry destination add`; the 1.x
+`har control sync --cloud` upload was removed in 2.0.

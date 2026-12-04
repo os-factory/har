@@ -1,22 +1,29 @@
 import { createRequire } from 'node:module';
 import {
   AgentTrajectoryRecordSchema,
+  LOCAL_CHECKOUT_PATH_ATTR,
+  LOCAL_WORK_DIR_ATTR,
   MAIN_CHECKOUT_AGENT_ID,
   MAIN_CHECKOUT_OCCUPANCY_KEY,
   type AgentSessionRef,
   type AgentTool,
 } from '@har/schemas';
 import { prisma } from '@/lib/db';
+import { ingestVerificationSpans, isVerificationSpan } from '@/server/verification-runs';
+import { ingestOtelHookMetrics, pointProviderId } from '@/server/metric-series';
+import { stampedIds, withResourceStamps } from '@/server/stamped-ids';
 import {
   appendTrajectoryRecord,
   stableTrajectoryKey,
 } from '@/server/trajectory-ledger';
 import {
-  claudeApiRequestObservation,
   codexSseObservation,
+  isClaudeNativeUsageRecord,
+  harnessSessionKey,
   isUsageOnlyLogRecord,
   latestBindingRepositoryAt,
   otelHookGenerationObservation,
+  providerResource,
   providerSessionRef,
   repositoryForProviderSession,
   repositoryOfPlaceAt,
@@ -31,7 +38,6 @@ import {
 import {
   recordBindings,
   recordObservations,
-  recordReportedUsage,
   type ObservationInput,
 } from '@/server/session-attribution';
 import {
@@ -123,8 +129,11 @@ export interface AttrMap {
   [key: string]: string | number | boolean;
 }
 
-interface ParsedMetricPoint {
+export interface ParsedMetricPoint {
   name: string;
+  unit?: string;
+  /** `gauge`, `sum` or `histogram`. */
+  kind?: string;
   attributes: AttrMap;
   value: number;
   /** OTLP AggregationTemporality: 1 delta, 2 cumulative, 0 unspecified (gauges). */
@@ -209,6 +218,12 @@ function extractPointsFromResourceMetrics(payload: unknown): Array<{
       for (const metric of metrics) {
         if (!metric || typeof metric !== 'object') continue;
         const name = String((metric as { name?: string }).name ?? '');
+        const unit = String((metric as { unit?: string }).unit ?? '') || undefined;
+        const kind = (metric as { sum?: unknown }).sum
+          ? 'sum'
+          : (metric as { gauge?: unknown }).gauge
+            ? 'gauge'
+            : 'histogram';
         const data =
           (metric as { sum?: { dataPoints?: unknown[] }; gauge?: { dataPoints?: unknown[] } })
             .sum ??
@@ -223,6 +238,8 @@ function extractPointsFromResourceMetrics(payload: unknown): Array<{
           const time = record.timeUnixNano ?? record.time_unix_nano;
           points.push({
             name,
+            unit,
+            kind,
             attributes: attrsFromOtel(record.attributes),
             value: numberFromDataPoint(record),
             temporality,
@@ -242,7 +259,6 @@ function extractPointsFromResourceMetrics(payload: unknown): Array<{
 
 export function detectAgentTool(resource: AttrMap, serviceName?: string): AgentTool | null {
   const candidates = [
-    String(resource['har.agent_tool'] ?? ''),
     String(resource['otelhook.provider.id'] ?? ''),
     String(resource['otelhook.agent.name'] ?? ''),
     String(resource['otelhook.provider'] ?? ''),
@@ -276,8 +292,8 @@ function workspaceFromAttrs(...maps: AttrMap[]): string {
     for (const key of [
       'gen_ai.client.workspace',
       'gen_ai.client.repository_root',
-      'har.work_dir',
-      'har.repo_path',
+      LOCAL_WORK_DIR_ATTR,
+      LOCAL_CHECKOUT_PATH_ATTR,
       'code.filepath',
       'cwd',
       'process.cwd',
@@ -526,13 +542,13 @@ export async function resolveSessionContext(
 ): Promise<{ context: ResolvedSessionContext | null; reason?: string; evidence?: SlotBindingEvidence[] }> {
   const tool =
     detectAgentTool(attributes) ?? detectAgentTool(resource) ?? null;
-  const harSessionKey = String(
-    resource['har.session_key'] ?? attributes['har.session_key'] ?? '',
-  );
-  const repoPath = String(resource['har.repo_path'] ?? attributes['har.repo_path'] ?? '');
+  // The launch's session key is the Resource `session.id` (telemetry
+  // profile); a record's own `session.id` is the provider's session.
+  const harSessionKey = harnessSessionKey(resource);
+  const repoPath = String(resource[LOCAL_CHECKOUT_PATH_ATTR] ?? attributes[LOCAL_CHECKOUT_PATH_ATTR] ?? '');
   const workspace = workspaceFromAttrs(attributes, resource);
   const workspaceId = workspaceIdFromAttrs(attributes, resource);
-  const providerSessionId = sessionIdFromAttrs(attributes, resource);
+  const providerSessionId = sessionIdFromAttrs(attributes, providerResource(resource));
   const at = options.at ?? new Date();
 
   let repository: { repositoryId: string; workDir?: string; sessionKey: string } | null = null;
@@ -542,12 +558,12 @@ export async function resolveSessionContext(
   // The record's own cwd is a repository's main checkout itself (FE-2058).
   let mainCheckoutPath: string | null = null;
 
-  // Prefer live workspace/slot matching over stale global har.session_key
-  // resource attributes left behind by the last `har env launch`.
+  // Prefer live workspace/slot matching over a stale Resource `session.id`
+  // left behind by the last `har env launch`.
   if (workspace) {
     workspaceSlot = await resolveSlotByWorkspace(workspace);
     if (workspaceSlot) {
-      // #316: the matched slot's own key wins over `har.session_key`. That
+      // #316: the matched slot's own key wins over the Resource `session.id`. That
       // resource attribute is written once per launch and survives the
       // occupancy that wrote it (Claude Code also reuses `session.id` across
       // a resume), so preferring it merged a new worktree's events into the
@@ -589,7 +605,7 @@ export async function resolveSessionContext(
 
   // The session's own cwd names no repository (a linked worktree Mission
   // Control cannot list): where its timeline or earlier records put it.
-  const knownRef = !repository && tool ? providerSessionRef(tool, attributes, resource) : null;
+  const knownRef = !repository && tool ? providerSessionRef(tool, attributes, providerResource(resource)) : null;
   const knownRepositoryId = knownRef
     ? ((await repositoryOfPlaceAt(knownRef, at)) ?? (await repositoryForProviderSession(knownRef)))
     : null;
@@ -640,7 +656,7 @@ export async function resolveSessionContext(
     }
     repository = {
       repositoryId,
-      workDir: resource['har.work_dir'] ? String(resource['har.work_dir']) : workspace || undefined,
+      workDir: resource[LOCAL_WORK_DIR_ATTR] ? String(resource[LOCAL_WORK_DIR_ATTR]) : workspace || undefined,
       sessionKey: harSessionKey,
     };
   }
@@ -653,7 +669,7 @@ export async function resolveSessionContext(
   }
 
   const agentTool = tool ?? 'cursor';
-  const sessionRef = providerSessionRef(agentTool, attributes, resource) ?? undefined;
+  const sessionRef = providerSessionRef(agentTool, attributes, providerResource(resource)) ?? undefined;
   const base = {
     repositoryId: repository.repositoryId,
     sessionKey: repository.sessionKey,
@@ -709,7 +725,7 @@ export async function resolveSessionContext(
         ...base,
         agentId: MAIN_CHECKOUT_AGENT_ID,
         workDir: repository.workDir,
-        branch: resource['har.branch'] ? String(resource['har.branch']) : undefined,
+        branch: resource['vcs.ref.head.name'] ? String(resource['vcs.ref.head.name']) : undefined,
         suffix: undefined,
         workUnitId: undefined,
         attemptId: undefined,
@@ -945,67 +961,6 @@ async function repositoryForRecord(
   return { repositoryId: resolved.context?.repositoryId ?? null, placed: false, reason: resolved.reason };
 }
 
-function isClaudeCostPoint(point: ParsedMetricPoint): boolean {
-  return point.name === 'claude_code.cost.usage' || point.name.endsWith('cost.usage');
-}
-
-function isClaudeTokenPoint(point: ParsedMetricPoint): boolean {
-  return point.name === 'claude_code.token.usage' || point.name.endsWith('token.usage');
-}
-
-/**
- * Claude Code's native metrics are session totals (`claude_code.cost.usage`,
- * `claude_code.token.usage`), not units of usage: they are kept per session as
- * a cross-check against the sum of its `api_request` observations and never
- * booked on a slot (ADR 0003).
- */
-async function ingestClaudeSessionTotals(
-  resource: AttrMap,
-  points: ParsedMetricPoint[],
-): Promise<OtelIngestResult> {
-  const result: OtelIngestResult = { accepted: 0, dropped: 0, reasons: [] };
-  const bySession = new Map<string, ParsedMetricPoint[]>();
-  for (const point of points) {
-    const sessionId = String(point.attributes['session.id'] ?? '');
-    const list = bySession.get(sessionId) ?? [];
-    list.push(point);
-    bySession.set(sessionId, list);
-  }
-  for (const [sessionId, sessionPoints] of bySession) {
-    const ref = sessionId ? providerSessionRef('claude_code', { 'session.id': sessionId }) : null;
-    if (!ref) {
-      result.dropped += 1;
-      result.reasons.push('Claude metrics without session.id');
-      continue;
-    }
-    const { repositoryId, reason } = await repositoryForRecord(ref, resource, sessionPoints[0].attributes);
-    if (!repositoryId) {
-      result.dropped += 1;
-      result.reasons.push(reason ?? `no repository known for Claude session ${sessionId}`);
-      continue;
-    }
-    const costPoints = sessionPoints.filter(isClaudeCostPoint);
-    const tokenPoints = sessionPoints.filter(isClaudeTokenPoint);
-    if (costPoints.length === 0 && tokenPoints.length === 0) {
-      result.dropped += 1;
-      result.reasons.push(`no token/cost points for ${sessionId}`);
-      continue;
-    }
-    const temporality = sessionPoints.some((point) => point.temporality === 1) ? 'delta' : 'cumulative';
-    const at = new Date(Math.max(...sessionPoints.map((point) => point.time.getTime())));
-    await recordReportedUsage(repositoryId, {
-      agentTool: 'claude_code',
-      sessionId: ref.sessionId,
-      costUsd: costPoints.length ? costPoints.reduce((sum, point) => sum + point.value, 0) : null,
-      tokensTotal: tokenPoints.reduce((sum, point) => sum + point.value, 0),
-      at,
-      temporality,
-    });
-    result.accepted += 1;
-  }
-  return result;
-}
-
 /** Store observations, grouped per repository of their session. */
 async function storeObservations(
   observations: ObservationInput[],
@@ -1040,16 +995,21 @@ export async function ingestOtelMetricsJson(payload: unknown): Promise<OtelInges
   };
 
   for (const group of extractPointsFromResourceMetrics(payload)) {
+    // otel-hook metrics (ADR 0005 section 5): the latest value per series, for
+    // every provider, Claude Code included.
+    // otel-hook names its provider on each point (or, for older exporters, on the resource).
+    const hookPoints = group.points.filter((point) => pointProviderId(group.resource, point));
+    if (hookPoints.length > 0) merge(await ingestOtelHookMetrics(group.resource, hookPoints));
+    const native = group.points.length - hookPoints.length;
+    if (native === 0) continue;
+    // An agent's native metrics are not booked: usage comes from otel-hook
+    // generation spans only, so nothing is counted twice (Claude Code's
+    // `claude_code.*` metrics, which HAR before 2.0 turned on, included).
     const tool = detectAgentTool(group.resource);
-    if (tool === 'claude_code') {
-      merge(await ingestClaudeSessionTotals(group.resource, group.points));
-      continue;
-    }
-    // Other agents' metrics name no unit of usage and no session to bind it to
-    // (Codex `codex.turn.token_usage` carries no thread id): their usage comes
-    // from otel-hook generation spans and harvest (ADR 0003).
-    result.dropped += 1;
-    result.reasons.push(`metrics from ${tool ?? 'an unknown agent'} carry no attributable usage`);
+    result.dropped += native;
+    result.reasons.push(
+      `native metrics from ${tool ?? 'an unknown agent'} are not booked: agent usage comes from otel-hook`,
+    );
   }
 
   return result;
@@ -1103,8 +1063,12 @@ function otelTimeToDate(value: unknown, fallback = new Date()): Date {
   if (typeof value === 'string' || typeof value === 'number') {
     const n = Number(value);
     if (Number.isFinite(n) && n > 0) {
-      // OTLP uses nanoseconds; JS Date wants ms.
-      if (n > 1e15) return new Date(Math.floor(n / 1e6));
+      // OTLP uses nanoseconds; JS Date wants ms. A nanosecond count is past
+      // 2^53: divide it as an integer, or the float floor loses a millisecond.
+      if (n > 1e15) {
+        const text = String(value).trim();
+        return new Date(/^\d+$/.test(text) ? Number(BigInt(text) / 1_000_000n) : Math.floor(n / 1e6));
+      }
       if (n > 1e12) return new Date(Math.floor(n / 1e3));
       return new Date(n);
     }
@@ -1187,7 +1151,6 @@ export function extractLogRecords(payload: unknown): ParsedLogRecord[] {
           bodyText: bodyToText(record.body),
           sequence: Number(
             attributes['otelhook.event.sequence'] ??
-              attributes['har.sequence'] ??
               attributes.sequence ??
               seq,
           ),
@@ -1268,7 +1231,8 @@ export function canonicalizeOtelLogRecord(record: ParsedLogRecord) {
     String(record.attributes['otelhook.generation.id'] ?? '').trim() || undefined;
   const toolCallId =
     String(
-      record.attributes['gen_ai.tool.call.id'] ??
+      record.attributes['gen_ai.tool.call_id'] ??
+        record.attributes['gen_ai.tool.call.id'] ??
         record.attributes['tool.call.id'] ??
         record.attributes.tool_call_id ??
         '',
@@ -1313,7 +1277,6 @@ export function canonicalizeOtelLogRecord(record: ParsedLogRecord) {
 export function canonicalSpanSequence(attributes: AttrMap): number {
   const raw =
     attributes['otelhook.event.sequence'] ??
-    attributes['har.sequence'] ??
     attributes.sequence;
   const parsed = Number(raw);
   return Number.isFinite(parsed) && parsed >= 0 ? Math.floor(parsed) : 0;
@@ -1369,16 +1332,28 @@ export async function ingestOtelLogsJson(payload: unknown): Promise<OtelIngestRe
   const reasons: string[] = [];
 
   for (const record of records) {
-    // Per-request usage events (Claude `api_request`, Codex `sse_event`) are
-    // usage observations, attributed when read — not trajectory facts.
+    // Claude Code's native `api_request` events (HAR before 2.0 turned them
+    // on): its usage comes from otel-hook generations only, never from both.
+    if (isClaudeNativeUsageRecord(record)) {
+      dropped += 1;
+      reasons.push('Claude Code native api_request events are not booked: its usage comes from otel-hook');
+      continue;
+    }
+    // Per-request Codex `sse_event` usage events are usage observations,
+    // attributed when read — not trajectory facts.
     if (isUsageOnlyLogRecord(record)) {
-      const observation = claudeApiRequestObservation(record) ?? codexSseObservation(record);
+      const observation = codexSseObservation(record);
       if (!observation) {
         dropped += 1;
         reasons.push(`usage event ${record.eventName} without session id or tokens`);
         continue;
       }
-      const stored = await storeObservations([observation], record.resource, () => record.attributes);
+      const stamps = stampedIds(record.attributes, record.resource);
+      const stored = await storeObservations(
+        [{ ...observation, workUnitId: stamps.workUnitId, attemptId: stamps.attemptId, factoryRunId: stamps.factoryRunId }],
+        record.resource,
+        () => record.attributes,
+      );
       accepted += stored.accepted;
       dropped += stored.dropped;
       reasons.push(...stored.reasons);
@@ -1396,7 +1371,8 @@ export async function ingestOtelLogsJson(payload: unknown): Promise<OtelIngestRe
     // A `span.*` event mirrors a span at the span's start time, with the cwd
     // seen at its end; the span itself records that evidence at the right time.
     if (!isSpanMirrorLogRecord(record)) await recordContextEvidence(context, resolved.evidence, at);
-    const canonical = canonicalizeOtelLogRecord(record);
+    const stamps = stampedIds(record.attributes, record.resource);
+    const canonical = canonicalizeOtelLogRecord({ ...record, attributes: withResourceStamps(record.resource, record.attributes) });
     const { eventType, sequence } = canonical;
     const promptText = extractPromptText(record.attributes, eventType, record.bodyText);
 
@@ -1430,8 +1406,8 @@ export async function ingestOtelLogsJson(payload: unknown): Promise<OtelIngestRe
         generationId: canonical.generationId,
         toolCallId: canonical.toolCallId,
         correlationId: canonical.correlationId,
-        workUnitId: context.workUnitId,
-        attemptId: context.attemptId,
+        workUnitId: stamps.workUnitId ?? context.workUnitId,
+        attemptId: stamps.attemptId ?? context.attemptId,
         occupancyKey: context.occupancyKey,
       }),
     );
@@ -1468,8 +1444,10 @@ export async function ingestOtelLogsBody(
   };
 }
 
-interface ParsedSpan {
+export interface ParsedSpan {
   resource: AttrMap;
+  /** Instrumentation scope name (`@osfactory/har` for verification spans). */
+  scopeName?: string;
   traceId: string;
   spanId: string;
   parentSpanId: string | null;
@@ -1498,6 +1476,7 @@ export function extractSpans(payload: unknown): ParsedSpan[] {
       [];
     for (const ss of scopeSpans) {
       if (!ss || typeof ss !== 'object') continue;
+      const scopeName = (ss as { scope?: { name?: unknown } }).scope?.name;
       const spans = (ss as { spans?: unknown[] }).spans ?? [];
       if (!Array.isArray(spans)) continue;
       for (const span of spans) {
@@ -1505,6 +1484,7 @@ export function extractSpans(payload: unknown): ParsedSpan[] {
         const record = span as Record<string, unknown>;
         out.push({
           resource,
+          ...(typeof scopeName === 'string' && scopeName ? { scopeName } : {}),
           traceId: normalizeOtelId(record.traceId ?? record.trace_id, 16),
           spanId: normalizeOtelId(record.spanId ?? record.span_id, 8),
           parentSpanId: normalizeOtelId(record.parentSpanId ?? record.parent_span_id, 8) || null,
@@ -1522,10 +1502,14 @@ export function extractSpans(payload: unknown): ParsedSpan[] {
 }
 
 export async function ingestOtelTracesJson(payload: unknown): Promise<OtelIngestResult> {
-  const spans = extractSpans(payload);
-  let accepted = 0;
-  let dropped = 0;
-  const reasons: string[] = [];
+  const all = extractSpans(payload);
+  // `har env verify` traces are verification runs, not agent session spans.
+  const verification = all.filter(isVerificationSpan);
+  const spans = verification.length > 0 ? all.filter((span) => !isVerificationSpan(span)) : all;
+  const stored = verification.length > 0 ? await ingestVerificationSpans(verification) : null;
+  let accepted = stored?.accepted ?? 0;
+  let dropped = stored?.dropped ?? 0;
+  const reasons: string[] = [...(stored?.reasons ?? [])];
 
   for (const span of spans) {
     if (!span.traceId || !span.spanId) {
@@ -1547,9 +1531,17 @@ export async function ingestOtelTracesJson(payload: unknown): Promise<OtelIngest
     }
     const { context } = resolved;
     await recordContextEvidence(context, resolved.evidence, evidenceAt);
+    // A stamp (ADR 0004 section 3) wins over the slot the resolver placed the span in.
+    const stamps = stampedIds(span.attributes, span.resource);
+    const workUnitId = stamps.workUnitId ?? context.workUnitId;
+    const attemptId = stamps.attemptId ?? context.attemptId;
     const observation = otelHookGenerationObservation(span, context.agentTool);
-    if (observation) await recordObservations(context.repositoryId, [observation]);
-    const canonical = canonicalizeOtelSpan(span);
+    if (observation) {
+      await recordObservations(context.repositoryId, [
+        { ...observation, workUnitId, attemptId, factoryRunId: stamps.factoryRunId },
+      ]);
+    }
+    const canonical = canonicalizeOtelSpan({ ...span, attributes: withResourceStamps(span.resource, span.attributes) });
 
     await appendTrajectoryRecord(
       context.repositoryId,
@@ -1577,8 +1569,8 @@ export async function ingestOtelTracesJson(payload: unknown): Promise<OtelIngest
         traceId: span.traceId,
         spanId: span.spanId,
         parentSpanId: span.parentSpanId ?? undefined,
-        workUnitId: context.workUnitId,
-        attemptId: context.attemptId,
+        workUnitId,
+        attemptId,
         occupancyKey: context.occupancyKey,
       }),
     );

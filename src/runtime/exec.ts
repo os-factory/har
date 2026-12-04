@@ -1,6 +1,7 @@
 import { spawn, execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
+import { signalExitCode, signalNote } from '../utils/shell';
 
 // Two exec seams coexist here for now: SystemOps (async, streaming — used by
 // provision/node-pm) and ExecFn (sync — used by infra/process/xcode-sim).
@@ -60,7 +61,13 @@ function spawnResult(
     proc.stdout?.on('data', (c: Buffer) => (stdout += c.toString()));
     proc.stderr?.on('data', (c: Buffer) => (stderr += c.toString()));
     proc.on('error', (err) => resolve({ code: 127, stdout, stderr: stderr || String(err) }));
-    proc.on('close', (code) => resolve({ code: code ?? 1, stdout, stderr }));
+    proc.on('close', (code, signal) => {
+      if (code === null && signal) {
+        resolve({ code: signalExitCode(signal), stdout, stderr: stderr + signalNote(signal) });
+        return;
+      }
+      resolve({ code: code ?? 1, stdout, stderr });
+    });
   });
 }
 
@@ -112,7 +119,7 @@ export type ExecFn = (
   command: string,
   args: string[],
   options?: { cwd?: string; env?: NodeJS.ProcessEnv; input?: string },
-) => { stdout: string; code: number };
+) => { stdout: string; code: number; /** Set when the command failed: its captured stderr. */ stderr?: string };
 
 export const defaultExec: ExecFn = (command, args, options = {}) => {
   try {
@@ -125,10 +132,17 @@ export const defaultExec: ExecFn = (command, args, options = {}) => {
     });
     return { stdout: stdout ?? '', code: 0 };
   } catch (err: unknown) {
-    const e = err as { stdout?: string; status?: number };
-    return { stdout: e.stdout ?? '', code: e.status ?? 1 };
+    const e = err as { stdout?: string; stderr?: string; status?: number };
+    return { stdout: e.stdout ?? '', stderr: e.stderr ?? '', code: e.status ?? 1 };
   }
 };
+
+/** The last lines a failed command printed (stderr, then stdout), for an error message. */
+export function failureTail(result: { stdout: string; stderr?: string }, lines = 20): string {
+  const text = [result.stderr ?? '', result.stdout].filter((part) => part.trim()).join('\n').trimEnd();
+  if (!text) return '';
+  return text.split('\n').slice(-lines).join('\n');
+}
 
 export type LogFn = (message: string) => void;
 

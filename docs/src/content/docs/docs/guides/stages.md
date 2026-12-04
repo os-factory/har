@@ -28,9 +28,27 @@ Stages are registered in `.har/stages.json`:
 
 A stage has an `id`, `kind`, and either `script` (relative to `.har/`) or `command`.
 Other fields are `description`, `cwd`, `env`, `resultPath`, `requiresAgentId`,
-`group`, `acceptsArgs`, `tier`, and `artifacts`. `{agentId}` is expanded in
+`group`, `acceptsArgs`, `tier`, `timeoutMs`, and `artifacts`. `{agentId}` is expanded in
 commands at execution. `tier` (`"quick"` or `"full"`, default `"full"`) controls
 whether a verification stage runs on every `har env verify` or only on `--full`.
+
+## Stage time limit
+
+Every stage run has a time limit, so one command that never exits (a test
+runner kept alive by open handles, a server started in the foreground) cannot
+hang `har env verify`, `har line gate` or `har env run-stage`. The limit is the
+stage's `timeoutMs` (a positive number of milliseconds), else
+`HARNESS_STAGE_TIMEOUT_MS` in `.har/harness.env`, else 30 minutes:
+
+```json
+{ "id": "e2e", "kind": "test", "command": "npm run e2e", "timeoutMs": 3600000 }
+```
+
+Past the limit HAR stops the stage's whole process tree — the shell and
+everything it started — with `SIGTERM`, then `SIGKILL` 5 seconds later. The
+stage fails with reason `timeout` ("timed out after 30m"), the run record is
+written, and the rest of the plan follows the usual failure rules: quick verify
+stops, `--full` and line gates carry on with the next stage.
 
 Kinds are `setup`, `launch`, `verify`, `test`, `inspect`, `reset`, `teardown`, and
 `custom`. Artifact kinds are `file`, `directory`, `log`, `report`, `screenshot`,

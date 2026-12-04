@@ -1,9 +1,15 @@
 import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
-import { ValidationRecord, ValidationRecordSchema } from '../harness/schema';
+import {
+  FactoryRunSessionRef,
+  FactoryRunStageResult,
+  ValidationRecord,
+  ValidationRecordSchema,
+} from '../harness/schema';
 import { computeWorktreeSnapshot, isCheckoutRoot } from './change-batch';
 import { recordCommitBinding } from './commit-bindings';
+import { mergeSessionRefs } from './session-context';
 import { ensureHarnessSubdirIgnored } from './gitignore';
 import { markDirty } from './sync-context';
 
@@ -64,6 +70,13 @@ export interface RecordValidationInput {
  * Snapshot the checkout's working tree and persist a validation record keyed
  * by its tree hash. Written to the checkout (where the pre-commit hook looks)
  * and mirrored to the harness root (central copy for Mission Control sync).
+ *
+ * Every call is a new factory run: `validationId` is minted fresh even when the
+ * tree was verified before, so an earlier verify of the same tree (a failure
+ * followed by a pass, say) stays its own run, with its own stage-log directory,
+ * trace and records at the receivers. The record keyed by the tree points at
+ * the latest run, which is what the commit gate, the commit binding and the
+ * proof read.
  */
 export function recordValidation(input: RecordValidationInput): ValidationRecord {
   if (!isCheckoutRoot(input.checkoutDir)) {
@@ -77,7 +90,8 @@ export function recordValidation(input: RecordValidationInput): ValidationRecord
   const existing = findValidation(input.checkoutDir, snapshot.treeHash);
 
   const record: ValidationRecord = ValidationRecordSchema.parse({
-    validationId: existing?.validationId ?? crypto.randomUUID(),
+    // One factory run per verify (never reused for the same tree).
+    validationId: crypto.randomUUID(),
     treeHash: snapshot.treeHash,
     headSha: snapshot.headSha,
     branch: snapshot.branch,
@@ -88,10 +102,13 @@ export function recordValidation(input: RecordValidationInput): ValidationRecord
     full: input.full,
     runId: input.runId,
     changedFiles: snapshot.changedFiles,
-    createdAt: existing?.createdAt ?? now,
+    createdAt: now,
     updatedAt: now,
     commitSha: existing?.commitSha,
     committedAt: existing?.committedAt,
+    // Session refs accumulate across verifies of the same tree (ADR 0004 §4):
+    // the latest run lists every session that worked on this tree.
+    ...(existing?.sessions ? { sessions: existing.sessions } : {}),
   });
 
   writeRecord(input.checkoutDir, record);
@@ -100,6 +117,71 @@ export function recordValidation(input: RecordValidationInput): ValidationRecord
   }
   markDirty(input.checkoutDir);
   return record;
+}
+
+/**
+ * Record the Factory Commits attestation digest on an existing validation
+ * (checkout copy and harness-root mirror). Returns the updated record.
+ */
+export function setValidationAttestationDigest(
+  checkoutDir: string,
+  harnessRoot: string,
+  treeHash: string,
+  attestationDigest: string,
+): ValidationRecord | undefined {
+  const record = findValidation(checkoutDir, treeHash);
+  if (!record) return undefined;
+  const updated: ValidationRecord = ValidationRecordSchema.parse({
+    ...record,
+    attestationDigest,
+    updatedAt: new Date().toISOString(),
+  });
+  writeRecord(checkoutDir, updated);
+  if (path.resolve(harnessRoot) !== path.resolve(checkoutDir)) {
+    writeRecord(harnessRoot, updated);
+  }
+  return updated;
+}
+
+export interface FactoryRunUpdate {
+  /** Session refs of this verify; merged into the stored list, never replacing it. */
+  sessions?: FactoryRunSessionRef[];
+  factoryLine?: string | null;
+  station?: string | null;
+  startedAt?: string;
+  finishedAt?: string;
+  /** Stage results of this verify; replace the previous verify's. */
+  stageResults?: FactoryRunStageResult[];
+}
+
+/**
+ * Add what a verify learned about the factory run (session refs, line and
+ * station, run window, stage evidence) to the validation record of its tree,
+ * in the checkout copy and the harness-root mirror.
+ */
+export function updateValidationFactoryRun(
+  checkoutDir: string,
+  harnessRoot: string,
+  treeHash: string,
+  update: FactoryRunUpdate,
+): ValidationRecord | undefined {
+  const record = findValidation(checkoutDir, treeHash);
+  if (!record) return undefined;
+  const updated: ValidationRecord = ValidationRecordSchema.parse({
+    ...record,
+    ...(update.sessions ? { sessions: mergeSessionRefs(record.sessions, update.sessions) } : {}),
+    ...('factoryLine' in update ? { factoryLine: update.factoryLine ?? null } : {}),
+    ...('station' in update ? { station: update.station ?? null } : {}),
+    ...(update.startedAt ? { startedAt: update.startedAt } : {}),
+    ...(update.finishedAt ? { finishedAt: update.finishedAt } : {}),
+    ...(update.stageResults ? { stageResults: update.stageResults } : {}),
+    updatedAt: new Date().toISOString(),
+  });
+  writeRecord(checkoutDir, updated);
+  if (path.resolve(harnessRoot) !== path.resolve(checkoutDir)) {
+    writeRecord(harnessRoot, updated);
+  }
+  return updated;
 }
 
 export function findValidation(

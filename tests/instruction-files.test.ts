@@ -151,7 +151,7 @@ describe('instruction-files', () => {
     expect(formatInstallPlan(plan, detection)).toContain('CLAUDE.md left untouched');
   });
 
-  it('preselects detected providers and leaves skill installation off by default', async () => {
+  it('preselects detected providers and offers skill installation, yes by default (a "no" installs none)', async () => {
     const repoPath = makeTempRepo('har-provider-selection');
     fs.mkdirSync(path.join(repoPath, '.claude'));
     fs.mkdirSync(path.join(repoPath, '.cursor'));
@@ -172,7 +172,7 @@ describe('instruction-files', () => {
       ]),
     );
     const skillsQuestion = prompt.mock.calls[1][0][0];
-    expect(skillsQuestion).toEqual(expect.objectContaining({ type: 'confirm', default: false }));
+    expect(skillsQuestion).toEqual(expect.objectContaining({ type: 'confirm', default: true }));
     expect(result.targets).toEqual(['claude', 'cursor']);
     expect(result.plan.skills).toEqual([]);
     expect(result.plan.cursorRule).toBe(true);
@@ -258,5 +258,16 @@ describe('instruction-files', () => {
     expect(content).toContain('## Section 0');
     expect(content).toContain('Launch first');
     expect(stripClaudePointerFromAgentsMd(content)).toBe(content);
+  });
+});
+
+describe('managed AGENTS.md section formatting', () => {
+  it.each([false, true])('is Markdown-formatter stable (ejected=%s)', (ejected) => {
+    const section = loadHarAgentsSectionFromTemplate({ ejected });
+    // Prettier requires a blank line between the marker comments and the content they wrap,
+    // and collapses runs of blank lines; repos that check formatting would fail otherwise.
+    expect(section.startsWith(`${HAR_SECTION_START}\n\n## `)).toBe(true);
+    expect(section.endsWith(`.\n\n${HAR_SECTION_END}`)).toBe(true);
+    expect(section).not.toMatch(/\n\n\n/);
   });
 });

@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as readline from 'readline';
-import { copyTextToClipboard } from '../utils/clipboard';
+import { clipboardAvailable, copyTextToClipboard } from '../utils/clipboard';
 import { writeFileSafe } from '../utils/file-ops';
 import { info, success, warn } from '../utils/logging';
 import { resolveTemplateFile } from '../utils/paths';
@@ -93,31 +93,41 @@ function askYesNo(question: string): Promise<boolean> {
 }
 
 export interface OfferClipboardCopyOptions {
-  /** When true, copy without prompting (still requires a TTY for OSC 52 fallback). */
+  /** `--yes`: never copy, never ask; print where the prompt is. */
   autoYes?: boolean;
   /** Where the prompt was saved, for the skip/fallback messages. */
   fileLabel?: string;
+  /** What the prompt is, in the question and the confirmation ("maintenance prompt"). */
+  noun?: string;
 }
 
 /**
  * Offer to copy the adaptation prompt so the user can paste it into a coding agent.
- * Interactive TTY: prompt [Y/n]. With autoYes: copy immediately. Non-TTY: skip.
+ * Interactive TTY: prompt [Y/n]. With autoYes (`--yes`): no copy, the file path. Non-TTY: skip.
  */
 export async function offerAdaptationPromptClipboard(
   content: string,
   options: OfferClipboardCopyOptions = {},
 ): Promise<boolean> {
   const fileLabel = options.fileLabel ?? `.har/${ADAPTATION_PROMPT_FILE}`;
+  // --yes never touches the clipboard: it points to the file.
+  if (options.autoYes) {
+    info(`--yes does not copy to the clipboard: the prompt is in ${fileLabel}`);
+    return false;
+  }
   const interactive = Boolean(process.stdin.isTTY && process.stderr.isTTY);
-  if (!interactive && !options.autoYes) {
+  if (!interactive) {
     info(`Prompt also saved to ${fileLabel} (open or copy from there)`);
     return false;
   }
 
-  let shouldCopy = options.autoYes === true;
-  if (!shouldCopy && interactive) {
-    shouldCopy = await askYesNo('Copy adaptation prompt to clipboard for your coding agent? [Y/n]');
+  // No display or no clipboard tool: asking would only end in a failure line.
+  if (!clipboardAvailable()) {
+    info(`No clipboard here (no display or clipboard tool): the prompt is in ${fileLabel}`);
+    return false;
   }
+  const noun = options.noun ?? 'adaptation prompt';
+  const shouldCopy = await askYesNo(`Copy the ${noun} to the clipboard for your coding agent? [Y/n]`);
   if (!shouldCopy) {
     info(`Skipped clipboard copy — prompt is in ${fileLabel}`);
     return false;
@@ -127,8 +137,8 @@ export async function offerAdaptationPromptClipboard(
   if (result.ok) {
     success(
       result.method === 'osc52'
-        ? 'Copied adaptation prompt to clipboard (terminal OSC 52) — paste into your coding agent'
-        : 'Copied adaptation prompt to clipboard — paste into your coding agent',
+        ? `Copied the ${noun} to the clipboard (terminal OSC 52) — paste it into your coding agent`
+        : `Copied the ${noun} to the clipboard — paste it into your coding agent`,
     );
     return true;
   }

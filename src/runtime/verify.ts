@@ -1,9 +1,8 @@
-import * as fs from 'fs';
 import * as path from 'path';
-import { resolveTemplatesDir } from '../utils/paths';
 import { getHarnessDir, resolveHarnessRoot } from '../harness/manifest';
+import { resolveVerifyRunnerFor } from '../harness/stage-runner';
 import { resolveAgentEnvFile } from '../core/slot-status';
-import { readSlotRegistry } from '../core/slot-registry';
+import { readSlotRegistry, resolveSlotDefinitionRoot } from '../core/slot-registry';
 import { detectProcessManager } from './launch';
 import { lifecycleHookPath } from './hooks';
 
@@ -53,19 +52,11 @@ export API_PORT
 `;
 
 /**
- * The #231 stage runner: the harness's installed copy when present, else the
- * package's own (session worktrees don't carry the gitignored .har/lib/).
+ * The #231 stage runner verify executes: the packaged runner, or the
+ * harness's own copy when the runtime is ejected (see harness/stage-runner.ts).
  */
-export function resolveVerifyRunner(harnessDir: string): string {
-  const installed = path.join(harnessDir, 'lib', 'verify-runner.mjs');
-  if (fs.existsSync(installed)) return installed;
-  return path.join(
-    resolveTemplatesDir(),
-    'runtime-bundles',
-    'shared-kernel',
-    'lib',
-    'verify-runner.mjs',
-  );
+export function resolveVerifyRunner(repoRoot: string): string {
+  return resolveVerifyRunnerFor(repoRoot);
 }
 
 export class VerifyPlanError extends Error {
@@ -79,9 +70,16 @@ export class VerifyPlanError extends Error {
 
 /**
  * The verify.sh entry, package-side (#234): resolve the slot's env file and
- * work dir, then exec the #231 stage runner (.har/lib/verify-runner.mjs) with
+ * work dir, then exec the #231 stage runner (the packaged one unless ejected) with
  * the same exported contract (WORK_DIR, API_PORT, HAR_HARNESS_DIR, XC_* for
  * ios). Stage selection itself stays data in stages.json.
+ *
+ * Two harness dirs (#611): `HAR_HARNESS_DIR` is the main checkout's — the
+ * slot registry, harness.env and shared infrastructure state the stages may
+ * read. `HAR_DEFINITION_DIR` is the `.har/` whose stages.json, stage scripts
+ * and pre-verify hook run: the work dir's own when it has one
+ * (`resolveSlotDefinitionRoot`), so a harness change made in the slot is the
+ * one verified.
  */
 export function buildVerifyPlan(
   repoPath: string,
@@ -105,6 +103,8 @@ export function buildVerifyPlan(
   const workDir =
     session?.workDir && session.workDir.length > 0 ? session.workDir : path.dirname(envFile);
   const registryFile = path.join(harnessDir, 'slots', `agent-${agentId}.json`);
+  const definitionRoot = resolveSlotDefinitionRoot(workDir, repoRoot);
+  const definitionDir = getHarnessDir(definitionRoot);
 
   const full = args.includes('--full');
   const banner =
@@ -115,7 +115,7 @@ export function buildVerifyPlan(
   const xcBlock = pm === 'simulator' ? XC_BLOCK : API_PORT_BLOCK;
   // Lifecycle hook (#238): user-owned pre-verify runs before the stage runner,
   // with the same exported contract; a non-zero exit fails verify with attribution.
-  const preVerifyHook = lifecycleHookPath(harnessDir, 'pre-verify');
+  const preVerifyHook = lifecycleHookPath(definitionDir, 'pre-verify');
 
   const shellCommand = `set -euo pipefail
 set -a
@@ -131,7 +131,9 @@ if [ -f ${JSON.stringify(registryFile)} ]; then
 else
   echo "    Registry: missing (${registryFile})" >&2
 fi
+echo "    Stages:   ${path.join(definitionDir, 'stages.json')}" >&2
 export HAR_HARNESS_DIR=${JSON.stringify(harnessDir)}
+export HAR_DEFINITION_DIR=${JSON.stringify(definitionDir)}
 export WORK_DIR AGENT_ID
 ENV_FILE=${JSON.stringify(envFile)}
 export ENV_FILE
@@ -144,7 +146,7 @@ if [ -f ${JSON.stringify(preVerifyHook)} ]; then
   }
 fi
 ${xcBlock}
-exec node ${JSON.stringify(resolveVerifyRunner(harnessDir))} --agent ${agentId}${full ? ' --full' : ''}`;
+exec node ${JSON.stringify(resolveVerifyRunner(definitionRoot))} --agent ${agentId}${full ? ' --full' : ''}`;
 
   return {
     shellCommand,

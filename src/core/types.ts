@@ -1,4 +1,5 @@
 import type { ShellResult } from '../utils/shell';
+import type { FactoryProofOutcome } from './proof';
 import type {
   EnvironmentStatus,
   RunLineContext,
@@ -11,6 +12,7 @@ import type {
   WorkUnitRelatedLink,
   WorktreeMode,
 } from '../harness/schema';
+import type { VerificationSpanExportResult, VerificationTraceDelivery } from './verification-spans';
 import { z } from 'zod';
 
 export type ShellRunResult = ShellResult;
@@ -47,6 +49,11 @@ export interface StageRunOptions {
   launchFlags?: LaunchFlags;
   workUnitId?: string;
   attemptId?: string;
+  /**
+   * Verify only: directory the stage runner writes stage logs and its evidence
+   * index to (`HAR_STAGE_LOG_DIR`, ADR 0005 section 4).
+   */
+  stageLogDir?: string;
   /** Tags the run record with the factory-line gate that ran it. */
   line?: RunLineContext;
 }
@@ -97,6 +104,12 @@ export interface EnvironmentRunResult {
   blocked?: boolean;
   /** Advisory readiness warnings — surfaces render them; they never block. */
   warnings?: string[];
+  /**
+   * Launch banner lines that are not warnings (managed tool versions, telemetry
+   * setup), one entry per line. Surfaces print them as they are; `stderr` holds
+   * the same lines for callers that read text.
+   */
+  banner?: string[];
   occupiedSlot?: {
     agentId: number;
     workDir?: string;
@@ -115,6 +128,16 @@ export interface EnvironmentStatusRunResult extends EnvironmentRunResult {
 export interface VerificationRunResult extends EnvironmentRunResult {
   verification: VerificationResult | null;
   validation?: ValidationRecord;
+  /** Factory Commits proof outcome; absent when proofs are off (HAR_FACTORY_PROOF unset or off). */
+  proof?: FactoryProofOutcome;
+  /** Factory note added to HEAD by this verify, when HEAD already had the verified tree (e.g. after a rebase). */
+  proofNote?: FactoryProofOutcome;
+  /** One line when this verify wrote a proof that names no work unit (the slot is not bound to one, #581). */
+  proofHint?: string;
+  /** Set only when verification spans were sent to at least one trace destination. */
+  spanExport?: VerificationSpanExportResult;
+  /** How the verification trace left the CLI (Mission Control or direct), and what was spooled for retry. */
+  traceDelivery?: VerificationTraceDelivery;
 }
 
 export interface LogsOptions {

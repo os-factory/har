@@ -3,8 +3,8 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import {
-  ensureDefaultTelemetryPreference,
   getTelemetryPreferencePath,
+  hasTelemetryPreference,
   isPortalTrajectoryEnabled,
   isTelemetryEnabled,
   getTelemetryLevel,
@@ -12,6 +12,7 @@ import {
   parseTelemetryLevel,
   readTelemetryPreference,
   signalsForLevel,
+  writeAgentHooksRecord,
   writePortalTrajectoryPreference,
   writeTelemetryLevel,
 } from '../src/core/telemetry-config';
@@ -26,23 +27,69 @@ import {
   buildOtelHooksConfig,
   HOOK_TIMEOUT_SECONDS,
   inspectTelemetryDrift,
+  needsPackageInstall,
   OTEL_HOOKS_PACKAGE,
+  OTEL_HOOKS_VERSION,
   pruneLegacyCursorHookEvents,
+  recordInstalledSpec,
   rewriteHookCommandsToWrapper,
   writeOtelHooksConfig,
   writeOtelHooksWrapper,
 } from '../src/core/otel-hooks';
 
 describe('otel-hook package pin', () => {
-  it('installs the release with Claude response content support', () => {
-    expect(OTEL_HOOKS_PACKAGE).toBe('@osfactory/otel-hook@0.6.0');
+  it('installs the release that exports Claude Code usage per model request (0.15.0), without double-counting a forked session (0.15.1)', () => {
+    expect(OTEL_HOOKS_PACKAGE).toBe('@osfactory/otel-hook@0.15.1');
   });
 
-  it('is the version Mission Control derives otel-hook ids with', () => {
+  it('is the release Mission Control depends on, or the one right after it while that is unpublished', () => {
+    // Mission Control derives otel-hook ids with the same package. It pins an
+    // exact, published version; the CLI pin may lead it by up to two minors
+    // until Mission Control moves up.
     const control = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'control', 'package.json'), 'utf8')) as {
       dependencies: Record<string, string>;
     };
-    expect(`@osfactory/otel-hook@${control.dependencies['@osfactory/otel-hook']}`).toBe(OTEL_HOOKS_PACKAGE);
+    const controlVersion = control.dependencies['@osfactory/otel-hook'];
+    expect(controlVersion).toMatch(/^\d+\.\d+\.\d+$/);
+    const [controlMajor, controlMinor] = controlVersion.split('.').map(Number);
+    const [pinMajor, pinMinor] = OTEL_HOOKS_VERSION.split('.').map(Number);
+    expect(controlMajor).toBe(pinMajor);
+    expect(pinMinor - controlMinor).toBeGreaterThanOrEqual(0);
+    expect(pinMinor - controlMinor).toBeLessThanOrEqual(2);
+    // ADR 0005 section 6: 0.11.0 or later on both sides.
+    expect(controlMajor * 1000 + controlMinor).toBeGreaterThanOrEqual(11);
+  });
+
+  describe('HAR_OTEL_HOOKS_PACKAGE override', () => {
+    let home: string;
+    const installVersion = (version: string) => {
+      const pkgDir = path.join(home, 'node_modules', '@osfactory', 'otel-hook');
+      fs.mkdirSync(pkgDir, { recursive: true });
+      fs.writeFileSync(path.join(pkgDir, 'package.json'), JSON.stringify({ version }));
+    };
+    beforeEach(() => {
+      home = fs.mkdtempSync(path.join(os.tmpdir(), 'har-otel-pkg-'));
+    });
+    afterEach(() => fs.rmSync(home, { recursive: true, force: true }));
+
+    it('keeps an install of the pinned version', () => {
+      installVersion(OTEL_HOOKS_VERSION);
+      expect(needsPackageInstall(home, OTEL_HOOKS_PACKAGE)).toBe(false);
+      installVersion('0.5.0');
+      expect(needsPackageInstall(home, OTEL_HOOKS_PACKAGE)).toBe(true);
+    });
+
+    it('installs an override once, then again only when it changes or is removed', () => {
+      installVersion(OTEL_HOOKS_VERSION);
+      expect(needsPackageInstall(home, '/tmp/otel-hook.tgz')).toBe(true);
+      recordInstalledSpec(home, '/tmp/otel-hook.tgz');
+      expect(needsPackageInstall(home, '/tmp/otel-hook.tgz')).toBe(false);
+      expect(needsPackageInstall(home, '@osfactory/otel-hook@0.10.0')).toBe(true);
+      // Back to the pin: the override's build is replaced even at the same version.
+      expect(needsPackageInstall(home, OTEL_HOOKS_PACKAGE)).toBe(true);
+      recordInstalledSpec(home, OTEL_HOOKS_PACKAGE);
+      expect(needsPackageInstall(home, OTEL_HOOKS_PACKAGE)).toBe(false);
+    });
   });
 });
 
@@ -65,27 +112,42 @@ describe('telemetry preference', () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  it('defaults to the full level when the preference file is missing', () => {
+  it('defaults to the outline level when the preference file is missing', () => {
     expect(readTelemetryPreference()).toEqual({
       enabled: true,
-      level: 'full',
-      signals: { metrics: true, logs: true, prompts: true, traces: true },
+      level: 'outline',
+      signals: { metrics: true, logs: true, prompts: false, traces: true },
     });
     expect(isTelemetryEnabled()).toBe(true);
   });
 
-  it('persists the default on first ensure without overwriting later', () => {
-    const first = ensureDefaultTelemetryPreference();
-    expect(first.level).toBe('full');
-    expect(fs.existsSync(getTelemetryPreferencePath())).toBe(true);
+  it('never persists the default: reading leaves no file and no chosen level', () => {
+    expect(readTelemetryPreference().level).toBe('outline');
+    expect(isTelemetryEnabled()).toBe(true);
+    expect(hasTelemetryPreference()).toBe(false);
+    expect(fs.existsSync(getTelemetryPreferencePath())).toBe(false);
 
     writeTelemetryLevel('outline');
-    expect(ensureDefaultTelemetryPreference().level).toBe('outline');
+    expect(hasTelemetryPreference()).toBe(true);
+    expect(readTelemetryPreference().level).toBe('outline');
+  });
+
+  it('records the hook consent without choosing a level for anyone', () => {
+    writeAgentHooksRecord({ consent: 'granted', origin: 'grandfathered' });
+    const stored = JSON.parse(fs.readFileSync(getTelemetryPreferencePath(), 'utf8'));
+    expect(stored).toEqual({ agentHooks: { consent: 'granted', origin: 'grandfathered' } });
+    expect(stored.enabled).toBeUndefined();
+    expect(hasTelemetryPreference()).toBe(false);
+    expect(readTelemetryPreference().agentHooks).toEqual({ consent: 'granted', origin: 'grandfathered' });
+
+    writeTelemetryLevel('usage');
+    expect(readTelemetryPreference().agentHooks).toEqual({ consent: 'granted', origin: 'grandfathered' });
+    expect(hasTelemetryPreference()).toBe(true);
   });
 
   it('derives every signal from the level', () => {
     expect(signalsForLevel('off')).toEqual({ metrics: false, traces: false, logs: false, prompts: false });
-    expect(signalsForLevel('usage')).toEqual({ metrics: true, traces: false, logs: false, prompts: false });
+    expect(signalsForLevel('usage')).toEqual({ metrics: true, traces: true, logs: false, prompts: false });
     expect(signalsForLevel('outline')).toEqual({ metrics: true, traces: true, logs: true, prompts: false });
     expect(signalsForLevel('full')).toEqual({ metrics: true, traces: true, logs: true, prompts: true });
   });
@@ -151,7 +213,7 @@ describe('telemetry preference', () => {
     expect(getTelemetryLevel()).toBe('usage');
     writeTelemetryLevel('off');
     process.env.HAR_TELEMETRY = 'on';
-    expect(getTelemetryLevel()).toBe('full');
+    expect(getTelemetryLevel()).toBe('outline');
   });
 });
 
@@ -243,7 +305,7 @@ describe('telemetry env', () => {
     );
   });
 
-  it('includes har.* resource attributes without purpose', () => {
+  it('includes the 2.0 session resource attributes and no har.* key', () => {
     const attrs = buildOtelResourceAttributes({
       sessionKey: 'main-abcd-har-agent-1-xy12',
       agentId: 1,
@@ -254,12 +316,14 @@ describe('telemetry env', () => {
       workUnitId: 'ISSUE-123',
       attemptId: '11111111-1111-4111-8111-111111111111',
     });
-    expect(attrs).toContain('har.session_key=main-abcd-har-agent-1-xy12');
-    expect(attrs).toContain('har.agent_id=1');
-    expect(attrs).toContain('har.repo_path=/repo');
-    expect(attrs).toContain('har.work_unit_id=ISSUE-123');
-    expect(attrs).toContain('har.attempt_id=11111111-1111-4111-8111-111111111111');
-    expect(attrs).not.toContain('har.purpose');
+    expect(attrs).toContain('session.id=main-abcd-har-agent-1-xy12');
+    expect(attrs).toContain('factory.local.checkout_path=/repo');
+    expect(attrs).toContain('factory.local.work_dir=/repo/wt');
+    // Work identity is stamped from the session context, never put in the env (ADR 0004 section 3).
+    expect(attrs).not.toContain('factory.slot.id=');
+    expect(attrs).not.toContain('factory.work_unit.id=');
+    expect(attrs).not.toContain('factory.attempt.id=');
+    expect(attrs).not.toContain('har.');
   });
 
   it('writes session attribution without Claude native OTEL exporters', () => {
@@ -270,7 +334,8 @@ describe('telemetry env', () => {
       repoPath: '/repo',
       workDir: '/repo',
     });
-    expect(block).toContain('HAR_SESSION_KEY=s1');
+    expect(block).not.toContain('HAR_SESSION_KEY');
+    expect(block).toContain('session.id=s1');
     expect(block).toContain('OTEL_RESOURCE_ATTRIBUTES=');
     expect(block).toContain('@osfactory/otel-hook');
     expect(block).not.toContain('CLAUDE_CODE_ENABLE_TELEMETRY');
@@ -296,37 +361,63 @@ describe('telemetry env', () => {
       workDir: '/r',
     });
     const text = fs.readFileSync(envFile, 'utf8');
-    expect(text).toContain('HAR_SESSION_KEY=s2');
-    expect(text.match(/HAR_SESSION_KEY=/g)?.length).toBe(1);
+    expect(text).toContain('session.id=s2');
+    expect(text.match(/OTEL_RESOURCE_ATTRIBUTES=/g)?.length).toBe(1);
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
+  /** A hooks home whose applied route keeps local paths (every destination opted in). */
+  function withLocalPathsRoute<T>(fn: () => T): T {
+    const saved = process.env.HAR_OTEL_HOOKS_HOME;
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'har-hooks-local-'));
+    fs.writeFileSync(
+      path.join(home, 'direct.env'),
+      '# har-route: mission-control=true destinations= logs=false include-local-paths=true\n',
+    );
+    process.env.HAR_OTEL_HOOKS_HOME = home;
+    try {
+      return fn();
+    } finally {
+      if (saved === undefined) delete process.env.HAR_OTEL_HOOKS_HOME;
+      else process.env.HAR_OTEL_HOOKS_HOME = saved;
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  }
+
+  it('leaves factory.local.* out unless every destination opted in to local paths', () => {
+    const attrs = { sessionKey: 's1', agentId: 1, repoPath: '/r', workDir: '/r' };
+    expect(buildTelemetryEnvBlock(attrs)).not.toContain('factory.local.');
+    expect(withLocalPathsRoute(() => buildTelemetryEnvBlock(attrs))).toContain('factory.local.checkout_path=/r');
+  });
+
   it('quotes OTEL_RESOURCE_ATTRIBUTES when the repo path contains a space', () => {
-    const block = buildTelemetryEnvBlock({
+    const block = withLocalPathsRoute(() => buildTelemetryEnvBlock({
       sessionKey: 's1',
       agentId: 1,
       repoPath: '/Users/dev/My Projects/service',
       workDir: '/Users/dev/My Projects/service',
-    });
+    }));
     const line = block
       .split('\n')
       .find((l) => l.startsWith('OTEL_RESOURCE_ATTRIBUTES='));
     expect(line).toBeDefined();
     // Value is single-quoted so the space survives, and the real path is preserved.
     expect(line).toMatch(/^OTEL_RESOURCE_ATTRIBUTES='.*'$/);
-    expect(line).toContain('har.repo_path=/Users/dev/My Projects/service');
+    expect(line).toContain('factory.local.checkout_path=/Users/dev/My Projects/service');
   });
 
   it('stays safe to source when a value contains a space (issue #172)', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'har-env-source-'));
     const envFile = path.join(dir, '.env.agent.1');
     const repoPath = '/Users/dev/My Projects/service';
-    appendTelemetryEnvToFile(envFile, {
-      sessionKey: 's1',
-      agentId: 1,
-      repoPath,
-      workDir: repoPath,
-    });
+    withLocalPathsRoute(() =>
+      appendTelemetryEnvToFile(envFile, {
+        sessionKey: 's1',
+        agentId: 1,
+        repoPath,
+        workDir: repoPath,
+      }),
+    );
     // Reproduces the downstream launcher: `set -a; source <file>` then read back.
     // On the unquoted (buggy) output this bash invocation exits non-zero with
     // "No such file or directory"; execSync throws. On the fixed output it
@@ -335,7 +426,7 @@ describe('telemetry env', () => {
       `set -a; . ${JSON.stringify(envFile)}; set +a; printf '%s' "$OTEL_RESOURCE_ATTRIBUTES"`,
       { shell: '/bin/bash', encoding: 'utf8' },
     );
-    expect(out).toContain(`har.repo_path=${repoPath}`);
+    expect(out).toContain(`factory.local.checkout_path=${repoPath}`);
     fs.rmSync(dir, { recursive: true, force: true });
   });
 });
@@ -363,10 +454,19 @@ describe('otel hooks config', () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  it('maps the full level to @osfactory/otel-hook config with protobuf endpoint', () => {
+  it('maps the full level to @osfactory/otel-hook config with Mission Control as a protobuf destination', () => {
     writeTelemetryLevel('full');
     const config = buildOtelHooksConfig({ enabled: true, apiUrl: 'http://localhost:3847' });
-    expect(config.exporter.endpoint).toBe('http://localhost:3847/api/otel/v1/traces');
+    expect(config.exporter.endpoint).toBeUndefined();
+    expect(config.exporter.destinations).toEqual([
+      {
+        name: 'mission-control',
+        tracesEndpoint: 'http://localhost:3847/api/otel/v1/traces',
+        logsEndpoint: 'http://localhost:3847/api/otel/v1/logs',
+        metricsEndpoint: 'http://localhost:3847/api/otel/v1/metrics',
+        signals: ['traces', 'logs', 'metrics'],
+      },
+    ]);
     expect(config.exporter.protocol).toBe('http/protobuf');
     expect(config.exporter.enabled).toBe(true);
     expect(config.exporter.logs.enabled).toBe(true);
@@ -385,10 +485,12 @@ describe('otel hooks config', () => {
     expect(config.exporter.logs.includeContent).toBe(false);
   });
 
-  it('exports nothing from the hook at the usage level', () => {
+  it('exports spans and token metrics, no event records, at the usage level', () => {
     writeTelemetryLevel('usage');
     const config = buildOtelHooksConfig({ apiUrl: 'http://localhost:3847' });
-    expect(config.exporter.enabled).toBe(false);
+    // The hook is the only source of agent usage: its generation spans carry the tokens.
+    expect(config.exporter.enabled).toBe(true);
+    expect(config.exporter.destinations?.[0].signals).toEqual(['traces', 'metrics']);
     expect(config.exporter.logs.enabled).toBe(false);
     expect(config.privacy.contentMode).toBe('omit');
   });
@@ -422,15 +524,15 @@ describe('otel hooks config', () => {
     const configPath = writeOtelHooksConfig(config, hooksHome);
     expect(configPath).toBe(path.join(hooksHome, 'otel_config.json'));
     const parsed = JSON.parse(fs.readFileSync(configPath, 'utf8')) as {
-      exporter: { protocol: string; endpoint?: string };
+      exporter: { protocol: string; endpoint?: string; destinations?: Array<{ tracesEndpoint?: string }> };
       privacy: { contentMode: string };
       _comment?: string;
     };
     expect(parsed.exporter.protocol).toBe('http/protobuf');
-    expect(parsed.exporter.endpoint).toBe('http://localhost:3847/api/otel/v1/traces');
+    expect(parsed.exporter.destinations?.[0].tracesEndpoint).toBe('http://localhost:3847/api/otel/v1/traces');
     // otel-hook rejects unknown keys and disables OTLP; keep the file schema-clean.
     expect(parsed).not.toHaveProperty('_comment');
-    expect(Object.keys(parsed).sort()).toEqual(['exporter', 'privacy']);
+    expect(Object.keys(parsed).sort()).toEqual(['exporter', 'privacy', 'providers', 'sessionContext']);
   });
 
   it('rewrites hooks.json commands to the HAR wrapper', () => {

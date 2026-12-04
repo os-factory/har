@@ -32,3 +32,15 @@ export function classifyRepositoryVisibility(input: {
   if (input.hostPathsVisible && !input.onDisk) return { hidden: true, reason: 'missing' };
   return { hidden: false };
 }
+
+/**
+ * Per-path "is it on disk" answers, made unknown when no host path is visible at all.
+ *
+ * Inside the packaged Docker image `fs.existsSync` is false for every host path, so a raw
+ * `false` would flag every live slot as missing and offer to clear it. When nothing is
+ * visible, return `undefined` (unknown) for each path instead.
+ */
+export function onDiskWhenHostVisible(found: boolean[]): (boolean | undefined)[] {
+  const hostPathsVisible = found.some(Boolean);
+  return found.map((value) => (hostPathsVisible ? value : undefined));
+}

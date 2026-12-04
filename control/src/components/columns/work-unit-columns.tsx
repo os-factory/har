@@ -14,11 +14,14 @@ export interface WorkRow {
   id: string;
   workUnitId: string;
   title: string | null;
-  repoId: string;
+  repoId: string | null;
   repoName: string;
   repoPath: string;
   state: WorkUnitState;
+  /** The slot number of the live 2.0 attempt behind the unit, if any (#557). */
   activeSlotId: number | null;
+  /** That slot as recorded, shown when it is not a number. */
+  activeSlotLabel: string | null;
   attempts: number;
   validations: number;
   durationMs: number;
@@ -74,20 +77,26 @@ export const workUnitColumns: ColumnDef<WorkRow>[] = [
   {
     accessorKey: 'repoName',
     header: 'Repository',
-    cell: ({ row }) => (
-      <Link href={`/repos/${row.original.repoId}`} title={row.original.repoPath} className="underline-offset-2 hover:underline">
-        {row.original.repoName}
-      </Link>
-    ),
+    cell: ({ row }) =>
+      row.original.repoId ? (
+        <Link href={`/repos/${row.original.repoId}`} title={row.original.repoPath} className="underline-offset-2 hover:underline">
+          {row.original.repoName}
+        </Link>
+      ) : (
+        <span title={row.original.repoPath}>{row.original.repoName}</span>
+      ),
   },
   {
     accessorKey: 'activeSlotId',
     header: 'Slot',
     cell: ({ row }) =>
-      row.original.activeSlotId != null ? (
+      row.original.activeSlotId != null && row.original.repoId ? (
         <Link href={`/repos/${row.original.repoId}/slots/${row.original.activeSlotId}`} className="underline-offset-2 hover:underline">
           {row.original.activeSlotId}
         </Link>
+      ) : row.original.activeSlotLabel != null ? (
+        // A live slot of a repository not registered here: the number, without a slot page to link to.
+        <span className="tabular-nums">{row.original.activeSlotLabel}</span>
       ) : (
         <span className="text-muted-foreground">—</span>
       ),
@@ -111,11 +120,12 @@ export const workUnitColumns: ColumnDef<WorkRow>[] = [
   {
     id: 'next',
     accessorFn: (row) =>
-      row.activeSlotId != null ? slotCommands(row.repoPath, row.activeSlotId, true).map((c) => c.command).join(' ') : '',
+      row.activeSlotId != null && row.repoId ? slotCommands(row.repoPath, row.activeSlotId, true).map((c) => c.command).join(' ') : '',
     header: 'Next',
     enableSorting: false,
     cell: ({ row }) =>
-      row.original.activeSlotId != null ? (
+      // `--repo` needs a registered checkout's path, not a repository URL.
+      row.original.activeSlotId != null && row.original.repoId ? (
         <CopyCommandButtons commands={slotCommands(row.original.repoPath, row.original.activeSlotId, true)} />
       ) : (
         <span className="text-muted-foreground">—</span>

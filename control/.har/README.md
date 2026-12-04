@@ -15,7 +15,7 @@ Generated and maintained by [`har`](https://github.com/antoineFrau/har). Run `ha
 | `README.md` | This file — index of the harness |
 | `harness.env` | Schema-validated config: primary app, ports, agent slot limits, `HARNESS_INFRA_SERVICES`, migrate/seed commands |
 | `stages.json` | Registered stages, verification tiers, artifacts, slot limits, gate policy |
-| `stages/` | Project-owned stage scripts (`api-health.sh`, `browser-e2e.sh`, `docker-build.sh`, `readiness.sh`) |
+| `stages/` | Project-owned stage scripts (`api-health.sh`, `browser-e2e.sh`, `fixture-e2e.sh`, `docker-build.sh`, `readiness.sh`) |
 | `hooks/` | Lifecycle hooks — `pre-teardown.sh` drops the slot's SQLite store |
 | `plugins/` | Optional local plugins (`har plugin create <id>`) |
 | `env.template` | Per-agent env vars (expanded into `.env.agent.<id>` at launch) |
@@ -60,9 +60,10 @@ Read **`stages.json`** for registered stages and **`verificationStages`** for th
 | Mode | Command | Typical steps |
 |------|---------|---------------|
 | Quick | `har env verify <id>` | typecheck, unit tests, api-health |
-| Full | `har env verify <id> --full` | + lint + optional readiness smoke + **`browser-e2e`** + **`docker-build`** (when those stage scripts exist) |
+| Full | `har env verify <id> --full` | + lint + optional readiness smoke + **`browser-e2e`** + **`fixture-e2e`** + **`docker-build`** (when those stage scripts exist) |
 
 Install Playwright plugin: `har env add-plugin playwright` (optional). UI changes should add or update specs under `tests/`.
+The `fixture-e2e` stage is ADR 0005's end-to-end test: it builds the CLI from the session worktree (`npm run build` at the monorepo root) and, with a throwaway HOME and the slot's Mission Control as the only receiver, runs `env init`, `hooks install`, `env launch 1 --work-id fx-1`, `env verify 1 --full`, `git commit`, `telemetry flush` and `env complete 1` on a copy of `tests/fixtures/fixture-e2e` as a fake Claude Code session. It then checks `GET /api/v2/work-units/fx-1`: one attempt and factory run, both stages, the capped stage log and the artifact stored with the digests the proof lists, the proof digest equal to the commit's `Factory-Attestation`, the bound commit, the `Factory-Run` trailer's trace id and the session segment, open and then closed. `git-factory` comes from PATH (or `HAR_FIXTURE_E2E_GIT_FACTORY`), else is npm-installed into the temp dir; `HAR_FIXTURE_E2E_KEEP=1` keeps the temp dir.
 The `docker-build` stage builds `control/Dockerfile` against the session worktree (no push; native platform), then smoke-boots the image and waits for `/api/health`. That catches first-boot failures (for example a broken Prisma CLI / missing wasm) that a build-only check would miss. PR CI runs this via the `control` job's full verify.
 
 ## Run history
@@ -140,8 +141,9 @@ database. `docker-compose.agent.yml` is a stub for a future service if one is ne
 ### Database
 
 Each slot gets its own SQLite file at `prisma/agent_<id>.db`. `har env launch` runs
-`HARNESS_DB_MIGRATE_CMD` (`prisma db push`) against that file on every launch
-(idempotent), so schema changes are applied before the slot starts serving.
+`HARNESS_DB_MIGRATE_CMD` (`node scripts/migrate-db.cjs`: `prisma db push`, plus the
+in-place migration of a 1.x database to the v2 data model) against that file on every
+launch (idempotent), so schema changes are applied before the slot starts serving.
 
 It also installs `@har/schemas` dependencies under `packages/schemas/` when typechecking
 from a fresh worktree (monorepo `file:` link).
@@ -165,7 +167,7 @@ for agent dev, `har control up` for the packaged dashboard — not both on 3847 
 |--|--|
 | **App URL** | the slot URL (`har env agent <id> url`) |
 | **Health** | the slot URL (`har env agent <id> url`)/api/health |
-| **Database** | SQLite `prisma/agent_<id>.db` in the session work dir (created by `prisma db push` at launch) |
+| **Database** | SQLite `prisma/agent_<id>.db` in the session work dir (created by `scripts/migrate-db.cjs` at launch) |
 | **Work dir** | Fresh session worktree per launch — see the launch output or `control/.har/slots/agent-<id>.json` |
 
 **Never edit the main checkout** — launch FIRST, then make ALL file edits under the work dir from the launch output. Edits there hot-reload in the running slot (`next dev`); use `har env agent <id> restart web` if a change doesn't take. An occupied slot always blocks a new launch — run `har env teardown <id>` (or `complete <id>`) first, then launch again.
@@ -181,7 +183,7 @@ har env agent <id> health
 ## Readiness — what “agent usable” means
 
 1. **Process ready** — `har env agent <id> health` (`/api/health`)
-2. **Slot data ready** — SQLite `prisma/agent_<id>.db` exists (created by `prisma db push` at launch, then seeded with curated demo data via `HARNESS_DB_SEED_CMD`)
+2. **Slot data ready** — SQLite `prisma/agent_<id>.db` exists (created by `scripts/migrate-db.cjs` at launch, then seeded with curated demo data via `HARNESS_DB_SEED_CMD`)
 3. **Workflow usable** — dashboard loads at the slot URL (`har env agent <id> url`) with repos, work units, runs, and slots pre-populated; no shared Postgres
 4. **No extra credentials** — local SQLite, no seed login required
 
@@ -210,6 +212,25 @@ the work succeeded. See `.cursor/rules/har-workflow.mdc` for the handoff shape.
 
 Quick check during development: `har env verify <id>` (stops before lint/e2e).
 
+## Ingest v2 (ADR 0005)
+
+Mission Control is the reference receiver of the ingest v2 contract. Its ingest base URL
+is the slot URL plus `/api`:
+
+- `POST v2/records`, `POST v2/proofs`, `POST v2/evidence/missing`, `PUT v2/evidence/{sha256}`,
+  `GET v2/capabilities`, and OTLP at `otel/v1/{traces,logs,metrics}`;
+- reads: `GET v2/work-units/{workUnitId}[?repository=<url>]`, `GET v2/factory-runs/{id}`,
+  `GET v2/proofs/{digest}`, `GET v2/evidence/{sha256}` (bytes).
+
+Evidence files are stored next to the database (`prisma/evidence/` in a slot,
+`/data/evidence` in the container). The contract checks run in the unit tests
+(`src/server/ingest-v2.test.ts`); against a running slot:
+
+```bash
+(cd ../packages/schemas && npm run build)
+node ../packages/schemas/dist/ingest-v2-contract-cli.js "$(har env agent <id> url)/api"
+```
+
 ## Project commands (in work dir)
 
 ```bash
@@ -223,7 +244,7 @@ npm run test:e2e          # Playwright only
 
 - Hand-roll docker/dev-server startup — `launch` is how you run the app (manual testing, browser, screenshots included)
 - Work around a failing harness command with ad-hoc setup — fix the harness or report the failure
-- Hardcode ports — use agent env / `agent-cli.sh url`
+- Hardcode ports — read `.env.agent.<id>` or run `har env agent <id> url`
 - Run raw `docker compose` for shared harness infra — use `har env setup-infra`
 - Edit `.env.agent.<id>` or PM2 ecosystem files by hand
 - Skip `launch` before `verify` (server must be running for health and e2e)

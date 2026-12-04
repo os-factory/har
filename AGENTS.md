@@ -89,7 +89,7 @@ Run records are stored under the **main checkout** `.har/runs/YYYY-MM-DD/HH-mm-s
 The commit gate is therefore satisfiable from either surface. Prefer MCP or
 `har env …` for structured output and tracker binding.
 
-If your IDE workspace is a worktree, pass `--repo /path/to/main/checkout` to `har env` commands (MCP config already points at the main checkout).
+From inside a slot worktree HAR created, `har env` commands resolve runs and slot state to the main checkout on their own (#558). A worktree HAR did not create keeps its own `.har/` state; pass `--repo /path/to/main/checkout` there if you want the main checkout's.
 
 ## Upgrading HAR
 
@@ -157,10 +157,20 @@ These are non-negotiable. Do not introduce imports that violate them.
 | Files copied into target `.har/` | `src/templates/har-boilerplate/` |
 | Optional verification plugins | `src/templates/plugins/` (applied via `har env add-plugin`) |
 | Factory line schemas (program + bundle manifest) | `packages/schemas/src/line.ts` |
+| Session context file format (ADR 0004 §2) | `packages/schemas/src/session-context.ts` |
+| Ingest contract v2: records, proofs, evidence, capabilities; fixtures + contract runner (ADR 0005) | `packages/schemas/src/ingest-v2*.ts` (`npm run build --prefix packages/schemas`, then `node packages/schemas/dist/ingest-v2-contract-cli.js <base-url>`) |
 | Line apply / scaffold / ledger / promote | `src/harness/lines.ts`, `line-create.ts`, `line-ledger.ts`, `line-promote.ts` |
 | Line status + cumulative gate orchestration | `src/core/lines.ts` |
 | Bundle install channels shared by plugins and lines | `src/harness/bundle-resolve.ts` |
 | Bundled example line (seed for `os-factory/har-line`) | `src/templates/lines/example-line/` |
+| Telemetry destinations (schema, denylists: local paths, account identity) | `packages/schemas/src/telemetry-destinations.ts` |
+| Destination add/list/remove/test (presets, opt-in flags) | `src/core/telemetry-destinations.ts`, `src/cli/commands/telemetry-destination.ts` |
+| Session OTel resource attributes (`session.id`, `factory.*`, `vcs.*`; no `har.*`) | `src/core/telemetry-env.ts` |
+| Verification spans (`cicd.pipeline.run`, per-stage task spans) | `src/core/verification-spans.ts` |
+| Factory Commits proof adapter (mode, predicate, attest, notes, trailers) | `src/core/proof.ts`; hooks wiring in `src/core/hooks.ts` |
+| Agent telemetry route: fan-out at the producer (otel-hook `exporter.destinations[]`, Mission Control one entry) | `src/core/telemetry-route.ts`, `src/core/otel-hooks.ts` |
+| Verification trace fan-out and CLI retry spool | `src/core/verification-spans.ts`, `src/core/telemetry-spool.ts` |
+| Destination health (doctor, telemetry status) | `src/core/telemetry-health.ts` |
 | Generic shell/path/logging helper | `src/utils/` |
 
 When unsure: put domain logic in `harness/` or `core/`, never in an adapter.
@@ -208,8 +218,10 @@ First-run scaffold: humans use `har onboard`; agents use `har_init_harness`.
 | doctor | `har env doctor` (also auto-runs in `maintain` and before `launch`) | `har_doctor` |
 | complete / teardown | `har env complete`, `teardown` | `har_complete_environment`, `har_teardown_environment` |
 | runs / work links / work binding | `har env runs list\|get`, `work-link`, `work-bind` | `har_list_runs`, `har_get_run`, `har_add_work_unit_link`, `har_bind_work_unit` |
+| Factory Commits proofs | `har proof show\|verify\|carry` | `har_proof_show`, `har_proof_verify`, `har_proof_carry` |
 | factory lines | `har line create\|add\|promote\|require\|unrequire\|list\|describe\|gate` | `har_line_create`, `har_add_line`, `har_line_promote`, `har_line_require`, `har_line_unrequire`, `har_line_list`, `har_line_describe`, `har_run_line_gate` |
 | Mission Control | `har control up` | `har_control_up` |
+| HAR HQ status (read-only) | `har hq status` | `har_hq_status` |
 
 Intentional holes (human-only, no MCP tool):
 
@@ -221,9 +233,13 @@ Intentional holes (human-only, no MCP tool):
   scripts is a deliberate human policy decision with an interactive confirmation.
 - Hooks / commit-gate onboarding (`har hooks …`, init/maintain onboarding prompts) —
   installs git hooks and records user policy preferences; a policy decision for humans.
-- Onboarding/preferences, telemetry toggles, the personal worktree setting, and portal
-  login (`har onboard`, `har preferences`, `har telemetry`, `har worktree`, `har hq`) —
-  account- and machine-level state.
+- Onboarding/preferences, telemetry toggles, the personal worktree setting, portal
+  login and the repositories HAR HQ receives (`har onboard`, `har preferences`,
+  `har telemetry`, `har worktree`, `har hq connect|repos|disconnect`) — account- and
+  machine-level state. Only `har hq status` has an MCP twin (read-only).
+- OTLP destinations (`har telemetry destination add|list|remove|test`) — machine-level
+  config that holds backend credentials and decides where telemetry leaves the machine;
+  a human choice, never an agent tool call.
 
 ## Anti-patterns
 

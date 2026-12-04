@@ -1,7 +1,7 @@
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 import inquirer from 'inquirer';
+import { isAgentInstalled } from '../core/agent-settings';
 import { writeFileSafe } from '../utils/file-ops';
 import { divider, info, success, warn } from '../utils/logging';
 import { resolveTemplateFile } from '../utils/paths';
@@ -27,6 +27,9 @@ export interface InstructionFileDetection {
   cursorDir: boolean;
   claudeDir: boolean;
   codexHome: boolean;
+  /** `~/.claude` / `~/.cursor`: the agent is installed on this machine (`detectInstalledAgents`). */
+  claudeHome?: boolean;
+  cursorHome?: boolean;
 }
 
 export interface InstructionInstallPlan {
@@ -58,6 +61,13 @@ export interface InstructionFilesOptions {
    * project-specific content outside har:agent-environment markers.
    */
   finalize?: boolean;
+  /**
+   * Skill targets already answered (onboarding asks in its "Your agents" step,
+   * before anything is written): no question here.
+   */
+  skills?: AgentSkillTarget[];
+  /** Do not print the detection report and the install plan (onboarding lists what changed itself). */
+  quiet?: boolean;
 }
 
 export interface UpsertAgentsMdOptions {
@@ -173,7 +183,9 @@ export function detectInstructionFiles(repoPath: string): InstructionFileDetecti
     claudeMd: fs.existsSync(path.join(repoPath, CLAUDE_MD)),
     cursorDir: fs.existsSync(path.join(repoPath, '.cursor')),
     claudeDir: fs.existsSync(path.join(repoPath, '.claude')),
-    codexHome: fs.existsSync(path.join(os.homedir(), '.codex')),
+    codexHome: isAgentInstalled('codex'),
+    claudeHome: isAgentInstalled('claude'),
+    cursorHome: isAgentInstalled('cursor'),
   };
 }
 
@@ -186,6 +198,12 @@ export function formatDetectionReport(detection: InstructionFileDetection): stri
   lines.push(`  - ${CLAUDE_MD} (${detection.claudeMd ? 'exists' : 'missing'})`);
   lines.push(`  - .cursor/ (${detection.cursorDir ? 'exists' : 'missing'})`);
   lines.push(`  - .claude/ (${detection.claudeDir ? 'exists' : 'missing'})`);
+  if (detection.claudeHome !== undefined) {
+    lines.push(`  - ~/.claude (${detection.claudeHome ? 'exists — Claude Code installed' : 'missing'})`);
+  }
+  if (detection.cursorHome !== undefined) {
+    lines.push(`  - ~/.cursor (${detection.cursorHome ? 'exists — Cursor installed' : 'missing'})`);
+  }
   lines.push(`  - ~/.codex (${detection.codexHome ? 'exists' : 'missing'})`);
   return lines.join('\n');
 }
@@ -252,8 +270,7 @@ export function formatInstallPlan(
  * Ejected harnesses vendor the runtime; invocation is still CLI/MCP (or
  * `node .har/runtime/har.cjs env …` with no `har` install). No wrapper scripts.
  */
-const HAR_EJECTED_SHELL_SECTION = `
-### Ejected harness
+const HAR_EJECTED_SHELL_SECTION = `### Ejected harness
 
 This harness is **ejected** (\`har env eject\`): the runtime is vendored in
 \`.har/runtime/\`. Drive it with \`har env …\` or
@@ -261,6 +278,7 @@ This harness is **ejected** (\`har env eject\`): the runtime is vendored in
 
 You own \`.har/runtime/\` — HAR will not update it. Return to the packaged
 runtime with \`har env adopt\`.
+
 `;
 
 /** Extract the marked HAR section body from the AGENTS.md template (including markers). */
@@ -436,7 +454,7 @@ async function confirmSkillInstallation(targets: AgentSkillTarget[]): Promise<bo
       type: 'confirm',
       name: 'installSkills',
       message: `Install HAR skills for ${targets.join(', ')}?`,
-      default: false,
+      default: true,
     },
   ]);
   return answers.installSkills;
@@ -459,8 +477,10 @@ export async function handleInstructionFiles(
   const detectedTargets = detectAgentTargets(repoPath);
   const explicitTargets = typeof options.agents === 'string';
 
-  divider();
-  process.stderr.write(`${formatDetectionReport(detection)}\n\n`);
+  if (!options.quiet) {
+    divider();
+    process.stderr.write(`${formatDetectionReport(detection)}\n\n`);
+  }
 
   let targets: AgentSkillTarget[];
   if (!integrationsEnabled) {
@@ -474,7 +494,9 @@ export async function handleInstructionFiles(
   }
 
   let skillTargets: AgentSkillTarget[] = [];
-  if (explicitTargets) {
+  if (options.skills !== undefined) {
+    skillTargets = options.skills.filter((target) => targets.includes(target));
+  } else if (explicitTargets) {
     skillTargets = targets;
   } else if (targets.length > 0 && mode === 'init' && !options.autoYes) {
     if (await confirmSkillInstallation(targets)) {
@@ -495,8 +517,10 @@ export async function handleInstructionFiles(
       integrationsEnabled && (explicitTargets || (mode === 'init' && !options.autoYes)),
   });
 
-  process.stderr.write(`${formatInstallPlan(plan, detection)}\n`);
-  divider();
+  if (!options.quiet) {
+    process.stderr.write(`${formatInstallPlan(plan, detection)}\n`);
+    divider();
+  }
 
   let migratedLegacy = false;
   let agentsMdAction: InstructionFilesResult['agentsMdAction'] = null;
@@ -509,7 +533,9 @@ export async function handleInstructionFiles(
       rejectSignificantShrink: options.finalize === true,
     });
 
-    if (agentsMdAction === 'created') {
+    if (options.quiet) {
+      // The caller reports it.
+    } else if (agentsMdAction === 'created') {
       success(`Wrote ${AGENTS_MD}`);
     } else if (agentsMdAction === 'updated' || agentsMdAction === 'appended') {
       info(

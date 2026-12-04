@@ -22,6 +22,7 @@ import { findPhantomVerificationStageIds } from './verification';
 import { LIFECYCLE_HOOKS } from '../runtime/hooks';
 import { AGENT_ENV_TEMPLATE_VARS, findUnsubstitutedTemplateVars } from '../runtime/agent-env';
 import { LEGACY_MACHINERY_FILES } from './migrations';
+import { findStaleRunnerCopy, staleRunnerHint } from './stage-runner';
 import {
   describeRequirements,
   nodeInstallRemedy,
@@ -54,7 +55,13 @@ export type DoctorCheckId =
   | 'retired-machinery'
   | 'ejected-runtime'
   | 'factory-lines'
-  | 'node-toolchain';
+  | 'node-toolchain'
+  /** Added by `core/telemetry-health.ts` for `har env doctor`; runDoctor itself never reports it. */
+  | 'telemetry-destinations'
+  | 'ingest-destinations';
+
+/** The checks runDoctor evaluates itself. */
+type HarnessDoctorCheckId = Exclude<DoctorCheckId, 'telemetry-destinations' | 'ingest-destinations'>;
 
 export type DoctorContract = '1.0' | 'pre-1.0' | 'none';
 
@@ -115,6 +122,8 @@ export interface DoctorReport {
   contract: DoctorContract;
   checks: DoctorCheck[];
   findings: DoctorFinding[];
+  /** Advisory one-liners (never a warning, never the verdict): e.g. how to get the hosted receiver's full experience. */
+  hints?: string[];
   /** Present when the harness declares a Node requirement (engines/.nvmrc/…). */
   nodeToolchain?: DoctorNodeToolchain;
 }
@@ -146,7 +155,7 @@ function listHarnessShellScripts(harnessDir: string): string[] {
   return out;
 }
 
-const CHECK_LABELS: Record<DoctorCheckId, string> = {
+const CHECK_LABELS: Record<HarnessDoctorCheckId, string> = {
   'cli-version': 'CLI vs harness writer',
   'harness-env': 'harness.env schema',
   'stages-registry': 'stages.json registry',
@@ -203,7 +212,7 @@ function resolveStageFile(repoPath: string, stage: HarnessStage): { rel: string;
   return at(path.join('stages', `${stage.id}.sh`));
 }
 
-function checkStatus(findings: DoctorFinding[], id: DoctorCheckId): DoctorCheck {
+function checkStatus(findings: DoctorFinding[], id: HarnessDoctorCheckId): DoctorCheck {
   const mine = findings.filter((f) => f.check === id);
   if (mine.some((f) => f.severity === 'error')) return { id, label: CHECK_LABELS[id], status: 'fail' };
   if (mine.length > 0) return { id, label: CHECK_LABELS[id], status: 'warn' };
@@ -213,13 +222,13 @@ function checkStatus(findings: DoctorFinding[], id: DoctorCheckId): DoctorCheck 
 export function runDoctor(repoPath: string, options: DoctorOptions = {}): DoctorReport {
   const harnessDir = getHarnessDir(repoPath);
   const findings: DoctorFinding[] = [];
-  const skipped = new Set<DoctorCheckId>();
+  const skipped = new Set<HarnessDoctorCheckId>();
 
   if (!fs.existsSync(harnessDir)) {
     return {
       ok: false,
       contract: 'none',
-      checks: (Object.keys(CHECK_LABELS) as DoctorCheckId[]).map((id) => ({
+      checks: (Object.keys(CHECK_LABELS) as HarnessDoctorCheckId[]).map((id) => ({
         id,
         label: CHECK_LABELS[id],
         status: 'skip',
@@ -260,7 +269,7 @@ export function runDoctor(repoPath: string, options: DoctorOptions = {}): Doctor
     return {
       ok: false,
       contract,
-      checks: (Object.keys(CHECK_LABELS) as DoctorCheckId[]).map((id) =>
+      checks: (Object.keys(CHECK_LABELS) as HarnessDoctorCheckId[]).map((id) =>
         id === 'cli-version'
           ? { id, label: CHECK_LABELS[id], status: 'fail' as const }
           : { id, label: CHECK_LABELS[id], status: 'skip' as const },
@@ -720,7 +729,7 @@ export function runDoctor(repoPath: string, options: DoctorOptions = {}): Doctor
   const nodeToolchain = checkNodeToolchain(repoPath, findings, options.node ?? {});
   if (!nodeToolchain) skipped.add('node-toolchain');
 
-  const checks: DoctorCheck[] = (Object.keys(CHECK_LABELS) as DoctorCheckId[]).map((id) =>
+  const checks: DoctorCheck[] = (Object.keys(CHECK_LABELS) as HarnessDoctorCheckId[]).map((id) =>
     skipped.has(id) ? { id, label: CHECK_LABELS[id], status: 'skip' as const } : checkStatus(findings, id),
   );
   if (nodeToolchain) {
@@ -728,11 +737,15 @@ export function runDoctor(repoPath: string, options: DoctorOptions = {}): Doctor
     if (check) check.details = nodeToolchainDetails(nodeToolchain);
   }
 
+  // Advisory: a stage-runner copy in .har/lib/ that verify no longer runs.
+  const runnerHint = staleRunnerHint(findStaleRunnerCopy(repoPath));
+
   return {
     ok: !findings.some((f) => f.severity === 'error'),
     contract,
     checks,
     findings,
+    ...(runnerHint ? { hints: [runnerHint] } : {}),
     ...(nodeToolchain ? { nodeToolchain } : {}),
   };
 }
@@ -905,6 +918,7 @@ export function formatDoctorReport(report: DoctorReport): string {
         : 'Contract: no harness.env found.',
     );
   }
+  for (const hint of report.hints ?? []) lines.push(`hint: ${hint}`);
   lines.push(report.ok ? 'Doctor: PASS' : 'Doctor: FAIL');
   return lines.join('\n');
 }

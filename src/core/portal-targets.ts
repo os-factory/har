@@ -284,7 +284,7 @@ export function connectPortal(input: {
   const current = readPortalConnectionState();
   const workspaceId = resolveWorkspaceId(input);
   // The same key on the same portal is the same org, whatever id it was saved
-  // under: a key connected before the CLI asked Kerno for its org is stored as `key:<hash>`.
+  // under: a key connected before the CLI asked the portal for its org is stored as `key:<hash>`.
   const sameOrg =
     current.connection !== null &&
     (recordIdentityKey(current.connection) === portalTargetIdentityKey(input.portalUrl, workspaceId) ||

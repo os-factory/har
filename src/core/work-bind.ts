@@ -10,6 +10,8 @@ import {
 } from '../harness/schema';
 import { canonicalizeControlRepoPath } from './control-repo-path';
 import { recordRebindBindings, slotOccupancyKey } from './session-bindings';
+import { SessionContextLockError, joinSlotSegment, rebindSlotSegments } from './session-context';
+import { queueSlotRecords } from './ingest-publish';
 import {
   listSlotRegistryEntries,
   resolveSlotRegistryContext,
@@ -179,6 +181,20 @@ export function bindWorkUnit(options: BindWorkUnitOptions): BindWorkUnitResult {
     } catch (err) {
       throw new WorkBindError(err instanceof Error ? err.message : String(err));
     }
+    const notices = [`Slot ${agentId} is already bound to work unit ${options.workUnitId}; metadata updated.`];
+    try {
+      // ADR 0004 §2: an agent session joining the slot (a second agent, a resumed
+      // session) works under its attempt from now on, as the launching one does.
+      // The boundary is the write decision (lock held), unless the caller pins the instant.
+      const joined = joinSlotSegment({ harnessRoot, session, env: options.env ?? process.env, at: options.now });
+      if (joined) {
+        notices.push(`Session ${joined.sessionId} (${joined.agentTool}) now works under attempt ${session.attemptId}.`);
+        queueSlotRecords({ harnessRoot, session });
+      }
+    } catch (err) {
+      // The binding itself succeeded; a session file that stayed locked was not written, and says so.
+      if (err instanceof SessionContextLockError) notices.push(err.message);
+    }
     return {
       ok: true,
       agentId,
@@ -188,7 +204,7 @@ export function bindWorkUnit(options: BindWorkUnitOptions): BindWorkUnitResult {
       workDir: session.workDir,
       branch: session.branch,
       workUnit,
-      notices: [`Slot ${agentId} is already bound to work unit ${options.workUnitId}; metadata updated.`],
+      notices,
     };
   }
 
@@ -288,6 +304,17 @@ export function bindWorkUnit(options: BindWorkUnitOptions): BindWorkUnitResult {
   } catch {
     // Attribution evidence is best-effort; the binding itself succeeded.
   }
+  try {
+    // ADR 0004 §2: sessions in the slot move to the new attempt; the old one ends.
+    // The boundary is the write decision (lock held), unless the caller pins the instant.
+    rebindSlotSegments({ harnessRoot, before: session, after, env: options.env ?? process.env, at: options.now });
+  } catch (err) {
+    // The binding itself succeeded and the old attempt is ended; a locked session file is reported.
+    if (err instanceof SessionContextLockError) notices.push(err.message);
+  }
+  // ADR 0004 §6: the new attempt and segments, and the old attempt's end, for every
+  // receiver; queued here, sent by the command's final drain (fail-open).
+  queueSlotRecords({ harnessRoot, session: after, ...(previousAttemptId ? { endedAttemptId: previousAttemptId } : {}) });
 
   const envFile = path.join(session.workDir, `.env.agent.${agentId}`);
   if (fs.existsSync(envFile)) {

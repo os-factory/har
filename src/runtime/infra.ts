@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { isPortInUse } from '../core/slot-ports';
-import { defaultExec, ExecFn, LogFn, SleepFn, realSleep, stderrLog } from './exec';
+import { defaultExec, ExecFn, failureTail, LogFn, SleepFn, realSleep, stderrLog } from './exec';
 import { pm2Argv } from '../utils/pm2';
 
 /**
@@ -350,9 +350,17 @@ export async function setupInfra(options: SetupInfraOptions): Promise<InfraPorts
 
     const templateDb = env.HARNESS_TEMPLATE_DB;
     if (templateDbFlow && templateDb) {
-      const exists = psql(['-tAc', `SELECT 1 FROM pg_database WHERE datname = '${templateDb}'`]);
-      if (exists.stdout.includes('1')) {
+      // datistemplate is set only after migrations and seeds succeed, so it marks a finished template.
+      const exists = psql(['-tAc', `SELECT datistemplate FROM pg_database WHERE datname = '${templateDb}'`]);
+      const state = exists.stdout.trim();
+      if (state === 't') {
         log(`Template database '${templateDb}' already exists. Skipping creation.`);
+      } else if (state === 'f') {
+        log(
+          `Warning: '${templateDb}' exists but is not marked as a template — an earlier setup ` +
+            'stopped before migrations and seeds finished, so slots would clone an incomplete database. ' +
+            `Drop it and rerun setup-infra: psql -c "DROP DATABASE ${templateDb}"`,
+        );
       } else {
         log(`Creating template database '${templateDb}'...`);
         const create = psql(['-c', `CREATE DATABASE ${templateDb}`]);
@@ -366,15 +374,22 @@ export async function setupInfra(options: SetupInfraOptions): Promise<InfraPorts
           PGUSER: 'postgres',
           PGDATABASE: templateDb,
         };
+        // A failed step drops the database this run created: left behind, the next run would
+        // find it, skip creation, and report an unmigrated template as ready.
+        const runStep = (label: string, command: string) => {
+          const result = exec('bash', ['-c', `cd '${repoRoot}' && ${command}`], { env: dbEnv });
+          if (result.code === 0) return;
+          psql(['-c', `DROP DATABASE IF EXISTS ${templateDb}`]);
+          const tail = failureTail(result);
+          throw new Error(`${label} failed (exit ${result.code})${tail ? `:\n${tail}` : ''}`);
+        };
         if (env.HARNESS_DB_MIGRATE_CMD) {
           log('Running migrations...');
-          const migrate = exec('bash', ['-c', `cd '${repoRoot}' && ${env.HARNESS_DB_MIGRATE_CMD}`], { env: dbEnv });
-          if (migrate.code !== 0) throw new Error('migrations failed');
+          runStep('migrations', env.HARNESS_DB_MIGRATE_CMD);
         }
         if (env.HARNESS_DB_SEED_CMD) {
           log('Running seeds...');
-          const seed = exec('bash', ['-c', `cd '${repoRoot}' && ${env.HARNESS_DB_SEED_CMD}`], { env: dbEnv });
-          if (seed.code !== 0) throw new Error('seeds failed');
+          runStep('seeds', env.HARNESS_DB_SEED_CMD);
         }
 
         log(`Marking '${templateDb}' as a PostgreSQL template...`);

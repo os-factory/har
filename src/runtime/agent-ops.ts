@@ -6,7 +6,7 @@ import { loadInfraState } from '../core/slot-ports';
 import { readSlotRegistry } from '../core/slot-registry';
 import { defaultExec, ExecFn } from './exec';
 import { infraEnabled, runPg } from './infra';
-import { pm2SlotPrefix, tmuxSessionName } from './process';
+import { pm2DeleteRegex, pm2SlotPrefix, tmuxSessionName } from './process';
 import { pm2Argv } from '../utils/pm2';
 
 export const AGENT_OP_COMMANDS = [
@@ -65,9 +65,14 @@ export async function runAgentOp(options: AgentOpOptions): Promise<{ code: numbe
 
     case 'logs': {
       const service = args[0];
+      // --nostream: print the recent lines and exit. Without it pm2 follows forever, which
+      // hangs every agent (CLI and MCP har_get_logs alike); humans can follow with pm2 logs.
+      // `pm2 logs` has no --name filter — a bare invocation prints every process on the
+      // machine. A /^<slot>-/ name regex is the filter it does support (same pattern as
+      // `pm2 delete`), so an unscoped call stays inside this slot (#586).
       const pm2Args = service
-        ? ['logs', `${prefix}-${service}`, '--lines', '100']
-        : ['logs', '--name', prefix, '--lines', '100'];
+        ? ['logs', `${prefix}-${service}`, '--lines', '100', '--nostream']
+        : ['logs', pm2DeleteRegex(projectName, agentId), '--lines', '100', '--nostream'];
       return { code: spawn(pm2Cmd, [...pm2Prefix, ...pm2Args], pgEnv) };
     }
 

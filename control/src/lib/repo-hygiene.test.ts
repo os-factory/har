@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classifyRepositoryVisibility, isTemporaryPath } from './repo-hygiene';
+import { classifyRepositoryVisibility, isTemporaryPath, onDiskWhenHostVisible } from './repo-hygiene';
 
 describe('isTemporaryPath', () => {
   it('flags the usual temp roots and the platform tmpdir', () => {
@@ -36,5 +36,15 @@ describe('classifyRepositoryVisibility', () => {
     expect(classifyRepositoryVisibility({ ...base, hostPathsVisible: false })).toEqual({
       hidden: false,
     });
+  });
+});
+
+describe('onDiskWhenHostVisible', () => {
+  it('keeps per-path answers when at least one host path is visible', () => {
+    expect(onDiskWhenHostVisible([true, false])).toEqual([true, false]);
+  });
+
+  it('reports unknown, not missing, when no host path is visible (Docker image)', () => {
+    expect(onDiskWhenHostVisible([false, false])).toEqual([undefined, undefined]);
   });
 });

@@ -1,5 +1,6 @@
 import {
   AgentSessionRefSchema,
+  SESSION_ID_ATTR,
   SUBAGENT_ID_ATTR,
   TARGET_BRANCH_ATTR,
   TARGET_REPOSITORY_ID_ATTR,
@@ -18,6 +19,7 @@ import {
 import { createHash } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/db';
+import { findTimelinePoints, TIMELINE_POINT_WHERE } from '@/server/timeline-points';
 import { occupancyKeyForAttempt } from '@/server/occupancy';
 import {
   isWorkspaceUnderPath,
@@ -58,8 +60,29 @@ function int(value: unknown): number {
 }
 
 /**
+ * The launch's session key: the Resource `session.id` HAR puts on every agent
+ * session it launches (`OTEL_RESOURCE_ATTRIBUTES`). Empty when none was set.
+ */
+export function harnessSessionKey(resource: OtelAttrs): string {
+  const raw = resource[SESSION_ID_ATTR];
+  return typeof raw === 'string' ? raw.trim() : '';
+}
+
+/**
+ * A Resource without the launch's `session.id`, for provider session lookups:
+ * that key names the HAR session, never the provider's, so it must not stand
+ * in for a record that carries no provider session id of its own.
+ */
+export function providerResource(resource: OtelAttrs): OtelAttrs {
+  if (!(SESSION_ID_ATTR in resource)) return resource;
+  const rest: OtelAttrs = {};
+  for (const [key, value] of Object.entries(resource)) if (key !== SESSION_ID_ATTR) rest[key] = value;
+  return rest;
+}
+
+/**
  * Provider session ids, most specific first. otel-hook puts a HAR session key
- * on `session.id` when one is configured and keeps the provider's own id on
+ * on a record's `session.id` when one is configured and keeps the provider's own id on
  * `otelhook.session.id` / `gen_ai.conversation.id`; Claude Code native events
  * carry it on `session.id`; Codex native events on `conversation.id`.
  */
@@ -111,46 +134,18 @@ function eventIs(record: OtelLogLike, fullName: string): boolean {
   return names.some((name) => name === fullName || name === short);
 }
 
-/** Whether a log record only reports usage (it becomes an observation, not a trajectory fact). */
-export function isUsageOnlyLogRecord(record: OtelLogLike): boolean {
-  return eventIs(record, 'claude_code.api_request') || isCodexCompletedResponse(record);
+/**
+ * Claude Code's native `claude_code.api_request` event (OTLP logs exporter),
+ * which HAR before 2.0 turned on. Claude Code usage comes from otel-hook
+ * generations only (ADR 0005 section 5), so these are dropped, never booked.
+ */
+export function isClaudeNativeUsageRecord(record: OtelLogLike): boolean {
+  return eventIs(record, 'claude_code.api_request');
 }
 
-/**
- * Claude Code `claude_code.api_request` (OTLP logs exporter): one API request.
- * `input_tokens` excludes cache reads and writes, matching HAR's disjoint buckets.
- * The key is the API request id, so a transcript harvest keyed the same way
- * merges with it instead of counting twice.
- */
-export function claudeApiRequestObservation(record: OtelLogLike): ObservationInput | null {
-  if (!eventIs(record, 'claude_code.api_request')) return null;
-  const attrs = record.attributes;
-  const ref = providerSessionRef('claude_code', attrs, record.resource);
-  if (!ref) return null;
-  const requestId = str([attrs], ['request_id', 'client_request_id']);
-  const observedAt = isoAttr(attrs['event.timestamp']) ?? record.timestamp;
-  const costMicros = num(attrs.cost_usd_micros);
-  const cost = attrs.cost_usd != null && Number.isFinite(Number(attrs.cost_usd))
-    ? Number(attrs.cost_usd)
-    : costMicros > 0
-      ? costMicros / 1e6
-      : null;
-  return {
-    ...ref,
-    observationKey:
-      requestId ??
-      `claude-event:${shortHash([attrs['prompt.id'] ?? null, attrs['event.sequence'] ?? null, observedAt.toISOString()])}`,
-    observedAt,
-    granularity: 'request',
-    source: 'otel',
-    producer: 'claude.api_request',
-    model: str([attrs], ['model']) ?? null,
-    tokensInput: int(attrs.input_tokens),
-    tokensOutput: int(attrs.output_tokens),
-    tokensCacheRead: int(attrs.cache_read_tokens),
-    tokensCacheCreation: int(attrs.cache_creation_tokens),
-    costUsd: cost,
-  };
+/** Whether a log record only reports usage (it becomes an observation, not a trajectory fact). */
+export function isUsageOnlyLogRecord(record: OtelLogLike): boolean {
+  return isCodexCompletedResponse(record);
 }
 
 function isCodexCompletedResponse(record: OtelLogLike): boolean {
@@ -168,7 +163,7 @@ function isCodexCompletedResponse(record: OtelLogLike): boolean {
 export function codexSseObservation(record: OtelLogLike): ObservationInput | null {
   if (!isCodexCompletedResponse(record)) return null;
   const attrs = record.attributes;
-  const ref = providerSessionRef('codex', attrs, record.resource);
+  const ref = providerSessionRef('codex', attrs, providerResource(record.resource));
   if (!ref) return null;
   const input = int(attrs.input_token_count);
   const cached = Math.min(int(attrs.cached_token_count), input);
@@ -203,16 +198,30 @@ export interface OtelSpanLike {
   resource: OtelAttrs;
 }
 
+/** What one otel-hook generation with usage stands for, per agent. */
+function usageGranularity(agentTool: AgentTool): 'request' | 'turn' | 'generation' {
+  if (agentTool === 'claude_code') return 'request';
+  if (agentTool === 'codex') return 'turn';
+  return 'generation';
+}
+
 /**
- * otel-hook generation span (Cursor `stop`, Codex `Stop`, ...) carrying
- * `gen_ai.usage.*`. Keyed by `otelhook.generation.id` (Cursor `generation_id`,
- * Codex `turn_id` — the key the CLI harvest uses, so both are one fact).
+ * otel-hook generation span (Claude Code and Codex `Stop`, Claude Code
+ * `SubagentStop`, Cursor `stop`, ...) carrying `gen_ai.usage.*`: the only
+ * source of agent usage (ADR 0005 section 5). Keyed by `otelhook.generation.id`
+ * (Cursor `generation_id`, Codex `turn_id`), so a span delivered twice is one fact.
  * otel-hook's input count is inclusive of cache reads (and of cache writes
  * where the provider bills them inside input), so the uncached part is what
  * remains. With `otelhook.usage.temporality = cumulative` (Codex) the counts
  * are the session's running total: they are stored as such and the turn's own
  * usage is its difference from the previous turn. Session, subagent and
  * compaction spans carry rollups, never units.
+ *
+ * Claude Code (otel-hook 0.15.0+) reports one generation per model request,
+ * its tokens read from the transcript (`otelhook.usage.temporality = delta`);
+ * the turn's and a subagent run's own generations carry no usage, since the
+ * requests add up to them. A request made inside a subagent carries
+ * `otelhook.subagent.id` and is booked on the subagent.
  */
 export function otelHookGenerationObservation(
   span: OtelSpanLike,
@@ -222,7 +231,7 @@ export function otelHookGenerationObservation(
   const attrs = span.attributes;
   const hasUsage = Object.keys(attrs).some((key) => key.startsWith('gen_ai.usage.'));
   if (!hasUsage) return null;
-  const ref = providerSessionRef(agentTool, attrs, span.resource);
+  const ref = providerSessionRef(agentTool, attrs, providerResource(span.resource));
   if (!ref) return null;
   const input = int(attrs['gen_ai.usage.input_tokens'] ?? attrs['gen_ai.usage.prompt_tokens']);
   const cacheRead = int(attrs['gen_ai.usage.cache_read.input_tokens']);
@@ -244,7 +253,7 @@ export function otelHookGenerationObservation(
     // merge with a harvest, so it is a stream of its own.
     observationKey: generationId ?? `otelhook-generation:${span.spanId}`,
     observedAt: span.endTime ?? span.startTime,
-    granularity: agentTool === 'codex' ? 'turn' : 'generation',
+    granularity: usageGranularity(agentTool),
     source: 'otel',
     producer: generationId ? 'otelhook.generation' : 'otelhook.generation-span',
     model: str([attrs], ['gen_ai.response.model', 'gen_ai.request.model']) ?? null,
@@ -393,19 +402,19 @@ export async function resolveTargetSlot(
   if (branch) {
     const onBranch = slots.filter((slot) => slot.branch === branch).sort((a, b) => Number(b.active) - Number(a.active));
     if (onBranch[0]) return evidenceFromSlot(onBranch[0]);
-    const attempt = await prisma.workAttempt.findFirst({
-      where: { repositoryId, branch },
-      orderBy: { sourceCreatedAt: 'desc' },
-      select: { attemptId: true, agentId: true, workDir: true, worktreePath: true, branch: true, workUnit: { select: { workUnitId: true } } },
+    const attempt = await prisma.attempt.findFirst({
+      where: { repositoryId, branch, agentId: { not: null } },
+      orderBy: { startedAt: 'desc' },
+      select: { attemptId: true, agentId: true, workDir: true, worktreePath: true, branch: true, workUnitId: true },
     });
-    if (attempt) {
+    if (attempt && attempt.agentId != null) {
       return {
         slotId: attempt.agentId,
         occupancyKey: occupancyKeyForAttempt(attempt.attemptId),
         branch: attempt.branch,
         workDir: attempt.workDir ?? attempt.worktreePath,
         suffix: null,
-        workUnitId: attempt.workUnit.workUnitId,
+        workUnitId: attempt.workUnitId,
         attemptId: attempt.attemptId,
       };
     }
@@ -511,9 +520,7 @@ export async function timelineSlotAt(
   /** Evidence carried by the record being placed, not stored yet. */
   pending: TimelineBinding[] = [],
 ): Promise<SlotEvidence | null> {
-  const stored = await prisma.sessionSlotBinding.findMany({
-    where: { repositoryId, agentTool: ref.agentTool, sessionId: ref.sessionId, at: { lte: at } },
-  });
+  const stored = await findTimelinePoints({ repositoryId, agentTool: ref.agentTool, sessionId: ref.sessionId, from: { lte: at } });
   if (stored.length === 0 && pending.length === 0) return null;
   const bindings = [
     ...stored,
@@ -521,13 +528,11 @@ export async function timelineSlotAt(
   ];
   const slotIds = [...new Set(bindings.map((binding) => binding.slotId))];
   const [releases, slots, attempts] = await Promise.all([
-    prisma.sessionSlotBinding.findMany({
-      where: { repositoryId, kind: 'release', slotId: { in: slotIds }, at: { lte: at } },
-    }),
+    findTimelinePoints({ repositoryId, kind: 'release', slotId: { in: slotIds }, from: { lte: at } }),
     prisma.agentSlot.findMany({ where: { repositoryId, slotId: { in: slotIds } }, select: { ...SLOT_SELECT, sessionCreatedAt: true } }),
-    prisma.workAttempt.findMany({
-      where: { repositoryId, agentId: { in: slotIds }, sourceCreatedAt: { lte: at } },
-      select: { attemptId: true, agentId: true, sourceCreatedAt: true },
+    prisma.attempt.findMany({
+      where: { repositoryId, agentId: { in: slotIds }, startedAt: { lte: at } },
+      select: { attemptId: true, agentId: true, startedAt: true },
     }),
   ]);
   const toTimeline = (row: (typeof bindings)[number]): TimelineBinding => ({
@@ -546,9 +551,9 @@ export async function timelineSlotAt(
       .filter((slot) => slot.occupancyKey && slot.sessionCreatedAt)
       .map((slot) => ({ slotId: slot.slotId, occupancyKey: slot.occupancyKey, at: slot.sessionCreatedAt!, kind: 'start' as const })),
     ...attempts.map((attempt) => ({
-      slotId: attempt.agentId,
+      slotId: attempt.agentId as number,
       occupancyKey: occupancyKeyForAttempt(attempt.attemptId),
-      at: attempt.sourceCreatedAt,
+      at: attempt.startedAt,
       kind: 'start' as const,
     })),
   ];
@@ -575,9 +580,9 @@ export async function timelineSlotAt(
 
 /** Repository of a provider session's latest binding at or before `at`, in any repository. */
 export async function latestBindingRepositoryAt(ref: AgentSessionRef, at: Date): Promise<string | null> {
-  const latest = await prisma.sessionSlotBinding.findFirst({
-    where: { agentTool: ref.agentTool, sessionId: ref.sessionId, at: { lte: at } },
-    orderBy: [{ at: 'desc' }, { createdAt: 'desc' }],
+  const latest = await prisma.sessionSegment.findFirst({
+    where: { agentTool: ref.agentTool, sessionId: ref.sessionId, from: { lte: at }, ...TIMELINE_POINT_WHERE },
+    orderBy: [{ from: 'desc' }, { createdAt: 'desc' }],
     select: { repositoryId: true },
   });
   return latest?.repositoryId ?? null;
@@ -595,12 +600,25 @@ export async function repositoryOfPlaceAt(ref: AgentSessionRef, at: Date): Promi
 
 /**
  * Repository of a provider session's hook span: its latest at or before `at`,
- * else its first. A span is keyed by the session id unless a `har.session_key`
- * (a slot's, or a stale one) named it, so its session attributes match too.
+ * else its first. A span is keyed by the session id unless a launch's session
+ * key (a slot's, or a stale one) named it, so its session attributes match too.
  */
 async function sessionSpanRepository(ref: AgentSessionRef, at?: Date): Promise<string | null> {
-  const sameSession = Prisma.sql`(sessionKey = ${ref.sessionId}
-    OR json_extract(attributes, '$."otelhook.session.id"') = ${ref.sessionId}
+  // sessionKey is indexed. The attribute fallback is only for spans a launch
+  // session key named, which keep the provider id in attributes — a full scan
+  // of that JSON on every metric would dominate a large database.
+  const indexed = await prisma.agentSessionSpan.findFirst({
+    where: {
+      sessionKey: ref.sessionId,
+      ...(at ? { startTime: { lte: at } } : {}),
+    },
+    orderBy: [{ startTime: at ? 'desc' : 'asc' }],
+    select: { repositoryId: true },
+  });
+  if (indexed) return indexed.repositoryId;
+
+  const sameSession = Prisma.sql`(
+    json_extract(attributes, '$."otelhook.session.id"') = ${ref.sessionId}
     OR json_extract(attributes, '$."session.id"') = ${ref.sessionId})`;
   const rows = await prisma.$queryRaw<{ repositoryId: string }[]>(
     at
@@ -617,12 +635,12 @@ async function sessionSpanRepository(ref: AgentSessionRef, at?: Date): Promise<s
  * placed.
  */
 export async function repositoryForProviderSession(ref: AgentSessionRef): Promise<string | null> {
-  const binding = await prisma.sessionSlotBinding.findFirst({
-    where: { agentTool: ref.agentTool, sessionId: ref.sessionId },
-    orderBy: [{ at: 'asc' }],
+  const binding = await prisma.sessionSegment.findFirst({
+    where: { agentTool: ref.agentTool, sessionId: ref.sessionId, ...TIMELINE_POINT_WHERE },
+    orderBy: [{ from: 'asc' }],
     select: { repositoryId: true },
   });
-  if (binding) return binding.repositoryId;
+  if (binding?.repositoryId) return binding.repositoryId;
   const observation = await prisma.usageObservation.findFirst({
     where: { agentTool: ref.agentTool, sessionId: ref.sessionId },
     select: { repositoryId: true },

@@ -7,9 +7,25 @@ All repository commands accept `--repo <path>`; the default is the current direc
 
 ## `har onboard`
 
-Interactive first-run guide: how HAR works, telemetry, Mission Control, plugins,
-parallel agent slot capacity, then the adaptation prompt (clipboard +
-`.har/ADAPT-PROMPT.md`).
+Sets HAR up in a repository in seven steps, one screen each. Each step explains
+itself in at most three lines, shows the default and the current state with each
+question, and links the page with the details.
+
+| Step | Asks (default) |
+| --- | --- |
+| 1. Welcome to HAR | Nothing: slots and worktrees, verify → complete, the commit gate, proofs, Mission Control and HAR HQ. `--skip-guide` skips it. |
+| 2. This repository | Harness profile (an Xcode project suggests `ios`, else `default`), agents in parallel (`5`, `3` for `cli`/`ios`), optional plugins (none). |
+| 3. Your agents | Agents to set up (the ones installed on this machine), install HAR skills (**yes**). |
+| 4. Telemetry, a feature for you | Record agent sessions (yes), how much (**Outline**; Full or Usage), where: Mission Control on this machine (yes when Docker runs). Declining Mission Control offers the hosted HAR HQ instead. |
+| 5. Commit gate and proofs | Commit gate (`warn`), proofs (`off`), where proofs go. |
+| 6. Apply | Nothing: every write happens here, with one line per change. |
+| 7. Help us improve HAR | Send crash reports to the HAR maintainers (yes; published builds only). |
+
+Nothing is written before step 6, except the HAR HQ sign-in when you choose it in
+step 4. Step 6 writes in this order: `.har/`, the commit gate and proofs (git-factory,
+the notes refspec and `notes.rewriteRef`, the git hooks), `AGENTS.md`, skills, the
+telemetry consent, the agent hooks and otel-hook (for the agents chosen in step 3
+only), HAR HQ, then Mission Control.
 
 ```bash
 har onboard [--repo .] [--yes] [--skip-guide] [--skip-init]
@@ -22,33 +38,91 @@ har onboard [--repo .] [--yes] [--skip-guide] [--skip-init]
             [--force]
             [--agents claude,cursor,codex] [--no-agents]
             [--cursor-rule|--no-cursor-rule]
-            [--commit-gate prompt|always|never]
+            [--commit-gate off|warn|block]
             [--gate-mode block|warn] [--gate-scope worktrees|all]
+            [--proofs off|notes|notes+trailers] [--proofs-push|--no-proofs-push]
 ```
 
 Onboarding probes Docker first (`docker --version` + `docker info`). Docker is
 required — Mission Control runs as a container and harness infra uses Docker
 Compose — so a missing CLI or stopped daemon is warned about, reported in the
-summary, and Mission Control is not started by default until Docker works.
+summary, and Mission Control is not offered by default until Docker works.
 
-`--yes` accepts defaults (the telemetry level already chosen on this machine, else
-`full`; start Mission Control when Docker is available; no plugins) without prompts.
+What each answer records, so `har env maintain` and `har env launch` follow it:
 
-Onboarding asks **how much agent activity to record** — the same four levels as
-[`har telemetry`](#har-telemetry) — and, when connected to HAR HQ at the `full` level,
-whether HQ also receives the full trajectory (`--hq-trajectory`; off by default). The
-level is machine-wide: it applies to every repository on this machine. The older
-`--telemetry on` / `on-no-prompts` still work and mean `full` / `outline`. This is the first-run command for a
-new repository — do not substitute `har env init` in user-facing copy.
+- **Agents** (step 3). Skills go to `.claude/skills/`, `.cursor/commands/` and, for
+  Codex, `~/.codex/prompts/`. An installed agent you leave out gets no telemetry hook
+  (`skipAgents` in the consent), also from a later `har telemetry enable`, `har env
+  launch` or `har env maintain`. One you install later is asked about by the next
+  `har env maintain` (the agents answered are `agentsAnswered` in
+  `.har/manifest.json`). `--agents` answers both questions for this onboarding;
+  `--no-agents` installs no skills. Without a choice in this run (`--yes` without
+  `--agents`), the agents left out earlier stay out. `har telemetry enable --agents
+  codex` hooks a left-out agent later and leaves the others as they are.
+- **Telemetry** (step 4): consent to install HAR's hooks into the global settings of
+  the agents chosen in step 3 — Claude Code, Codex and Cursor, each counted as installed
+  when its `~/.claude`, `~/.codex` or `~/.cursor` directory exists. A no records
+  `declined`, installs nothing and skips "how much" and "where". The answer is
+  machine-wide (`agentHooks` in `~/.har/telemetry.json`, origin `onboard`).
+  The level offered is the one already chosen on this machine, else `outline`, the
+  default everywhere. `--telemetry <level>` answers without asking (`off` declines;
+  `on` means `full`).
+  Choosing HAR HQ runs the browser sign-in of [`har hq connect`](#har-hq) at once,
+  and step 6 adds this repository to HQ with everything — agent telemetry, runs and
+  proofs — at the scope of the chosen level (`har hq repos add . --scope <level>`).
+  With neither Mission Control nor HQ, it says the sessions are recorded nowhere yet,
+  with the fixes: `har control up`, `har hq connect`, `har telemetry destination add`.
+  HQ matches agent sessions to a repository by its remote URL: choosing HQ for a
+  repository with no URL remote (no `origin`, or a local path) says at once that HQ
+  gets its runs and proofs but not its agent sessions, with the fix (`git remote add
+  origin <url>`, or `git remote set-url origin <url>`, then `har hq repos add . --scope
+  <level>`); the hand-off's "Traces go" line says it again.
+- **Commit gate** — `off`, `warn` or `block` — recorded in `.har/stages.json`
+  (`commitGate`, with `recordedBy: onboard`). `--commit-gate off|warn|block`
+  answers; the older `prompt` / `always` / `never` still work.
+- **Proofs** — `off`, `notes` or `notes+trailers` (the `Work-Unit`, `Factory-Run`
+  and `Factory-Attestation` trailers) — recorded as `HAR_FACTORY_PROOF` in
+  `.har/harness.env`. A proof lets a reviewer or CI check that this exact commit
+  passed a full verify, bound to its work unit. Each note holds the stage names,
+  results and timings, digests of the stage logs, the git tree, the work unit and the
+  HAR version: no code and no log text. When proofs are on, it asks where they go:
+  local notes are always kept; you can also push them with the repository
+  (`HAR_FACTORY_PROOF_PUSH=on`: `har env complete` runs `har proof sync`;
+  `--proofs-push` / `--no-proofs-push`) and send them to HAR HQ, already on when
+  step 4 chose HQ.
+- **Crash reports** (step 7, published builds): asked last, apart from telemetry.
+  Sent: the error, its stack trace, the command or tool name, the HAR version and the
+  OS. Never sent: arguments, repository content, file contents or prompts.
+  `--error-reporting on|off` answers. `har onboard` does not print the first-run
+  crash-report notice other commands show: its question covers it.
+
+`--yes` asks nothing and applies the documented defaults: telemetry on (the level
+already chosen on this machine, else `outline`; a `declined` recorded earlier is
+kept), HAR skills for the detected agents, proofs `off`, commit gate `warn` on a newly
+scaffolded harness, crash reports on; Mission Control starts when Docker is
+available; no plugins. When nobody had answered the telemetry question yet, `--yes`
+records the consent with origin `onboard-yes` (not `onboard`), prints that `--yes`
+granted it with the commands that undo it, and — when stdin is not a terminal — adds
+a warning that `--telemetry off` (or a level) chooses explicitly. A later interactive
+`har onboard` or `har env maintain` asks the question again. Without `--yes`, without
+a terminal and without `--telemetry`, onboarding records no consent and installs no
+hooks.
+
+The hand-off lists each choice with the command that owns it — `har telemetry …`,
+`har hq …`, `har env maintain --commit-gate` / `--proofs` / `--proofs-push`,
+`har proof disable` / `sync`, `har error-reporting on|off` — so changing one answer
+never means onboarding again. Then the next steps: commit `.har/`, adapt it with your
+agent, launch, verify. The adaptation prompt is written to `.har/ADAPT-PROMPT.md`
+(one line points to it, and onboarding offers to copy it on a terminal where a
+clipboard works; `--yes` never copies), not printed.
+
+This is the first-run command for a new repository — do not substitute `har env
+init` in user-facing copy.
 
 `--agent-slots <n>` sets how many agents may run in parallel (`1`–`10`), written to
-`.har/stages.json` as `agentSlots.max`. Interactive onboarding asks this when the
-flag is omitted (practical limit depends on machine resources and stack cost).
-With `--yes` and no `--agent-slots`, the profile template default is kept.
-
-Published builds also ask whether to send anonymous crash reports (see
-[`har error-reporting`](#har-error-reporting)); `--error-reporting on|off` answers without a
-prompt, and `--yes` keeps the current setting.
+`.har/stages.json` as `agentSlots.max`. Step 2 asks this when the flag is omitted
+(the practical limit depends on machine resources and stack cost). With `--yes` and
+no `--agent-slots`, the profile template default is kept.
 
 ## `har env`
 
@@ -71,7 +145,7 @@ prompt, and `--yes` keeps the current setting.
 | `status` | Inspect all slots |
 | `logs <id> [service]` | Show recent logs for a slot (optionally one service) |
 | `agent <id> <command>` | Per-slot ops: `status`, `logs`, `restart`, `psql`, `health`, `url`, `reset-db`, `slow-queries`, `exec`, `attach` |
-| `run-stage <id> <stage> [args..]` | Run one registered harness stage by id |
+| `run-stage <id> <stage> [args..] [-- args..]` | Run one registered harness stage by id, as verify runs it: in the slot work dir with `WORK_DIR`, `AGENT_ID` and the slot env file; args after `--` pass through verbatim |
 | `artifacts` | List result files under `.har/artifacts/` |
 | `cleanup` | Discover stale sessions and orphan worktrees across registered repos |
 | `runs list` | List persisted run records |
@@ -100,9 +174,47 @@ har env init [--profile default|cli|ios] [--yes]
 har env maintain [--yes] [--finalize]
                  [--summary <text>] [--agents <targets>] [--verbose]
                  [--cursor-rule|--no-cursor-rule]
-                 [--commit-gate prompt|always|never]
+                 [--commit-gate off|warn|block]
                  [--gate-mode block|warn] [--gate-scope worktrees|all]
+                 [--proofs off|notes|notes+trailers] [--proofs-push|--no-proofs-push]
+                 [--telemetry on|off|full|outline|usage]
+                 [--error-reporting on|off]
 ```
+
+Besides validating `.har/`, `maintain` runs the steps of
+[`har onboard`](#har-onboard) whose answer is not recorded yet, in the same order and
+with the same screens, and skips the rest: your agents (only the installed agents this
+repository never answered about — a 1.x repository, or an agent installed since; the
+agents already set up keep their skills), telemetry (consent, also when it was only
+inferred from hooks an earlier HAR installed, origin `grandfathered`; the level only
+when none was chosen, default Outline; then where, as in onboarding: Mission Control
+on this machine, else the hosted HAR HQ portal, else "recorded nowhere yet" with the
+fixes), the commit gate, proofs and where they are stored, then crash reports last.
+When the consent is already answered, the telemetry step is skipped unless telemetry
+is on and recorded nowhere (no Mission Control set up on this machine and no
+destination, HAR HQ included): then it asks only where, so an existing install gets
+the HAR HQ offer. HAR HQ chosen for a repository with no URL remote counts as an
+answer: maintain then prints why HQ gets no agent sessions, and the fix, instead of
+asking again. A `--telemetry` level that turns recording on with nowhere to send
+it asks where too. It asks before it changes anything and before it
+prints the maintenance or migration prompt (saved to `.har/ADAPT-PROMPT.md` or
+`.har/MIGRATE-PROMPT.md`; maintain prints the path, the length and what it does, then
+offers the clipboard on a terminal where one works, never under `--yes`), then records each answer (origin
+`maintain`). A recorded answer is never asked again nor changed, unless a flag names a
+new one: a gate turned off stays off, and hooks you removed are not reinstalled.
+`maintain` is also how one answer changes later: `--commit-gate`, `--proofs`,
+`--proofs-push`, `--telemetry`, `--error-reporting`.
+
+On a repository last maintained by HAR 1.x (`cliVersion` in `.har/manifest.json`),
+it first prints a short 2.0 announcement with the breaking changes that apply to
+this repository and lists the open questions, and it ends with a checklist (commit
+`.har/`, CI files that use removed variables, `har hq connect`).
+
+`--yes`, or a run without a terminal, asks nothing, keeps every feature as it is and
+turns on nothing new; explicit flags still apply. The summary prints one line per
+feature with its state and how to change it. `maintain` creates
+`.cursor/rules/har-workflow.mdc` only on `--cursor-rule`; it refreshes one that
+exists.
 
 ### Plugins and stages
 
@@ -199,20 +311,56 @@ for a `--no-worktree` launch. The same warning appears in `har env status --json
 ### Verify and finish
 
 ```bash
-har env verify 1 [--full] [--json]
+har env verify 1 [--full] [--json] [--line <id> --station <id>]
 har env complete 1 [--verify]
 har env teardown 1 [--delete-branch]
 ```
 
 `complete` reuses the last passing full validation for the current tree. Pass
-`--verify` to re-run full verification if the worktree may have changed.
+`--verify` to re-run full verification if the worktree may have changed. When proofs
+are on and `.har/harness.env` sets `HAR_FACTORY_PROOF_PUSH=on`, a successful
+`complete` then runs [`har proof sync`](#har-proof) to push the factory notes; a
+failed sync is a warning, not a failed complete.
 `--skip-verify` is a deprecated no-op (skip is the default).
+
+Verify runs the harness definition of the tree it verifies: the slot work
+dir's own `.har/stages.json`, its stage scripts and its
+`.har/hooks/pre-verify.sh`, whichever checkout you run it from. A harness
+change committed (or just edited) on the session branch is the one verified,
+and the factory run and the Factory Commits proof list that file's stages and
+its digest. `run-stage` and `har line gate --agent <id>` (with the slot's line
+programs) do the same. Only when the work dir has no `.har/stages.json` — a
+harness not committed yet — do they read the main checkout's. What belongs to
+the machine rather than the tree stays in the main checkout: the slot registry,
+run records and validations, `harness.env` (ports, infrastructure,
+`HAR_FACTORY_PROOF`), shared infrastructure state under `HAR_HARNESS_DIR`, and
+personal `local/` scripts and overlay stages. The verify banner prints the
+`stages.json` it runs.
 
 Default verify output is the live progress lines on stderr (and a one-line
 summary). It does **not** reprint the machine JSON contract — that blob
 duplicates step logs already shown. Use `--json` when a script needs the
 structured result. Passing steps omit `output`; failed steps keep a truncated
 excerpt. MCP `har_run_verification` returns the same slim shape.
+
+Each verify keeps every stage's combined stdout and stderr, capped to the last
+1 MiB (a longer log starts with one `[har] <N> bytes dropped, last <K> bytes
+kept` line; the cap includes that line), in
+`.har/artifacts/<factory-run-id>/<stage-id>.log` in the slot. Every verify is
+a new factory run with its own id, log directory and trace, even when the tree
+was verified before, so a failed verify followed by a passing one leaves two
+runs. The validation record of the tree points at its latest run. The factory
+run lists each stage's log and the files the stage wrote under
+`.har/artifacts/` with their SHA-256, and a full verify's Factory Commits proof
+lists the same digests in `stages[].artifacts[]`. The factory run also records
+the agent sessions that worked on the attempt up to the verify (plus those of
+earlier runs of the same tree) and, with `--line` and `--station` (MCP `line`,
+`station`), the factory line station it ran at.
+
+`har env launch` records which agent session launched the slot in
+`~/.har/sessions/<agent-tool>/<session-id>.json` (attempt, work unit, slot,
+repository URL and branch; never paths). `teardown` and `complete` close the
+attempt's open segments in every session file, whoever runs them.
 
 **Factory lines after verify.** Verify never runs a [line](#har-line) and
 never asks about one. When lines are installed and verify passes, it lists
@@ -447,7 +595,7 @@ Repository policy remains visible and versioned in `.har/stages.json`.
 ## `har hooks`
 
 ```bash
-har hooks install [--repo .] [--force]
+har hooks install [--repo .] [--force | --managed]
 har hooks uninstall [--repo .]
 har hooks status [--repo .] [--json]
 
@@ -455,64 +603,153 @@ har hooks install --claude
 har hooks uninstall --claude
 ```
 
-The default installs the Git commit gate. `--claude` selects the Claude Code
-main-checkout edit guard instead. `har hooks check` and `har hooks record-commit`
-are internal hook workers invoked by Git, not day-to-day commands.
+The default installs the Git commit gate. When `core.hooksPath` points at a
+managed directory (husky), it installs the workers and the proof setup, reports
+the hooks that are not active and prints the block for each; `--managed` adds
+those blocks to husky's tracked `.husky/<hook>` files instead, and `--force` writes
+into the `core.hooksPath` directory. See
+[Husky and other managed hooks](/docs/guides/verification/#husky-and-other-managed-hooks-corehookspath).
+`--claude` selects the Claude Code main-checkout edit guard instead. `har hooks check` and `har hooks record-commit`
+are internal hook workers invoked by Git, not day-to-day commands. So is
+`har hooks commit-msg <file>`, which is installed only when `.har/harness.env`
+(in the main checkout) sets `HAR_FACTORY_PROOF=notes+trailers`.
+
+Proofs are opt-in: `install` installs `git-factory` and runs `git factory setup` only
+when `HAR_FACTORY_PROOF` is `notes` or `notes+trailers`; unset means off, whatever
+`git-factory` is on the machine. When the mode no longer uses them, `install`
+removes, and prints, what HAR added for proofs: the notes fetch refspec and
+`notes.rewriteRef` (mode off), and the trailer `commit-msg` worker and HAR's block in
+the `commit-msg` git runs or in husky's (any mode but `notes+trailers`). It never
+touches `refs/notes/factory`. `uninstall` also removes that git config. `status`
+shows the mode, and lists what is left from an earlier mode.
+
+## `har proof`
+
+```bash
+har proof show [rev] [--repo .] [--json]
+har proof verify [rev|A..B] [--min-level L0|L1|L2|L3] [--allowed-signers <file>] [--accept-carried] [--repo .] [--json]
+har proof carry <original> [rebased] --base <rev> [--old-base <rev>] [--repo .] [--json]
+har proof sync [remote] [--no-push] [--repo .] [--json]
+har proof disable [--repo .]
+```
+
+`show` and `verify` are read-only wrappers around the `git-factory` executable (`HAR_FACTORY_PROOF_BIN`,
+else the copy HAR installs in `~/.har/factory-proof`, else `PATH`) for [Factory Commits](https://github.com/os-factory/factory-commits)
+proofs. `--json` passes `git factory`'s JSON through. Otherwise HAR prints the
+level and problems for each commit. `--min-level` defaults to L1, for a range
+too. Exit codes come from `git factory`: `0` ok,
+`1` verification failed (a commit below `--min-level`, or problems), `2` usage or environment error (including a missing
+`git-factory`). See [Record Factory Commits proofs](/docs/guides/factory-commits/).
+
+`--accept-carried` also accepts proofs carried across a rebase: level L1, printed as
+`(carried from <commit>)`. `carry` carries the passing proof of `<original>` onto its
+patch-identical rebase (default `HEAD`) and writes it to the local note. `--base` is
+the branch the rebased commit is based on. `--old-base` is the one the original was
+based on (default: `--base`). `carry` exits `2` when it refuses. Both need
+`git-factory` 0.3.0 or newer. See
+[Rebases and stacked pull requests](/docs/guides/factory-commits/#rebases-and-stacked-pull-requests).
+
+`sync` runs `git factory sync` with the `git-factory` HAR manages (installing it
+first if needed), so factory-proof need not be on `PATH`: it fetches the remote's
+factory notes (default `origin`) into `refs/notes/remotes/<remote>/factory`, merges
+them into `refs/notes/factory` and pushes without force. `--no-push` stops after the
+merge; `--json` passes `git factory sync --json` through. Its exit code is
+`git factory`'s. It needs proofs enabled: with `HAR_FACTORY_PROOF` unset or `off` it
+says so, installs and runs nothing, and exits `1`; it exits `2` when no usable
+`git-factory` 0.4.0 or newer is available. If you installed factory-proof yourself,
+`git factory sync` does the same. With `HAR_FACTORY_PROOF_PUSH=on` in
+`.har/harness.env`, `har env complete` runs it after each session. See
+[Push and fetch notes](/docs/guides/factory-commits/#push-and-fetch-notes).
+
+`disable` sets `HAR_FACTORY_PROOF=off` in the main checkout's `.har/harness.env`
+(commit it) and removes the notes fetch refspec, `notes.rewriteRef` and the trailer
+`commit-msg` hook HAR added, printing each. Existing notes are kept. See
+[Turn proofs off](/docs/guides/factory-commits/#turn-proofs-off).
 
 ## `har hq`
 
 ```bash
-har hq connect [--portal <url>] [--api-key <key>] [--repo .] [--trajectory|--no-trajectory] [--yes] [--json]
-har hq list [--json]
+har hq connect [--portal <url>] [--api-key <key>] [--repo <path|url>]... [--scope off|usage|outline|full] [--content none|redacted|masked|raw] [--no-backfill] [--yes] [--json]
+har hq repos [list] [--json]
+har hq repos add [<path|url>...] [--scope off|usage|outline|full] [--content none|redacted|masked|raw] [--no-backfill] [--yes] [--json]
+har hq repos remove [<path|url>...] [--json]
+har hq status [--json]               # alias: har hq list
 har hq disconnect [--json]
 ```
 
-The CLI holds **one HAR HQ org connection at a time**, and every sync, OTel and
-trajectory upload goes to that org only. On a TTY, `connect` asks Production
-(`https://portal.kerno.io/har`), Development (`https://portal.dev.kerno.io/har`), or a custom
-URL, then opens browser SSO. The org chosen on the consent screen becomes the
-connection, and HAR attaches **this repository** to it. When other repositories
-are registered locally, a TTY prompt lists them so you can attach more to the
-same org. `--yes` / `--json` skip that prompt and attach only the current checkout.
+HAR HQ receives only the repositories you choose, each at its scope:
 
-Running `connect` again for the same org adds the current checkout and keeps the
-repositories already attached. Connecting to a **different** org replaces the
-connection: the previous org's credentials are removed, nothing more is sent to
-it, and its attached repositories stop syncing until you attach them to the new
-org. A sync that is already running when you switch stops before sending
-anything else to the previous org.
+| Scope | HAR HQ receives |
+|-------|-----------------|
+| `off` | nothing |
+| `usage` | records, proofs (verification verdicts), and the agent's spans and metrics (tokens, cost); no stage logs or artifacts |
+| `outline` | `usage` plus evidence (stage logs and artifacts) and the event records (every step and its timing), no agent text |
+| `full` | `outline` plus the text, per `--content`: `none` (default), `redacted`, `masked`, `raw` |
 
-Automatic sync sends only repositories **attached** to the connection;
-unattached checkouts are never ingested.
+`connect` logs in (on a TTY it asks Production, Development or a custom URL, then
+opens browser SSO; `--api-key` stores a key instead). On a TTY it then asks which
+repositories — this repository, the registered ones, and the ones attached in 1.x;
+the current one and the 1.x ones pre-selected — and one scope for all of them, or one
+per repository. With `--scope`, it chooses without asking: the `--repo` repositories
+(repeatable; default the current repository). Without `--scope` on a non-TTY, or with
+`--yes`, it only logs in and prints the exact `har hq repos add` command.
+`--content` applies to `--scope full` only.
 
-`list` shows the connection (org + portal host, never tokens) and its attached
-repositories. `disconnect` removes the connection and its credentials.
-Credentials stay in `~/.har/` and are never committed into `.har/`. A
-`~/.har/portal-targets.json` written by an older CLI with several connections is
-reduced to its default (else most recently used) connection the first time it is
-read; the other connections and their tokens are deleted.
+`repos add` adds or changes repositories (default: the current one), `repos remove`
+removes them; `add` asks the scope on a TTY and fails with the exact command
+otherwise. A local path is matched by its main checkout (worktrees and harnesses in a
+subdirectory included) and by its `origin`; a URL by host and path. Agent telemetry
+is matched by the repository URL only, so a repository without an `origin` sends
+records and verification only.
 
-There are two ways to connect:
+Records are queued when they are made, and only for a repository HAR HQ receives at
+that moment. So choosing a repository (`repos add`, `connect` with a choice, or
+`connect` keeping the repositories chosen before) also sends what it ran in the last
+14 days from the local records: the factory runs of `har env verify` with their
+proofs, commit bindings and the stage logs and artifacts still on disk, plus the
+attempts, work units and agent session segments. Each goes only at the chosen scope
+(no evidence at `usage`). Receivers upsert by natural key, so what HAR HQ already has
+is a no-op when it is sent again. The command says how many verify runs and sessions it sent.
+`--no-backfill` sends only what runs from now on, and the command says so. Agent
+telemetry (spans, metrics) is not backfilled. When the machine is not logged in,
+nothing is queued; `har hq connect` sends it later.
 
-- **Browser login** (the default) is for a person at their own machine. It
-  stores an ingest token that the CLI refreshes by itself.
+HAR HQ identifies a repository by its remote, and so does the choice: **every
+checkout of a remote on the machine is sent, at one scope**. `repos add` in a second
+clone of a repository already chosen keeps the first clone and lists both; if it
+names a different scope (or `--content`), that scope becomes the remote's, for every
+checkout, and the command names the other checkouts and the scope they had. `repos
+remove` in any checkout removes the remote, so every checkout of it stops sending,
+and the command names them. `status` lists each remote once, with its checkouts: the
+ones added and the registered harnesses with the same `origin`. A checkout without an
+`origin` is its own entry, matched by path.
+
+The CLI holds **one HAR HQ org login at a time**. Logging in to a different org
+removes the previous org's credentials and forgets the repositories chosen for it.
+`status` shows the login (org + portal host, never tokens), the chosen repositories
+and the local level, which caps every destination. `disconnect` removes the login and
+its credentials and keeps the choice; agent telemetry stops going to HAR HQ at once
+(the hook's config and key file are rewritten). The first 2.0 command on a machine logged in by
+1.x logs it out once (see [Upgrading to 2.0](/docs/guides/upgrading-to-2-0/)).
+Credentials stay in `~/.har/` and are never committed into `.har/`. The MCP server
+has a read-only `har_hq_status`; logging in and choosing are human-only.
+
+There are two ways to log in:
+
+- **Browser login** (the default) is for a person at their own machine.
 - **A portal API key** is for CI, a server, or any machine without a browser.
   Create the key on the portal's API key page; the key decides the org.
-  `har hq connect --api-key <key>` checks the key with Kerno, prints the org it
-  writes to, and saves nothing when the key is rejected. An API key is never
-  refreshed: when it is revoked or expires, sync fails with "rejected the API
-  key" and you create a new one.
+  `har hq connect --api-key <key>` checks the key with the portal, prints the
+  org it writes to, and saves nothing when the key is rejected (or when the
+  portal cannot be reached to check it). The key is the `hq` destination's
+  credential; it is never refreshed, so when it is revoked or expires, create a
+  new one.
 
-In CI nothing needs to be saved at all. Set the portal address and the key, and
-the run syncs to the key's org with no `~/.har/portal-targets.json`:
-
-```yaml
-- name: Send telemetry to HAR HQ
-  env:
-    HAR_PORTAL_URL: https://portal.kerno.io
-    HAR_PORTAL_TOKEN: ${{ secrets.KERNO_API_KEY }}
-  run: har control sync --full
-```
+Either way, logging in sends nothing by itself: HAR HQ still receives only the
+repositories you choose (`--repo` / `--scope` / `--content`, or
+`har hq repos add`). In CI, `HAR_PORTAL_URL` and `HAR_PORTAL_TOKEN` (the key)
+replace a stored login, and the repository still has to be in the `hq`
+destination's list.
 
 `har control login` remains a deprecated alias for `har hq connect`.
 
@@ -524,7 +761,7 @@ har control down
 har control register [--repo .] [--api-url <url>] [--dry-run] [--force] [--portal|--no-portal]
 har control unregister [--repo .] [--api-url <url>] [--yes] [--delete-worktrees] [--dry-run] [--json]
 har control reset [--yes] [--no-scrub-local] [--keep-registry] [--api-url <url>] [--dry-run] [--json]
-har control sync [--select] [--api-url <url>] [--dry-run] [--json] [--cloud] [--full]
+har control sync [--select] [--api-url <url>] [--dry-run] [--json]
 har control check-usage [--repo <path|id>] [--api-url <url>] [--json] [--limit 20]
 har control watch [--repo .] [--interval 10] [--api-url <url>]
 har control login [--portal <url>] [--api-key <key>] [--repo .]
@@ -534,30 +771,37 @@ har control trajectory [on|off]
 `login` is a deprecated alias for `har hq connect`. Prefer `har hq connect`.
 `sync --select` interactively chooses repositories, saved in
 `~/.har/sync-selection.json`; once saved, automatic syncs also touch only those
-repositories. `register` adds its repository to a saved selection. `--full` ignores the portal watermark and resends the complete
-payload. Portal sync always goes to the one
-connected HAR HQ org; set `HAR_PORTAL_URL` and `HAR_PORTAL_TOKEN` to send a run to
-a different org instead.
+repositories. `register` and opting into Mission Control during `har onboard`
+add the repository to a saved selection. A repository left out is named once
+(`har control register` or `har control sync --select`), and only while Mission
+Control is running.
+`sync` registers each repository with local Mission Control and sends its live slot
+view, Mission Control's two local endpoints outside the ingest contract; it no longer
+sends anything to HAR HQ. `--cloud` (the 1.x upload to `HAR_CLOUD_API_URL`) was
+removed in 2.0: passing it fails and points at `har hq connect` /
+`har telemetry destination add`. Runs, work units,
+factory runs, commit bindings, usage and the trajectory reach every receiver,
+Mission Control included, as ingest v2 records and otel-hook OTLP. The CLI sends records and telemetry to HAR HQ
+directly for the repositories chosen for it (`har hq repos add`).
+Before syncing, `sync` moves a default `har-control` container that runs an
+older released image up to this CLI's image. It never downgrades: a container
+on a newer release is left running, with a hint to upgrade the CLI. With
+`HAR_CONTROL_DISABLED=true`, `sync` (and the background sync a slot change
+starts) leaves the container alone and sends nothing.
+`trajectory` only points to `har hq repos` in 2.0.
 `check-usage` is read-only: Mission Control checks the usage invariants over
-everything it holds and would sync (I1 a request is stored in one repository,
+everything it holds (I1 a request is stored in one repository,
 I2 a legacy session total is stored once, I3 a session's rows hold exactly its
 requests, I4 a slot is not the main checkout, I5 Cursor cache reads are counted
 once), listing each violation with its keys, tokens and cost. It exits 1 on a
-violation. `sync` runs the same check and leaves the sessions breaking I1 or I2
-(usage counted twice) out of the HQ post, names them with their cost, and
-offers them again once fixed; the rest of the repository still goes.
-`HAR_SYNC_ALLOW_USAGE_VIOLATIONS=1` posts everything.
-`register --no-portal` keeps the repo on local Mission Control only (skips hosted
-portal sync even when logged in); `--portal` re-enables portal sync for that repo.
+violation.
+`register --no-portal` keeps the repo local-only: nothing of it is sent to HAR HQ
+even when HQ is a destination; `--portal` lifts that.
 
-`trajectory` controls whether sync forwards the trajectory ledger — agent prompts,
-tool arguments and tool results — to a hosted portal. Off by default: without it a
-portal receives runs, slots, token counts and events, and those bodies stay on this
-machine. The setting belongs to the connected HAR HQ org and is stored with it in
-`~/.har/portal-targets.json`; switching org starts with it off. Requires telemetry
-to be on, and `HAR_PORTAL_TRAJECTORY=on|off` overrides the stored choice. Forwarded
-content is capped and redacted by the same local policy that governs storage (see
-the Mission Control guide).
+`trajectory` records whether the connected HAR HQ org should receive the full
+trajectory (agent prompts, tool arguments and tool results). The setting belongs
+to the connected org and is stored with it in `~/.har/portal-targets.json`;
+switching org starts with it off. `HAR_PORTAL_TRAJECTORY=on|off` overrides it.
 
 `unregister` removes the repository from Mission Control and `~/.har/repos.json`.
 Interactively it lists session worktrees and asks whether to delete them; pass
@@ -575,31 +819,191 @@ available in the dashboard under **Settings → Danger zone**.
 
 ```bash
 har telemetry status [--json]
-har telemetry on [--level full|outline|usage]
-har telemetry off
+har telemetry enable [--level full|outline|usage] [--agents claude,codex,cursor]   (old name: on)
+har telemetry disable [--uninstall|--no-uninstall]     (old name: off)
+har telemetry uninstall
+har telemetry flush [--json]
 har telemetry install-hooks
 har telemetry write-env --agent-id <n> [--repo .] [--env-file path]
                        [--work-dir path] [--branch name] [--suffix id] [--session-key key]
 har telemetry print-env --agent-id <n> [--repo .]
                        [--work-dir path] [--branch name] [--suffix id]
+har telemetry destination add <name> --preset mission-control [--base-url url]
+har telemetry destination add <name> --preset hq [--base-url url]
+                       [--records] [--proofs] [--evidence] [--signals traces,logs,metrics]
+har telemetry destination add <name> --preset git-notes
+har telemetry destination add <name> --preset langfuse [--host url] [--public-key pk] [--secret-key sk]
+har telemetry destination add <name> --preset otlp --endpoint url [--header Name=value]…
+                       [--signals traces,metrics,logs] [--protocol http/protobuf|http/json]
+       (every preset:) [--include-local-paths] [--include-account-identity]
+                       [--no-include-session-id] [--disabled] [--overwrite]
+har telemetry destination list [--json]
+har telemetry destination remove <name>
+har telemetry destination test <name> [--json]
+har telemetry destination flush [--json]
 ```
 
-Controls how much agent activity (Cursor / Claude / Codex) is recorded in Mission Control.
+Controls how much agent activity (Cursor / Claude / Codex) is recorded, and where it goes.
 One **level** is stored; each includes the ones below it:
 
 | Level | Records |
 |-------|---------|
-| `full` (default) | Everything in `outline`, plus prompts, agent replies and tool inputs/outputs |
-| `outline` | `usage`, plus one row per prompt, generation and tool call with timing — no text |
-| `usage` | Tokens and cost per request (Claude Code native telemetry, Claude / Codex session files at sync). Cursor reports usage only through the hook, so it needs `outline` |
+| `full` | Everything in `outline`, plus prompts, agent replies and tool inputs/outputs |
+| `outline` (default) | `usage`, plus the trajectory: one row per prompt, generation, tool call and subagent with timing — no text |
+| `usage` | Tokens per turn and per subagent from the agent hook (otel-hook spans and token metrics, no event records, no text), priced by the receiver |
 | `off` | Nothing |
 
-`on` stores the level (replacing the previous one outright), ensures Mission Control is
-running and rewrites the hook config; start a new agent session to pick it up. `--prompts`
-/ `--no-prompts` remain as spellings of `full` / `outline`. `status` prints the level and
-warns when `~/.har/otel-hooks/otel_config.json` records something else (for example a
-preference edited by hand). Override with `HAR_TELEMETRY=<level>` or `HAR_TELEMETRY=0|1`.
-HAR HQ receives the text only with `har control trajectory on`.
+**Consent.** HAR registers its hooks in the global settings of Claude Code
+(`~/.claude/settings.json`), Codex (`~/.codex/hooks.json`) and Cursor (`~/.cursor/hooks.json`)
+only with consent recorded on this machine (`agentHooks` in `~/.har/telemetry.json`). Until
+then `har env launch` writes none of those files and prints one line saying how to enable
+telemetry. A machine where an earlier HAR already installed its hooks is recorded as granted
+(origin `grandfathered`) and keeps working. Hooks go only into the settings of agents
+installed on this machine (their `~/.claude`, `~/.codex` or `~/.cursor` exists); HAR never
+creates those directories. Each time HAR changes one of those files it prints
+what changed, diff-style, and before its first change it keeps a copy of the file under
+`~/.har/agent-settings/backups/`.
+
+`enable` records consent, stores the level (replacing the previous one outright), ensures
+Mission Control is running, registers the hooks and rewrites the hook config; start a new
+agent session to pick it up. Without `--level` it keeps the level in effect on this
+machine: the one chosen earlier; else `full` on a machine whose hooks an earlier HAR
+installed (consent `grandfathered`), so it records no less than before; else `outline`,
+the same default as `har onboard`. It does not hook an
+agent left out when you set up your agents (`skipAgents`, kept across `disable`); it says
+which, with the command that hooks it. `--agents codex` adds agents: the ones it names
+are hooked and their exclusion is cleared, every other agent keeps its state, and an
+unknown name is refused. `disable` records the refusal, sets the level to `off` and stops
+export; on a terminal it asks whether to remove the hooks too (`--uninstall` does it without
+asking, `--no-uninstall` keeps them). `uninstall` does what `disable` does and removes every
+hook entry HAR added, and only those: a file whose only change since HAR's first edit was
+HAR's gets its original bytes back, a file HAR created is deleted, and any other file keeps
+everything else in its own formatting. It reports each file, and lists the Claude Code
+`env` keys HAR 1.x wrote (Claude Code native metrics to Mission Control) that HAR 2.0 removed:
+those are not put back, since restoring them would keep sending telemetry after an uninstall. `--prompts`
+/ `--no-prompts` remain as spellings of `full` / `outline`. `status` prints the level, the
+hook consent, every agent settings file HAR has touched (with its backup), the otel-hook
+version, the agent route (`Agent traces: → mission-control, langfuse`, then one line per destination
+with its endpoints), where verification traces go, each destination's OTLP health
+(queued batches, recent drops, last failure), and one line per destination for records,
+proofs and evidence (queue depth, last success, last error). It warns when
+`~/.har/otel-hooks/otel_config.json` records something else (for example a preference
+edited by hand). `--json` keeps `otelEndpoint` and adds `agentTraces.destinations`,
+`agentTraces.targets`, `verificationTraces`, `destinationHealth`, `ingestQueues` and
+`agentHooks` (consent, otel-hook version, files).
+Header values are never printed. Override with `HAR_TELEMETRY=<level>` or `HAR_TELEMETRY=0|1`.
+
+### Destinations: one list for everything HAR sends
+
+`har telemetry destination` keeps **one destination list** in
+`~/.har/destinations/destinations.json` (mode `0600`; override the directory with
+`HAR_DESTINATIONS_DIR`). Each entry says what it accepts: OTLP signals (traces, logs,
+metrics) and, for ingest v2 receivers, records, proofs and evidence.
+
+| Preset | OTLP signals | Records, proofs, evidence |
+|--------|--------------|---------------------------|
+| `mission-control` | traces, logs, metrics (Mission Control books Claude Code usage from Claude Code's own telemetry and drops its otel-hook metrics) | yes, at `HAR_CONTROL_API_URL` + `/api` |
+| `hq` | traces, logs, metrics | yes, at its ingest base URL |
+| `git-notes` | — | proofs only, as factory notes on each commit (opt-in) |
+| `otlp` | any (default traces, metrics) | no |
+| `langfuse` | traces | no |
+
+Mission Control is in the list by default while it is enabled; `remove mission-control`
+keeps its entry, disabled, so it does not come back. A 2.0 prerelease
+`telemetry.json` is migrated on first read (renamed `telemetry.json.migrated`).
+
+- `--preset hq` takes the ingest base URL from `--base-url`, `HAR_HQ_INGEST_URL`, or
+  the HAR HQ connection. The ingest key is never stored in the list: it is read at send
+  time from `HAR_PORTAL_TOKEN` or the connection (`har hq connect`), sent as
+  `Authorization: Bearer …`, and handed to otel-hook only as an `env:` header reference
+  whose value lives in `~/.har/otel-hooks/direct.env` (mode `0600`). An `hq`
+  destination is always scoped per repository (its `repositories`, edited with
+  `har hq repos`): it sends nothing until a repository is chosen, and replacing it with
+  `--overwrite` keeps the choice.
+- `--preset langfuse` sends traces to `<host>/api/public/otel` with
+  `Authorization: Basic base64(public:secret)`. Langfuse ingests OTLP traces only.
+  The keys default to `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY`, the host to
+  `LANGFUSE_BASE_URL`, `LANGFUSE_HOST` or `https://cloud.langfuse.com`.
+- `--preset otlp` takes a base `--endpoint` (signals go to `<endpoint>/v1/<signal>`),
+  any `--header Name=value`, and `traces` and `metrics` unless `--signals` says
+  otherwise. Logs are opt-in: name `logs` in `--signals` to receive them. At the
+  `full` level they carry prompts, replies and tool input/output verbatim, and `add`
+  prints a warning.
+- `--preset git-notes` names factory notes (`refs/notes/factory`) as a proof
+  destination. Notes are written only in a repository whose `harness.env` sets
+  `HAR_FACTORY_PROOF=notes|notes+trailers`: the destination alone does not turn
+  proofs on. Notes stay
+  local: `har proof sync` fetches the remote's notes, merges them with yours and
+  pushes, and never deletes or rewinds `refs/notes/factory`; in a fresh clone,
+  `har proof sync --no-push` brings them in before `har proof verify`. See
+  [Push and fetch notes](/docs/guides/factory-commits/#push-and-fetch-notes).
+- Attributes that hold absolute local paths (every `factory.local.*` key,
+  `process.cwd`, `code.filepath`, …) are stripped for every destination, Mission
+  Control included: work identity is stamped from the session context, not from
+  paths. `--include-local-paths` keeps them for a destination; agent telemetry keeps
+  `factory.local.*` only when every destination opts in (one hook process has one
+  Resource).
+- Account identity attributes (`user.email`, `user.account_uuid`, `user.account_id`,
+  `user.id`, `organization.id`, `enduser.id`, …) are stripped from what the CLI sends;
+  HAR turns no agent's native telemetry on, so agent telemetry (otel-hook) carries
+  none. `--include-account-identity` keeps them for that destination.
+- `--no-include-session-id` leaves `session.id` off metric points, for backends where
+  one series per session is too many. otel-hook has one setting for every destination,
+  so one destination turning it off turns it off for all.
+
+`list` shows each entry with what it accepts and its queue. `test` checks a receiver's
+`GET v2/capabilities` and sends one small OTLP/JSON record to its OTLP side.
+Guides: [Langfuse](/docs/guides/langfuse/), [any OTLP backend](/docs/guides/otlp-backends/).
+
+**Agent telemetry.** HAR writes otel-hook's config (`~/.har/otel-hooks/otel_config.json`)
+from the list: one `exporter.destinations[]` entry per destination with its signals,
+`providers.claudeCode.readTranscriptUsage: true` (hooks carry no token counts),
+and `sessionContext.dir` set to `~/.har/sessions` (or `HAR_SESSIONS_DIR`). Work identity
+(`factory.work_unit.id`, `factory.attempt.id`, `factory.slot.id`) is stamped by otel-hook
+from the session context only, never from the agent's environment: telemetry outside
+any segment (before launch, after complete) carries none. HAR installs otel-hook
+0.12.0; `HAR_OTEL_HOOKS_PACKAGE` names another package spec (a version, a local `.tgz`
+or a directory) to test an unreleased build.
+
+**Records, proofs and evidence.** The CLI sends them directly to every ingest v2
+receiver in the list (ADR 0005, ingest contract v2):
+after `launch` (work unit, attempt, session segments), on `teardown` / `complete`
+(closed segments, the attempt's end), on `verify` (factory run, stage results, then the
+proof's DSSE envelope, then — after a full verify, passing or failing — the stage logs and
+artifacts the receiver lacks, via `v2/evidence/missing`), and from the post-commit hook (the
+commit binding). Choosing a repository for HAR HQ also queues its last 14 days of these
+records (see [`har hq`](#har-hq); `--no-backfill` skips it). Factory lines go on `har line create|add|promote` and when a repository is
+chosen for HAR HQ, and each team line's `har line gate` run after it finishes — only to
+HAR HQ once it lists them in `capabilities.extensionRecordTypes`; until then they wait in its
+queue, up to 14 days. Each destination has its own retry queue in `~/.har/queue/<destination>/`
+(override `HAR_INGEST_QUEUE_DIR`): evidence bytes are copied into it at verify time, so
+deleting a slot's work dir loses nothing. Receivers upsert by natural key, so a resend
+is a no-op. Sending never blocks verify, commit or teardown; every `har` command drains
+what is due within about 1.5 s, and `har telemetry flush` sends everything now (exit 1
+while something is still queued, line records waiting for HAR HQ aside). Entries a receiver rejects (HTTP 400/413/422) move to
+`dead/`; entries older than 14 days expire. `har env doctor` adds one line per receiver
+with its queue and whether it answers `GET v2/capabilities`, and names a receiver that
+does not support ingest v2 yet.
+
+**Verification spans.** Each `har env verify` (and MCP `har_run_verification`) builds
+one OTel CI/CD trace: a run span (`cicd.pipeline.*`, `factory.run.id`, `factory.git.tree`,
+`factory.verdict` on `--full`) with one child span per stage, plus the work unit,
+attempt, repository and branch on the resource. The trace id is
+`sha256("factory-run:" + validation id)`, first 32 hex characters, so the proof and the
+`Factory-Run` trailer (`; trace=<trace-id>`) can name it before it is exported, and it
+sits next to the agent's session traces in the same backend.
+Spans carry ids, results, timings and the verify policy (`factory.policy.id`,
+`factory.policy.digest` on `--full`): no commands or logs. The CLI sends one copy to
+Mission Control (when its entry takes traces), and one to every other destination
+subscribed to `traces` (about 3 s each, in parallel), and queues each copy that was not
+taken, for that receiver alone, in `~/.har/spool/traces` (64 MB, 24 h), so every
+receiver gets each trace exactly once. Local paths are never sent to a destination or
+the spool. Delivery never changes verify's result; a failed delivery prints one dim
+line, and a queued one another. `har telemetry off` sends none.
+
+`flush` (`har telemetry flush`, or `destination flush`) sends both queues now and prints
+how many were sent, retried, rejected (or withdrawn, or expired) and left, and apart from
+those the line records held for HAR HQ until it takes them.
 
 ## `har worktree`
 
@@ -638,7 +1042,8 @@ har error-reporting off
 ```
 
 Anonymous crash reports from the CLI and MCP server to the HAR maintainers' Sentry project.
-This is a different thing from `har telemetry`, which only exports to your local Mission Control.
+This is a different thing from `har telemetry`, which exports agent telemetry only to the
+destinations you configure (Mission Control, HAR HQ, your own OTLP endpoints).
 
 - **Sent:** the error message and stack trace, the HAR command (at most two words, such as
   `env verify`; never its arguments), the HAR, Node.js and OS versions, and a random install id

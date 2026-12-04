@@ -7,7 +7,7 @@ Use har's worktree, not your own: do not create git worktrees yourself and do no
 ## 1. Pick a slot
 
 ```bash
-har env status        # or ./.har/agent-cli.sh 1 status
+har env status
 ```
 
 - One slot ≈ one task. If slot 1 is occupied by unrelated work, use slot 2+ (limit: `agentSlots` in `.har/stages.json`).
@@ -42,7 +42,7 @@ completion to HAR.
 
 - `cd` into the work dir; every read-modify-write of project files happens there.
 - The main checkout must stay clean (`git status` there shows no changes from you).
-- Edits hot-reload in the running slot; use `./.har/agent-cli.sh <id> restart` if a change doesn't take.
+- Edits hot-reload in the running slot; use `har env agent <id> restart` if a change doesn't take.
 - Commit early and often on the session branch — teardown keeps the branch, not uncommitted work.
 - After launch, read `.har/README.md` in the worktree for slot URLs and the definition of done.
 

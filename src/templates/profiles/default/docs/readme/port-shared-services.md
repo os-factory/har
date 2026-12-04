@@ -6,11 +6,11 @@
 |-------|-------|------|-------------|
 | App — frontend | Per slot | `HARNESS_FE_BASE_PORT + (AGENT_ID × HARNESS_PORT_STEP)` | Scan `STEP` increments within the slot lane |
 | App — API | Per slot | `HARNESS_API_BASE_PORT + (AGENT_ID × STEP)` | Same scan policy |
-| Node debug | Per slot | `9200 + (AGENT_ID × STEP)` | Same scan policy |
-| Shared Postgres | Per machine | `HARNESS_DB_PORT_DEFAULT` | Scan `HARNESS_DB_PORT_SCAN_START..END` |
-| MinIO / S3 | Per machine | `HARNESS_MINIO_PORT_DEFAULT` (+ console port) | Scan configured ranges in `harness.env` |
-| Mailpit | Per machine | `HARNESS_MAILPIT_*_PORT_DEFAULT` | Scan configured ranges |
-| Headless browser | Per machine | `HARNESS_BROWSER_PORT_DEFAULT` | Scan configured ranges |
+| Node debug | Per slot | `HARNESS_DEBUG_BASE_PORT` (default 9200) `+ (AGENT_ID × STEP)` | Same scan policy |
+| Shared Postgres | Per machine | lane `db` in `HARNESS_INFRA_PORT_LANES` | Scan that lane's range |
+| MinIO / S3 | Per machine | lanes `minio` and `minio-console` in `HARNESS_INFRA_PORT_LANES` | Scan those lanes |
+| Mailpit | Per machine | lanes `mailpit-web` and `mailpit-smtp` in `HARNESS_INFRA_PORT_LANES` | Scan those lanes |
+| Headless browser | Per machine | lane `browser` in `HARNESS_INFRA_PORT_LANES` | Scan that lane |
 
 Resolved ports may differ from the formula when something else is already bound. Always use `har env agent <id>` or read `.har/slots/agent-<id>.json` — never hardcode `3010`, `15432`, etc. in app code or tests.
 
@@ -28,7 +28,7 @@ Shared infra starts once via `har env setup-infra` (also run automatically by `h
 
 ### Do not
 
-- Hardcode default ports (`3000`, `15432`, `3847`, …) in application code, tests, or agent docs — read from `.env.agent.<id>`, `agent-cli.sh`, or the slot registry
+- Hardcode default ports (`3000`, `15432`, `3847`, …) in application code, tests, or agent docs — read from `.env.agent.<id>`, `har env agent <id> url`, or the slot registry
 - Run raw `docker compose` for harness infrastructure — use `har env setup-infra` / `har env launch` so ports are scanned and persisted in `.har/state/infra.env`
 
 ### Primary app vs shared services

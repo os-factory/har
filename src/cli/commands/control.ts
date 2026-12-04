@@ -1,17 +1,7 @@
 import * as path from 'path';
 import inquirer from 'inquirer';
 import type { Argv } from 'yargs';
-import {
-  describePortalTarget,
-  getControlApiUrl,
-  isControlEnabled,
-} from '../../core/control-config';
-import {
-  displayPortalTargetLabel,
-  getActivePortalConnection,
-  resolvePortalTarget,
-  writePortalConnectionTrajectoryPreference,
-} from '../../core/portal-targets';
+import { getControlApiUrl, isControlEnabled } from '../../core/control-config';
 import { handleHqConnect } from './hq';
 import { inspectControlUpReadiness } from '../../core/control-port';
 import {
@@ -27,10 +17,14 @@ import {
   getSyncSelectionPath,
 } from '../../core/control-sync-selection';
 import {
+  CONTROL_OTLP_GRPC_PORT_ENV,
+  controlContainerOtlpGrpcHostPort,
+  controlOtlpEndpoints,
   startMissionControl,
   stopMissionControl,
   syncReposAfterControlStart,
   upgradeStaleMissionControl,
+  newerControlImageHint,
 } from '../../core/control-lifecycle';
 import {
   confirmUnregister,
@@ -48,14 +42,9 @@ import {
   recordRepoForControlSync,
   setRepoPortalSync,
 } from '../../core/control-registry';
-import {
-  getTelemetryLevel,
-  isTelemetryEnabled,
-  readTelemetryPreference,
-  writePortalTrajectoryPreference,
-} from '../../core/telemetry-config';
 import { finishCommand, finishWithError } from '../finish-command';
 import { checkUsageOptions, handleCheckUsage } from './control-check-usage';
+import { refreshAgentRouteAndReport } from './telemetry-destination';
 
 export const controlCommand = {
   command: 'control <subcommand>',
@@ -97,7 +86,7 @@ export const controlCommand = {
             .option('portal', {
               type: 'boolean',
               describe:
-                'Sync this repo to the hosted portal when logged in. Use --no-portal to keep it local-only.',
+                'Send this repo to HAR HQ when HQ is a destination (har telemetry destination add hq). Use --no-portal to keep it local-only.',
             }),
         handleRegister,
       )
@@ -125,7 +114,7 @@ export const controlCommand = {
       )
       .command(
         'sync',
-        'Sync runs and slot status to Mission Control',
+        'Register repositories and sync slot status to Mission Control',
         (y: Argv) =>
           y
             .option('select', {
@@ -136,21 +125,13 @@ export const controlCommand = {
             .option('api-url', { type: 'string', describe: 'Control API URL' })
             .option('dry-run', { type: 'boolean', default: false })
             .option('json', { type: 'boolean', default: false })
-            .option('cloud', {
-              type: 'boolean',
-              default: false,
-              describe: 'Sync to HAR Cloud instead of local Mission Control',
-            })
-            .option('full', {
-              type: 'boolean',
-              default: false,
-              describe: 'Ignore the portal watermark and resend the complete payload',
-            }),
+            // Removed in 2.0; kept hidden only to fail with a pointer instead of a generic unknown-flag error.
+            .option('cloud', { type: 'boolean', hidden: true }),
         handleSync,
       )
       .command(
         'check-usage',
-        'Check the usage invariants over what Mission Control holds and would sync (read-only)',
+        'Check the usage invariants over what Mission Control holds (read-only)',
         checkUsageOptions,
         (argv) =>
           handleCheckUsage({
@@ -175,14 +156,14 @@ export const controlCommand = {
             })
             .option('repo', {
               type: 'string',
-              default: '.',
-              describe: 'Repository to attach to the chosen workspace',
+              array: true,
+              describe: 'Repository to send to HAR HQ (with --scope); see har hq connect',
             }),
         (argv) =>
           handleHqConnect({
             portal: argv.portal as string | undefined,
             apiKey: argv.apiKey as string | undefined,
-            repo: (argv.repo as string | undefined) ?? '.',
+            ...(argv.repo ? { repo: argv.repo as string[] } : {}),
             deprecated: true,
           }),
       )
@@ -240,6 +221,7 @@ async function handleUp(argv: { detach: boolean; build: boolean }): Promise<void
   }
   if (readiness.controlAlreadyRunning) {
     success(`Mission Control is already running at ${getControlApiUrl()}`);
+    printOtlpEndpoints(getControlApiUrl(), controlContainerOtlpGrpcHostPort());
     if (!isControlEnabled()) return;
     info('Syncing repositories with Mission Control...');
     const { synced, failed, apiReady } = await syncReposAfterControlStart(process.cwd());
@@ -255,7 +237,7 @@ async function handleUp(argv: { detach: boolean; build: boolean }): Promise<void
     }
     return;
   }
-  const { code, apiUrl, imageRef, reason } = await startMissionControl({
+  const { code, apiUrl, imageRef, reason, otlpGrpc } = await startMissionControl({
     detach: argv.detach,
     build: argv.build,
   });
@@ -270,6 +252,10 @@ async function handleUp(argv: { detach: boolean; build: boolean }): Promise<void
     return finishCommand(code);
   }
   success(`Mission Control running at ${apiUrl} (${imageRef})`);
+  // Agent traces that went straight to a destination now go through Mission Control.
+  refreshAgentRouteAndReport();
+  if (otlpGrpc?.hint) warn(`OTLP/gRPC: ${otlpGrpc.hint}`);
+  printOtlpEndpoints(apiUrl, otlpGrpc?.hostPort ?? null);
 
   if (!isControlEnabled()) return;
 
@@ -287,9 +273,20 @@ async function handleUp(argv: { detach: boolean; build: boolean }): Promise<void
   }
 }
 
+function printOtlpEndpoints(apiUrl: string, otlpGrpcHostPort: number | null): void {
+  const endpoints = controlOtlpEndpoints(apiUrl, otlpGrpcHostPort);
+  info(`OTLP/HTTP: ${endpoints.http}`);
+  info(
+    endpoints.grpc
+      ? `OTLP/gRPC: ${endpoints.grpc}`
+      : `OTLP/gRPC: not published (${CONTROL_OTLP_GRPC_PORT_ENV} picks the host port; har control down, then up, to apply)`,
+  );
+}
+
 async function handleDown(): Promise<void> {
   header('har control down');
   const code = stopMissionControl();
+  refreshAgentRouteAndReport();
   return finishCommand(code);
 }
 
@@ -327,7 +324,7 @@ async function handleRegister(argv: {
     } else {
       success('Registered and synced with Mission Control');
       if (!isRepoPortalSyncEnabled(repoPath)) {
-        info('Local-only — skipped hosted portal sync');
+        info('Local-only — nothing is sent to HAR HQ');
       }
     }
   } catch (err: unknown) {
@@ -504,16 +501,34 @@ async function handleUnregister(argv: {
   }
 }
 
+export const CONTROL_SYNC_CLOUD_REMOVED =
+  'har control sync --cloud was removed in 2.0: send to a hosted receiver with har hq connect or har telemetry destination add.';
+
 async function handleSync(argv: {
   select: boolean;
   apiUrl?: string;
   dryRun: boolean;
   json: boolean;
   cloud?: boolean;
-  full: boolean;
 }): Promise<void> {
+  if (argv.cloud) {
+    error(CONTROL_SYNC_CLOUD_REMOVED);
+    return finishCommand(1);
+  }
   const isTTY = Boolean(process.stdin.isTTY && process.stdout.isTTY);
-  if (!argv.cloud && !argv.apiUrl && !argv.dryRun) {
+  // Disabled: no container is upgraded and nothing is sent to the default
+  // Mission Control, which may belong to another install on this machine.
+  if (!argv.apiUrl && !isControlEnabled()) {
+    if (argv.json) {
+      process.stdout.write(
+        JSON.stringify({ ok: true, disabled: true, synced: 0, failed: 0, results: [] }, null, 2) + '\n',
+      );
+    } else {
+      info('Mission Control is disabled (HAR_CONTROL_DISABLED=true); nothing to sync.');
+    }
+    return;
+  }
+  if (!argv.apiUrl && !argv.dryRun) {
     const upgrade = await upgradeStaleMissionControl();
     if (upgrade.upgraded && !argv.json) {
       if (upgrade.code === 0) {
@@ -521,6 +536,8 @@ async function handleSync(argv: {
       } else {
         warn(`Could not upgrade Mission Control from ${upgrade.from} to ${upgrade.to}; run har control up`);
       }
+    } else if (!upgrade.upgraded && upgrade.newer && !argv.json) {
+      info(newerControlImageHint(upgrade.newer.running, upgrade.newer.expected));
     }
   }
   const discovered = await discoverHarRepos({ apiUrl: argv.apiUrl, cwd: process.cwd() });
@@ -581,18 +598,12 @@ async function handleSync(argv: {
 
   if (!argv.json) {
     header('har control sync');
-    for (const repoPath of repoPaths) {
-      const portal = resolvePortalTarget(repoPath);
-      if (portal) info(`${repoPath} → ${describePortalTarget(portal)}`);
-    }
   }
 
   const { synced, failed, incomplete, results } = await syncReposWithControl({
     repoPaths,
     apiUrl: argv.apiUrl,
     dryRun: argv.dryRun,
-    cloud: argv.cloud,
-    full: argv.full,
   });
 
   if (argv.json) {
@@ -627,64 +638,15 @@ async function handleSync(argv: {
   }
 }
 
+/**
+ * 1.x switch for forwarding the trajectory to HAR HQ. In 2.0 HAR HQ receives
+ * each repository at the scope chosen for it, so this only points there.
+ */
 async function handleTrajectory(argv: { state?: string }): Promise<void> {
   header('har control trajectory');
-
-  const connection = getActivePortalConnection();
-
-  if (!argv.state) {
-    const enabled = connection
-      ? connection.trajectoryForwarding === true
-      : readTelemetryPreference().portalTrajectory === true;
-    const scope = connection ? ` for ${displayPortalTargetLabel(connection)}` : '';
-    info(`Trajectory forwarding${scope}: ${enabled ? 'on' : 'off'}`);
-    if (!enabled) {
-      info('Enable: har control trajectory on');
-    }
-    if (!isTelemetryEnabled()) {
-      warn('Telemetry is off, so nothing is forwarded regardless of this setting.');
-    }
-    return;
-  }
-
-  const enabled = argv.state === 'on';
-  if (connection) {
-    writePortalConnectionTrajectoryPreference(enabled);
-    const label = displayPortalTargetLabel(connection);
-    if (!enabled) {
-      success(
-        `Trajectory forwarding off for ${label} — the portal receives token counts and events only.`,
-      );
-      return;
-    }
-    success(`Trajectory forwarding on for ${label}.`);
-    info(
-      'Prompts, tool arguments and tool results now sync to that HAR HQ org, ' +
-        'capped and redacted by the local policy (HAR_TRAJECTORY_MAX_PAYLOAD_BYTES).',
-    );
-    const level = getTelemetryLevel();
-    if (level !== 'full') {
-      warn(
-        `Telemetry level is ${level}, so no text is recorded to forward — ` +
-          'record it with har telemetry on --level full.',
-      );
-    }
-    return;
-  }
-
-  writePortalTrajectoryPreference(enabled);
-
-  if (!enabled) {
-    success('Trajectory forwarding off — the portal receives token counts and events only.');
-    return;
-  }
-
-  success('Trajectory forwarding on.');
-  info(
-    'Prompts, tool arguments and tool results now sync to the hosted portal, ' +
-      'capped and redacted by the local policy (HAR_TRAJECTORY_MAX_PAYLOAD_BYTES).',
-  );
-  if (!isTelemetryEnabled()) {
-    warn('Telemetry is off, so nothing is forwarded yet — enable it with har telemetry on.');
-  }
+  info('HAR 2.0 sends to HAR HQ per repository, at the scope you choose (off, usage, outline, full).');
+  info('  see what is sent:        har hq status');
+  if (argv.state === 'on') info('  send the full trajectory: har hq repos add <repo> --scope full --content raw');
+  else if (argv.state === 'off') info('  keep the text local:     har hq repos add <repo> --scope outline');
+  else info('  change a repository:     har hq repos add <repo> --scope <off|usage|outline|full>');
 }

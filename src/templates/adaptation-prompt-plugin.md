@@ -5,9 +5,9 @@ Adapt the freshly installed `{{PLUGIN_ID}}` plugin so its verification stage(s) 
 `har env add-plugin {{PLUGIN_ID}}` scaffolded files and registered stage(s) {{STAGE_IDS}} in `.har/stages.json` — **scaffolding only**. Nothing was installed or adapted to this app yet, and full verify will fail on the new stage(s) until you finish the steps below.
 
 `.har/` is a **configuration surface** — the runtime machinery lives in the HAR
-package behind the `./.har/*.sh` shims. Adapt the plugin through its sanctioned
-homes only: the scaffolded specs/config files, `harness.env` values, and the
-stage entries in `.har/stages.json`. Never edit the shims.
+package. Adapt the plugin through its sanctioned homes only: the scaffolded
+specs/config files, `harness.env` values, and the stage entries in
+`.har/stages.json`.
 
 {{PACKAGE_MERGE_NOTE}}
 

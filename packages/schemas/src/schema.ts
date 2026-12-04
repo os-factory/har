@@ -89,6 +89,14 @@ export const HarnessManifestSchema = z.object({
    */
   templateChecksums: z.record(z.string(), z.string()).optional(),
   scaffoldedAgentFiles: z.array(ScaffoldedAgentFileSchema).optional(),
+  /**
+   * Agents whose "set up this agent / install HAR skills" question was
+   * answered for this repository (onboarding's "Your agents" step, or `har
+   * env maintain` asking about an agent installed since). An installed agent
+   * in neither this list, `scaffoldedAgentFiles` nor the machine's left-out
+   * agents is asked about by the next maintain.
+   */
+  agentsAnswered: z.array(AgentSkillTargetSchema).optional(),
 });
 
 export type HarnessManifest = z.infer<typeof HarnessManifestSchema>;
@@ -119,6 +127,18 @@ export const HarnessArtifactSchema = z
 
 export type HarnessArtifact = z.infer<typeof HarnessArtifactSchema>;
 
+/**
+ * How long a stage may run when neither the stage (`timeoutMs`) nor harness.env
+ * (`HARNESS_STAGE_TIMEOUT_MS`) sets a limit: 30 minutes. Real verify stages run
+ * for seconds to a few minutes (a full AFFiNE verify ~2 min, big Jest suites
+ * several minutes), so this only ever stops a stage that hung. The packaged
+ * verify runner (templates/runtime/verify-runner.mjs) carries the same value.
+ */
+export const DEFAULT_STAGE_TIMEOUT_MS = 30 * 60 * 1000;
+
+/** Positive whole milliseconds — the stage time limit. */
+export const StageTimeoutMsSchema = z.number().int().positive();
+
 const HarnessStageIdSchema = z
   .string()
   .min(1)
@@ -144,6 +164,13 @@ export const HarnessStageSchema = z
      * in verificationStages.
      */
     tier: z.enum(['quick', 'full']).optional(),
+    /**
+     * Time limit for one run of this stage, in milliseconds. Past it HAR kills
+     * the stage's whole process tree and records the stage as failed with
+     * reason `timeout`. Absent: HARNESS_STAGE_TIMEOUT_MS, else
+     * DEFAULT_STAGE_TIMEOUT_MS.
+     */
+    timeoutMs: StageTimeoutMsSchema.optional(),
   })
   .passthrough();
 
@@ -166,6 +193,12 @@ export const CommitGateConfigSchema = z.object({
   scope: z.enum(['worktrees', 'all']).default('worktrees'),
   /** Future: stages required to validate a batch. Ignored in v1 (full verify required). */
   requiredStages: z.array(z.string()).optional(),
+  /**
+   * Who recorded the user's answer to the commit-gate question (off / warn /
+   * block). Present once someone chose: `har env maintain` then never changes
+   * the gate again unless a flag asks it to. Absent on a harness nobody asked.
+   */
+  recordedBy: z.enum(['onboard', 'maintain']).optional(),
 });
 
 export type CommitGateConfig = z.infer<typeof CommitGateConfigSchema>;
@@ -239,11 +272,18 @@ export const HarnessStageOverlaySchema = z
 
 export type HarnessStageOverlay = z.infer<typeof HarnessStageOverlaySchema>;
 
+/** Why a stage failed when it is not just its exit code. */
+export const STAGE_FAILURE_REASONS = ['timeout'] as const;
+export const StageFailureReasonSchema = z.enum(STAGE_FAILURE_REASONS);
+export type StageFailureReason = z.infer<typeof StageFailureReasonSchema>;
+
 export const HarnessVerificationStepSchema = z.object({
   name: z.string(),
   pass: z.boolean(),
   ms: z.number().optional(),
   output: z.string().optional(),
+  /** Set when the step did not fail on its own exit code (e.g. it timed out). */
+  reason: StageFailureReasonSchema.optional(),
 });
 
 export type HarnessVerificationStep = z.infer<typeof HarnessVerificationStepSchema>;
@@ -305,6 +345,8 @@ export const HarnessStageRunResultSchema = z
     artifacts: z.array(HarnessArtifactSchema).default([]),
     urls: z.array(HarnessStageUrlSchema).default([]),
     error: z.string().optional(),
+    /** Set when the stage did not fail on its own exit code (e.g. it timed out). */
+    reason: StageFailureReasonSchema.optional(),
     data: z.unknown().optional(),
   })
   .passthrough();
@@ -418,6 +460,13 @@ export const WorkAttemptRecordSchema = z
      * under it can be traced to this attempt.
      */
     previousOccupancyKey: z.string().optional(),
+    /**
+     * When the attempt ended (teardown, complete, or rebinding the slot to
+     * another work unit). Written after the attempt's session segments are
+     * closed (ADR 0004 section 2); a segment of an ended attempt counts as
+     * closed for every reader.
+     */
+    endedAt: z.string().optional(),
   })
   .passthrough();
 
@@ -737,6 +786,55 @@ export type ChangedFile = z.infer<typeof ChangedFileSchema>;
  * One validation per change batch, keyed by the git tree hash of the exact
  * code state a verification ran against.
  */
+/**
+ * An agent session that worked on a factory run (ADR 0004 section 4): its
+ * segments for the run's attempt overlap the run window (attempt start to the
+ * run's finish). `to` is `null` while the segment was still open at verify.
+ */
+export const FactoryRunSessionRefSchema = z.object({
+  agentTool: z.string().min(1),
+  sessionId: z.string().min(1),
+  from: z.string(),
+  to: z.string().nullable(),
+  /** True for the session that ran a verify of this tree. */
+  ranVerify: z.boolean(),
+});
+
+export type FactoryRunSessionRef = z.infer<typeof FactoryRunSessionRefSchema>;
+
+/** A file of stage evidence (ADR 0005 section 4), named relative to `.har/<artifactsDir>/`. */
+export const StageEvidenceFileSchema = z.object({
+  name: z.string().min(1),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  size: z.number().int().nonnegative(),
+  mediaType: z.string().min(1),
+});
+
+export type StageEvidenceFile = z.infer<typeof StageEvidenceFileSchema>;
+
+/**
+ * One stage of a factory run, as the ingest v2 `StageResult` record carries it.
+ * `artifacts` lists the stage log first (when one was kept), then the files the
+ * stage wrote under `.har/<artifactsDir>/`.
+ */
+export const FactoryRunStageResultSchema = z.object({
+  stageId: z.string().min(1),
+  status: z.enum(['passed', 'failed', 'error', 'skipped']),
+  addedBy: z.enum(['policy', 'agent']),
+  kind: z.string().optional(),
+  durationMs: z.number().int().nonnegative().nullable(),
+  /** sha256 of the stage log as kept (the last 1 MiB), `null` when no log was kept. */
+  logDigest: z.string().regex(/^[0-9a-f]{64}$/).nullable(),
+  artifacts: z.array(StageEvidenceFileSchema).default([]),
+});
+
+export type FactoryRunStageResult = z.infer<typeof FactoryRunStageResultSchema>;
+
+/**
+ * The validation record of a tree: the latest verify of that tree. Its
+ * `validationId` is that verify's factory run id, minted for every verify, so
+ * an earlier verify of the same tree stays its own factory run.
+ */
 export const ValidationRecordSchema = z
   .object({
     validationId: z.guid(),
@@ -754,6 +852,27 @@ export const ValidationRecordSchema = z
     updatedAt: z.string(),
     commitSha: z.string().optional(),
     committedAt: z.string().optional(),
+    /**
+     * Statement digest (`sha256:<hex>`) of the Factory Commits attestation
+     * `git factory attest` produced for this validation, when the repo opted in
+     * (HAR_FACTORY_PROOF). The entry itself sits next to the record as
+     * `<treeHash>.attestation.json`.
+     */
+    attestationDigest: z.string().regex(/^sha256:[0-9a-f]{64}$/).optional(),
+    /**
+     * Agent sessions that worked on this factory run (ADR 0004 section 4).
+     * Carried over, never replaced, when the same tree is verified again, so
+     * the latest run of a tree lists the sessions of its earlier runs too.
+     */
+    sessions: z.array(FactoryRunSessionRefSchema).optional(),
+    /** Factory line and station the verify ran under (`har env verify --line --station`); null otherwise. */
+    factoryLine: z.string().nullable().optional(),
+    station: z.string().nullable().optional(),
+    /** Start and finish of the latest verify of this tree (the run window ends at `finishedAt`). */
+    startedAt: z.string().optional(),
+    finishedAt: z.string().optional(),
+    /** Per-stage results and evidence digests of the latest verify of this tree (ADR 0005 section 4). */
+    stageResults: z.array(FactoryRunStageResultSchema).optional(),
   })
   .passthrough();
 

@@ -3,7 +3,6 @@ import { Prisma, type AgentTrajectoryRecord } from '@prisma/client';
 import { createHash } from 'node:crypto';
 import { prisma } from '@/lib/db';
 import { boundTrajectoryPayload, trajectoryPolicy } from '@/lib/trajectory-privacy';
-import { clampPageLimit, createdAtKeyset } from '@/server/pagination';
 import type {
   SerializedTrajectoryPage,
   SerializedTrajectoryRecord,
@@ -247,6 +246,27 @@ const globalRetention = globalThis as unknown as {
   trajectoryRetentionAt?: number;
 };
 
+function spanStartOf(payload: unknown): string | null {
+  const span = payload && typeof payload === 'object' ? (payload as { span?: unknown }).span : null;
+  const start = span && typeof span === 'object' ? (span as { startTime?: unknown }).startTime : null;
+  return typeof start === 'string' && start ? start : null;
+}
+
+/**
+ * A span is (trace, span, start). An agent session resumed in a new process
+ * can reuse a span id (otel-hook derives it from the session) for a span that
+ * starts later: that is a second span, never a re-delivery of the first, so it
+ * is kept under its own event id, `span:<trace>:<span>@<start>`. The first
+ * delivery keeps the plain id, so records stored before stay deduplicated.
+ */
+function reusedSpanEventId(stored: AgentTrajectoryRecord, input: CanonicalTrajectoryRecord): string | null {
+  if (!input.sourceEventId.startsWith('span:') || input.sourceEventId.includes('@')) return null;
+  const incoming = spanStartOf(input.payload);
+  const existing = spanStartOf(stored.payload);
+  if (!incoming || !existing || incoming === existing) return null;
+  return `${input.sourceEventId}@${incoming}`;
+}
+
 export async function appendTrajectoryRecord(
   repositoryId: string,
   input: CanonicalTrajectoryRecord,
@@ -306,6 +326,8 @@ export async function appendTrajectoryRecord(
         },
       },
     });
+    const reused = reusedSpanEventId(record, input);
+    if (reused) return appendTrajectoryRecord(repositoryId, { ...input, sourceEventId: reused });
     return { record, inserted: false };
   }
 }
@@ -422,36 +444,6 @@ export async function listTrajectoryExport(
     where: await readScopeWhere(scope),
     orderBy: ascendingOrder,
   });
-}
-
-const REPO_TRAJECTORY_LIMIT = 1_000;
-const REPO_TRAJECTORY_MAX_LIMIT = 5_000;
-
-export async function listTrajectoryForRepo(
-  repositoryId: string,
-  options: { since?: string | null; sinceId?: string | null; limit?: number } = {},
-): Promise<AgentTrajectoryRecord[]> {
-  return prisma.agentTrajectoryRecord.findMany({
-    where: { repositoryId, ...createdAtKeyset(options) },
-    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-    take: clampPageLimit(options.limit, REPO_TRAJECTORY_LIMIT, REPO_TRAJECTORY_MAX_LIMIT),
-  });
-}
-
-export function serializeTrajectoryForEgress(
-  record: AgentTrajectoryRecord,
-): SerializedTrajectoryRecord {
-  const { maxPayloadBytes } = trajectoryPolicy();
-  const bounded = boundTrajectoryPayload(
-    (record.payload ?? {}) as Record<string, unknown>,
-    record.contentDisclosure as CanonicalTrajectoryRecord['contentDisclosure'],
-    maxPayloadBytes,
-  );
-  return {
-    ...serializeTrajectoryRecord(record),
-    payload: bounded.payload,
-    contentDisclosure: bounded.contentDisclosure,
-  };
 }
 
 export async function deleteTrajectoryScope(scope: TrajectoryScope): Promise<{ deleted: number }> {

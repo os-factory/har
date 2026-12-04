@@ -1,4 +1,4 @@
-import { getControlApiUrl } from './control-config';
+import { controlApiErrorMessage, getControlApiUrl } from './control-config';
 import {
   clearRegisteredRepos,
   listRegisteredRepos,
@@ -117,7 +117,7 @@ export async function resetMissionControlFromCli(
     });
     if (!response.ok) {
       const text = await response.text().catch(() => '');
-      throw new Error(`Control API ${response.status}: ${text || response.statusText}`);
+      throw new Error(controlApiErrorMessage(response.status, response.statusText, text));
     }
     const payload = (await response.json()) as {
       repositoriesDeleted: number;

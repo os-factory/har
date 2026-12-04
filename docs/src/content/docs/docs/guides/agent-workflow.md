@@ -58,7 +58,7 @@ har env recover 2
 - Edit only under the slot's `workDir`.
 - Let the harness own service startup, ports, databases, and process management.
 - Use preview URLs returned by status or launch instead of hardcoding ports.
-- Run focused project commands through `.har/agent-cli.sh <id> exec ...` when needed.
+- Run focused project commands through `har env agent <id> exec ...` when needed.
 - Use quick verification as the feedback loop.
 
 ```bash

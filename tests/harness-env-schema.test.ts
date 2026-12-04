@@ -34,7 +34,8 @@ describe('harness.env pure-config contract (#230)', () => {
     expect(result.ok).toBe(false);
     const fnIssue = result.issues.find((i) => i.message.includes('har_pg()'));
     expect(fnIssue?.severity).toBe('error');
-    expect(fnIssue?.message).toContain('.har/lib/');
+    expect(fnIssue?.message).toContain('project stage or hook');
+    expect(fnIssue?.message).not.toContain('lib/infra.sh');
     expect(fnIssue?.line).toBe(2);
     // function body lines are not misread as config
     expect(result.config?.HARNESS_PROJECT_NAME).toBe('x');

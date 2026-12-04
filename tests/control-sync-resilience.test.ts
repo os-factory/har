@@ -1,8 +1,9 @@
 // Sync must stay bounded and scoped: requests time out and stop at the sync's
-// deadline, transient HQ errors are retried, unattended syncs only touch the
-// saved selection, and unchanged observations are not re-posted.
+// deadline, transient errors are retried, unattended syncs only touch the
+// saved selection.
 jest.mock('../src/core/control-repo-path', () => ({
   canonicalizeControlRepoPath: (p: string) => p,
+  resolveMainWorkingTree: () => null,
   listLinkedWorktrees: () => [],
 }));
 jest.mock('../src/core/control-registry', () => ({
@@ -36,21 +37,9 @@ jest.mock('../src/harness/stages', () => ({ readStageRegistry: () => null }));
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { syncAllKnownReposWithControl } from '../src/core/control-sync';
+import { syncAllKnownReposWithControl, syncRepoWithControlAsync } from '../src/core/control-sync';
 import { writeSyncSelection } from '../src/core/control-sync-selection';
-import { fetchPersistedPortalTelemetry } from '../src/core/control-persisted-usage';
-import { readPortalWatermark, writePortalWatermark } from '../src/core/portal-watermark';
-import {
-  recordSentObservations,
-  unsentObservations,
-} from '../src/core/observation-ledger';
 import { runWithDeadline, SyncDeadlineError, syncFetch } from '../src/core/sync-request';
-import {
-  persistTranscriptIndex,
-  readTranscriptRecords,
-  resetTranscriptCache,
-  transcriptWorkspaces,
-} from '../src/core/usage-harvest/transcript-cache';
 
 const realFetch = global.fetch;
 let tmp: string;
@@ -72,9 +61,11 @@ function ok(json: unknown = {}): Partial<Response> {
 
 beforeEach(() => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'har-sync-resilience-'));
+  process.env.HAR_CONTROL_SYNC_SELECTION_PATH = path.join(tmp, 'sync-selection.json');
 });
 afterEach(() => {
   (global as unknown as { fetch: unknown }).fetch = realFetch;
+  delete process.env.HAR_CONTROL_SYNC_SELECTION_PATH;
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
@@ -136,128 +127,102 @@ describe('unattended all-repos sync', () => {
       .filter(([url, init]) => String(url).endsWith('/api/repos') && init?.method === 'POST')
       .map(([, init]) => JSON.parse(String(init.body)).path);
     expect(registered).toEqual(['/repo/selected']);
-    expect(result).toEqual({ synced: 1, failed: 0 });
+    expect(result).toEqual({ synced: 1, failed: 0, repoPaths: ['/repo/selected'] });
   });
 });
 
-describe('portal telemetry watermark', () => {
-  it('holds at the last event read when the events read hit the page cap', async () => {
-    process.env.HAR_CONTROL_READ_PAGE_SIZE = '1';
-    let page = 0;
-    setFetch(
-      jest.fn(async (url: string) => {
-        const target = String(url);
-        if (target.endsWith('/api/repos')) return ok([{ id: 'r1', path: '/repo/x' }]);
-        if (target.includes('/events')) {
-          page += 1;
-          const createdAt = new Date(Date.UTC(2026, 0, 1, 0, page)).toISOString();
-          return ok({
-            events: [
-              {
-                id: `e${page}`,
-                sessionKey: 's',
-                agentId: 1,
-                agentTool: 'claude_code',
-                eventName: 'x',
-                sequence: page,
-                timestamp: createdAt,
-                createdAt,
-              },
-            ],
-          });
-        }
-        // A live session's usage moved long after the events that were read.
-        return ok({
-          usage: [
-            {
-              sessionKey: 's',
-              agentId: 1,
-              agentTool: 'claude_code',
-              firstSeenAt: '2026-01-01T00:00:00.000Z',
-              lastSeenAt: '2026-06-01T00:00:00.000Z',
-              updatedAt: '2026-06-01T00:00:00.000Z',
-            },
-          ],
-        });
-      }),
-    );
+describe('automatic sync skip hint', () => {
+  const repo = '/repo/other';
+  let stderr: string[];
+  let writeSpy: jest.SpyInstance;
+  let nodeEnv: string | undefined;
 
-    try {
-      const result = await fetchPersistedPortalTelemetry('/repo/x', 'http://mc', { since: null });
-      expect(result.truncated).toEqual(['events']);
-      // 20 pages read: the watermark is the 20th event, not the usage's June stamp.
-      expect(result.maxSyncedAt).toBe(new Date(Date.UTC(2026, 0, 1, 0, 20)).toISOString());
-    } finally {
-      delete process.env.HAR_CONTROL_READ_PAGE_SIZE;
-    }
-  });
-
-  it('writes the state file atomically', () => {
-    process.env.HAR_PORTAL_SYNC_STATE_PATH = path.join(tmp, 'state.json');
-    try {
-      writePortalWatermark('/repo/x', 'https://hq', '2026-01-01T00:00:00.000Z');
-      expect(readPortalWatermark('/repo/x', 'https://hq')).toBe('2026-01-01T00:00:00.000Z');
-      expect(fs.readdirSync(tmp)).toEqual(['state.json']);
-    } finally {
-      delete process.env.HAR_PORTAL_SYNC_STATE_PATH;
-    }
-  });
-});
-
-describe('observation ledger', () => {
-  it('re-posts only new or changed observations, per Mission Control repo id', () => {
-    const a = { observationKey: 'a', tokensInput: 1 };
-    const b = { observationKey: 'b', tokensInput: 2 };
-    recordSentObservations('http://mc', 'repo-1', [a, b], [a, b]);
-
-    const bChanged = { ...b, tokensInput: 3 };
-    const c = { observationKey: 'c', tokensInput: 4 };
-    expect(unsentObservations('http://mc', 'repo-1', [a, bChanged, c])).toEqual([bChanged, c]);
-    // A wiped Mission Control hands out a new repo id: everything goes again.
-    expect(unsentObservations('http://mc', 'repo-2', [a, b])).toEqual([a, b]);
-  });
-});
-
-describe('transcript cache', () => {
   beforeEach(() => {
-    resetTranscriptCache();
-    process.env.HAR_TRANSCRIPT_INDEX_PATH = path.join(tmp, 'index.json');
-  });
-  afterEach(() => {
-    delete process.env.HAR_TRANSCRIPT_INDEX_PATH;
-    resetTranscriptCache();
-  });
-
-  it('reuses the indexed workspaces across processes and re-reads a changed file', () => {
-    const file = path.join(tmp, 'session.jsonl');
-    fs.writeFileSync(file, `${JSON.stringify({ cwd: '/work/a' })}\n${JSON.stringify({ cwd: '/work/b' })}\n`);
-
-    expect(transcriptWorkspaces(file).cwds).toEqual(['/work/a', '/work/b']);
-    persistTranscriptIndex();
-
-    // A new process answers from the index, not the transcript: mark the
-    // indexed entry and see the mark come back.
-    const indexFile = path.join(tmp, 'index.json');
-    const index = JSON.parse(fs.readFileSync(indexFile, 'utf8'));
-    index.files[file].cwds = ['/from/index'];
-    fs.writeFileSync(indexFile, JSON.stringify(index));
-    resetTranscriptCache();
-    expect(transcriptWorkspaces(file).cwds).toEqual(['/from/index']);
-
-    fs.appendFileSync(file, `${JSON.stringify({ cwd: '/work/c', working_directory: '/work/d' })}\n`);
-    expect(transcriptWorkspaces(file)).toMatchObject({
-      cwds: ['/work/a', '/work/b', '/work/c'],
-      lastWorkspace: '/work/d',
+    nodeEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'development';
+    process.env.HAR_CONTROL_API_URL = 'http://mc';
+    delete process.env.HAR_CONTROL_DISABLED;
+    delete process.env.HAR_CONTROL_VERBOSE;
+    writeSyncSelection(['/repo/selected']);
+    stderr = [];
+    writeSpy = jest.spyOn(process.stderr, 'write').mockImplementation((chunk: string | Uint8Array) => {
+      stderr.push(String(chunk));
+      return true;
     });
   });
 
-  it('serves parsed records from memory until the file changes', () => {
-    const file = path.join(tmp, 'session.jsonl');
-    fs.writeFileSync(file, `${JSON.stringify({ n: 1 })}\n`);
-    const first = readTranscriptRecords(file);
-    expect(readTranscriptRecords(file)).toBe(first);
+  afterEach(() => {
+    writeSpy.mockRestore();
+    if (nodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = nodeEnv;
+    delete process.env.HAR_CONTROL_API_URL;
+    delete process.env.HAR_CONTROL_DISABLED;
+    delete process.env.HAR_CONTROL_VERBOSE;
+  });
 
-    fs.appendFileSync(file, `${JSON.stringify({ n: 2 })}\n`);
-    expect(readTranscriptRecords(file)).toEqual([{ n: 1 }, { n: 2 }]);
+  function health(up: boolean): jest.Mock {
+    return setFetch(
+      jest.fn(async (url: string) => {
+        if (String(url).endsWith('/api/health')) {
+          return {
+            ok: up,
+            status: up ? 200 : 503,
+            statusText: up ? 'OK' : 'Unavailable',
+            text: async () => '',
+            json: async () => ({ ok: up }),
+          };
+        }
+        return ok({ id: 'repo-1' });
+      }),
+    );
+  }
+
+  it('stays quiet when Mission Control is disabled', async () => {
+    process.env.HAR_CONTROL_DISABLED = 'true';
+    const fetchMock = health(true);
+
+    await syncRepoWithControlAsync(repo);
+
+    expect(stderr.join('')).not.toContain('sync skipped');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('stays quiet when Mission Control is not running', async () => {
+    health(false);
+
+    await syncRepoWithControlAsync(repo);
+
+    expect(stderr.join('')).not.toContain('sync skipped');
+  });
+
+  it('names the command once while Mission Control is up', async () => {
+    health(true);
+
+    await syncRepoWithControlAsync(repo);
+    await syncRepoWithControlAsync(repo);
+
+    expect(stderr.filter((line) => line.includes('sync skipped'))).toEqual([
+      '[har control] sync skipped: /repo/other is not in the Mission Control sync selection — ' +
+        'turn it on with har control register (or har control sync --select)\n',
+    ]);
+  });
+
+  it('says it again after the saved selection changes', async () => {
+    health(true);
+
+    await syncRepoWithControlAsync(repo);
+    writeSyncSelection(['/repo/selected', '/repo/elsewhere']);
+    await syncRepoWithControlAsync(repo);
+
+    expect(stderr.filter((line) => line.includes('sync skipped'))).toHaveLength(2);
+  });
+
+  it('reports an unreachable Mission Control only when verbose', async () => {
+    process.env.HAR_CONTROL_VERBOSE = 'true';
+    health(false);
+
+    await syncRepoWithControlAsync(repo);
+
+    expect(stderr.join('')).toContain('[har control] sync skipped: not reachable at http://mc\n');
   });
 });

@@ -1,6 +1,7 @@
 'use client';
 
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
+import { replaceSearchParams } from '@/lib/url-state';
 import { Tabs } from '@/components/ui/tabs';
 
 /**
@@ -20,7 +21,6 @@ export function RouteTabs({
   children: React.ReactNode;
   className?: string;
 }) {
-  const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const requested = searchParams.get(param);
@@ -30,8 +30,8 @@ export function RouteTabs({
     const params = new URLSearchParams(searchParams.toString());
     if (next === defaultValue) params.delete(param);
     else params.set(param, next);
-    const query = params.toString();
-    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+    // Every tab is already rendered: switching needs no server round trip.
+    replaceSearchParams(pathname, params);
   };
 
   return (

@@ -152,7 +152,7 @@ export async function waitForHealthCheck(options: HealthCheckOptions): Promise<b
     elapsed += intervalSeconds;
   }
   log(`Warning: Health check did not pass within ${timeoutSeconds}s.`);
-  log(`Check logs: ./.har/agent-cli.sh ${agentId} logs`);
+  log(`Check logs: har env agent ${agentId} logs`);
   return false;
 }
 

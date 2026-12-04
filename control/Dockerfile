@@ -41,11 +41,12 @@ ENV NODE_ENV=production
 ENV PORT=3847
 # Self-contained SQLite database — lives on a persistent volume so no external
 # database (and no docker-compose) is required to run Mission Control.
-ENV DATABASE_URL=file:/data/har_control.db
+ENV DATABASE_URL="file:/data/har_control.db?connection_limit=1"
 COPY --from=builder /app/control/public ./public
 COPY --from=builder /app/control/.next/standalone ./
 COPY --from=builder /app/control/.next/static ./.next/static
 COPY --from=builder /app/control/prisma ./prisma
+COPY --from=builder /app/control/scripts/migrate-db.cjs ./scripts/migrate-db.cjs
 # Merge Prisma CLI + transitive deps into the Next standalone tree.
 # - Skip `.bin` from COPY (Docker materializes the prisma symlink as a file, so the
 #   CLI resolves wasm next to itself under `.bin/` → ENOENT on boot).
@@ -88,6 +89,10 @@ RUN set -eux; \
   test -f node_modules/.prisma/client/index.js
 RUN mkdir -p /data
 VOLUME ["/data"]
-EXPOSE 3847
-# `prisma db push` creates the SQLite schema on first boot (idempotent after).
-CMD ["sh", "-c", "npx prisma db push --skip-generate && node server.js"]
+# 3847: UI, API and OTLP/HTTP (/api/otel). 4317: OTLP/gRPC.
+EXPOSE 3847 4317
+# `scripts/migrate-db.cjs` creates the SQLite schema on first boot (`prisma db push`,
+# idempotent after) and migrates a 1.x database to the v2 data model in place.
+# WAL before migrate so the index build does not block readers. The app also
+# sets WAL on connect, for launches that skip this command.
+CMD ["sh", "-c", "echo 'PRAGMA journal_mode=WAL;' | npx prisma db execute --stdin || true; node scripts/migrate-db.cjs --skip-generate && node server.js"]

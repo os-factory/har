@@ -13,15 +13,39 @@ import { parseBoolean } from '../utils/parse-boolean';
 export const TELEMETRY_LEVELS = ['off', 'usage', 'outline', 'full'] as const;
 export type TelemetryLevel = (typeof TELEMETRY_LEVELS)[number];
 
-export const DEFAULT_TELEMETRY_LEVEL: TelemetryLevel = 'full';
+/**
+ * The level offered when a choice is made now: onboarding, `har env maintain`
+ * asking an open consent, `har telemetry enable` on a machine without HAR's
+ * hooks, and a machine with no choice yet. Outline: every step and its
+ * timing, no text. A machine whose hooks an earlier HAR installed and that
+ * never stored a level keeps reading as `full`, as it always did
+ * (`GRANDFATHERED_TELEMETRY_LEVEL`).
+ */
+export const DEFAULT_TELEMETRY_LEVEL: TelemetryLevel = 'outline';
+
+/** The level of a machine with hooks from an earlier HAR (consent `grandfathered`) and no stored level. */
+export const GRANDFATHERED_TELEMETRY_LEVEL: TelemetryLevel = 'full';
+
+/** The level a file with no stored level reads as: Full on a grandfathered machine, else the default. */
+function unchosenLevel(stored: StoredPreferenceFile | undefined): TelemetryLevel {
+  const hooks = stored?.agentHooks;
+  const grandfathered =
+    typeof hooks === 'object' && hooks !== null && !Array.isArray(hooks) &&
+    (hooks as Record<string, unknown>).origin === 'grandfathered' &&
+    (hooks as Record<string, unknown>).consent === 'granted';
+  return grandfathered ? GRANDFATHERED_TELEMETRY_LEVEL : DEFAULT_TELEMETRY_LEVEL;
+}
 
 /**
- * Exporter switches, all derived from the level:
- * - `metrics`: the agent's own usage telemetry — Claude Code's native token /
- *   cost metrics and per-request `api_request` events (ADR 0003).
- * - `traces`: @osfactory/otel-hook spans — one per prompt, generation and tool call.
- * - `logs`: @osfactory/otel-hook event records (tool start/end, prompt
- *   submitted, generation end). They are the only channel that carries text.
+ * Exporter switches, all derived from the level. Every agent signal comes from
+ * @osfactory/otel-hook (ADR 0005 section 5): HAR turns no agent's native
+ * telemetry on.
+ * - `metrics`: otel-hook token metrics (`gen_ai.client.token.usage`).
+ * - `traces`: otel-hook spans — one per prompt, generation and tool call. The
+ *   generation spans carry each turn's tokens, which is where receivers book
+ *   usage from, so the hook runs from Usage up.
+ * - `logs`: otel-hook event records (session, prompt, tool, subagent,
+ *   generation): the agent trajectory. They are the only channel that carries text.
  * - `prompts`: the text itself — prompts, agent replies, tool inputs and outputs.
  */
 export interface TelemetrySignals {
@@ -36,12 +60,18 @@ export interface TelemetryPreference {
   level: TelemetryLevel;
   signals: TelemetrySignals;
   portalTrajectory?: boolean;
+  /**
+   * The recorded answer to "may HAR install hooks into the global settings of
+   * Claude Code, Codex and Cursor" (see `agent-hook-consent.ts`). Stored here
+   * as written; that module validates it.
+   */
+  agentHooks?: Record<string, unknown>;
   updatedAt?: string;
 }
 
 const LEVEL_SIGNALS: Record<TelemetryLevel, TelemetrySignals> = {
   off: { metrics: false, traces: false, logs: false, prompts: false },
-  usage: { metrics: true, traces: false, logs: false, prompts: false },
+  usage: { metrics: true, traces: true, logs: false, prompts: false },
   outline: { metrics: true, traces: true, logs: true, prompts: false },
   full: { metrics: true, traces: true, logs: true, prompts: true },
 };
@@ -67,14 +97,14 @@ export const TELEMETRY_LEVEL_DESCRIPTIONS: readonly TelemetryLevelDescription[] 
     label: 'Outline',
     summary: 'every step and its timing, no text',
     detail:
-      'Usage plus one row per prompt, generation and tool call with its timing and outcome — no prompt or tool text.',
+      'Usage plus the trajectory: one row per prompt, generation, tool call and subagent with its timing and outcome — no prompt or tool text.',
   },
   {
     level: 'usage',
     label: 'Usage only',
     summary: 'tokens and cost',
     detail:
-      "Tokens and cost per request from Claude Code's own telemetry, and from Claude / Codex session files at sync. Cursor reports usage only through the hook, so it needs Outline.",
+      'Tokens per turn and per subagent from the agent hook, priced by the receiver. No trajectory and no text.',
   },
   {
     level: 'off',
@@ -139,38 +169,70 @@ function getPreferencePath(): string {
 
 function preferenceFor(
   level: TelemetryLevel,
-  rest: Pick<TelemetryPreference, 'portalTrajectory' | 'updatedAt'> = {},
+  rest: Pick<TelemetryPreference, 'portalTrajectory' | 'agentHooks' | 'updatedAt'> = {},
 ): TelemetryPreference {
   return {
     enabled: level !== 'off',
     level,
     signals: signalsForLevel(level),
     ...(rest.portalTrajectory ? { portalTrajectory: true } : {}),
+    ...(rest.agentHooks ? { agentHooks: rest.agentHooks } : {}),
     ...(rest.updatedAt ? { updatedAt: rest.updatedAt } : {}),
   };
 }
 
-export function readTelemetryPreference(): TelemetryPreference {
+type StoredPreferenceFile = {
+  enabled?: unknown;
+  level?: unknown;
+  signals?: Partial<TelemetrySignals>;
+  portalTrajectory?: unknown;
+  agentHooks?: unknown;
+  updatedAt?: unknown;
+};
+
+/** The preference file as stored, or undefined when there is none (or it does not parse). */
+function readStoredFile(): StoredPreferenceFile | undefined {
   const preferencePath = getPreferencePath();
   try {
-    if (!fs.existsSync(preferencePath)) return preferenceFor(DEFAULT_TELEMETRY_LEVEL);
-    const parsed = JSON.parse(fs.readFileSync(preferencePath, 'utf8')) as {
-      enabled?: unknown;
-      level?: unknown;
-      signals?: Partial<TelemetrySignals>;
-      portalTrajectory?: unknown;
-      updatedAt?: unknown;
-    };
-    const level = isTelemetryLevel(parsed.level)
-      ? parsed.level
-      : levelFromLegacySignals(parsed.enabled !== false, parsed.signals);
-    return preferenceFor(level, {
-      portalTrajectory: parsed.portalTrajectory === true,
-      updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : undefined,
-    });
+    if (!fs.existsSync(preferencePath)) return undefined;
+    const parsed = JSON.parse(fs.readFileSync(preferencePath, 'utf8')) as unknown;
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as StoredPreferenceFile) : undefined;
   } catch {
-    return preferenceFor(DEFAULT_TELEMETRY_LEVEL);
+    return undefined;
   }
+}
+
+/** Whether a stored file holds a level choice (a level, or the older `enabled` / `signals`). */
+function storesLevel(stored: StoredPreferenceFile | undefined): boolean {
+  return (
+    stored !== undefined &&
+    (isTelemetryLevel(stored.level) ||
+      typeof stored.enabled === 'boolean' ||
+      (typeof stored.signals === 'object' && stored.signals !== null))
+  );
+}
+
+/**
+ * The preference in effect. While nobody chose a level (no file, or a file
+ * holding only the agent-hook consent), the level reads as the default:
+ * nothing is persisted for it, and `hasTelemetryPreference()` stays false.
+ */
+export function readTelemetryPreference(): TelemetryPreference {
+  const parsed = readStoredFile();
+  if (!parsed) return preferenceFor(DEFAULT_TELEMETRY_LEVEL);
+  const level = isTelemetryLevel(parsed.level)
+    ? parsed.level
+    : storesLevel(parsed)
+      ? levelFromLegacySignals(parsed.enabled !== false, parsed.signals)
+      : unchosenLevel(parsed);
+  return preferenceFor(level, {
+    portalTrajectory: parsed.portalTrajectory === true,
+    agentHooks:
+      parsed.agentHooks && typeof parsed.agentHooks === 'object' && !Array.isArray(parsed.agentHooks)
+        ? (parsed.agentHooks as Record<string, unknown>)
+        : undefined,
+    updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : undefined,
+  });
 }
 
 function persist(preference: TelemetryPreference): TelemetryPreference {
@@ -178,6 +240,28 @@ function persist(preference: TelemetryPreference): TelemetryPreference {
   fs.mkdirSync(path.dirname(preferencePath), { recursive: true });
   fs.writeFileSync(preferencePath, JSON.stringify(preference, null, 2) + '\n');
   return preference;
+}
+
+/**
+ * Store fields other than the level. While no level was chosen the file gets
+ * only those fields, never `enabled` / `level` / `signals`: recording the
+ * hook consent (or a grandfathered one) is no telemetry choice.
+ */
+function persistKeepingLevel(
+  rest: Pick<TelemetryPreference, 'portalTrajectory' | 'agentHooks' | 'updatedAt'>,
+): TelemetryPreference {
+  const current = readTelemetryPreference();
+  const next = preferenceFor(current.level, rest);
+  if (hasTelemetryPreference()) return persist(next);
+  const withoutLevel = {
+    ...(next.portalTrajectory ? { portalTrajectory: true } : {}),
+    ...(next.agentHooks ? { agentHooks: next.agentHooks } : {}),
+    ...(next.updatedAt ? { updatedAt: next.updatedAt } : {}),
+  };
+  const preferencePath = getPreferencePath();
+  fs.mkdirSync(path.dirname(preferencePath), { recursive: true });
+  fs.writeFileSync(preferencePath, JSON.stringify(withoutLevel, null, 2) + '\n');
+  return next;
 }
 
 /**
@@ -189,25 +273,52 @@ export function writeTelemetryLevel(level: TelemetryLevel): TelemetryPreference 
   return persist(
     preferenceFor(level, {
       portalTrajectory: current.portalTrajectory,
+      agentHooks: current.agentHooks,
       updatedAt: new Date().toISOString(),
     }),
   );
 }
 
 /**
- * Persist the default level when no preference file exists.
- * Does not overwrite an existing choice. Skips writing when HAR_TELEMETRY
- * explicitly disables telemetry.
+ * Store the agent-hook consent record next to the level, keeping the level as
+ * it is. With no level chosen yet, none is written (see `persistKeepingLevel`).
  */
-export function ensureDefaultTelemetryPreference(): TelemetryPreference {
-  if (fs.existsSync(getPreferencePath())) return readTelemetryPreference();
-  if (parseBoolean(process.env.HAR_TELEMETRY) === false) return preferenceFor('off');
-  return writeTelemetryLevel(DEFAULT_TELEMETRY_LEVEL);
+export function writeAgentHooksRecord(record: Record<string, unknown>): TelemetryPreference {
+  const current = readTelemetryPreference();
+  return persistKeepingLevel({
+    portalTrajectory: current.portalTrajectory,
+    agentHooks: record,
+    updatedAt: current.updatedAt,
+  });
 }
 
-/** True when a preference file exists (the user, or onboarding, chose a level). */
+/**
+ * True when someone chose a level: onboarding, `har env maintain`, `har
+ * telemetry enable|disable`, or a `--telemetry` flag. Reading the preference
+ * never persists the default, so a machine where nobody answered has none.
+ */
 export function hasTelemetryPreference(): boolean {
-  return fs.existsSync(getPreferencePath());
+  return storesLevel(readStoredFile());
+}
+
+/**
+ * The level to offer or turn on when none is named: the one chosen on this
+ * machine (telemetry is machine-wide), else the default. Never `off`.
+ */
+export function preferredTelemetryLevel(): TelemetryLevel {
+  const stored = hasTelemetryPreference() ? readTelemetryPreference().level : DEFAULT_TELEMETRY_LEVEL;
+  return stored === 'off' ? DEFAULT_TELEMETRY_LEVEL : stored;
+}
+
+/**
+ * The level to keep when nobody is asked (`--yes`, no terminal, `har
+ * telemetry enable` without `--level`): what this machine records now —
+ * the stored level, Full on a grandfathered machine with none stored — else
+ * the default. Never `off`.
+ */
+export function currentTelemetryLevelOrDefault(): TelemetryLevel {
+  const level = readTelemetryPreference().level;
+  return level === 'off' ? DEFAULT_TELEMETRY_LEVEL : level;
 }
 
 /**
@@ -249,10 +360,9 @@ export function isPortalTrajectoryEnabled(): boolean {
 
 export function writePortalTrajectoryPreference(enabled: boolean): TelemetryPreference {
   const current = readTelemetryPreference();
-  return persist(
-    preferenceFor(current.level, {
-      portalTrajectory: enabled,
-      updatedAt: new Date().toISOString(),
-    }),
-  );
+  return persistKeepingLevel({
+    portalTrajectory: enabled,
+    agentHooks: current.agentHooks,
+    updatedAt: new Date().toISOString(),
+  });
 }

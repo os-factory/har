@@ -12,9 +12,10 @@ test.describe('Frontend smoke', () => {
       'src',
       /ghbtns\.com\/github-btn\.html\?user=os-factory&repo=har/,
     );
-    const banner = page.getByRole('link', { name: /v1\.0\.0 is here/i });
+    const banner = page.getByRole('link', { name: /v2\.0\.0 is here/i });
     await expect(banner).toBeVisible();
-    await expect(banner).toHaveAttribute('href', '/blog/har-1-0-0/');
+    await expect(banner).toHaveAttribute('href', '/blog/har-2-0-0/');
+    await expect(banner).toContainText('Factory Commits proofs');
     await expect(page.locator('meta[name="description"]')).toHaveAttribute(
       'content',
       /agent harness/i,

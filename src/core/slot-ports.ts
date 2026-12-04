@@ -118,7 +118,7 @@ export function allocateAppPorts(
   const step = portStep(env);
   const feDefault = defaultAppPort(Number(env.HARNESS_FE_BASE_PORT ?? 3000), agentId, step);
   const apiDefault = defaultAppPort(Number(env.HARNESS_API_BASE_PORT ?? 8000), agentId, step);
-  const debugDefault = 9200 + agentId * step;
+  const debugDefault = Number(env.HARNESS_DEBUG_BASE_PORT ?? 9200) + agentId * step;
 
   const frontend = allocatePort(feDefault, feDefault, slotPortLaneEnd(feDefault, step));
   const api = allocatePort(apiDefault, apiDefault, slotPortLaneEnd(apiDefault, step));

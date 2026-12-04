@@ -1,8 +1,13 @@
-import type { WorkAttempt } from '@prisma/client';
+import type { Attempt } from '@prisma/client';
 import type { WorkUnitRelatedLink } from '@har/schemas';
+import { listRuns } from '@/server/run-history';
 import { prisma } from '@/lib/db';
-import { buildTimelineRows, type TimelineRow } from '@/lib/slot-timeline';
+import { type FactoryProof } from '@/lib/factory-proof';
+import { changeBatchView, VERIFIED_RUN } from '@/server/change-batches';
+import { factoryProofsOf } from '@/server/factory-runs';
+import { attachProofs, buildTimelineRows, type TimelineRow } from '@/lib/slot-timeline';
 import { attemptIdFromOccupancyKey } from '@/server/occupancy';
+import { isLegacyAttempt } from '@/lib/work-unit-live';
 import {
   commitBindingsFor,
   firstPrompts,
@@ -50,6 +55,8 @@ export interface AttemptRecord {
   } | null;
   timeline: TimelineRow[];
   verification: SerializedValidationStages | null;
+  /** Factory Commits proofs received for this attempt's verifications, newest first. */
+  proofs: FactoryProof[];
 }
 
 /** `ValidationStagesSummary` with ISO strings, so it survives the JSON API. */
@@ -85,23 +92,23 @@ function relatedLinks(value: unknown): WorkUnitRelatedLink[] {
  * attempt owned its work dir: from the attempt start until the next attempt that
  * reused the same work dir on the same slot.
  */
-export async function legacyWindow(repositoryId: string, attempt: WorkAttempt) {
-  if (!attempt.workDir) return null;
-  const next = await prisma.workAttempt.findFirst({
+export async function legacyWindow(repositoryId: string, attempt: Attempt) {
+  if (!attempt.workDir || attempt.agentId == null) return null;
+  const next = await prisma.attempt.findFirst({
     where: {
       repositoryId,
       agentId: attempt.agentId,
       workDir: attempt.workDir,
-      sourceCreatedAt: { gt: attempt.sourceCreatedAt },
+      startedAt: { gt: attempt.startedAt },
     },
-    orderBy: { sourceCreatedAt: 'asc' },
-    select: { sourceCreatedAt: true },
+    orderBy: { startedAt: 'asc' },
+    select: { startedAt: true },
   });
   return {
     agentId: attempt.agentId,
     workDir: attempt.workDir,
-    from: attempt.sourceCreatedAt,
-    to: next?.sourceCreatedAt ?? null,
+    from: attempt.startedAt,
+    to: next?.startedAt ?? null,
   };
 }
 
@@ -115,49 +122,81 @@ export function inWindow(window: LegacyWindow | null, row: { agentId: number | n
   return true;
 }
 
+/**
+ * The verification traces of one attempt: those stamped with its attempt id, and
+ * those naming a validation its snapshots recorded (a trace spooled before the
+ * attempt was bound still joins by validation id).
+ */
+export async function proofsForAttempt(
+  repositoryId: string,
+  attemptId: string | null,
+  snapshots: Array<{ validationId: string; runId: string | null }>,
+  verifyRunIds: string[],
+): Promise<FactoryProof[]> {
+  const validationIds = [...new Set(snapshots.map((snapshot) => snapshot.validationId))];
+  const or = [
+    ...(attemptId ? [{ attemptId }] : []),
+    ...(validationIds.length ? [{ factoryRunId: { in: validationIds } }] : []),
+    ...(verifyRunIds.length ? [{ factoryRunId: { in: verifyRunIds } }] : []),
+  ];
+  if (or.length === 0) return [];
+  const runs = await prisma.factoryRun.findMany({
+    where: { repositoryId, traceId: { not: null }, OR: or },
+    orderBy: [{ startedAt: 'desc' }, { id: 'asc' }],
+    take: 50,
+  });
+  const byValidation = new Map(snapshots.map((snapshot) => [snapshot.validationId, snapshot.runId]));
+  return factoryProofsOf(runs, byValidation, new Set(verifyRunIds));
+}
+
 export async function getAttemptRecord(repositoryId: string, occupancyKey: string): Promise<AttemptRecord | null> {
   const attemptId = attemptIdFromOccupancyKey(occupancyKey);
   const [attempt, slot, repository] = await Promise.all([
     attemptId
-      ? prisma.workAttempt.findUnique({
-          where: { repositoryId_attemptId: { repositoryId, attemptId } },
-          include: { workUnit: true, validationBindings: { select: { validationId: true } } },
-        })
+      ? prisma.attempt.findUnique({ where: { attemptId } })
       : null,
     prisma.agentSlot.findFirst({ where: { repositoryId, occupancyKey } }),
     prisma.repository.findUnique({ where: { id: repositoryId }, select: { path: true, gitRemote: true } }),
   ]);
   if (!attempt && !slot) return null;
+  const [unit, boundRuns] = attempt
+    ? await Promise.all([
+        attempt.workUnitId
+          ? prisma.workUnit.findUnique({
+              where: { repositoryKey_workUnitId: { repositoryKey: attempt.repositoryKey, workUnitId: attempt.workUnitId } },
+            })
+          : null,
+        prisma.factoryRun.findMany({ where: { attemptId: attempt.attemptId }, select: { factoryRunId: true } }),
+      ])
+    : [null, []];
 
   const agentId = attempt?.agentId ?? slot?.slotId ?? null;
   const window: LegacyWindow | null = attempt ? await legacyWindow(repositoryId, attempt) : null;
-  const boundValidationIds = attempt?.validationBindings.map((row) => row.validationId) ?? [];
+  const boundValidationIds = boundRuns.map((row) => row.factoryRunId);
 
   const [runs, snapshots, usageRows, streams] = await Promise.all([
-    prisma.run.findMany({
+    listRuns({
+      repositoryIds: [repositoryId],
+      anyOf: [
+        { occupancyKey },
+        ...(attemptId ? [{ attemptId }] : []),
+        ...(window ? [{ occupancyKey: null, agentId: window.agentId, workDir: window.workDir }] : []),
+      ],
+      take: 300,
+    }),
+    prisma.factoryRun.findMany({
       where: {
         repositoryId,
+        ...VERIFIED_RUN,
         OR: [
           { occupancyKey },
-          ...(attemptId ? [{ attemptId }] : []),
+          ...(boundValidationIds.length ? [{ factoryRunId: { in: boundValidationIds } }] : []),
           ...(window ? [{ occupancyKey: null, agentId: window.agentId, workDir: window.workDir }] : []),
         ],
       },
       orderBy: { startedAt: 'desc' },
-      take: 300,
-    }),
-    prisma.changeBatch.findMany({
-      where: {
-        repositoryId,
-        OR: [
-          { occupancyKey },
-          ...(boundValidationIds.length ? [{ validationId: { in: boundValidationIds } }] : []),
-          ...(window ? [{ occupancyKey: null, agentId: window.agentId, workDir: window.workDir }] : []),
-        ],
-      },
-      orderBy: { createdAt: 'desc' },
       take: 200,
-    }),
+    }).then((runs) => runs.map(changeBatchView)),
     listSessionUsageForRepo(repositoryId),
     agentId != null ? listTrajectoryStreams(repositoryId, agentId, occupancyKey) : Promise.resolve([]),
   ]);
@@ -181,15 +220,21 @@ export async function getAttemptRecord(repositoryId: string, occupancyKey: strin
   );
   const streamOnly = agentId != null ? streamOnlySessions(usage, streams, agentId) : [];
 
-  const [prompts, commits, verification] = await Promise.all([
+  const [prompts, commits, verification, proofs] = await Promise.all([
     firstPrompts(repositoryId, [...usage, ...streamOnly]),
     commitBindingsFor(repositoryId, keptSnapshots),
     keptRuns.length
       ? getValidationStages(repositoryId, { runIds: keptRuns.map((run) => run.runId) })
       : Promise.resolve(null),
+    proofsForAttempt(
+      repositoryId,
+      attemptId,
+      keptSnapshots,
+      keptRuns.filter((run) => run.stageId === 'verify').map((run) => run.runId),
+    ),
   ]);
 
-  const startedAt = attempt?.sourceCreatedAt ?? slot?.sessionCreatedAt ?? null;
+  const startedAt = attempt?.startedAt ?? slot?.sessionCreatedAt ?? null;
   const branch = attempt?.branch ?? slot?.branch ?? null;
   const occupancy = startedAt
     ? [{
@@ -204,7 +249,6 @@ export async function getAttemptRecord(repositoryId: string, occupancyKey: strin
       }]
     : [];
 
-  const unit = attempt?.workUnit ?? null;
   const outcome = (unit?.outcome ?? null) as { decision?: string } | null;
 
   return {
@@ -218,7 +262,10 @@ export async function getAttemptRecord(repositoryId: string, occupancyKey: strin
       baseCommit: attempt?.baseCommit ?? slot?.baseCommit ?? null,
       worktreePath: attempt?.worktreePath ?? attempt?.workDir ?? slot?.worktreePath ?? slot?.workDir ?? null,
       startedAt: startedAt?.toISOString() ?? null,
-      live: Boolean(slot?.active && slot.occupancyKey === occupancyKey),
+      // #557: a slot row still marked active never revives an ended or 1.x attempt.
+      live: Boolean(
+        slot?.active && slot.occupancyKey === occupancyKey && !(attempt && (attempt.endedAt || isLegacyAttempt(attempt))),
+      ),
     },
     workUnit: unit
       ? {
@@ -231,7 +278,7 @@ export async function getAttemptRecord(repositoryId: string, occupancyKey: strin
           decision: outcome?.decision ?? null,
         }
       : null,
-    timeline: buildTimelineRows({
+    timeline: attachProofs(buildTimelineRows({
       occupancies: occupancy,
       sessions: [
         ...sessionInputs(usage, prompts),
@@ -243,7 +290,8 @@ export async function getAttemptRecord(repositoryId: string, occupancyKey: strin
       runs: keptRuns.map(runInput),
       snapshots: keptSnapshots.map(snapshotInput),
       commits,
-    }),
+    }), proofs),
     verification: serializeValidationStages(verification),
+    proofs,
   };
 }

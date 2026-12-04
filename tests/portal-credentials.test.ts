@@ -112,6 +112,12 @@ describe('getPortalTarget source precedence', () => {
       token: 'har_ingest_env',
     });
   });
+
+  it('ignores the removed 1.x HAR_CLOUD_API_URL / HAR_CLOUD_API_KEY', () => {
+    process.env.HAR_CLOUD_API_URL = 'https://cloud.example.com';
+    process.env.HAR_CLOUD_API_KEY = 'cloud-key';
+    expect(getPortalTarget()).toBeNull();
+  });
 });
 
 describe('resolvePortalUrl', () => {

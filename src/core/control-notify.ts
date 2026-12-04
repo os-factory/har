@@ -3,6 +3,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { spawn } from 'child_process';
 import { resolveHarnessRoot } from '../harness/manifest';
+import { isControlEnabled } from './control-config';
 
 /**
  * Resolve the har binary the way the shell runtime does: PATH first, then the
@@ -38,11 +39,16 @@ export function controlSyncLockPath(): string {
  * Nudge Mission Control after a slot change without making the caller wait.
  * A sync takes about twenty seconds — too long to block a slot change on it.
  * Detached, and coalesced through a lock directory + pending marker so a run
- * of slot changes leaves one sync going, then one more if needed. The lock
- * protocol matches the bash har_notify_control byte-for-byte, so shell and
- * package callers coalesce against each other.
+ * of slot changes leaves one sync going, then one more if needed. A failed
+ * sync waits before that follow-up: an immediate retry is what piled more
+ * writes onto a Mission Control that had just timed out.
+ *
+ * A no-op with `HAR_CONTROL_DISABLED=true`.
  */
 export function notifyControlSync(repoPath: string): void {
+  // Disabled: the sync it would start may recreate the shared container
+  // (upgradeStaleMissionControl), which belongs to another install.
+  if (!isControlEnabled()) return;
   let root: string;
   try {
     root = resolveHarnessRoot(repoPath);
@@ -66,10 +72,14 @@ export function notifyControlSync(repoPath: string): void {
     'cd "$2" || exit 0',
     'while [ -f "$1.pending" ]; do',
     '  rm -f "$1.pending"',
+    '  status=0',
     '  if command -v timeout >/dev/null 2>&1; then',
-    '    timeout 120 "$3" control sync || true',
+    '    timeout 120 "$3" control sync || status=$?',
     '  else',
-    '    "$3" control sync || true',
+    '    "$3" control sync || status=$?',
+    '  fi',
+    '  if [ "$status" -ne 0 ] && [ -f "$1.pending" ]; then',
+    '    sleep 5',
     '  fi',
     'done',
   ].join('\n');

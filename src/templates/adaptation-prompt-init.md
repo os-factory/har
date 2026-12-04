@@ -175,7 +175,7 @@ Document and configure ports in `.har/harness.env` and `.har/README.md`. Use the
 |-------|-------|------|-------------|
 | Frontend | Per slot | `HARNESS_FE_BASE_PORT + (AGENT_ID × HARNESS_PORT_STEP)` | Scan `STEP` increments within the slot lane |
 | API | Per slot | `HARNESS_API_BASE_PORT + (AGENT_ID × STEP)` | Same scan policy |
-| Node debug | Per slot | `9200 + (AGENT_ID × STEP)` | Same scan policy |
+| Node debug | Per slot | `HARNESS_DEBUG_BASE_PORT` (default 9200) `+ (AGENT_ID × STEP)` | Same scan policy |
 
 **Shared infra ports** (one per machine, all profiles when the service is in `HARNESS_INFRA_SERVICES`):
 
@@ -191,7 +191,7 @@ Onboarding may set an initial `agentSlots.max` in `.har/stages.json`. After you 
 - [ ] `.har/harness.env` has `HARNESS_FE_BASE_PORT`, `HARNESS_API_BASE_PORT`, `HARNESS_PORT_STEP` (default profile) or explains why they are absent (CLI/iOS)
 - [ ] For each service in `HARNESS_INFRA_SERVICES`, a matching lane exists in `HARNESS_INFRA_PORT_LANES` in `harness.env`
 - [ ] `.har/README.md` has a **Port & shared services** section (allocation table, shared vs per-slot, do-not rules)
-- [ ] App code and tests read ports from `.env.agent.<id>` / `agent-cli.sh` / slot registry — no hardcoded `3000`, `15432`, `3847`, etc.
+- [ ] App code and tests read ports from `.env.agent.<id>`, `har env agent <id> url`, or the slot registry — no hardcoded `3000`, `15432`, `3847`, etc.
 - [ ] `env.template` and `.har/README.md` show resolved ports via variables, not literals
 - [ ] Monorepos with `har control up`: document slot-1 conflict if the app port overlaps (e.g. Mission Control on 3847)
 

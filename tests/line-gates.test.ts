@@ -12,7 +12,6 @@ import { applyLine } from '../src/harness/lines';
 import { runLineGate } from '../src/core/lines';
 import { listLineGateRuns, recordLineGateRun } from '../src/core/line-gates';
 import { createRun } from '../src/core/runs';
-import { collectLineGateRunsForSync, collectLinesForSync } from '../src/core/sync-sources';
 import { runStage } from '../src/core/run-service';
 
 const runStageMock = runStage as jest.Mock;
@@ -150,44 +149,5 @@ describe('run records', () => {
       fs.readFileSync(path.join(repoPath, '.har', 'runs', run.relativePath!), 'utf8'),
     );
     expect(onDisk.line).toEqual(line);
-  });
-});
-
-describe('portal sync of lines', () => {
-  function gate(scope: 'team' | 'personal', stationId: string) {
-    return recordLineGateRun({
-      gateRunId: crypto.randomUUID(),
-      lineId: 'example-line',
-      stationId,
-      scope,
-      repoPath,
-      stages: [],
-      pass: true,
-      skipped: false,
-      startedAt: new Date().toISOString(),
-      finishedAt: new Date().toISOString(),
-    });
-  }
-
-  it('sends team lines with their program', () => {
-    const [line] = collectLinesForSync(repoPath);
-    expect(line).toMatchObject({ id: 'example-line', program: { id: 'example-line' } });
-    expect(line.programHash).toMatch(/^[0-9a-f]{64}$/);
-  });
-
-  it('leaves personal lines and their gate runs out', () => {
-    const personalRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'line-gates-personal-'));
-    try {
-      fs.writeFileSync(path.join(personalRepo, 'package.json'), '{"name":"t","version":"1.0.0"}\n');
-      scaffoldHarnessBoilerplate(personalRepo, { force: true, profile: 'cli' });
-      applyLine(personalRepo, 'example-line', { scope: 'personal' });
-      expect(collectLinesForSync(personalRepo)).toEqual([]);
-    } finally {
-      fs.rmSync(personalRepo, { recursive: true, force: true });
-    }
-
-    gate('team', 'S1');
-    gate('personal', 'S2');
-    expect(collectLineGateRunsForSync([repoPath]).map((r) => r.stationId)).toEqual(['S1']);
   });
 });

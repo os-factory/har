@@ -24,8 +24,9 @@ import type { LineScope } from '../harness/line-scope';
 import { readStageRegistry, stageRequiresAgentId } from '../harness/stages';
 import type { LineGateStage, LineProgram, LineRequired, LineStation } from '../harness/schema';
 import { getCurrentBranch, getHeadSha } from './change-batch';
+import { publishLineGateRun, queueFactoryLines } from './ingest-publish';
 import { recordLineGateRun } from './line-gates';
-import { listSlotRegistryEntries, readSlotRegistry } from './slot-registry';
+import { listSlotRegistryEntries, readSlotRegistry, resolveStageDefinitionRoot } from './slot-registry';
 import { listRuns } from './runs';
 import { runStage } from './run-service';
 import { markDirty } from './sync-context';
@@ -252,6 +253,7 @@ const REASON_TAIL_LINES = 5;
  * the end of its stderr, where scripts print errors.
  */
 function failureReason(result: StageResult): string | undefined {
+  if (result.reason === 'timeout' && result.error) return result.error;
   const reported = (result as { output?: unknown }).output;
   const pick = (stream: string) =>
     result.logs.filter((log) => log.stream === stream && log.content?.trim()).pop()?.content;
@@ -285,9 +287,13 @@ function resolveLineId(repoPath: string, lineId?: string): string {
  */
 export async function runLineGate(options: RunLineGateOptions): Promise<RunLineGateResult> {
   const repoPath = path.resolve(options.repoPath);
-  const lineId = resolveLineId(repoPath, options.lineId);
-  const scope = locateInstalledLine(repoPath, lineId);
-  const program = scope ? readInstalledLineProgram(repoPath, lineId, scope) : null;
+  // With --agent, the line program and the stages it gates come from the slot
+  // work dir's own harness when it has one (#611), as for verify; the gate
+  // record and run records still land in the main checkout.
+  const definitionRoot = resolveStageDefinitionRoot(repoPath, options.agentId);
+  const lineId = resolveLineId(definitionRoot, options.lineId);
+  const scope = locateInstalledLine(definitionRoot, lineId);
+  const program = scope ? readInstalledLineProgram(definitionRoot, lineId, scope) : null;
   if (!scope || !program) {
     throw new Error(`Line not installed: ${lineId}`);
   }
@@ -297,11 +303,13 @@ export async function runLineGate(options: RunLineGateOptions): Promise<RunLineG
   const startedAt = new Date().toISOString();
   const lineContext = { lineId, stationId: options.station, gateRunId };
 
-  const persist = (result: Omit<RunLineGateResult, 'gateRunId'>): RunLineGateResult => {
+  // Recorded under .har/line-gates/, then sent to every receiver that takes line gate runs
+  // (a team line's only; bounded and fail-open, like a verify's factory run).
+  const persist = async (result: Omit<RunLineGateResult, 'gateRunId'>): Promise<RunLineGateResult> => {
     const slot =
       options.agentId !== undefined ? readSlotRegistry(repoPath, options.agentId) : null;
     const checkout = slot?.workDir ?? repoPath;
-    recordLineGateRun({
+    const record = recordLineGateRun({
       gateRunId,
       lineId,
       stationId: options.station,
@@ -319,11 +327,12 @@ export async function runLineGate(options: RunLineGateOptions): Promise<RunLineG
       startedAt,
       finishedAt: new Date().toISOString(),
     });
+    await publishLineGateRun(record);
     return { gateRunId, ...result };
   };
 
   if (program.gate.optInEnv && !options.force && process.env[program.gate.optInEnv] !== '1') {
-    return persist({
+    return await persist({
       lineId,
       scope,
       station: options.station,
@@ -339,7 +348,7 @@ export async function runLineGate(options: RunLineGateOptions): Promise<RunLineG
     });
   }
 
-  const registry = readStageRegistry(repoPath);
+  const registry = readStageRegistry(definitionRoot);
   const registeredIds = new Set(registry.stages.map((s) => s.id));
 
   // Stages that need a slot fail deep inside the runner with a bare "invalid
@@ -383,7 +392,7 @@ export async function runLineGate(options: RunLineGateOptions): Promise<RunLineG
     } catch (err) {
       // The run record is already finished as `error`; keep the gate record too.
       results.push({ stageId: stage.id, fromStation: stage.fromStation, status: 'error' });
-      persist({ lineId, scope, station: options.station, stages: results, pass: false, skipped: false });
+      await persist({ lineId, scope, station: options.station, stages: results, pass: false, skipped: false });
       throw err;
     }
     const runId = (result.data as { runId?: unknown } | undefined)?.runId;
@@ -400,7 +409,7 @@ export async function runLineGate(options: RunLineGateOptions): Promise<RunLineG
     }
   }
 
-  return persist({ lineId, scope, station: options.station, stages: results, pass, skipped: false });
+  return await persist({ lineId, scope, station: options.station, stages: results, pass, skipped: false });
 }
 
 /** Scaffold a project-owned line at `.har/lines/<id>/`. */
@@ -410,6 +419,7 @@ export function createLineBundle(
 ): CreateLineResult {
   const result = createLine(repoPath, options);
   markDirty(repoPath);
+  if (result.scope === 'team') queueFactoryLines(repoPath);
   return result;
 }
 
@@ -421,6 +431,8 @@ export function addLine(
 ): ApplyLineResult {
   const result = applyLine(repoPath, spec, options);
   markDirty(repoPath);
+  // The team's full line list changed (installed, or reinstalled with --force): HAR HQ gets it.
+  if (result.scope === 'team') queueFactoryLines(repoPath);
   return result;
 }
 
@@ -430,7 +442,9 @@ export function addLine(
  * only — there is no demote.
  */
 export function promoteLine(repoPath: string, lineId: string): PromoteLineResult {
-  return promoteLineInRepo(repoPath, lineId);
+  const result = promoteLineInRepo(repoPath, lineId);
+  queueFactoryLines(repoPath);
+  return result;
 }
 
 export type { PromoteLineResult };

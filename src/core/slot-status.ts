@@ -10,6 +10,7 @@ import {
   EnvironmentStatus,
   HarnessStageRunStatus,
   RunRecord,
+  SlotRegistryEntry,
 } from '../harness/schema';
 import { getAgentSlotIds } from '../harness/stages';
 import { computePreviewUrls } from './local-executor';
@@ -122,13 +123,19 @@ export interface AgentSlotPorts {
   db?: number;
 }
 
-function parseEnvFilePorts(envFile: string): AgentSlotPorts {
+/** KEY=value pairs of a slot env file (`.env.agent.<id>`), quotes stripped. */
+export function readAgentEnvFile(envFile: string): Record<string, string> {
   const values: Record<string, string> = {};
   for (const line of fs.readFileSync(envFile, 'utf8').split('\n')) {
     const match = line.match(/^(?:export\s+)?([A-Z_][A-Z0-9_]*)=(.*)$/);
     if (!match) continue;
     values[match[1]] = match[2].replace(/^["']|["']$/g, '');
   }
+  return values;
+}
+
+function parseEnvFilePorts(envFile: string): AgentSlotPorts {
+  const values = readAgentEnvFile(envFile);
   const num = (raw: string | undefined) => {
     const value = Number(raw);
     return raw !== undefined && raw !== '' && Number.isFinite(value) ? value : undefined;
@@ -211,8 +218,33 @@ function collectWorktreeDrift(
   return drift;
 }
 
-function latestRunForAgent(runs: RunRecord[], agentId: number): RunRecord | undefined {
-  return runs.find((r) => r.agentId === agentId);
+/**
+ * Whether a run belongs to the slot's current session rather than an earlier
+ * one in the same slot (#601). A run finished in another work dir is never
+ * this session's; otherwise it is if it started once the session existed. The
+ * launch run starts before the session is recorded, so a worktree session —
+ * whose directory carries a per-session suffix — also claims runs in its dir.
+ */
+function isRunInSession(run: RunRecord, session: SlotRegistryEntry): boolean {
+  if (run.workDir && session.workDir && run.workDir !== session.workDir) return false;
+  const started = Date.parse(run.startedAt);
+  const created = Date.parse(session.createdAt);
+  if (!Number.isNaN(started) && !Number.isNaN(created) && started >= created) return true;
+  return session.mode === 'worktree' && !!session.suffix && run.workDir === session.workDir;
+}
+
+/**
+ * The runs of the slot's current session, newest first. Without a session
+ * record nothing tells one session's runs from another's, so none are
+ * attributed — a stale result is worse than none.
+ */
+function currentSessionRuns(
+  runs: RunRecord[],
+  agentId: number,
+  session: SlotRegistryEntry | undefined,
+): RunRecord[] {
+  if (!session) return [];
+  return runs.filter((r) => r.agentId === agentId && isRunInSession(r, session));
 }
 
 function deriveHarnessUsage(
@@ -312,8 +344,9 @@ function collectSlotStatus(
     envInRoot ||
     envInWorktree;
 
-  const latest = latestRunForAgent(runs, agentId);
-  const verifyRun = runs.find((r) => r.agentId === agentId && r.stageId === 'verify');
+  const sessionRuns = currentSessionRuns(runs, agentId, session);
+  const latest = sessionRuns[0];
+  const verifyRun = sessionRuns.find((r) => r.stageId === 'verify');
 
   let previewUrls = session?.previewUrls;
   if (!previewUrls && active) {
@@ -354,7 +387,7 @@ function collectSlotStatus(
     ports: session?.ports,
     pm2Issue,
     readiness,
-    harnessUsage: deriveHarnessUsage(latest, active),
+    harnessUsage: session ? deriveHarnessUsage(latest, active) : 'none',
     lastRunId: latest?.runId,
     lastRunAt: latest?.startedAt,
     lastVerifyStatus: lastVerifyStatus(verifyRun),

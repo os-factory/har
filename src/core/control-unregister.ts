@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { canonicalizeControlRepoPath } from './control-repo-path';
 import { removeRegisteredRepo } from './control-registry';
-import { getControlApiUrl } from './control-config';
+import { controlApiErrorMessage, getControlApiUrl } from './control-config';
 import { listSlotRegistryEntries } from './slot-registry';
 import { collectEnvironmentStatus } from './slot-status';
 import { createRunService } from './run-service';
@@ -265,7 +265,7 @@ export async function unregisterRepoWithControl(
     }>(`${apiUrl}/api/repos/${id}`, { deleteWorktrees: false }, options.dryRun);
 
     if (deleted && !deleted.ok && deleted.status !== 404) {
-      throw new Error(`Control API ${deleted.status}: ${deleted.text}`);
+      throw new Error(controlApiErrorMessage(deleted.status, '', deleted.text));
     }
     if (deleted?.ok) {
       apiWorktrees = deleted.data.worktrees ?? [];

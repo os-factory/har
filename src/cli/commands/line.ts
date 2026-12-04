@@ -15,6 +15,7 @@ import {
 } from '../../core/lines';
 import { divider, error, header, info, success, warn } from '../../utils/logging';
 import { LINE_SCOPES, lineScopeAudience, type LineScope } from '../../harness/line-scope';
+import { noteSessionWorktreeRedirect } from '../session-worktree-note';
 
 function handleLineCreate(argv: {
   id?: string;
@@ -419,6 +420,7 @@ export const lineCommand = {
     'Factory lines: multi-station programs with a cumulative gate that never joins verificationStages',
   builder: (yargs: Argv) =>
     yargs
+      .middleware(noteSessionWorktreeRedirect)
       .command(
         'create [id]',
         'Scaffold a project-owned line at .har/lines/<id>/ (or .har/local/lines/<id>/ with --personal)',

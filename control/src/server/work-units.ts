@@ -1,186 +1,127 @@
-import { Prisma } from '@prisma/client';
-import {
-  SyncValidationBindingsInputSchema,
-  SyncWorkUnitsInputSchema,
-  occupancyKeyForAttempt,
-} from '@har/schemas';
+import { Prisma, type Attempt, type WorkUnit } from '@prisma/client';
+import { listRuns } from '@/server/run-history';
 import { prisma } from '@/lib/db';
 import { attributeWorkUnitUsage } from '@/server/work-unit-usage';
-import { claimLateSlotEvidenceSafely } from '@/server/late-slot-evidence';
+import { changeBatchView } from '@/server/change-batches';
+import { repositoryKeyFor } from '@/server/repository-key';
+import { attemptUsageOf } from '@/server/work-unit-view';
+import { isLegacyAttempt, liveAttemptIds, liveSlotOf, liveSlotTotals } from '@/lib/work-unit-live';
+import { workUnitRunTotals } from '@/lib/work-unit-headline';
 
-export async function syncWorkUnits(repositoryId: string, input: unknown) {
-  const { workUnits, attempts } = SyncWorkUnitsInputSchema.parse(input);
-
-  for (const unit of workUnits) {
-    await prisma.workUnit.upsert({
-      where: {
-        repositoryId_workUnitId: { repositoryId, workUnitId: unit.workUnitId },
-      },
-      create: {
-        repositoryId,
-        workUnitId: unit.workUnitId,
-        source: unit.source,
-        sourceUrl: unit.sourceUrl,
-        title: unit.title,
-        parentWorkUnitId: unit.parentWorkUnitId,
-        relatedLinks: unit.relatedLinks
-          ? (unit.relatedLinks as Prisma.InputJsonValue)
-          : undefined,
-        outcome: unit.outcome
-          ? (unit.outcome as Prisma.InputJsonValue)
-          : undefined,
-        sourceCreatedAt: new Date(unit.createdAt),
-        sourceUpdatedAt: new Date(unit.updatedAt),
-      },
-      update: {
-        source: unit.source,
-        sourceUrl: unit.sourceUrl,
-        title: unit.title,
-        parentWorkUnitId: unit.parentWorkUnitId,
-        relatedLinks: unit.relatedLinks
-          ? (unit.relatedLinks as Prisma.InputJsonValue)
-          : undefined,
-        outcome: unit.outcome
-          ? (unit.outcome as Prisma.InputJsonValue)
-          : Prisma.DbNull,
-        sourceUpdatedAt: new Date(unit.updatedAt),
-      },
-    });
-  }
-
-  for (const attempt of attempts) {
-    const workUnit = await prisma.workUnit.findUnique({
-      where: {
-        repositoryId_workUnitId: {
-          repositoryId,
-          workUnitId: attempt.workUnitId,
-        },
-      },
-      select: { id: true },
-    });
-    if (!workUnit) continue;
-    await prisma.workAttempt.upsert({
-      where: {
-        repositoryId_attemptId: { repositoryId, attemptId: attempt.attemptId },
-      },
-      create: {
-        repositoryId,
-        workUnitDbId: workUnit.id,
-        attemptId: attempt.attemptId,
-        agentId: attempt.agentId,
-        sessionKey: attempt.sessionKey,
-        workDir: attempt.workDir,
-        worktreePath: attempt.worktreePath,
-        branch: attempt.branch,
-        baseCommit: attempt.baseCommit,
-        sourceCreatedAt: new Date(attempt.createdAt),
-      },
-      update: {
-        sessionKey: attempt.sessionKey,
-        workDir: attempt.workDir,
-        worktreePath: attempt.worktreePath,
-        branch: attempt.branch,
-        baseCommit: attempt.baseCommit,
-      },
-    });
-    // Tool events may have targeted the attempt's worktree before it was known.
-    await claimLateSlotEvidenceSafely(repositoryId, {
-      slotId: attempt.agentId,
-      occupancyKey: occupancyKeyForAttempt(attempt.attemptId),
-      branch: attempt.branch ?? null,
-      workDir: attempt.workDir ?? attempt.worktreePath ?? null,
-      since: new Date(attempt.createdAt),
-    });
-  }
-
-  return { synced: workUnits.length, attempts: attempts.length };
-}
-
-export async function syncValidationBindings(repositoryId: string, input: unknown) {
-  const { bindings } = SyncValidationBindingsInputSchema.parse(input);
-  let synced = 0;
-  for (const binding of bindings) {
-    const [workUnit, attempt] = await Promise.all([
-      prisma.workUnit.findUnique({
-        where: {
-          repositoryId_workUnitId: {
-            repositoryId,
-            workUnitId: binding.workUnitId,
-          },
-        },
-        select: { id: true },
-      }),
-      prisma.workAttempt.findUnique({
-        where: {
-          repositoryId_attemptId: {
-            repositoryId,
-            attemptId: binding.attemptId,
-          },
-        },
-        select: { id: true },
-      }),
-    ]);
-    if (!workUnit || !attempt) continue;
-    await prisma.validationBinding.upsert({
-      where: {
-        repositoryId_bindingId: { repositoryId, bindingId: binding.bindingId },
-      },
-      create: {
-        repositoryId,
-        bindingId: binding.bindingId,
-        workUnitDbId: workUnit.id,
-        attemptDbId: attempt.id,
-        validationId: binding.validationId,
-        treeHash: binding.treeHash,
-        sourceCreatedAt: new Date(binding.createdAt),
-      },
-      update: {
-        validationId: binding.validationId,
-        treeHash: binding.treeHash,
-      },
-    });
-    synced += 1;
-  }
-  return { synced };
-}
-
-export async function listFactoryWorkUnits(repositoryId?: string) {
-  const units = await prisma.workUnit.findMany({
-    where: repositoryId ? { repositoryId } : undefined,
-    include: {
-      repository: { select: { id: true, path: true, gitRemote: true } },
-      attempts: { orderBy: { sourceCreatedAt: 'desc' } },
-      validationBindings: { orderBy: { sourceCreatedAt: 'desc' } },
-    },
-    orderBy: { sourceUpdatedAt: 'desc' },
+/** The attempts of a work unit, newest first. */
+export async function attemptsOfWorkUnit(unit: Pick<WorkUnit, 'repositoryKey' | 'workUnitId'>): Promise<Attempt[]> {
+  return prisma.attempt.findMany({
+    where: { repositoryKey: unit.repositoryKey, workUnitId: unit.workUnitId },
+    orderBy: { startedAt: 'desc' },
   });
+}
 
-  return Promise.all(
-    units.map(async (unit) => {
-      const [slots, runs, usage, validations] = await Promise.all([
-        prisma.agentSlot.findMany({
-          where: { repositoryId: unit.repositoryId, workUnitId: unit.workUnitId },
-          orderBy: [{ active: 'desc' }, { updatedAt: 'desc' }],
-        }),
-        prisma.run.findMany({
-          where: { repositoryId: unit.repositoryId, workUnitId: unit.workUnitId },
-          orderBy: { startedAt: 'desc' },
-          take: 100,
-        }),
-        attributeWorkUnitUsage(unit.repositoryId, unit.workUnitId, unit.attempts),
-        prisma.changeBatch.findMany({
-          where: {
-            repositoryId: unit.repositoryId,
-            validationId: {
-              in: unit.validationBindings.map((binding) => binding.validationId),
-            },
-          },
-        }),
-      ]);
-      const slot = slots.find((candidate) => candidate.active) ?? null;
-      return { ...unit, slot, slots, runs, usage, validations };
+/**
+ * The attempts a live slot backs right now, judged from 2.0 records only (#557):
+ * every attempt and slot row is read once, since a later launch on the same slot
+ * (of any work unit) ends an occupancy.
+ */
+async function loadLiveness() {
+  const [attempts, slots] = await Promise.all([
+    prisma.attempt.findMany({
+      select: {
+        attemptId: true,
+        repositoryKey: true,
+        repositoryId: true,
+        slotId: true,
+        agentId: true,
+        startedAt: true,
+        endedAt: true,
+        sessionKey: true,
+        workDir: true,
+        worktreePath: true,
+      },
     }),
-  );
+    prisma.agentSlot.findMany({
+      select: { repositoryId: true, slotId: true, active: true, attemptId: true, occupancyKey: true, updatedAt: true },
+    }),
+  ]);
+  return { attempts, live: liveAttemptIds(attempts, slots) };
+}
+
+export async function loadLiveAttemptIds(): Promise<Set<string>> {
+  return (await loadLiveness()).live;
+}
+
+/** How many slots a live 2.0 attempt backs, and in how many repositories (the Now page). */
+export async function loadLiveSlotTotals(): Promise<{ slots: number; repositories: number }> {
+  const { attempts, live } = await loadLiveness();
+  return liveSlotTotals(attempts, live);
+}
+
+async function factoryWorkUnit(unit: WorkUnit, live: Set<string>) {
+  const attempts = await attemptsOfWorkUnit(unit);
+  // 2.0 attempts carry the unit's run time and cost; 1.x records only when there are none.
+  const v2Attempts = attempts.filter((attempt) => !isLegacyAttempt(attempt));
+  const repositoryIds = [
+    ...new Set([unit.repositoryId, ...attempts.map((attempt) => attempt.repositoryId)].filter((id): id is string => Boolean(id))),
+  ];
+  const primaryRepositoryId = unit.repositoryId ?? repositoryIds[0] ?? null;
+  const attemptIds = attempts.map((attempt) => attempt.attemptId);
+  const [repository, runs, factoryRuns, usage] = await Promise.all([
+    primaryRepositoryId
+      ? prisma.repository.findUnique({ where: { id: primaryRepositoryId }, select: { id: true, path: true, gitRemote: true } })
+      : null,
+    listRuns({ repositoryIds, workUnitId: unit.workUnitId, take: 100 }),
+    prisma.factoryRun.findMany({
+      where: {
+        OR: [
+          ...(attemptIds.length ? [{ attemptId: { in: attemptIds } }] : []),
+          { repositoryKey: unit.repositoryKey, workUnitId: unit.workUnitId },
+        ],
+      },
+      orderBy: { startedAt: 'desc' },
+    }),
+    primaryRepositoryId
+      ? attributeWorkUnitUsage(primaryRepositoryId, unit.workUnitId, attempts)
+      : Promise.resolve({ tokensTotal: null, costUsd: null, costSource: null, sessionCount: 0 }),
+  ]);
+  const v2Usage = await Promise.all(v2Attempts.map((attempt) => attemptUsageOf(attempt.attemptId)));
+  // Only a live 2.0 attempt puts the unit on a slot; a 1.x slot row marked active is history (#557).
+  const slot = liveSlotOf(attempts, live);
+  const totals = workUnitRunTotals({
+    legacy: {
+      durationMs: runs.reduce((sum, run) => sum + (run.durationMs ?? 0), 0),
+      costUsd: usage.costUsd == null ? null : Number(usage.costUsd),
+    },
+    v2Attempts: v2Attempts.map((attempt, index) => ({
+      factoryRuns: factoryRuns.filter((run) => run.attemptId === attempt.attemptId),
+      usage: { costUsd: v2Usage[index].costUsd },
+    })),
+  });
+  const validations = factoryRuns.filter((run) => run.status != null && run.tree !== '').map(changeBatchView);
+  // Factory runs bound to one of the unit's attempts (1.x: its validation bindings).
+  const validationBindings = factoryRuns.filter((run) => run.attemptId != null);
+  return { ...unit, repository, attempts, factoryRuns, validationBindings, slot, runs, usage, totals, validations };
+}
+
+export type FactoryWorkUnit = Awaited<ReturnType<typeof factoryWorkUnit>>;
+
+/** Work units, newest first; with `repositoryId`, those of that registered repository or with an attempt in it. */
+export async function listFactoryWorkUnits(repositoryId?: string): Promise<FactoryWorkUnit[]> {
+  let where: Prisma.WorkUnitWhereInput | undefined;
+  if (repositoryId) {
+    const attempts = await prisma.attempt.findMany({
+      where: { repositoryId, workUnitId: { not: null } },
+      select: { repositoryKey: true, workUnitId: true },
+    });
+    where = {
+      OR: [
+        { repositoryId },
+        ...attempts.map((attempt) => ({ repositoryKey: attempt.repositoryKey, workUnitId: attempt.workUnitId as string })),
+      ],
+    };
+  }
+  const [units, live] = await Promise.all([
+    prisma.workUnit.findMany({ where, orderBy: { sourceUpdatedAt: 'desc' } }),
+    loadLiveAttemptIds(),
+  ]);
+  return Promise.all(units.map((unit) => factoryWorkUnit(unit, live)));
 }
 
 export async function getFactoryWorkUnit(repositoryId: string, workUnitId: string) {
@@ -189,18 +130,20 @@ export async function getFactoryWorkUnit(repositoryId: string, workUnitId: strin
 }
 
 export async function getFactoryWorkUnitById(id: string) {
-  const record = await prisma.workUnit.findUnique({
-    where: { id },
-    select: { repositoryId: true, workUnitId: true },
-  });
-  if (!record) return null;
-  return getFactoryWorkUnit(record.repositoryId, record.workUnitId);
+  const record = await prisma.workUnit.findUnique({ where: { id } });
+  return record ? factoryWorkUnit(record, await loadLiveAttemptIds()) : null;
 }
 
 /** Lightweight work-unit facts for slot headers (tracker / PR links, #340). */
 export async function getWorkUnitRef(repositoryId: string, workUnitId: string) {
-  return prisma.workUnit.findUnique({
-    where: { repositoryId_workUnitId: { repositoryId, workUnitId } },
-    select: { id: true, workUnitId: true, title: true, source: true, sourceUrl: true, relatedLinks: true },
-  });
+  const repository = await prisma.repository.findUnique({ where: { id: repositoryId }, select: { id: true, gitRemote: true } });
+  const select = { id: true, workUnitId: true, title: true, source: true, sourceUrl: true, relatedLinks: true } as const;
+  if (repository) {
+    const scoped = await prisma.workUnit.findUnique({
+      where: { repositoryKey_workUnitId: { repositoryKey: repositoryKeyFor(repository), workUnitId } },
+      select,
+    });
+    if (scoped) return scoped;
+  }
+  return prisma.workUnit.findFirst({ where: { repositoryId, workUnitId }, select });
 }

@@ -2,6 +2,9 @@ import { Prisma } from '@prisma/client';
 import { MAIN_CHECKOUT_AGENT_ID, worktreeOccupancyKey, type AgentTool } from '@har/schemas';
 import { prisma } from '@/lib/db';
 import { timelineSlotAt } from '@/server/otel-attribution';
+import type { AttrMap } from '@/server/otel-ingest';
+import { stampedIds } from '@/server/stamped-ids';
+import { findTimelinePoints, timelinePointKey } from '@/server/timeline-points';
 
 /**
  * Late slot evidence (ADR 0003).
@@ -43,26 +46,25 @@ export async function claimLateSlotEvidence(
     worktreeOccupancyKey({ workDir: occupancy.workDir }),
     worktreeOccupancyKey({ branch: occupancy.branch }),
   ].filter((key): key is string => Boolean(key));
-  const stale = await prisma.sessionSlotBinding.findMany({
-    where: {
-      repositoryId,
-      slotId: MAIN_CHECKOUT_AGENT_ID,
-      kind: { in: ['observed', 'workspace'] },
-      at: { gte: occupancy.since },
-      OR: [
-        ...(occupancy.branch ? [{ branch: occupancy.branch }] : []),
-        { occupancyKey: { in: worktreeKeys } },
-      ],
-    },
+  const stale = await findTimelinePoints({
+    repositoryId,
+    slotId: MAIN_CHECKOUT_AGENT_ID,
+    kind: { in: ['observed', 'workspace'] },
+    from: { gte: occupancy.since },
+    OR: [
+      ...(occupancy.branch ? [{ branch: occupancy.branch }] : []),
+      { occupancyKey: { in: worktreeKeys } },
+    ],
   });
   if (stale.length === 0) return { bindings: 0, records: 0 };
 
   const sessions = new Map<string, { agentTool: AgentTool; sessionId: string; from: Date }>();
   for (const binding of stale) {
     try {
-      await prisma.sessionSlotBinding.update({
+      await prisma.sessionSegment.update({
         where: { id: binding.id },
         data: {
+          segmentKey: timelinePointKey({ ...binding, slotId: occupancy.slotId }),
           slotId: occupancy.slotId,
           occupancyKey: occupancy.occupancyKey,
           branch: occupancy.branch ?? binding.branch,
@@ -71,7 +73,7 @@ export async function claimLateSlotEvidence(
     } catch (error) {
       // The same evidence already sits on the slot: the worktree copy is redundant.
       if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')) throw error;
-      await prisma.sessionSlotBinding.delete({ where: { id: binding.id } });
+      await prisma.sessionSegment.delete({ where: { id: binding.id } });
     }
     const key = `${binding.agentTool}\0${binding.sessionId}`;
     const seen = sessions.get(key);
@@ -104,9 +106,10 @@ async function restampSessionRecords(
     agentId: MAIN_CHECKOUT_AGENT_ID,
   };
   const [spans, events, trajectory] = await Promise.all([
+    // A span that started before `from` but ended after it is placed by its end.
     prisma.agentSessionSpan.findMany({
-      where: { ...scope, startTime: { gte: session.from } },
-      select: { id: true, startTime: true },
+      where: { ...scope, OR: [{ startTime: { gte: session.from } }, { endTime: { gte: session.from } }] },
+      select: { id: true, startTime: true, endTime: true, attributes: true },
       take: RESTAMP_LIMIT,
     }),
     prisma.agentSessionEvent.findMany({
@@ -116,7 +119,7 @@ async function restampSessionRecords(
     }),
     prisma.agentTrajectoryRecord.findMany({
       where: { ...scope, eventTimestamp: { gte: session.from } },
-      select: { id: true, eventTimestamp: true },
+      select: { id: true, eventTimestamp: true, payload: true },
       take: RESTAMP_LIMIT,
     }),
   ]);
@@ -124,11 +127,18 @@ async function restampSessionRecords(
   let restamped = 0;
   const place = async (at: Date) => timelineSlotAt(repositoryId, ref, at);
   for (const span of spans) {
-    const slot = await place(span.startTime);
+    // A span belongs to the attempt in force when it ends (otel-hook stamps it
+    // then), and its own stamp wins over the timeline (ADR 0005 section 3).
+    const slot = await place(span.endTime ?? span.startTime);
     if (!slot) continue;
+    const stamps = stampedIds((span.attributes ?? {}) as AttrMap);
     await prisma.agentSessionSpan.update({
       where: { id: span.id },
-      data: { agentId: slot.slotId, workUnitId: slot.workUnitId, attemptId: slot.attemptId },
+      data: {
+        agentId: slot.slotId,
+        workUnitId: stamps.workUnitId ?? slot.workUnitId,
+        attemptId: stamps.attemptId ?? slot.attemptId,
+      },
     });
     restamped += 1;
   }
@@ -142,15 +152,18 @@ async function restampSessionRecords(
     restamped += 1;
   }
   for (const record of trajectory) {
-    const slot = await place(record.eventTimestamp);
+    const payload = (record.payload ?? {}) as { span?: { endTime?: unknown }; attributes?: AttrMap };
+    const end = typeof payload.span?.endTime === 'string' ? new Date(payload.span.endTime) : null;
+    const slot = await place(end && Number.isFinite(end.getTime()) ? end : record.eventTimestamp);
     if (!slot) continue;
+    const stamps = stampedIds(payload.attributes ?? {});
     await prisma.agentTrajectoryRecord.update({
       where: { id: record.id },
       data: {
         agentId: slot.slotId,
         occupancyKey: slot.occupancyKey,
-        workUnitId: slot.workUnitId,
-        attemptId: slot.attemptId,
+        workUnitId: stamps.workUnitId ?? slot.workUnitId,
+        attemptId: stamps.attemptId ?? slot.attemptId,
       },
     });
     restamped += 1;

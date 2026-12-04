@@ -1,3 +1,186 @@
+## [2.0.0-next.23](https://github.com/os-factory/har/compare/v2.0.0-next.22...v2.0.0-next.23) (2026-12-04)
+
+### Features
+
+* seven-step onboarding flow shared with env maintain ([#655](https://github.com/os-factory/har/issues/655)) ([c166e48](https://github.com/os-factory/har/commit/c166e489387bb9ac1a5b141b8bef9852587d56d4)), closes [#653](https://github.com/os-factory/har/issues/653) [#654](https://github.com/os-factory/har/issues/654)
+
+## [2.0.0-next.22](https://github.com/os-factory/har/compare/v2.0.0-next.21...v2.0.0-next.22) (2026-12-04)
+
+### Bug Fixes
+
+* ask before telemetry is stored or hooked on a first run ([#653](https://github.com/os-factory/har/issues/653)) ([5aa6781](https://github.com/os-factory/har/commit/5aa6781d41a19e8fbda58d4302cca63c2216ba22))
+* keep a second CLI off the shared Mission Control and smooth the first run ([#654](https://github.com/os-factory/har/issues/654)) ([2717b9b](https://github.com/os-factory/har/commit/2717b9bb8466b3a89b551a68cfdf8a8dc46111b9))
+
+## [2.0.0-next.21](https://github.com/os-factory/har/compare/v2.0.0-next.20...v2.0.0-next.21) (2026-12-03)
+
+### Features
+
+* ask before turning on the commit gate, proofs and telemetry in onboard and maintain ([#651](https://github.com/os-factory/har/issues/651)) ([490570f](https://github.com/os-factory/har/commit/490570faca823b81798ff7fb55b6f648c0070796)), closes [#640](https://github.com/os-factory/har/issues/640) [#641](https://github.com/os-factory/har/issues/641) [#588](https://github.com/os-factory/har/issues/588) [#588](https://github.com/os-factory/har/issues/588) [#650](https://github.com/os-factory/har/issues/650) [#650](https://github.com/os-factory/har/issues/650) [#650](https://github.com/os-factory/har/issues/650)
+
+## [2.0.0-next.20](https://github.com/os-factory/har/compare/v2.0.0-next.19...v2.0.0-next.20) (2026-12-03)
+
+### Bug Fixes
+
+* ask before writing agent settings, and add har telemetry uninstall ([#649](https://github.com/os-factory/har/issues/649)) ([d27a68f](https://github.com/os-factory/har/commit/d27a68fdf471654389d64c404fe2e5b97b224870)), closes [#642](https://github.com/os-factory/har/issues/642) [#640](https://github.com/os-factory/har/issues/640) [#641](https://github.com/os-factory/har/issues/641) [#641](https://github.com/os-factory/har/issues/641) [#640](https://github.com/os-factory/har/issues/640) [#641](https://github.com/os-factory/har/issues/641)
+* make Factory Commits proofs strictly opt-in ([#648](https://github.com/os-factory/har/issues/648)) ([b17a9e8](https://github.com/os-factory/har/commit/b17a9e87394205a13b97ae1436a0ade965ff7626)), closes [#643](https://github.com/os-factory/har/issues/643)
+
+## [2.0.0-next.19](https://github.com/os-factory/har/compare/v2.0.0-next.18...v2.0.0-next.19) (2026-12-03)
+
+### Bug Fixes
+
+* pin otel-hook 0.15.1 (forked sessions no longer double-count copied history) ([#637](https://github.com/os-factory/har/issues/637)) ([0e8adcf](https://github.com/os-factory/har/commit/0e8adcf188011bdc262ab00511c4a993e9e5cdc7))
+* print every launch banner line, not only the telemetry ones ([#636](https://github.com/os-factory/har/issues/636)) ([8264c51](https://github.com/os-factory/har/commit/8264c519c3aa5d6444fcd12ad09ddba2d9180300)), closes [#580](https://github.com/os-factory/har/issues/580) [#581](https://github.com/os-factory/har/issues/581) [#580](https://github.com/os-factory/har/issues/580) [#581](https://github.com/os-factory/har/issues/581)
+
+## [2.0.0-next.18](https://github.com/os-factory/har/compare/v2.0.0-next.17...v2.0.0-next.18) (2026-12-03)
+
+### Bug Fixes
+
+* add onboarded repos to the Mission Control sync selection ([#634](https://github.com/os-factory/har/issues/634)) ([1149a32](https://github.com/os-factory/har/commit/1149a329b9e86d596ce2839336c5adcaeab833c0)), closes [#563](https://github.com/os-factory/har/issues/563)
+* **hq:** send a repository's earlier runs when it is chosen for HAR HQ ([#632](https://github.com/os-factory/har/issues/632)) ([2178dca](https://github.com/os-factory/har/commit/2178dca5873ec675fb41f7ec242478ee762e6ffd))
+* scope unscoped agent logs to the slot ([#586](https://github.com/os-factory/har/issues/586)) ([#631](https://github.com/os-factory/har/issues/631)) ([b86eeac](https://github.com/os-factory/har/commit/b86eeac46e7663e5534f6e38751021a79db48e22))
+* stop pointing agents at removed harness scripts ([#633](https://github.com/os-factory/har/issues/633)) ([d5a7a1a](https://github.com/os-factory/har/commit/d5a7a1ab28638decaa22e4a131a8e6caf0618a31)), closes [#564](https://github.com/os-factory/har/issues/564) [#591](https://github.com/os-factory/har/issues/591) [#564](https://github.com/os-factory/har/issues/564) [#591](https://github.com/os-factory/har/issues/591)
+* stop retried telemetry writes from pinning Mission Control ([#630](https://github.com/os-factory/har/issues/630)) ([13d8f09](https://github.com/os-factory/har/commit/13d8f09500bcac16473870602ddc39f796baabf3))
+* unblock setting HAR up from a git worktree ([#598](https://github.com/os-factory/har/issues/598)) ([1fe6e29](https://github.com/os-factory/har/commit/1fe6e29cf836c05b3c145a08f0944993539939b8)), closes [#569](https://github.com/os-factory/har/issues/569) [#253](https://github.com/os-factory/har/issues/253) [#569](https://github.com/os-factory/har/issues/569) [#569](https://github.com/os-factory/har/issues/569) [#253](https://github.com/os-factory/har/issues/253) [#551](https://github.com/os-factory/har/issues/551) [#551](https://github.com/os-factory/har/issues/551) [#569](https://github.com/os-factory/har/issues/569)
+
+## [2.0.0-next.17](https://github.com/os-factory/har/compare/v2.0.0-next.16...v2.0.0-next.17) (2026-12-03)
+
+### Bug Fixes
+
+* report hooks as inactive when core.hooksPath does not exist ([#627](https://github.com/os-factory/har/issues/627)) ([1e32a35](https://github.com/os-factory/har/commit/1e32a35390a3f262c23fd94aa19ebed0b0413154)), closes [#600](https://github.com/os-factory/har/issues/600)
+* say when a factory proof names no work unit, and document when it does ([#626](https://github.com/os-factory/har/issues/626)) ([12394fc](https://github.com/os-factory/har/commit/12394fce07116278c5f3cb2793105a74f23c397c)), closes [#581](https://github.com/os-factory/har/issues/581)
+* show managed tool versions in the launch banner and pin them exactly ([#625](https://github.com/os-factory/har/issues/625)) ([d4827c5](https://github.com/os-factory/har/commit/d4827c55ae0fe2bbc60d832b06ee8919b5318ac7)), closes [#580](https://github.com/os-factory/har/issues/580)
+* stop claiming the commit gate is active when the hooks dir is missing ([#628](https://github.com/os-factory/har/issues/628)) ([685adcb](https://github.com/os-factory/har/commit/685adcba59f251fd7b5ffcd8e495199fdff487b1)), closes [#627](https://github.com/os-factory/har/issues/627)
+
+## [2.0.0-next.16](https://github.com/os-factory/har/compare/v2.0.0-next.15...v2.0.0-next.16) (2026-12-03)
+
+### Bug Fixes
+
+* **hq:** keep every checkout of a remote registered with HAR HQ ([#619](https://github.com/os-factory/har/issues/619)) ([53ce91a](https://github.com/os-factory/har/commit/53ce91aaf72c357f4b5873fd67a4660f5cc6ab63)), closes [#612](https://github.com/os-factory/har/issues/612)
+* **verify:** run the work dir's harness definition, so the proof describes the tree it attests ([#620](https://github.com/os-factory/har/issues/620)) ([50becee](https://github.com/os-factory/har/commit/50becee940f6f67b80fe20189ca228245fd234b9)), closes [#611](https://github.com/os-factory/har/issues/611) [#598](https://github.com/os-factory/har/issues/598)
+
+## [2.0.0-next.15](https://github.com/os-factory/har/compare/v2.0.0-next.14...v2.0.0-next.15) (2026-12-02)
+
+### Bug Fixes
+
+* **verify:** one factory run per verify so a failed run is kept ([#604](https://github.com/os-factory/har/issues/604)) ([57d3fb5](https://github.com/os-factory/har/commit/57d3fb5b1656b53eadae70c2971cc3eea5b1994f)), closes [#595](https://github.com/os-factory/har/issues/595)
+
+## [2.0.0-next.14](https://github.com/os-factory/har/compare/v2.0.0-next.13...v2.0.0-next.14) (2026-12-02)
+
+### Bug Fixes
+
+* **status:** show only the current session's last verify ([#603](https://github.com/os-factory/har/issues/603)) ([4612beb](https://github.com/os-factory/har/commit/4612bebbd220ede59db9cf04a8154f9de66d0838)), closes [#601](https://github.com/os-factory/har/issues/601)
+
+## [2.0.0-next.13](https://github.com/os-factory/har/compare/v2.0.0-next.12...v2.0.0-next.13) (2026-12-02)
+
+### Bug Fixes
+
+* **hooks:** wire husky-managed hooks and verify an uncommitted harness ([#596](https://github.com/os-factory/har/issues/596)) ([912afec](https://github.com/os-factory/har/commit/912afec6406ee79d8c4cf37cb0b99e4852fe97e6))
+
+### Reverts
+
+* **launch:** stop copying an uncommitted harness into the session worktree ([#599](https://github.com/os-factory/har/issues/599)) ([8b7c757](https://github.com/os-factory/har/commit/8b7c757f349b30ba0a8e061ffd2447fb6bce3826)), closes [#551](https://github.com/os-factory/har/issues/551) [#598](https://github.com/os-factory/har/issues/598) [#596](https://github.com/os-factory/har/issues/596)
+
+## [2.0.0-next.12](https://github.com/os-factory/har/compare/v2.0.0-next.11...v2.0.0-next.12) (2026-12-02)
+
+### Features
+
+* **proof:** carry proofs across patch-identical rebases ([#577](https://github.com/os-factory/har/issues/577)) ([bd532b0](https://github.com/os-factory/har/commit/bd532b07179839db9018e2be706604c7e8570740)), closes [#575](https://github.com/os-factory/har/issues/575) [#576](https://github.com/os-factory/har/issues/576)
+* **proof:** install git factory under ~/.har ([#579](https://github.com/os-factory/har/issues/579)) ([bede841](https://github.com/os-factory/har/commit/bede841ee160d9e8f2f161dfbf29ea1af6c04b6c))
+* stages time out, and a stage killed by a signal fails instead of passing ([#568](https://github.com/os-factory/har/issues/568)) ([4d0c926](https://github.com/os-factory/har/commit/4d0c926f9cde7edc0566c9419a1d011a851f7b96))
+
+### Bug Fixes
+
+* a slot's runs and validations land in the main checkout, whatever the cwd ([#569](https://github.com/os-factory/har/issues/569)) ([66b99df](https://github.com/os-factory/har/commit/66b99df5b8211ca5a2d2c90c86cd737ceb4e54ff)), closes [#253](https://github.com/os-factory/har/issues/253) [#331](https://github.com/os-factory/har/issues/331)
+* **control:** a work unit is active only while a live slot backs it ([#570](https://github.com/os-factory/har/issues/570)) ([3bf9c7b](https://github.com/os-factory/har/commit/3bf9c7bd71b680164ac2838a8a6f95906b689897)), closes [#555](https://github.com/os-factory/har/issues/555)
+* **ingest:** send factory lines, line gate runs and failed runs' evidence to HAR HQ ([#573](https://github.com/os-factory/har/issues/573)) ([628cb57](https://github.com/os-factory/har/commit/628cb5705ecc9e77e1da15cf0023e14a3fba2c59))
+* **telemetry:** install otel-hook 0.14.2 ([#578](https://github.com/os-factory/har/issues/578)) ([c794e4d](https://github.com/os-factory/har/commit/c794e4de455d7e3968e39d39517548ee72061ead)), closes [os-factory/otel-hook#81](https://github.com/os-factory/otel-hook/issues/81)
+
+## [2.0.0-next.11](https://github.com/os-factory/har/compare/v2.0.0-next.10...v2.0.0-next.11) (2026-12-01)
+
+### Bug Fixes
+
+* issues found in the 2.0.0 acceptance run ([#555](https://github.com/os-factory/har/issues/555)) ([945dc98](https://github.com/os-factory/har/commit/945dc986768d1e515d91dbd85a58dc7f32f05c39))
+
+## [2.0.0-next.10](https://github.com/os-factory/har/compare/v2.0.0-next.9...v2.0.0-next.10) (2026-11-30)
+
+### Bug Fixes
+
+* **control:** ingest v2 correctness, and URL filters that update without a server round trip ([#550](https://github.com/os-factory/har/issues/550)) ([6546b77](https://github.com/os-factory/har/commit/6546b77d34568b732e4e1b57a7daa61665bac9ad)), closes [#416](https://github.com/os-factory/har/issues/416)
+
+## [2.0.0-next.9](https://github.com/os-factory/har/compare/v2.0.0-next.8...v2.0.0-next.9) (2026-11-30)
+
+### Bug Fixes
+
+* hq disconnect stops agent telemetry, no evidence at usage scope, drop the 1.x cloud upload, otel-hook 0.14.1 ([#552](https://github.com/os-factory/har/issues/552)) ([bcf2043](https://github.com/os-factory/har/commit/bcf20436aacce50408d0c9c850a96654ebdb42bf)), closes [#416](https://github.com/os-factory/har/issues/416) [otel-hook#79](https://github.com/os-factory/otel-hook/issues/79) [#540](https://github.com/os-factory/har/issues/540) [#549](https://github.com/os-factory/har/issues/549)
+
+## [2.0.0-next.8](https://github.com/os-factory/har/compare/v2.0.0-next.7...v2.0.0-next.8) (2026-11-30)
+
+### Bug Fixes
+
+* evidence 501 no longer stalls an ingest queue; hosted receiver data is sent only under the consent it was queued with ([#548](https://github.com/os-factory/har/issues/548)) ([ec3c554](https://github.com/os-factory/har/commit/ec3c554246a73c9210f8947f9cf9c54e2f9bbb28)), closes [#416](https://github.com/os-factory/har/issues/416)
+
+## [2.0.0-next.7](https://github.com/os-factory/har/compare/v2.0.0-next.6...v2.0.0-next.7) (2026-11-26)
+
+### Features
+
+* **control:** Mission Control v2, the reference ingest v2 receiver ([#529](https://github.com/os-factory/har/issues/529)) ([d2a5af9](https://github.com/os-factory/har/commit/d2a5af920b6994312dfed22ef15ae004050d2523)), closes [#540](https://github.com/os-factory/har/issues/540)
+* one destination list, send records, proofs and evidence to every receiver directly ([#530](https://github.com/os-factory/har/issues/530)) ([74cea1e](https://github.com/os-factory/har/commit/74cea1e49de7cc8b85705d45b85558241a449a97)), closes [#540](https://github.com/os-factory/har/issues/540)
+* otel-hook is the only Claude Code source; the CLI speaks only v2 ([#539](https://github.com/os-factory/har/issues/539)) ([f8a907a](https://github.com/os-factory/har/commit/f8a907afb90ce1dd0efc5514dc5502bcf746ff7e)), closes [#540](https://github.com/os-factory/har/issues/540)
+* write session segments, record session refs and stage evidence on the factory run ([#528](https://github.com/os-factory/har/issues/528)) ([595af7c](https://github.com/os-factory/har/commit/595af7c5ab4b9f35254bb851a811f78dc42fe2cc)), closes [#540](https://github.com/os-factory/har/issues/540)
+
+## [2.0.0-next.6](https://github.com/os-factory/har/compare/v2.0.0-next.5...v2.0.0-next.6) (2026-11-26)
+
+### Features
+
+* derive the verification trace id from factory-run, add session context and ingest v2 schemas ([#527](https://github.com/os-factory/har/issues/527)) ([eb82461](https://github.com/os-factory/har/commit/eb82461716662a91367290b2dbd82776fc9496fe)), closes [#526](https://github.com/os-factory/har/issues/526) [os-factory/factory-commits#16](https://github.com/os-factory/factory-commits/issues/16)
+
+## [2.0.0-next.5](https://github.com/os-factory/har/compare/v2.0.0-next.4...v2.0.0-next.5) (2026-11-25)
+
+### Features
+
+* **telemetry:** fan out at the producer, Mission Control is one destination ([#522](https://github.com/os-factory/har/issues/522)) ([45649c1](https://github.com/os-factory/har/commit/45649c1d568e4bd8c2be72e7474fb8c68b9a4def)), closes [#519](https://github.com/os-factory/har/issues/519) [#470](https://github.com/os-factory/har/issues/470)
+
+## [2.0.0-next.4](https://github.com/os-factory/har/compare/v2.0.0-next.3...v2.0.0-next.4) (2026-11-25)
+
+### Features
+
+* **control:** show Factory Commits proofs on the work unit page ([#520](https://github.com/os-factory/har/issues/520)) ([50a0ca9](https://github.com/os-factory/har/commit/50a0ca9a412d741da28830b811a7ae8782ccfaf6)), closes [#348](https://github.com/os-factory/har/issues/348)
+
+### Bug Fixes
+
+* **proof:** enforce L1 on ranges, note HEAD on re-verify, read the mode from the main checkout ([#521](https://github.com/os-factory/har/issues/521)) ([093a5bf](https://github.com/os-factory/har/commit/093a5bf2bbb2e652400f13b2221a5b42998728a3))
+
+## [2.0.0-next.3](https://github.com/os-factory/har/compare/v2.0.0-next.2...v2.0.0-next.3) (2026-11-25)
+
+### Features
+
+* **telemetry:** direct export to every destination with otel-hook 0.9.0 ([#504](https://github.com/os-factory/har/issues/504)) ([476fdd7](https://github.com/os-factory/har/commit/476fdd7b4630b5f491cf42d43a80bea2066b410d)), closes [os-factory/otel-hook#54](https://github.com/os-factory/otel-hook/issues/54) [#416](https://github.com/os-factory/har/issues/416) [#485](https://github.com/os-factory/har/issues/485) [#485](https://github.com/os-factory/har/issues/485)
+
+### Bug Fixes
+
+* **sync:** keep every HQ sync request under the portal's limits on 2.0 ([#502](https://github.com/os-factory/har/issues/502)) ([867cee4](https://github.com/os-factory/har/commit/867cee423abf1e1da1ae918ef93b7bd0544cb224)), closes [#480](https://github.com/os-factory/har/issues/480) [#501](https://github.com/os-factory/har/issues/501) [#480](https://github.com/os-factory/har/issues/480) [#1](https://github.com/os-factory/har/issues/1) [#480](https://github.com/os-factory/har/issues/480)
+* **sync:** sync HAR HQ when Mission Control is down ([#501](https://github.com/os-factory/har/issues/501)) ([acf9c78](https://github.com/os-factory/har/commit/acf9c787b346d15c2c60d4c2eee8655da915603a)), closes [#369](https://github.com/os-factory/har/issues/369) [#416](https://github.com/os-factory/har/issues/416)
+
+## [2.0.0-next.2](https://github.com/os-factory/har/compare/v2.0.0-next.1...v2.0.0-next.2) (2026-11-24)
+
+### Bug Fixes
+
+* **telemetry:** restore the session profile in Claude Code hooks ([#485](https://github.com/os-factory/har/issues/485)) ([77da2f4](https://github.com/os-factory/har/commit/77da2f48dac0db77cf7b58dc09ba7b78ef5a5b87)), closes [#484](https://github.com/os-factory/har/issues/484) [os-factory/otel-hook#62](https://github.com/os-factory/otel-hook/issues/62)
+
+## [2.0.0-next.1](https://github.com/os-factory/har/compare/v1.30.2...v2.0.0-next.1) (2026-11-24)
+
+### ⚠ BREAKING CHANGES
+
+* HAR 2.0.0, standard OpenTelemetry and Factory Commits proofs (#460)
+
+### Features
+
+* HAR 2.0.0, standard OpenTelemetry and Factory Commits proofs ([#460](https://github.com/os-factory/har/issues/460)) ([c6fae67](https://github.com/os-factory/har/commit/c6fae679a3f8680d00f97437a9ef08639e761ca6)), closes [#416](https://github.com/os-factory/har/issues/416) [#415](https://github.com/os-factory/har/issues/415) [#417](https://github.com/os-factory/har/issues/417) [#419](https://github.com/os-factory/har/issues/419) [#418](https://github.com/os-factory/har/issues/418) [#422](https://github.com/os-factory/har/issues/422) [#424](https://github.com/os-factory/har/issues/424) [#420](https://github.com/os-factory/har/issues/420) [#421](https://github.com/os-factory/har/issues/421) [#423](https://github.com/os-factory/har/issues/423) [#425](https://github.com/os-factory/har/issues/425) [#426](https://github.com/os-factory/har/issues/426) [#427](https://github.com/os-factory/har/issues/427) [#428](https://github.com/os-factory/har/issues/428) [#429](https://github.com/os-factory/har/issues/429) [#430](https://github.com/os-factory/har/issues/430) [#464](https://github.com/os-factory/har/issues/464) [#469](https://github.com/os-factory/har/issues/469) [#470](https://github.com/os-factory/har/issues/470) [#471](https://github.com/os-factory/har/issues/471) [#481](https://github.com/os-factory/har/issues/481) [factory-commits#13](https://github.com/os-factory/factory-commits/issues/13) [#482](https://github.com/os-factory/har/issues/482) [#483](https://github.com/os-factory/har/issues/483) [#459](https://github.com/os-factory/har/issues/459)
+
+### Bug Fixes
+
+* **control:** read slot status once per sync and skip the usage check when nothing is sent ([#452](https://github.com/os-factory/har/issues/452)) ([fd0784d](https://github.com/os-factory/har/commit/fd0784d32266c6fd2f30f0ab2bd41d66e1b6b8ca))
+
 ## [1.43.0](https://github.com/os-factory/har/compare/v1.42.0...v1.43.0) (2026-12-03)
 
 ### Features

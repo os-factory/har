@@ -8,10 +8,9 @@ import {
   type Tool,
 } from '@modelcontextprotocol/sdk/types.js';
 import { addPlugin, describeProject, initHarness, maintainHarness } from '../core/harness';
-import { startControlAndSync } from '../core/control-lifecycle';
+import { controlOtlpEndpoints, startControlAndSync } from '../core/control-lifecycle';
 import { getHarPackageVersion } from '../core/package-version';
 import { detectDockerStatus, formatDockerRequirementWarning } from '../core/docker-status';
-import { ensureDefaultTelemetryPreference } from '../core/telemetry-config';
 import {
   completeEnvironment,
   getEnvironmentLogs,
@@ -36,10 +35,16 @@ import {
   runLineGate,
 } from '../core/lines';
 import { addWorkUnitLinks } from '../core/work-units';
+import { FACTORY_PROOF_LEVELS, type FactoryProofQueryResult, runFactoryProofCarry, runFactoryProofQuery } from '../core/proof';
 import { verifyLinesNextStep } from '../core/verify-lines';
 import { bindWorkUnit } from '../core/work-bind';
 import { resolveHarnessRoot } from '../harness/manifest';
 import { runDoctor } from '../harness/doctor';
+import { collectTelemetryHealth, withTelemetryHealth } from '../core/telemetry-health';
+import { collectIngestHealth, withIngestHealth } from '../core/ingest-health';
+import { runHqUpgradeMigration } from '../core/hq-upgrade';
+import { describeHqStatus } from '../core/portal-connect';
+import { displayPortalTargetLabel, redactPortalTargetRecord } from '../core/portal-targets';
 import {
   agentIdJsonProperty,
   objectJsonSchema,
@@ -69,6 +74,10 @@ import {
   ListRunsOutputSchema,
   GetRunInputSchema,
   GetRunOutputSchema,
+  ProofQueryOutputSchema,
+  ProofShowInputSchema,
+  ProofVerifyInputSchema,
+  ProofCarryInputSchema,
   ControlUpInputSchema,
   ControlUpOutputSchema,
   GetStatusOutputSchema,
@@ -301,12 +310,14 @@ export const HAR_MCP_TOOLS: Tool[] = [
   {
     name: 'har_run_verification',
     description:
-      'Run the project verification pipeline for an agent slot. Returns status, timing, and failed-step output (passing steps omit logs; stdout is not the raw JSON dump). Factory line gates are never run here; after a pass, `lines` lists the installed lines with runAll (station, force) for this slot — check what one covers with har_line_describe and run it with har_run_line_gate (line, runAll.station, runAll.force, agentId) if it covers your change.',
+      'Run the project verification pipeline for an agent slot. Returns status, timing, and failed-step output (passing steps omit logs; stdout is not the raw JSON dump), plus `proof` (Factory Commits outcome) after a full verify when a proof was attempted (only when HAR_FACTORY_PROOF=notes|notes+trailers in .har/harness.env; unset means off), and `proofNote` when that proof was also added to the note on HEAD because HEAD already had the verified tree (re-verify after a rebase or amend), and `proofHint` (one line) when that proof names no work unit because the slot is not bound to one — bind it with har_bind_work_unit and verify again so the proof and the Work-Unit trailer carry it. Factory line gates are never run here; after a pass, `lines` lists the installed lines with runAll (station, force) for this slot — check what one covers with har_line_describe and run it with har_run_line_gate (line, runAll.station, runAll.force, agentId) if it covers your change.',
     inputSchema: objectJsonSchema(
       {
         repo: repoJsonProperty,
         agentId: agentIdJsonProperty,
         full: { type: 'boolean' },
+        line: { type: 'string', description: 'Factory line this verify runs under (needs station)' },
+        station: { type: 'string', description: 'Station of the line, recorded on the factory run' },
       },
       ['agentId'],
     ),
@@ -316,6 +327,12 @@ export const HAR_MCP_TOOLS: Tool[] = [
     description:
       'Validate the harness contract: harness.env schema, stages.json, stage scripts exist and are executable, lifecycle stages resolve, verificationStages ids resolve, port lanes are coherent, slot registry entries point at existing worktrees. Returns pass/fail with actionable findings.',
     inputSchema: objectJsonSchema({ repo: repoJsonProperty }),
+  },
+  {
+    name: 'har_hq_status',
+    description:
+      'Read-only: whether this machine is logged in to HAR HQ and which repositories it receives, at which scope (off/usage/outline/full, text none/redacted/masked/raw). Logging in and choosing repositories are human-only (har hq connect, har hq repos add).',
+    inputSchema: objectJsonSchema({}),
   },
   {
     name: 'har_get_status',
@@ -398,6 +415,45 @@ export const HAR_MCP_TOOLS: Tool[] = [
         runId: { type: 'string' },
       },
       ['runId'],
+    ),
+  },
+  {
+    name: 'har_proof_show',
+    description:
+      'Read-only. Show the Factory Commits note and trailers on a commit (passes through `git factory show --json`). Needs the git-factory executable (HAR_FACTORY_PROOF_BIN or PATH).',
+    inputSchema: objectJsonSchema({
+      repo: repoJsonProperty,
+      rev: { type: 'string', description: 'Commit (default HEAD)' },
+    }),
+  },
+  {
+    name: 'har_proof_verify',
+    description:
+      'Read-only. Verify Factory Commits proofs on a commit or range A..B (passes through `git factory verify --json`: per-commit level none|L0..L3 and problem codes). minLevel defaults to L1 for one commit and for a range. code 1 = below minLevel or problems found.',
+    inputSchema: objectJsonSchema({
+      repo: repoJsonProperty,
+      rev: { type: 'string', description: 'Commit or range A..B (default HEAD)' },
+      minLevel: { type: 'string', enum: [...FACTORY_PROOF_LEVELS], description: 'Minimum level for every commit (default L1)' },
+      allowedSigners: { type: 'string', description: 'ssh allowed_signers file (relative to repo) for L2' },
+      acceptCarried: {
+        type: 'boolean',
+        description: 'Accept proofs carried across a patch-identical rebase: level L1 with carriedFrom (needs git-factory 0.3.0+). Default false.',
+      },
+    }),
+  },
+  {
+    name: 'har_proof_carry',
+    description:
+      'Writes a local git note. Carry the passing Factory Commits proof of `original` onto its patch-identical rebase (passes through `git factory carry --json`). code 2 = refused (the change differs, or the original has no passing proof) or git-factory older than 0.3.0. A carried proof counts only where verify accepts carried proofs, and never above L1.',
+    inputSchema: objectJsonSchema(
+      {
+        repo: repoJsonProperty,
+        original: { type: 'string', description: 'Commit that holds the passing proof' },
+        rebased: { type: 'string', description: 'Rebased commit (default HEAD)' },
+        base: { type: 'string', description: 'Branch or commit the rebased commit is based on (e.g. origin/main)' },
+        oldBase: { type: 'string', description: 'Branch or commit the original was based on (default: base)' },
+      },
+      ['original', 'base'],
     ),
   },
   {
@@ -540,6 +596,21 @@ export const HAR_MCP_TOOLS: Tool[] = [
   },
 ];
 
+/** git-factory's exit code and parsed `--json` output; exit 2 (usage, environment, refusal) is a tool error. */
+function proofResult(result: FactoryProofQueryResult) {
+  return {
+    ...jsonContent(
+      ProofQueryOutputSchema.parse({
+        code: result.code,
+        available: result.available,
+        result: result.result,
+        stderr: result.stderr,
+      }),
+    ),
+    ...(result.code === 2 ? { isError: true } : {}),
+  };
+}
+
 function jsonContent(data: unknown) {
   return {
     content: [{ type: 'text' as const, text: JSON.stringify(data, null, 2) }],
@@ -592,6 +663,7 @@ export async function handleMcpToolCall(
         drift: result.drift,
         bundleReport: result.bundle?.report,
         finalized: input.finalize,
+        removedStaleRunner: result.removedStaleRunner,
       });
     }
 
@@ -753,6 +825,8 @@ export async function handleMcpToolCall(
         full: input.full,
         capture: true,
         trigger: 'mcp',
+        line: input.line,
+        station: input.station,
       });
       const passed = result.code === 0 && result.verification?.status !== 'fail';
       return jsonContent(
@@ -761,17 +835,39 @@ export async function handleMcpToolCall(
           stdout: '',
           stderr: result.stderr,
           verification: slimVerificationResult(result.verification),
+          ...(result.proof ? { proof: result.proof } : {}),
+          ...(result.proofNote ? { proofNote: result.proofNote } : {}),
+          ...(result.proofHint ? { proofHint: result.proofHint } : {}),
           lines: passed ? verifyLinesNextStep(repo, agentId) : undefined,
         }),
       );
     }
 
     case 'har_doctor': {
-      const report = runDoctor(repo);
+      // Destination health is advisory: it never turns the contract verdict.
+      const report = withIngestHealth(
+        withTelemetryHealth(runDoctor(repo), collectTelemetryHealth()),
+        await collectIngestHealth({ checkCapabilities: true }),
+      );
       return {
         ...jsonContent(report),
         ...(report.ok ? {} : { isError: true }),
       };
+    }
+
+    case 'har_hq_status': {
+      const status = describeHqStatus();
+      return jsonContent({
+        connection: status.connection
+          ? { ...redactPortalTargetRecord(status.connection), label: displayPortalTargetLabel(status.connection) }
+          : null,
+        envToken: status.envToken,
+        repositories: status.repositories,
+        destinationEnabled: status.destinationEnabled,
+        telemetryLevel: status.telemetryLevel,
+        agentTelemetryScoped: status.agentTelemetryScoped,
+        hint: status.hint ?? null,
+      });
     }
 
     case 'har_get_status': {
@@ -854,6 +950,21 @@ export async function handleMcpToolCall(
       return jsonContent(GetRunOutputSchema.parse({ run }));
     }
 
+    case 'har_proof_show':
+    case 'har_proof_verify': {
+      const query =
+        toolName === 'har_proof_show'
+          ? { command: 'show' as const, ...ProofShowInputSchema.parse({ ...args, repo }) }
+          : { command: 'verify' as const, ...ProofVerifyInputSchema.parse({ ...args, repo }) };
+      const result = runFactoryProofQuery({ ...query, repoPath: path.resolve(query.repo) });
+      return proofResult(result);
+    }
+
+    case 'har_proof_carry': {
+      const input = ProofCarryInputSchema.parse({ ...args, repo });
+      return proofResult(runFactoryProofCarry({ ...input, repoPath: path.resolve(input.repo) }));
+    }
+
     case 'har_control_up': {
       const input = ControlUpInputSchema.parse({ ...args, repo });
       const result = await startControlAndSync({
@@ -871,12 +982,15 @@ export async function handleMcpToolCall(
           isError: true,
         };
       }
+      const otlp = controlOtlpEndpoints(result.apiUrl, result.otlpGrpc?.hostPort ?? null);
       return jsonContent(
         ControlUpOutputSchema.parse({
           apiUrl: result.apiUrl,
           synced: result.synced,
           failed: result.failed,
           apiReady: result.apiReady,
+          otlpHttpUrl: otlp.http,
+          ...(otlp.grpc ? { otlpGrpcUrl: otlp.grpc } : {}),
         }),
       );
     }
@@ -971,7 +1085,8 @@ export async function handleMcpToolCall(
 }
 
 export async function runHarMcpServer(defaultRepo = '.'): Promise<void> {
-  ensureDefaultTelemetryPreference();
+  // Same one-time 1.x → 2.0 migration as the CLI; its notice goes to stderr, never the protocol stream.
+  runHqUpgradeMigration();
   const server = new Server(
     { name: 'har', version: getHarPackageVersion() },
     { capabilities: { tools: {} } },

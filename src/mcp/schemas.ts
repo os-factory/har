@@ -13,6 +13,7 @@ import {
   VerificationResultSchema,
   WorktreeModeSchema,
 } from '../harness/schema';
+import { FACTORY_PROOF_LEVELS } from '../core/proof';
 
 export const RepoPathInputSchema = z.object({
   repo: z.string().default('.').describe('Path to the repository'),
@@ -203,10 +204,27 @@ export const RunVerificationInputSchema = z.object({
   repo: z.string().default('.'),
   agentId: agentIdSchema,
   full: z.boolean().default(false),
+  /** Factory line the verify runs under (needs `station`). */
+  line: z.string().min(1).optional(),
+  /** Station of the line, recorded on the factory run. */
+  station: z.string().min(1).optional(),
+});
+
+/** Factory Commits proof outcome of a full verify (present only when a proof was attempted). */
+export const FactoryProofOutcomeSchema = z.object({
+  status: z.enum(['attested', 'skipped', 'failed']),
+  message: z.string(),
+  digest: z.string().optional(),
+  attestationFile: z.string().optional(),
 });
 
 export const RunVerificationOutputSchema = ShellRunOutputSchema.extend({
   verification: VerificationResultSchema.nullable(),
+  proof: FactoryProofOutcomeSchema.optional(),
+  /** Note added to HEAD when HEAD already had the verified tree (re-verify after a rebase). */
+  proofNote: FactoryProofOutcomeSchema.optional(),
+  /** One line when the proof names no work unit: the slot is not bound to one (#581). */
+  proofHint: z.string().optional(),
   /**
    * After a pass: installed factory lines (never run by verify) with how to run
    * each one against this slot — an optional next step.
@@ -298,6 +316,40 @@ export const GetRunOutputSchema = z.object({
   run: RunRecordSchema,
 });
 
+const FactoryProofRevSchema = z
+  .string()
+  .min(1)
+  .refine((rev) => !rev.startsWith('-'), 'revision must not start with "-"');
+
+export const ProofShowInputSchema = z.object({
+  repo: z.string().default('.'),
+  rev: FactoryProofRevSchema.optional().describe('Commit to show (default HEAD)'),
+});
+
+export const ProofVerifyInputSchema = z.object({
+  repo: z.string().default('.'),
+  rev: FactoryProofRevSchema.optional().describe('Commit or range A..B (default HEAD)'),
+  minLevel: z.enum(FACTORY_PROOF_LEVELS).optional(),
+  allowedSigners: z.string().optional().describe('ssh allowed_signers file (relative to repo) for L2'),
+  acceptCarried: z.boolean().optional().describe('Accept proofs carried across a patch-identical rebase (git-factory 0.3.0+)'),
+});
+
+export const ProofCarryInputSchema = z.object({
+  repo: z.string().default('.'),
+  original: FactoryProofRevSchema.describe('Commit that holds the passing proof'),
+  rebased: FactoryProofRevSchema.optional().describe('Rebased commit (default HEAD)'),
+  base: FactoryProofRevSchema.describe('Branch or commit the rebased commit is based on'),
+  oldBase: FactoryProofRevSchema.optional().describe('Branch or commit the original was based on (default: base)'),
+});
+
+/** git-factory's exit code and its parsed `--json` output, passed through. */
+export const ProofQueryOutputSchema = z.object({
+  code: z.number().int(),
+  available: z.boolean(),
+  result: z.unknown(),
+  stderr: z.string(),
+});
+
 export const ControlUpInputSchema = z.object({
   repo: z.string().default('.').describe('Working directory for repo discovery during sync'),
   detach: z.boolean().default(true).describe('Run Docker Compose in detached mode'),
@@ -308,6 +360,10 @@ export const ControlUpOutputSchema = z.object({
   synced: z.number().int(),
   failed: z.number().int(),
   apiReady: z.boolean(),
+  /** OTLP/HTTP base URL (`<apiUrl>/api/otel`). */
+  otlpHttpUrl: z.string().optional(),
+  /** OTLP/gRPC endpoint, absent when the port is not published. */
+  otlpGrpcUrl: z.string().optional(),
 });
 
 export { StageResultSchema };

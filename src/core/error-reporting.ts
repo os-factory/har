@@ -72,9 +72,14 @@ export function initErrorReporting(options: {
   command: string;
   /** Report uncaught exceptions before the process dies (default true; tests turn it off). */
   crashHandler?: boolean;
+  /**
+   * Show the one-time notice (default true). `har onboard` passes false: it asks the question
+   * itself, last, so the notice is neither printed nor recorded as shown.
+   */
+  notice?: boolean;
 }): boolean {
   try {
-    maybeShowErrorReportingNotice({ print: options.surface === 'cli' });
+    if (options.notice !== false) maybeShowErrorReportingNotice({ print: options.surface === 'cli' });
     const state = resolveErrorReporting();
     const dsn = getSentryDsn();
     if (!state.enabled || !dsn) return false;

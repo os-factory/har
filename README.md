@@ -9,6 +9,10 @@
 [![Documentation](https://img.shields.io/badge/docs-harproject.dev-38c976)](https://harproject.dev/)
 [![GitHub stars](https://img.shields.io/github/stars/os-factory/har?style=social)](https://github.com/os-factory/har)
 
+> [!NOTE]
+> **HAR 2.0.0 is here.** HAR now produces open standards: every full verification becomes a [Factory Commits](https://github.com/os-factory/factory-commits) proof recorded in git that any tool can check, and every agent session and verification becomes standard OpenTelemetry for the backend of your choice.
+> [Read the announcement](https://harproject.dev/blog/har-2-0-0/) · [Upgrade from 1.x](https://harproject.dev/docs/guides/upgrading-to-2-0/)
+
 HAR is an open-source **agent harness** for AI coding workflows you can trust and verify. It runs every coding agent in its own isolated, consistent **worktree**, with deterministic validation, verifiable proof, and full observability. Run one agent or a whole fleet, with the same quality and control. It wraps the tools, tests, and CI you already use, and stays yours to customize.
 
 <table align="center">

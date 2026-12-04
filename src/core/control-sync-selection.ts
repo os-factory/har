@@ -35,17 +35,75 @@ export function writeSyncSelection(repos: string[]): void {
 }
 
 /**
- * Add a repo the user just named (`har control register`, `har hq connect`) to
- * a saved selection. A saved selection lists what to sync, so a repo
- * registered after it was saved would otherwise never sync — not even its
- * slots at `har env launch`. Returns whether the selection changed; with no
- * saved selection every repo already syncs.
+ * Add a repo the user just named (`har control register`, `har onboard` when
+ * Mission Control is opted into, `har hq connect`) to a saved selection. A
+ * saved selection lists what to sync, so a repo registered after it was saved
+ * would otherwise never sync — not even its slots at `har env launch`. Returns
+ * whether the selection changed; with no saved selection every repo already
+ * syncs.
  */
 export function includeInSyncSelection(repoPath: string): boolean {
   const stored = readSyncSelection();
   const canonical = canonicalizeControlRepoPath(repoPath);
   if (stored === null || stored.includes(canonical)) return false;
   writeSyncSelection([...stored, canonical]);
+  return true;
+}
+
+interface UnselectedSyncNotices {
+  /** Canonical paths of the selection these notices were recorded against. */
+  selection: string[];
+  /** Repos already told about for that selection. */
+  repos: string[];
+}
+
+function getNoticePath(): string {
+  if (process.env.HAR_CONTROL_SYNC_NOTICE_PATH) {
+    return path.resolve(process.env.HAR_CONTROL_SYNC_NOTICE_PATH);
+  }
+  // Follow the selection file so a redirected selection (tests, custom home)
+  // does not leave notices in the real ~/.har.
+  return path.join(path.dirname(getSelectionPath()), 'sync-skip-notices.json');
+}
+
+function samePathSet(left: string[], right: string[]): boolean {
+  if (left.length !== right.length) return false;
+  const sortedRight = [...right].sort();
+  return [...left].sort().every((repo, index) => repo === sortedRight[index]);
+}
+
+function readUnselectedSyncNotices(selection: string[]): string[] {
+  const noticePath = getNoticePath();
+  try {
+    if (!fs.existsSync(noticePath)) return [];
+    const parsed = JSON.parse(fs.readFileSync(noticePath, 'utf8')) as Partial<UnselectedSyncNotices>;
+    if (!Array.isArray(parsed.selection) || !Array.isArray(parsed.repos)) return [];
+    const recorded = parsed.selection
+      .filter((entry): entry is string => typeof entry === 'string')
+      .map((entry) => canonicalizeControlRepoPath(entry));
+    if (!samePathSet(recorded, selection)) return [];
+    return parsed.repos
+      .filter((entry): entry is string => typeof entry === 'string')
+      .map((entry) => canonicalizeControlRepoPath(entry));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Whether an automatic sync should say that `repoPath` is outside the saved
+ * selection. True only the first time for the current selection, so later
+ * commands stay quiet. A changed selection says it again, once.
+ */
+export function claimUnselectedSyncNotice(repoPath: string): boolean {
+  const canonical = canonicalizeControlRepoPath(repoPath);
+  const selection = readSyncSelection() ?? [];
+  const told = readUnselectedSyncNotices(selection);
+  if (told.includes(canonical)) return false;
+  const noticePath = getNoticePath();
+  const next: UnselectedSyncNotices = { selection, repos: [...told, canonical] };
+  fs.mkdirSync(path.dirname(noticePath), { recursive: true });
+  fs.writeFileSync(noticePath, JSON.stringify(next, null, 2) + '\n');
   return true;
 }
 

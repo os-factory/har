@@ -3,7 +3,10 @@ import * as os from 'os';
 import * as path from 'path';
 import { execSync } from 'child_process';
 import {
+  HARNESS_ONLY_COMMIT_MESSAGE,
   checkCommitGate,
+  formatVerifiedTreeMessage,
+  isHarnessOnboardingPath,
   getHooksStatus,
   installHooks,
   isAgentWorktree,
@@ -83,12 +86,31 @@ describe('checkCommitGate', () => {
     const dir = initRepo();
     const worktree = addAgentWorktree(dir);
     fs.writeFileSync(path.join(worktree, 'a.txt'), 'verified change\n');
-    recordValidation({ checkoutDir: worktree, harnessRoot: dir, status: 'pass', full: true });
+    const record = recordValidation({
+      checkoutDir: worktree,
+      harnessRoot: dir,
+      status: 'pass',
+      full: true,
+      runId: '93892f28-0000-4000-8000-000000000000',
+    });
     sh(worktree, 'git add -A');
 
     const result = checkCommitGate(worktree);
     expect(result.exitCode).toBe(0);
-    expect(result.messages.join('\n')).toContain('verified');
+    // Both ids, labelled: the validation id is the Factory run id the proof and traces carry.
+    expect(result.messages).toEqual([
+      `har: tree ${record.treeHash.slice(0, 8)} verified — Factory run ${record.validationId.slice(0, 8)} (proof), verify run 93892f28 ✓`,
+    ]);
+  });
+
+  it('formats the pass line with whichever ids the validation has', () => {
+    expect(formatVerifiedTreeMessage('810a0e26ffff', { validationId: '8ec3a247aaaa', runId: '93892f28bbbb' })).toBe(
+      'har: tree 810a0e26 verified — Factory run 8ec3a247 (proof), verify run 93892f28 ✓',
+    );
+    expect(formatVerifiedTreeMessage('810a0e26ffff', { validationId: '8ec3a247aaaa' })).toBe(
+      'har: tree 810a0e26 verified — Factory run 8ec3a247 (proof) ✓',
+    );
+    expect(formatVerifiedTreeMessage('810a0e26ffff', {})).toBe('har: tree 810a0e26 verified ✓');
   });
 
   it('rejects fail and partial validations with specific messages', () => {
@@ -169,6 +191,70 @@ describe('checkCommitGate', () => {
   });
 });
 
+describe('checkCommitGate on the harness-only commit onboarding asks for', () => {
+  function stageOnboardingFiles(dir: string, extra: Record<string, string> = {}): void {
+    fs.mkdirSync(path.join(dir, '.har', 'stages'), { recursive: true });
+    fs.writeFileSync(path.join(dir, '.har', 'harness.env'), 'HARNESS_PROJECT_NAME=demo\n');
+    fs.writeFileSync(path.join(dir, '.har', 'stages', 'api-health.sh'), '#!/bin/sh\n');
+    fs.writeFileSync(path.join(dir, 'AGENTS.md'), '# Agents\n');
+    fs.appendFileSync(path.join(dir, '.gitignore'), '.env.agent.*\n');
+    fs.mkdirSync(path.join(dir, '.claude', 'skills', 'har-wt'), { recursive: true });
+    fs.writeFileSync(path.join(dir, '.claude', 'skills', 'har-wt', 'SKILL.md'), 'skill\n');
+    for (const [file, content] of Object.entries(extra)) fs.writeFileSync(path.join(dir, file), content);
+    sh(dir, 'git add -A');
+  }
+
+  it('gives one short line instead of the full warning in the main checkout (warn)', () => {
+    const dir = initRepo({ mode: 'warn' });
+    stageOnboardingFiles(dir);
+    const result = checkCommitGate(dir);
+    expect(result.exitCode).toBe(0);
+    expect(result.messages).toEqual([HARNESS_ONLY_COMMIT_MESSAGE]);
+  });
+
+  it('keeps the full warning once the commit also changes project code', () => {
+    const dir = initRepo({ mode: 'warn' });
+    stageOnboardingFiles(dir, { 'a.txt': 'changed\n' });
+    const text = checkCommitGate(dir).messages.join('\n');
+    expect(text).toContain('no passing verification for this exact change batch');
+  });
+
+  it('does not change block mode: still blocked in a slot and with scope=all', () => {
+    const dir = initRepo();
+    const worktree = addAgentWorktree(dir);
+    stageOnboardingFiles(worktree);
+    expect(checkCommitGate(worktree).exitCode).toBe(1);
+
+    const all = initRepo({ scope: 'all' });
+    stageOnboardingFiles(all);
+    expect(checkCommitGate(all).exitCode).toBe(1);
+  });
+
+  it('still warns in full for a harness-only change in a warn-mode slot', () => {
+    const dir = initRepo({ mode: 'warn' });
+    const worktree = addAgentWorktree(dir);
+    stageOnboardingFiles(worktree);
+    expect(checkCommitGate(worktree).messages.join('\n')).toContain('no passing verification');
+  });
+
+  it('names off among the ways to configure the gate', () => {
+    const dir = initRepo();
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'changed\n');
+    sh(dir, 'git add -A');
+    expect(checkCommitGate(dir).messages.join('\n')).toContain('--commit-gate off|warn|block');
+  });
+
+  it('classifies only onboarding paths as harness files', () => {
+    const managed = new Set(['.claude/skills/har-wt/SKILL.md']);
+    for (const file of ['.har/stages.json', 'AGENTS.md', '.gitignore', '.claude/skills/har-wt/SKILL.md']) {
+      expect(isHarnessOnboardingPath(file, managed)).toBe(true);
+    }
+    for (const file of ['src/a.ts', 'docs/AGENTS.md', 'pkg/.gitignore', '.claude/skills/mine/SKILL.md', '.harness/x']) {
+      expect(isHarnessOnboardingPath(file, managed)).toBe(false);
+    }
+  });
+});
+
 describe('isAgentWorktree', () => {
   it('detects har-agent-N branches', () => {
     const dir = initRepo();
@@ -218,12 +304,146 @@ describe('install/uninstall/status', () => {
     expect(fs.existsSync(path.join(hooksDir, 'har-pre-commit'))).toBe(false);
   });
 
-  it('refuses when core.hooksPath is set unless --force', () => {
+  it('with core.hooksPath set, installs the workers, wires nothing, and returns every block to add', () => {
     const dir = initRepo();
-    sh(dir, 'git config core.hooksPath .husky');
-    expect(() => installHooks({ repoPath: dir })).toThrow(/core\.hooksPath/);
+    sh(dir, 'git config core.hooksPath .githooks');
+    const result = installHooks({ repoPath: dir, harInvocation: 'har' });
+    expect(result.wiring).toBe('manual');
+    expect(result.preCommit).toBeUndefined();
+    expect(result.manualHooks?.map((h) => h.hook)).toEqual(['pre-commit', 'post-commit']);
+    expect(result.huskyDir).toBeUndefined();
+    expect(fs.existsSync(path.join(dir, '.githooks'))).toBe(false);
+    expect(fs.existsSync(path.join(dir, '.git', 'hooks', 'har-pre-commit'))).toBe(true);
+    expect(getHooksStatus(dir)).toMatchObject({ wiring: 'none', preCommitInstalled: false });
+
     const forced = installHooks({ repoPath: dir, force: true, harInvocation: 'har' });
-    expect(forced.hooksDir).toBe(path.join(dir, '.husky'));
+    expect(forced.wiring).toBe('hooks-dir');
+    expect(forced.hooksDir).toBe(path.join(dir, '.githooks'));
+    expect(getHooksStatus(dir)).toMatchObject({ wiring: 'hooks-dir', preCommitInstalled: true });
+  });
+
+  it('under husky, the returned blocks reach workers that exist, and status sees them', () => {
+    const dir = initRepo();
+    // husky v9: core.hooksPath points at .husky/_, the user's hooks live in .husky/<name>.
+    // .husky/_ is generated by `husky` on install, so it may not exist yet.
+    sh(dir, 'git config core.hooksPath .husky/_');
+    fs.mkdirSync(path.join(dir, '.husky'));
+
+    const result = installHooks({ repoPath: dir, harInvocation: 'har' });
+    expect(result.wiring).toBe('manual');
+    expect(result.huskyDir).toBe(path.join(dir, '.husky'));
+    const block = (name: string) => result.manualHooks?.find((h) => h.hook === name)?.block ?? '';
+    expect(block('pre-commit')).toContain('$(git rev-parse --git-common-dir)/hooks/har-pre-commit');
+    expect(block('post-commit')).toContain('$(git rev-parse --git-common-dir)/hooks/har-post-commit');
+
+    // The block's target resolves, from the checkout, to a worker HAR wrote.
+    const worker = sh(dir, 'printf %s "$(git rev-parse --git-common-dir)/hooks/har-pre-commit"');
+    expect(fs.existsSync(path.resolve(dir, worker))).toBe(true);
+
+    // Paste the blocks into husky's own hooks.
+    fs.writeFileSync(path.join(dir, '.husky', 'pre-commit'), `${block('pre-commit')}\n`);
+    fs.writeFileSync(path.join(dir, '.husky', 'post-commit'), `${block('post-commit')}\n`);
+    const status = getHooksStatus(dir);
+    expect(status).toMatchObject({ wiring: 'managed', preCommitInstalled: true, postCommitInstalled: true });
+    expect(status.hookFiles['pre-commit']).toBe(path.join(dir, '.husky', 'pre-commit'));
+  });
+
+  it('--managed adds an idempotent block to husky\'s tracked hooks, and uninstall takes it out', () => {
+    const dir = initRepo();
+    sh(dir, 'git config core.hooksPath .husky/_');
+    fs.mkdirSync(path.join(dir, '.husky'));
+    fs.writeFileSync(path.join(dir, '.husky', 'pre-commit'), 'npx lint-staged\n', { mode: 0o644 });
+    fs.chmodSync(path.join(dir, '.husky', 'pre-commit'), 0o644);
+
+    const result = installHooks({ repoPath: dir, managed: true, harInvocation: 'har' });
+    expect(result).toMatchObject({
+      wiring: 'managed',
+      hooksDir: path.join(dir, '.husky'),
+      preCommit: 'appended',
+      postCommit: 'created',
+    });
+    expect(result.commitMsg).toBeUndefined();
+    const preCommit = fs.readFileSync(path.join(dir, '.husky', 'pre-commit'), 'utf8');
+    expect(preCommit.startsWith('npx lint-staged\n')).toBe(true);
+    // A tracked hook keeps its git mode; husky runs it with sh.
+    expect(fs.statSync(path.join(dir, '.husky', 'pre-commit')).mode & 0o777).toBe(0o644);
+    expect(preCommit).toContain('[ -x "$(git rev-parse --git-common-dir)/hooks/har-pre-commit" ]');
+    // Nothing goes into husky's generated shims, or into .git/hooks.
+    expect(fs.existsSync(path.join(dir, '.husky', '_'))).toBe(false);
+    expect(fs.existsSync(path.join(dir, '.git', 'hooks', 'pre-commit'))).toBe(false);
+
+    expect(installHooks({ repoPath: dir, managed: true, harInvocation: 'har' }).preCommit).toBe('updated');
+    expect(fs.readFileSync(path.join(dir, '.husky', 'pre-commit'), 'utf8')).toBe(preCommit);
+    expect(getHooksStatus(dir)).toMatchObject({
+      wiring: 'managed',
+      preCommitInstalled: true,
+      postCommitInstalled: true,
+    });
+
+    const removed = uninstallHooks(dir);
+    expect(removed.removed).toBe(true);
+    expect(removed.managedFiles).toEqual([
+      path.join(dir, '.husky', 'pre-commit'),
+      path.join(dir, '.husky', 'post-commit'),
+    ]);
+    // Byte for byte what it was, so uninstall leaves no diff in a tracked file.
+    expect(fs.readFileSync(path.join(dir, '.husky', 'pre-commit'), 'utf8')).toBe('npx lint-staged\n');
+    expect(fs.existsSync(path.join(dir, '.husky', 'post-commit'))).toBe(false);
+    expect(getHooksStatus(dir).wiring).toBe('none');
+  });
+
+  it('--managed refuses without a husky directory, before writing anything', () => {
+    const dir = initRepo();
+    const install = () => installHooks({ repoPath: dir, managed: true, harInvocation: 'har' });
+    expect(install).toThrow(/no \.husky\/ directory/);
+    sh(dir, 'git config core.hooksPath .githooks');
+    expect(install).toThrow(/not a husky directory/);
+    expect(fs.existsSync(path.join(dir, '.git', 'hooks', 'har-pre-commit'))).toBe(false);
+  });
+
+  it('a husky block is a no-op in a clone without HAR, and runs the workers in a linked worktree', () => {
+    const dir = initRepo();
+    sh(dir, 'git config core.hooksPath .husky/_');
+    fs.mkdirSync(path.join(dir, '.husky'));
+    installHooks({ repoPath: dir, managed: true, harInvocation: 'har' });
+    // husky v9's shim, reduced to what matters: run the user's hook with sh -e.
+    const shim = (root: string) => {
+      fs.mkdirSync(path.join(root, '.husky', '_'), { recursive: true });
+      for (const hook of ['pre-commit', 'post-commit']) {
+        const script = `#!/bin/sh\nsh -e ".husky/${hook}" "$@"\n`;
+        fs.writeFileSync(path.join(root, '.husky', '_', hook), script, { mode: 0o755 });
+      }
+    };
+    sh(dir, 'git add .husky && git commit -q --no-verify -m husky');
+
+    const clone = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'har-hooks-clone-'));
+    sh(clone, `git clone -q "${dir}" .`);
+    sh(clone, 'git config user.email har@test.local && git config user.name har && git config core.hooksPath .husky/_');
+    shim(clone);
+    fs.writeFileSync(path.join(clone, 'a.txt'), 'no har here\n');
+    sh(clone, 'git add a.txt && git commit -q -m plain');
+
+    // A linked worktree reaches the main checkout's workers through --git-common-dir.
+    const worktree = addAgentWorktree(dir);
+    shim(worktree);
+    for (const hook of ['har-pre-commit', 'har-post-commit']) {
+      const script = `#!/bin/sh\necho ${hook} >> "${dir}/ran.log"\n`;
+      fs.writeFileSync(path.join(dir, '.git', 'hooks', hook), script, { mode: 0o755 });
+    }
+    fs.writeFileSync(path.join(worktree, 'a.txt'), 'from the worktree\n');
+    sh(worktree, 'git add a.txt && git commit -q -m wt');
+    const ran = fs.readFileSync(path.join(dir, 'ran.log'), 'utf8').trim().split('\n');
+    expect(ran).toEqual(['har-pre-commit', 'har-post-commit']);
+  });
+
+  it('a worker whose baked har is gone falls back to har on PATH', () => {
+    const dir = initRepo();
+    installHooks({ repoPath: dir, harInvocation: '"/nonexistent/node" "/nonexistent/har/dist/index.js"' });
+    const bin = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'har-hooks-bin-'));
+    fs.writeFileSync(path.join(bin, 'har'), '#!/bin/sh\necho "path-har $*"\n', { mode: 0o755 });
+    const worker = path.join(dir, '.git', 'hooks', 'har-pre-commit');
+    const out = sh(dir, `"${worker}"`, { PATH: `${bin}:${process.env.PATH}` });
+    expect(out).toBe('path-har hooks check');
   });
 });
 

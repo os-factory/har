@@ -130,6 +130,40 @@ describe('writeSlotRegistry', () => {
 });
 
 describe('notifyControlSync', () => {
+  const savedDisabled = process.env.HAR_CONTROL_DISABLED;
+  beforeEach(() => {
+    delete process.env.HAR_CONTROL_DISABLED;
+  });
+  afterEach(() => {
+    if (savedDisabled === undefined) delete process.env.HAR_CONTROL_DISABLED;
+    else process.env.HAR_CONTROL_DISABLED = savedDisabled;
+  });
+
+  it('starts nothing while Mission Control is disabled', () => {
+    const repo = makeRepo('har-notify-disabled-');
+    const binDir = path.join(repo, 'node_modules', '.bin');
+    fs.mkdirSync(binDir, { recursive: true });
+    fs.writeFileSync(path.join(binDir, 'har'), '#!/usr/bin/env bash\nexit 0\n');
+    fs.chmodSync(path.join(binDir, 'har'), 0o755);
+    // A private lock location and a fake spawn: the developer's own syncs are never touched.
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'har-notify-tmp-'));
+    const spawn = jest.fn(() => ({ unref: () => undefined }));
+    let notify!: typeof notifyControlSync;
+    jest.isolateModules(() => {
+      jest.doMock('child_process', () => ({ ...jest.requireActual('child_process'), spawn }));
+      jest.doMock('os', () => ({ ...jest.requireActual('os'), tmpdir: () => tmp }));
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded after jest.doMock
+      notify = require('../src/core/control-notify').notifyControlSync;
+    });
+    jest.dontMock('child_process');
+    jest.dontMock('os');
+
+    process.env.HAR_CONTROL_DISABLED = 'true';
+    notify(repo);
+    expect(spawn).not.toHaveBeenCalled();
+    expect(fs.readdirSync(tmp)).toEqual([]);
+  });
+
   it('returns without waiting and coalesces via the shared lock', () => {
     const repo = makeRepo('har-notify-ts-');
     const binDir = path.join(repo, 'node_modules', '.bin');

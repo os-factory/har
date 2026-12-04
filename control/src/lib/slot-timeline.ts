@@ -6,6 +6,8 @@
  * flat shape so a single DataTable can render, search and expand them.
  */
 
+import { isAttestedProof, proofForTree, proofForVerifyRun, type FactoryProof } from '@/lib/factory-proof';
+
 export type TimelineKind = 'occupancy' | 'session' | 'run' | 'snapshot' | 'commit';
 
 export type TimelineTone = 'pass' | 'fail' | 'warn' | 'neutral';
@@ -87,6 +89,8 @@ export interface TimelineRow {
   snapshot?: TimelineSnapshotDetail;
   commit?: TimelineCommitDetail;
   occupancy?: TimelineOccupancyDetail;
+  /** The Factory Commits proof of this verify run, snapshot tree or commit tree, when one was received. */
+  proof?: FactoryProof;
 }
 
 export interface TimelineRunInput {
@@ -232,11 +236,17 @@ export function buildTimelineRows(input: TimelineInput): TimelineRow[] {
     });
   }
 
+  // One session can have two usage rows here (two occupancies of the slot, or a
+  // legacy session total next to observations): each row keeps its own id.
+  const sessionIds = new Map<string, number>();
   for (const session of input.sessions ?? []) {
     const durationMs = Math.max(0, session.lastSeenAt.getTime() - session.firstSeenAt.getTime());
     const cost = session.costUsd;
+    const baseId = `session:${session.sessionKey}:${session.agentTool}`;
+    const seen = sessionIds.get(baseId) ?? 0;
+    sessionIds.set(baseId, seen + 1);
     rows.push({
-      id: `session:${session.sessionKey}:${session.agentTool}`,
+      id: seen === 0 ? baseId : `${baseId}:${seen + 1}`,
       kind: 'session',
       at: session.firstSeenAt.toISOString(),
       title: session.firstPrompt ? truncate(session.firstPrompt, 140) : `${session.agentTool} session`,
@@ -302,7 +312,11 @@ export function buildTimelineRows(input: TimelineInput): TimelineRow[] {
       kind: 'snapshot',
       at: snapshot.createdAt.toISOString(),
       title: `Tree ${snapshot.treeHash.slice(0, 8)}`,
-      detail: `${snapshot.changedFiles.length} changed file${snapshot.changedFiles.length === 1 ? '' : 's'}`,
+      // A 2.0 factory run records no file list (ADR 0005): the diff view still computes it from git.
+      detail:
+        snapshot.changedFiles.length === 0
+          ? 'changed files not recorded'
+          : `${snapshot.changedFiles.length} changed file${snapshot.changedFiles.length === 1 ? '' : 's'}`,
       status: status.label,
       tone: status.tone,
       agentId: snapshot.agentId,
@@ -363,6 +377,29 @@ export function buildTimelineRows(input: TimelineInput): TimelineRow[] {
   }
 
   return rows.sort((a, b) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id));
+}
+
+/**
+ * Attach received proofs to the rows they prove: a verify run by its run id, a
+ * snapshot and a commit by their tree. A commit whose tree has an attested proof
+ * carries that proof, which is what `har proof verify <commit>` checks.
+ */
+export function attachProofs(rows: TimelineRow[], proofs: FactoryProof[]): TimelineRow[] {
+  if (proofs.length === 0) return rows;
+  return rows.map((row) => {
+    let proof: FactoryProof | null = null;
+    if (row.kind === 'run' && row.run) proof = proofForVerifyRun(proofs, row.run.runId);
+    else if (row.kind === 'snapshot' && row.snapshot) proof = proofForTree(proofs, row.snapshot.treeHash);
+    else if (row.kind === 'commit' && row.commit) proof = proofForTree(proofs, row.commit.treeHash);
+    if (!proof) return row;
+    const attested = isAttestedProof(proof);
+    const note = attested ? 'proof attested' : null;
+    return {
+      ...row,
+      proof,
+      detail: note && (row.kind === 'commit' || row.kind === 'run') ? [row.detail, note].filter(Boolean).join(' · ') : row.detail,
+    };
+  });
 }
 
 export interface TimelineTotals {

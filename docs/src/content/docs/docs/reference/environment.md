@@ -104,6 +104,7 @@ environment, leaving `HARNESS_SIMULATOR_NAME` to mean the model everywhere; what
 | --- | --- |
 | `HARNESS_FE_BASE_PORT` | Frontend base; slot default is base plus id × step |
 | `HARNESS_API_BASE_PORT` | API base |
+| `HARNESS_DEBUG_BASE_PORT` | Node debug (inspector) base; default `9200` |
 | `HARNESS_PORT_STEP` | Width of each slot's port lane |
 | `HARNESS_HEALTH_CHECK_PATH` | Endpoint polled after launch |
 
@@ -123,8 +124,8 @@ registry and environment. Consumers should never assume the default remains free
 | `HARNESS_INFRA_PORT_LANES` | Port lane per service: `<lane>=<default>:<scan_start>-<scan_end>` |
 
 Generated web profiles declare lanes for `db`, `minio`, `minio-console`,
-`browser`, `mailpit-web`, and `mailpit-smtp`. setup-infra.sh tries each lane's
-default first and scans its range on conflict. (Pre-1.0
+`browser`, `mailpit-web`, and `mailpit-smtp`. `har env setup-infra` tries each
+lane's default first and scans its range on conflict. (Pre-1.0
 `HARNESS_<SERVICE>_PORT_DEFAULT/_SCAN_*` triplets are still honored as a
 fallback.)
 
@@ -133,6 +134,7 @@ fallback.)
 | Variable | Meaning |
 | --- | --- |
 | `HARNESS_READINESS_CMD` | Optional usability smoke beyond a process health check |
+| `HARNESS_STAGE_TIMEOUT_MS` | Time limit for a stage that sets no `timeoutMs`, in milliseconds (default 30 minutes) — see [Stage time limit](/docs/guides/stages/#stage-time-limit) |
 | `HAR_SKIP_GATE` | Explicit commit-gate bypass; recorded and not for agent completion |
 | `HAR_SKIP_WT_GUARD` | Explicit Claude worktree-guard bypass |
 
@@ -144,7 +146,7 @@ fallback.)
 | `HAR_CONTROL_IMAGE` | Override Mission Control image |
 | `HAR_CONTROL_IMAGE_TAG` | Override image version |
 | `HAR_CONTROL_BUILD` | Build Mission Control from source |
-| `HAR_CLOUD_API_KEY` | Hosted synchronization credential |
+| `HAR_CONTROL_OTLP_GRPC_PORT` | Host port for Mission Control's OTLP/gRPC receiver (default `4317`; `0` or `off` to not publish it) |
 
 Treat credentials as shell or secret-manager values, never as committed
 `harness.env` content.

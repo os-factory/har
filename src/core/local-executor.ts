@@ -6,11 +6,13 @@ import { resolveHarPath } from '../harness/line-scope';
 import {
   getArtifactsDir,
   resolveStage,
+  resolveStageTimeoutMs,
   stageRequiresAgentId,
 } from '../harness/stages';
 import { HarnessStage, StageResult } from '../harness/schema';
 import { validateAgentId } from '../utils/validation';
 import {
+  formatTimeout,
   quoteShellArg,
   runScriptCapture,
   runShellCommand,
@@ -24,7 +26,11 @@ import {
   StageExecutor,
   StageRunOptions,
 } from './types';
-import { readSlotRegistry, resolveSlotRegistryContext } from './slot-registry';
+import {
+  readSlotRegistry,
+  resolveSlotRegistryContext,
+  resolveStageDefinitionRoot,
+} from './slot-registry';
 import {
   launchSession,
   runAgentOp,
@@ -113,6 +119,9 @@ interface StageExecutionPlan {
   env: NodeJS.ProcessEnv;
 }
 
+/** Plan plus the stage's time limit — every project stage runs bounded (#556). */
+type BoundedExecutionPlan = StageExecutionPlan & { timeoutMs: number };
+
 function substituteAgentId(value: string, agentId?: number): string {
   if (agentId === undefined) return value;
   return value.replace(/\{agentId\}/g, String(agentId));
@@ -152,6 +161,9 @@ function resolveStageScriptPath(repoPath: string, stage: HarnessStage): string {
     `Stage "${stage.id}" has no runnable script. Add script to stages.json, create .har/stages/${stage.id}.sh, or run verification via har_run_verification.`,
   );
 }
+
+/** Project stage kinds the verify runner runs; `run-stage` gives them the same slot context. */
+const SLOT_CONTEXT_KINDS: ReadonlySet<HarnessStage['kind']> = new Set(['test', 'custom']);
 
 interface LaunchedSlot {
   agentId: number;
@@ -200,15 +212,35 @@ function buildExecutionPlan(
   repoPath: string,
   stage: HarnessStage,
   options: StageRunOptions,
+): BoundedExecutionPlan {
+  const harnessEnv = readHarnessEnv(resolveRepoPath(repoPath));
+  return {
+    ...buildUnboundedPlan(repoPath, stage, options, harnessEnv),
+    timeoutMs: resolveStageTimeoutMs(stage, harnessEnv),
+  };
+}
+
+function buildUnboundedPlan(
+  repoPath: string,
+  stage: HarnessStage,
+  options: StageRunOptions,
+  harnessEnv: Record<string, string>,
 ): StageExecutionPlan {
   const resolvedRepo = resolveRepoPath(repoPath);
-  const harnessEnv = readHarnessEnv(resolvedRepo);
   const mergedEnv: NodeJS.ProcessEnv = {
     ...process.env,
     ...harnessEnv,
     ...(stage.env ?? {}),
+    ...(stage.kind === 'verify' && options.stageLogDir ? { HAR_STAGE_LOG_DIR: options.stageLogDir } : {}),
   };
-  const slot = stageRequiresAgentId(stage) ? launchedSlot(resolvedRepo, options.agentId) : undefined;
+  // A slot stage (requiresAgentId) and a project test/custom stage both run in
+  // the launched slot, the way verify runs them.
+  const slot =
+    stageRequiresAgentId(stage) || SLOT_CONTEXT_KINDS.has(stage.kind)
+      ? launchedSlot(resolvedRepo, options.agentId)
+      : undefined;
+  // The stage came from this root's stages.json (#611): so does its script.
+  const definitionRoot = stageDefinitionRoot(resolvedRepo, { agentId: options.agentId, kind: stage.kind });
   const baseDir = slot?.workDir ?? resolvedRepo;
   const cwd = stage.cwd ? path.resolve(baseDir, stage.cwd) : baseDir;
   const extraArgs = options.args ?? [];
@@ -234,14 +266,14 @@ function buildExecutionPlan(
   args.push(...extraArgs, ...launchFlagArgs);
 
   if (slot) {
-    const scriptPath = resolveStageScriptPath(resolvedRepo, stage);
+    const scriptPath = resolveStageScriptPath(definitionRoot, stage);
     const command = ['exec', 'bash', scriptPath, ...args].map(quoteShellArg).join(' ');
     return inSlot(slot, command, cwd, mergedEnv, resolvedRepo);
   }
 
   return {
     mode: 'script',
-    scriptPath: resolveStageScriptPath(resolvedRepo, stage),
+    scriptPath: resolveStageScriptPath(definitionRoot, stage),
     args,
     cwd,
     env: mergedEnv,
@@ -249,7 +281,7 @@ function buildExecutionPlan(
 }
 
 async function executePlan(
-  plan: StageExecutionPlan,
+  plan: BoundedExecutionPlan,
   options: { capture: boolean; streamStdout?: boolean },
 ): Promise<ShellResult> {
   const spawnOptions = {
@@ -257,6 +289,7 @@ async function executePlan(
     env: plan.env,
     stream: !options.capture,
     streamStdout: options.streamStdout,
+    timeoutMs: plan.timeoutMs,
   };
 
   if (plan.mode === 'shell' && plan.shellCommand) {
@@ -419,6 +452,7 @@ async function runPackageRuntimeStage(
         ...process.env,
         ...readHarnessEnv(resolveHarnessRoot(repoPath)),
         ...(stage.env ?? {}),
+        ...(options.stageLogDir ? { HAR_STAGE_LOG_DIR: options.stageLogDir } : {}),
       });
     } catch (err) {
       if (err instanceof VerifyPlanError) {
@@ -471,10 +505,31 @@ async function runPackageRuntimeStage(
   return undefined;
 }
 
+const SLOT_LIFECYCLE_KINDS: ReadonlySet<HarnessStage['kind']> = new Set(['launch', 'teardown', 'setup']);
+
+/**
+ * Where a stage is looked up (#611): a slot stage comes from the slot work
+ * dir's own `.har/stages.json` when it has one, so `run-stage`, the line gate
+ * and verify run the tree's definition whatever checkout they are invoked
+ * from. Launch, teardown and setup manage the slot itself and keep the
+ * checkout's definition — a half-edited stages.json in the slot must never
+ * stop it from being torn down.
+ */
+export function stageDefinitionRoot(
+  repoPath: string,
+  options: { agentId?: number; kind?: HarnessStage['kind'] },
+): string {
+  if (options.kind && SLOT_LIFECYCLE_KINDS.has(options.kind)) return path.resolve(repoPath);
+  return resolveStageDefinitionRoot(repoPath, options.agentId);
+}
+
 export class LocalScriptExecutor implements StageExecutor {
   async runStage(ctx: ExecutionContext, options: StageRunOptions): Promise<StageResult> {
     const repoPath = resolveRepoPath(options.repoPath ?? ctx.repoPath);
-    const stage = resolveStage(repoPath, { id: options.stageId, kind: options.kind });
+    const stage = resolveStage(stageDefinitionRoot(repoPath, options), {
+      id: options.stageId,
+      kind: options.kind,
+    });
     if (!stage) {
       const hint = options.stageId
         ? `Stage id "${options.stageId}" not found in .har/stages.json`
@@ -513,7 +568,7 @@ export class LocalScriptExecutor implements StageExecutor {
         ? computePreviewUrls(repoPath, options.agentId)
         : undefined;
 
-    return buildStageResult({
+    const stageResult = buildStageResult({
       stageId: stage.id,
       kind: stage.kind,
       agentId: options.agentId,
@@ -524,6 +579,14 @@ export class LocalScriptExecutor implements StageExecutor {
       verification,
       previewUrls,
     });
+    if (!result.timedOut) return stageResult;
+    // A stage that ran past its limit failed, whatever it printed.
+    return {
+      ...stageResult,
+      status: 'fail',
+      reason: 'timeout',
+      error: `Stage "${stage.id}" timed out after ${formatTimeout(plan.timeoutMs)} and was killed (timeoutMs in .har/stages.json, or HARNESS_STAGE_TIMEOUT_MS)`,
+    };
   }
 
   listArtifacts(ctx: ExecutionContext, filter?: { stageId?: string }): ArtifactEntry[] {

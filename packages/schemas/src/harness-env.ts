@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 /**
  * harness.env contract (1.0): the file is pure `KEY=value` config — comments
- * and `export KEY=value` lines only. Shell functions live in .har/lib/.
+ * and `export KEY=value` lines only. Shell functions do not belong here.
  * This module is the single source of truth for its keys: parsing, schema
  * validation, and actionable error messages (consumed by env reads, the
  * generator, and `har env doctor`).
@@ -69,6 +69,9 @@ export const HarnessEnvSchema = z.object({
   HARNESS_AGENT_SLOT_MIN: intString.optional(),
   HARNESS_AGENT_SLOT_MAX: intString.optional(),
 
+  // Default stage time limit in ms (a stage's own timeoutMs wins; unset: 30 min)
+  HARNESS_STAGE_TIMEOUT_MS: intString.pipe(z.number().int().positive('must be a positive integer')).optional(),
+
   // Lifecycle hooks (#238): what a failing post-* hook does ('warn' default)
   HARNESS_HOOK_POST_FAILURE: z.enum(['warn', 'fail']).optional(),
 
@@ -100,6 +103,11 @@ export const HarnessEnvSchema = z.object({
   HARNESS_SIMULATOR_SHARED: booleanString.optional(),
   HARNESS_IOS_DESTINATION: z.string().optional(),
   HARNESS_SWIFTLINT_CMD: z.string().optional(),
+
+  // Factory Commits proofs: off | notes | notes+trailers (unset: off)
+  HAR_FACTORY_PROOF: z.enum(['off', 'notes', 'notes+trailers']).optional(),
+  // Push factory notes with the repository: on makes `har env complete` run `har proof sync` (unset: off)
+  HAR_FACTORY_PROOF_PUSH: z.enum(['on', 'off']).optional(),
 });
 
 export type HarnessEnvConfig = z.infer<typeof HarnessEnvSchema>;
@@ -168,7 +176,7 @@ export function parseHarnessEnvSource(text: string): ParsedHarnessEnv {
           severity: 'warning',
           line: i + 1,
           key: match[1],
-          message: `${match[1]} uses shell interpolation — harness.env is pure config; compute derived values in the runtime (.har/lib/) instead`,
+          message: `${match[1]} uses shell interpolation — harness.env is pure config; the HAR package resolves ports and paths at launch`,
         });
       }
       values[match[1]] = value;
@@ -179,7 +187,7 @@ export function parseHarnessEnvSource(text: string): ParsedHarnessEnv {
       issues.push({
         severity: 'error',
         line: i + 1,
-        message: `harness.env must be pure KEY=value config — move the function \`${trimmed.split('(')[0].trim()}()\` into .har/lib/ (shipped helpers live in lib/infra.sh and lib/node-pm.sh)`,
+        message: `harness.env must be pure KEY=value config — move the function \`${trimmed.split('(')[0].trim()}()\` into a project stage or hook (the HAR package owns the runtime)`,
       });
       shellDepth = (trimmed.match(/{/g) ?? []).length - (trimmed.match(/}/g) ?? []).length;
       if (shellDepth < 0) shellDepth = 0;
@@ -373,7 +381,7 @@ export function validateHarnessEnv(values: Record<string, string>): HarnessEnvVa
       issues.push({
         severity: 'warning',
         key: 'HARNESS_INFRA_SERVICES',
-        message: `Infra service \`${service}\` has no port lane in HARNESS_INFRA_PORT_LANES — setup-infra.sh will fall back to built-in defaults`,
+        message: `Infra service \`${service}\` has no port lane in HARNESS_INFRA_PORT_LANES — \`har env setup-infra\` will fall back to built-in defaults`,
       });
     }
   }

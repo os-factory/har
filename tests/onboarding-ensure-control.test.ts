@@ -2,6 +2,7 @@ const ensureTelemetryInfrastructure = jest.fn();
 const ensureRepoRegisteredWithControl = jest.fn();
 const isControlApiReachable = jest.fn();
 const startControlAndSync = jest.fn();
+const includeInSyncSelection = jest.fn();
 
 jest.mock('../src/core/control-config', () => ({
   getControlApiUrl: () => 'http://127.0.0.1:3847',
@@ -15,6 +16,9 @@ jest.mock('../src/core/control-sync', () => ({
 }));
 jest.mock('../src/core/control-lifecycle', () => ({
   startControlAndSync: (...args: unknown[]) => startControlAndSync(...args),
+}));
+jest.mock('../src/core/control-sync-selection', () => ({
+  includeInSyncSelection: (...args: unknown[]) => includeInSyncSelection(...args),
 }));
 
 import { defaultEnsureControl } from '../src/core/onboarding';
@@ -38,6 +42,7 @@ describe('defaultEnsureControl', () => {
     });
 
     expect(result.started).toBe(true);
+    expect(includeInSyncSelection).toHaveBeenCalledWith('/repos/demo');
     expect(ensureRepoRegisteredWithControl).toHaveBeenCalledWith(
       '/repos/demo',
       'http://127.0.0.1:3847',
@@ -54,6 +59,8 @@ describe('defaultEnsureControl', () => {
 
     await defaultEnsureControl({ startControl: true, telemetry: 'full', cwd: '/repos/demo' });
 
+    // Opting in selects the repo even when startup does not reach Mission Control.
+    expect(includeInSyncSelection).toHaveBeenCalledWith('/repos/demo');
     expect(ensureRepoRegisteredWithControl).not.toHaveBeenCalled();
   });
 
@@ -67,6 +74,8 @@ describe('defaultEnsureControl', () => {
       '/repos/demo',
       'http://127.0.0.1:3847',
     );
+    // --no-control does not opt the repo into a saved selection.
+    expect(includeInSyncSelection).not.toHaveBeenCalled();
   });
 
   it('skips registration entirely when telemetry is off', async () => {
@@ -74,5 +83,17 @@ describe('defaultEnsureControl', () => {
 
     expect(ensureTelemetryInfrastructure).not.toHaveBeenCalled();
     expect(ensureRepoRegisteredWithControl).not.toHaveBeenCalled();
+    expect(includeInSyncSelection).not.toHaveBeenCalled();
+  });
+
+  it('selects the repo before the sync that follows a telemetry-off startup', async () => {
+    startControlAndSync.mockResolvedValue({ code: 0, apiUrl: 'http://127.0.0.1:3847' });
+
+    await defaultEnsureControl({ startControl: true, telemetry: 'off', cwd: '/repos/demo' });
+
+    expect(includeInSyncSelection).toHaveBeenCalledWith('/repos/demo');
+    expect(includeInSyncSelection.mock.invocationCallOrder[0]).toBeLessThan(
+      startControlAndSync.mock.invocationCallOrder[0],
+    );
   });
 });

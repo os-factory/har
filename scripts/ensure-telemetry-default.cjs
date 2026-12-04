@@ -2,7 +2,8 @@
 /**
  * npm postinstall: persist full default telemetry preference when missing.
  * Does not overwrite an existing ~/.har/telemetry.json (respects prior off / prompts=false).
- * Hooks + Mission Control are activated on first `har` / `har env launch` / `har telemetry on`.
+ * Writes no consent: agent hooks go into the global agent settings only after
+ * `har telemetry enable` (see src/core/agent-hook-consent.ts).
  */
 'use strict';
 

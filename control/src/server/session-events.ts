@@ -1,8 +1,5 @@
 import type { Prisma } from '@prisma/client';
-import { AgentTrajectoryRecordSchema } from '@har/schemas';
 import { prisma } from '@/lib/db';
-import { boundTrajectoryPayload } from '@/lib/trajectory-privacy';
-import { clampPageLimit, createdAtKeyset } from '@/server/pagination';
 
 export interface SessionEventInput {
   sessionKey: string;
@@ -18,6 +15,8 @@ export interface SessionEventInput {
   source?: string;
   workUnitId?: string;
   attemptId?: string;
+  factoryRunId?: string;
+  sessionId?: string;
 }
 
 const PROMPT_MAX = 8_000;
@@ -40,6 +39,8 @@ export async function upsertSessionEvent(repositoryId: string, input: SessionEve
     source: input.source ?? 'otel',
     workUnitId: input.workUnitId,
     attemptId: input.attemptId,
+    factoryRunId: input.factoryRunId,
+    sessionId: input.sessionId,
   };
 
   return prisma.agentSessionEvent.upsert({
@@ -70,74 +71,4 @@ export async function listSessionEventsForSlot(repositoryId: string, agentId: nu
     orderBy: { timestamp: 'desc' },
     take: 500,
   });
-}
-
-const REPO_EVENTS_LIMIT = 1_000;
-const REPO_EVENTS_MAX_LIMIT = 5_000;
-
-export async function listSessionEventsForRepo(
-  repositoryId: string,
-  options: { since?: string | null; sinceId?: string | null; limit?: number } = {},
-) {
-  return prisma.agentSessionEvent.findMany({
-    where: { repositoryId, ...createdAtKeyset(options) },
-    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-    take: clampPageLimit(options.limit, REPO_EVENTS_LIMIT, REPO_EVENTS_MAX_LIMIT),
-  });
-}
-
-export async function syncSessionEvents(repositoryId: string, events: SessionEventInput[]) {
-  const { appendTrajectoryRecord, stableTrajectoryKey } = await import('@/server/trajectory-ledger');
-  let synced = 0;
-  for (const event of events) {
-    const source = event.source === 'otel' ? 'otel' : 'harvest';
-    const sourceEventId = stableTrajectoryKey({
-      sessionKey: event.sessionKey,
-      agentTool: event.agentTool,
-      eventName: event.eventName,
-      sequence: event.sequence,
-      timestamp: event.timestamp.toISOString(),
-    });
-    const facts = [
-      ...(event.promptText ? [{ kind: 'prompt', content: event.promptText }] : []),
-      ...(event.responseText ? [{ kind: 'response', content: event.responseText }] : []),
-      ...(!event.promptText && !event.responseText
-        ? [{ kind: 'event', content: event.rawTruncated ?? null }]
-        : []),
-    ];
-    for (const fact of facts) {
-      const bounded = boundTrajectoryPayload({
-        attributes: event.attributes ?? {},
-        promptText: event.promptText ?? null,
-        responseText: event.responseText ?? null,
-        raw: event.rawTruncated ?? null,
-        body: fact.content,
-      }, event.rawTruncated ? 'truncated' : 'full');
-      await appendTrajectoryRecord(
-        repositoryId,
-        AgentTrajectoryRecordSchema.parse({
-          version: 1,
-          source,
-          sourceEventId,
-          contentKey: stableTrajectoryKey({
-            kind: fact.kind,
-            content: fact.kind === 'event' ? event.rawTruncated ?? event.eventName : fact.content,
-          }),
-          sessionKey: event.sessionKey,
-          agentId: event.agentId,
-          agentTool: event.agentTool,
-          eventType: event.eventName,
-          sequence: event.sequence,
-          timestamp: event.timestamp.toISOString(),
-          payload: bounded.payload,
-          contentKind: fact.kind,
-          contentDisclosure: bounded.contentDisclosure,
-          workUnitId: event.workUnitId,
-          attemptId: event.attemptId,
-        }),
-      );
-    }
-    synced += 1;
-  }
-  return { synced };
 }
