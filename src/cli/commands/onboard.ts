@@ -465,7 +465,10 @@ function printHandOff(input: {
   if (result.telemetry !== 'off' && input.consent.state === 'granted') {
     say(`  ${pad('Level')}${level.label} — ${level.summary} (change: har telemetry enable --level full|outline|usage)`);
     if (input.skippedHookAgents.length > 0) {
-      say(`  ${pad('Agent hooks')}not in ${input.skippedHookAgents.join(', ')} (not chosen; har telemetry enable hooks every agent)`);
+      const all = [...input.agents, ...input.skippedHookAgents].join(',');
+      say(
+        `  ${pad('Agent hooks')}not in ${input.skippedHookAgents.join(', ')} (not chosen; change: har telemetry enable --agents ${all})`,
+      );
     }
   }
   say(

@@ -414,6 +414,7 @@ describe('har onboard: seven steps', () => {
       skipAgents: ['codex'],
     });
     expect(telemetryJson().level).toBe('usage');
+    expect(output).toContain('Agent hooks:   not in codex (not chosen; change: har telemetry enable --agents claude,codex)');
     // Skills for the chosen agent only.
     expect(fs.existsSync(path.join(repo, '.claude', 'skills', 'har-wt', 'SKILL.md'))).toBe(true);
     expect(fs.existsSync(path.join(home, '.codex', 'prompts', 'har-wt.md'))).toBe(false);
