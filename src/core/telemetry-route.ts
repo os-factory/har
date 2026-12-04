@@ -218,6 +218,25 @@ export function resolveAgentTelemetryRoute(
   });
 }
 
+/**
+ * Whether agent sessions have somewhere to go, whatever the level: Mission
+ * Control set up on this machine (and receiving a signal), or an enabled
+ * destination with a signal, HAR HQ included. Never throws.
+ */
+export function telemetryHasDestination(env: NodeJS.ProcessEnv = process.env): boolean {
+  try {
+    if (agentRouteDestinations(readTelemetryDestinations(env).destinations).length > 0) return true;
+  } catch {
+    // An unreadable destinations file sends nothing.
+  }
+  try {
+    const entry = missionControlDestination(env);
+    return entry !== undefined && entry.signals.length > 0 && isControlAvailable(env);
+  } catch {
+    return false;
+  }
+}
+
 /** Whether the destination receives otel-hook's event records (logs). */
 export function destinationReceivesLogs(destination: TelemetryDestination): boolean {
   return destination.signals.includes('logs');

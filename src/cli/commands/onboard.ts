@@ -370,7 +370,8 @@ export async function handleOnboard(argv: OnboardArgs): Promise<void> {
             {
               consent: telemetry.record.consent,
               ...(telemetry.record.level ? { level: telemetry.record.level } : {}),
-              ...(agents.skipHookAgents.length > 0 ? { skipAgents: agents.skipHookAgents } : {}),
+              // A choice made in step 3 replaces the earlier exclusion; else it stands.
+              ...(agents.chosen ? { skipAgents: agents.skipHookAgents } : {}),
             },
             telemetry.record.origin,
           );

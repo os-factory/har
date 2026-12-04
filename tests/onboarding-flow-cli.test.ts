@@ -89,6 +89,7 @@ jest.mock('../src/core/portal-connect', () => {
 import { envCommand } from '../src/cli/commands/env';
 import { onboardCommand } from '../src/cli/commands/onboard';
 import { prompter } from '../src/cli/feature-questions';
+import { addTelemetryDestination, buildOtlpDestination } from '../src/core/telemetry-destinations';
 
 const ENV_KEYS = [
   'HOME',
@@ -536,7 +537,12 @@ describe('har onboard: seven steps', () => {
 });
 
 describe('har env maintain reuses the steps and skips the answered ones', () => {
-  async function onboarded(): Promise<string> {
+  /**
+   * A repository onboarded with every step answered. Mission Control cannot
+   * run in a test (HAR_CONTROL_DISABLED), so unless `destination` is false an
+   * OTLP collector receives the traces: telemetry then goes somewhere.
+   */
+  async function onboarded(options: { destination?: boolean } = {}): Promise<string> {
     const repo = gitRepo();
     answer({
       agentTargets: ['claude'],
@@ -551,6 +557,9 @@ describe('har env maintain reuses the steps and skips the answered ones', () => 
     });
     await onboard(repo, '--skip-guide', '--profile', 'cli', '--agent-slots', '2', '--no-plugins');
     jest.restoreAllMocks();
+    if (options.destination !== false) {
+      addTelemetryDestination(buildOtlpDestination({ name: 'collector', endpoint: 'http://127.0.0.1:9/otlp' }));
+    }
     git(repo, 'add', '-A');
     git(repo, '-c', 'core.hooksPath=/dev/null', 'commit', '-q', '-m', 'har');
     return repo;
@@ -573,12 +582,13 @@ describe('har env maintain reuses the steps and skips the answered ones', () => 
     const telemetry = telemetryJson();
     delete telemetry.agentHooks;
     fs.writeFileSync(path.join(home, '.har', 'telemetry.json'), JSON.stringify(telemetry));
-    const { asked } = answer({ telemetry: true, errorReporting: true });
+    const { asked } = answer({ telemetry: true, missionControl: true, errorReporting: true });
 
     const output = await maintain(repo);
 
     // The level was chosen already, so it is not asked again; the gate and proofs neither.
-    expect(asked).toEqual(['telemetry', 'errorReporting']);
+    // "Where" follows "record", as in onboarding.
+    expect(asked).toEqual(['telemetry', 'missionControl', 'errorReporting']);
     expect(output).toContain('Step 1 of 3 — Telemetry, a feature for you');
     expect(output).toContain('Step 2 of 3 — Apply');
     expect(output).toContain('Step 3 of 3 — Help us improve HAR');
@@ -590,8 +600,8 @@ describe('har env maintain reuses the steps and skips the answered ones', () => 
     });
   });
 
-  it('--yes asks nothing and turns nothing new on', async () => {
-    const repo = await onboarded();
+  it('--yes asks nothing and turns nothing new on, even with telemetry recorded nowhere', async () => {
+    const repo = await onboarded({ destination: false });
     fs.rmSync(path.join(home, '.har', 'error-reporting.json'), { force: true });
     const { asked } = answer({});
 
@@ -599,5 +609,55 @@ describe('har env maintain reuses the steps and skips the answered ones', () => 
 
     expect(asked).toEqual([]);
     expect(fs.existsSync(path.join(home, '.har', 'error-reporting.json'))).toBe(false);
+  });
+
+  it('telemetry on but recorded nowhere: asks only "where", offers HAR HQ, and sends this repository there', async () => {
+    const repo = await onboarded({ destination: false });
+    const consentBefore = telemetryJson().agentHooks;
+    const { asked } = answer({ missionControl: false, hq: true });
+
+    const output = await maintain(repo);
+
+    // Consent and level stand: only the where-questions are asked.
+    expect(asked).toEqual(['missionControl', 'hq']);
+    expect(output).toContain('Step 1 of 2 — Telemetry, a feature for you');
+    expect(output).toContain('Step 2 of 2 — Apply');
+    expect(output).toContain('Where: nowhere yet');
+    expect(output.indexOf('Step 2 of 2')).toBeLessThan(output.indexOf('Review harness drift with your coding agent'));
+    expect(signIns).toEqual(['https://hq.example.test']);
+    const destinations = readJson(path.join(home, '.har', 'destinations', 'destinations.json'));
+    const hq = destinations.destinations.find((destination: { preset: string }) => destination.preset === 'hq');
+    expect(hq.repositories).toEqual([expect.objectContaining({ scope: 'outline' })]);
+    expect(output).toContain('receives this repository at scope outline');
+    expect(output).not.toContain('Recorded nowhere yet');
+    expect(telemetryJson().agentHooks).toEqual(consentBefore);
+  });
+
+  it('telemetry on but recorded nowhere: declining both says "recorded nowhere yet" with the fixes', async () => {
+    const repo = await onboarded({ destination: false });
+    const { asked } = answer({ missionControl: false, hq: false });
+
+    const output = await maintain(repo);
+
+    expect(asked).toEqual(['missionControl', 'hq']);
+    expect(signIns).toEqual([]);
+    expect(output).toContain('Recorded nowhere yet — Mission Control is not running and no other destination is set.');
+    expect(output).toContain('Traces go:     nowhere yet');
+    expect(output).toContain('har hq connect');
+  });
+
+  it('does not ask "where" when telemetry is off', async () => {
+    const repo = await onboarded({ destination: false });
+    const telemetry = telemetryJson();
+    telemetry.agentHooks = { consent: 'declined', origin: 'command', recordedAt: new Date().toISOString() };
+    telemetry.level = 'off';
+    telemetry.enabled = false;
+    fs.writeFileSync(path.join(home, '.har', 'telemetry.json'), JSON.stringify(telemetry));
+    const { asked } = answer({});
+
+    const output = await maintain(repo);
+
+    expect(asked).toEqual([]);
+    expect(output).not.toContain('Telemetry, a feature for you');
   });
 });

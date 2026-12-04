@@ -34,11 +34,11 @@ in the same `@osfactory/har` package.
 
 Nothing is recorded from your agents until you agree: `har onboard` asks, or
 `har telemetry enable`. No command writes `~/.har/telemetry.json` before such an
-answer. `har onboard` offers the **`outline` level** by default (every step and its
-timing, no text → local Mission Control, or the hosted HAR HQ if you choose it); record
+answer. The default level is **`outline`** everywhere (every step and its timing, no text →
+local Mission Control, or the hosted HAR HQ if you choose it): `har onboard` offers it,
+and `har telemetry enable` with no level and no earlier choice records at it. Record
 the text too with `har telemetry on --level full` (prompts, replies and tool I/O), less
-with `--level usage` (tokens and cost), or nothing with `har telemetry off`. A
-`har telemetry enable` with no level and no earlier choice records at `full`. For a
+with `--level usage` (tokens and cost), or nothing with `har telemetry off`. For a
 guided first run in a repository (agents and skills, telemetry, Mission Control or HAR
 HQ, commit gate and proofs), use `har onboard`: it installs HAR's skills for the agents
 you choose by default.

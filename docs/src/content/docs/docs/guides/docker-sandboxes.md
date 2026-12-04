@@ -55,10 +55,9 @@ sbx run claude --kit ./docker-sbx/har --kit-arg version=1.30.0
 
 ## Telemetry and Mission Control
 
-The kit turns telemetry off by default. Agent activity is not recorded (HAR's own
-default level, `full`, includes prompt text), and the sandbox does not pull or run
-[Mission Control](/docs/guides/mission-control/), which collects telemetry over
-OTLP. Runs, slots and verification records are written either way. To record agent
+The kit turns telemetry off by default. Agent activity is not recorded, and the
+sandbox does not pull or run [Mission Control](/docs/guides/mission-control/), which
+collects telemetry over OTLP. Runs, slots and verification records are written either way. To record agent
 activity, pass a level such as `--kit-arg telemetry=usage` (tokens and cost only).
 
 With telemetry on, `har env launch`

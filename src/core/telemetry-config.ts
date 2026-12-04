@@ -13,7 +13,12 @@ import { parseBoolean } from '../utils/parse-boolean';
 export const TELEMETRY_LEVELS = ['off', 'usage', 'outline', 'full'] as const;
 export type TelemetryLevel = (typeof TELEMETRY_LEVELS)[number];
 
-export const DEFAULT_TELEMETRY_LEVEL: TelemetryLevel = 'full';
+/**
+ * The level HAR records at when nobody chose one: onboarding's default,
+ * `har telemetry enable` without `--level`, and a machine with no choice yet.
+ * Outline: every step and its timing, no text.
+ */
+export const DEFAULT_TELEMETRY_LEVEL: TelemetryLevel = 'outline';
 
 /**
  * Exporter switches, all derived from the level. Every agent signal comes from
@@ -278,6 +283,15 @@ export function writeAgentHooksRecord(record: Record<string, unknown>): Telemetr
  */
 export function hasTelemetryPreference(): boolean {
   return storesLevel(readStoredFile());
+}
+
+/**
+ * The level to offer or turn on when none is named: the one chosen on this
+ * machine (telemetry is machine-wide), else the default. Never `off`.
+ */
+export function preferredTelemetryLevel(): TelemetryLevel {
+  const stored = hasTelemetryPreference() ? readTelemetryPreference().level : DEFAULT_TELEMETRY_LEVEL;
+  return stored === 'off' ? DEFAULT_TELEMETRY_LEVEL : stored;
 }
 
 /**

@@ -66,6 +66,7 @@ import {
   describeGateLine,
   describeProofLines,
   describeTelemetryLine,
+  describeTelemetryNowhereLine,
   errorReportingPending,
   pendingRepoQuestions,
   prompter,
@@ -82,8 +83,11 @@ import {
   maintainTelemetryPending,
   stepGateAndProofs,
   stepMaintainTelemetry,
+  telemetryRecordedNowhere,
   type OnboardingStep,
 } from '../onboarding-steps';
+import { applyOnboardingHqScope, defaultEnsureControl } from '../../core/onboarding';
+import { getTelemetryLevel } from '../../core/telemetry-config';
 import {
   ANNOUNCEMENT_LINES,
   UPGRADE_GUIDE_URL,
@@ -805,7 +809,8 @@ export async function handleMaintain(argv: {
     const steps: OnboardingStep[] =
       questions.length > 0 || crashAsked ? [...questions, 'apply', ...(crashAsked ? (['crashReports'] as const) : [])] : [];
     const screen = new StepScreen(steps, steps.length > 0);
-    const telemetryRecord = await stepMaintainTelemetry(screen, { yes: argv.yes, flag: argv.telemetry });
+    const telemetryStep = await stepMaintainTelemetry(screen, { repoPath, yes: argv.yes, flag: argv.telemetry });
+    const telemetryRecord = telemetryStep.record;
     const featureAnswers = await stepGateAndProofs(screen, { ...featureOptions, show: gateAsked });
     if (steps.length > 0) screen.begin('apply');
 
@@ -891,7 +896,20 @@ export async function handleMaintain(argv: {
         info('Telemetry off. Hooks already in your settings export nothing; remove them: har telemetry uninstall');
       }
     }
-    const telemetry = { consent: readAgentHookConsent(), changed: telemetryRecord !== undefined };
+    // Where: what the telemetry step chose, applied like onboarding's Apply step.
+    let controlStarted = false;
+    if (telemetryRecord?.consent !== 'declined') {
+      if (telemetryStep.hqScope) applyOnboardingHqScope(telemetryStep.hqScope, repoPath);
+      if (telemetryStep.startControl) {
+        const control = await defaultEnsureControl({ startControl: true, telemetry: getTelemetryLevel(), cwd: repoPath });
+        if (control.warning) warn(control.warning);
+        controlStarted = control.started;
+      }
+    }
+    const telemetry = {
+      consent: readAgentHookConsent(),
+      changed: telemetryRecord !== undefined || telemetryStep.startControl || telemetryStep.hqScope !== undefined,
+    };
 
     // Crash reports: last, apart from telemetry.
     await resolveErrorReportingQuestion({
@@ -906,6 +924,8 @@ export async function handleMaintain(argv: {
     info(describeGateLine(repoFeatures.gate, 'har env maintain'));
     for (const line of describeProofLines(repoFeatures.proofs, 'har env maintain')) info(line);
     info(describeTelemetryLine(telemetry.consent));
+    const nowhere = describeTelemetryNowhereLine({ consent: telemetry.consent, level: getTelemetryLevel(), controlStarted });
+    if (nowhere) warn(nowhere);
     info(describeErrorReportingLine());
     if (argv.yes && (!repoFeatures.gate.recorded || !repoFeatures.proofs.recorded || telemetryConsentPending(telemetry.consent))) {
       info('--yes kept every feature as it was and turned on nothing new; run har env maintain without --yes to choose.');
@@ -967,6 +987,7 @@ function pendingGateQuestions(repoPath: string, flags: FeatureFlagArgs): string[
 function pendingFeatureQuestions(repoPath: string, flags: FeatureFlagArgs): string[] {
   const pending = pendingGateQuestions(repoPath, flags);
   if (flags.telemetry === undefined && telemetryConsentPending()) pending.push('telemetry consent');
+  else if (telemetryRecordedNowhere()) pending.push('where agent sessions go');
   if (flags.errorReporting === undefined && errorReportingPending()) pending.push('crash reports');
   return pending;
 }

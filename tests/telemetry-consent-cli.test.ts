@@ -495,4 +495,71 @@ describe('telemetry consent (#642)', () => {
       backup: null,
     });
   });
+
+  it('enable leaves out the agents left out during onboarding, even after disable; --agents hooks them and clears that', async () => {
+    // Onboarding granted telemetry for Claude Code and Cursor; Codex was left out.
+    fs.mkdirSync(path.dirname(path.join(home, '.har', 'telemetry.json')), { recursive: true });
+    fs.writeFileSync(
+      path.join(home, '.har', 'telemetry.json'),
+      JSON.stringify({
+        level: 'outline',
+        agentHooks: { consent: 'granted', origin: 'onboard', recordedAt: '2026-01-01T00:00:00.000Z', skipAgents: ['codex'] },
+      }),
+    );
+
+    const output = await telemetry('enable');
+
+    expect(JSON.stringify(readJson(claudeFile()))).toContain('run-otel-hook.sh --provider claude-code');
+    expect(read(codexFile())).toBe(CODEX_BEFORE);
+    expect(output).not.toContain('Changed ~/.codex');
+    expect(output).toContain('not chosen, so skipped: codex');
+    expect(output).toContain('Hook them too: har telemetry enable --agents claude,cursor,codex');
+    expect(telemetryJson()).toMatchObject({ agentHooks: { consent: 'granted', origin: 'command', skipAgents: ['codex'] } });
+
+    // Off and on again: the exclusion is the user's agent choice, not the consent, so it stands.
+    await telemetry('disable', '--no-uninstall');
+    expect(telemetryJson()).toMatchObject({ agentHooks: { consent: 'declined', skipAgents: ['codex'] } });
+    await telemetry('enable');
+    expect(read(codexFile())).toBe(CODEX_BEFORE);
+
+    // Naming the agent hooks it and clears the exclusion.
+    const named = await telemetry('enable', '--agents', 'claude,codex,cursor');
+    expect(named).toContain('Changed ~/.codex/hooks.json (Codex):');
+    expect(JSON.stringify(readJson(codexFile()))).toContain('run-otel-hook.sh --provider codex');
+    expect(JSON.stringify(readJson(codexFile()))).toContain('echo hi');
+    expect(telemetryJson().agentHooks).not.toHaveProperty('skipAgents');
+  });
+
+  it('enable --agents leaves out the installed agents it does not name, and refuses an unknown one', async () => {
+    const output = await telemetry('enable', '--agents', 'claude');
+
+    expect(JSON.stringify(readJson(claudeFile()))).toContain('run-otel-hook.sh --provider claude-code');
+    expect(read(codexFile())).toBe(CODEX_BEFORE);
+    expect(fs.existsSync(cursorFile())).toBe(false);
+    expect(output).toContain('not chosen, so skipped: cursor, codex');
+    expect(telemetryJson()).toMatchObject({ agentHooks: { skipAgents: ['codex', 'cursor'] } });
+
+    const unknown = await telemetry('enable', '--agents', 'claude,vim');
+    expect(unknown).toContain('Unknown agent in --agents: vim');
+    expect(process.exitCode).toBe(1);
+  });
+
+  it('enable with no level records at outline when nothing was chosen, and keeps an earlier choice', async () => {
+    const first = await telemetry('enable');
+    expect(telemetryJson()).toMatchObject({ level: 'outline' });
+    expect(first).toContain('Telemetry level: outline');
+
+    await telemetry('enable', '--level', 'usage');
+    await telemetry('enable');
+    expect(telemetryJson()).toMatchObject({ level: 'usage' });
+
+    // The older spellings still name their level.
+    await telemetry('enable', '--prompts');
+    expect(telemetryJson()).toMatchObject({ level: 'full' });
+
+    // After disable (level off) the default applies again.
+    await telemetry('disable', '--no-uninstall');
+    await telemetry('enable');
+    expect(telemetryJson()).toMatchObject({ level: 'outline' });
+  });
 });

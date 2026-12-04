@@ -52,14 +52,19 @@ What each answer records, so `har env maintain` and `har env launch` follow it:
 
 - **Agents** (step 3). Skills go to `.claude/skills/`, `.cursor/commands/` and, for
   Codex, `~/.codex/prompts/`. An installed agent you leave out gets no telemetry hook
-  (`skipAgents` in the consent); one you install later does. `--agents` answers both
-  questions; `--no-agents` installs no skills.
+  (`skipAgents` in the consent), also from a later `har telemetry enable`, `har env
+  launch` or `har env maintain`; one you install later does. `--agents` answers both
+  questions; `--no-agents` installs no skills. Without a choice in this run (`--yes`
+  without `--agents`), the agents left out earlier stay out.
+  `har telemetry enable --agents …` chooses again.
 - **Telemetry** (step 4): consent to install HAR's hooks into the global settings of
   the agents chosen in step 3 — Claude Code, Codex and Cursor, each counted as installed
   when its `~/.claude`, `~/.codex` or `~/.cursor` directory exists. A no records
   `declined`, installs nothing and skips "how much" and "where". The answer is
   machine-wide (`agentHooks` in `~/.har/telemetry.json`, origin `onboard`).
-  `--telemetry <level>` answers without asking (`off` declines; `on` means `full`).
+  The level offered is the one already chosen on this machine, else `outline`, the
+  default everywhere. `--telemetry <level>` answers without asking (`off` declines;
+  `on` means `full`).
   Choosing HAR HQ runs the browser sign-in of [`har hq connect`](#har-hq) at once,
   and step 6 adds this repository to HQ with everything — agent telemetry, runs and
   proofs — at the scope of the chosen level (`har hq repos add . --scope <level>`).
@@ -172,8 +177,14 @@ Besides validating `.har/`, `maintain` runs the steps of
 [`har onboard`](#har-onboard) whose answer is not recorded yet, in the same order and
 with the same screens, and skips the rest: telemetry (consent, also when it was only
 inferred from hooks an earlier HAR installed, origin `grandfathered`; the level only
-when none was chosen, default Outline), the commit gate, proofs and where they are
-stored, then crash reports last. It asks before it changes anything and before it
+when none was chosen, default Outline; then where, as in onboarding: Mission Control
+on this machine, else the hosted HAR HQ portal, else "recorded nowhere yet" with the
+fixes), the commit gate, proofs and where they are stored, then crash reports last.
+When the consent is already answered, the telemetry step is skipped unless telemetry
+is on and recorded nowhere (no Mission Control set up on this machine and no
+destination, HAR HQ included): then it asks only where, so an existing install gets
+the HAR HQ offer. A `--telemetry` level that turns recording on with nowhere to send
+it asks where too. It asks before it changes anything and before it
 prints the maintenance or migration prompt, then records each answer (origin
 `maintain`). A recorded answer is never asked again nor changed, unless a flag names a
 new one: a gate turned off stays off, and hooks you removed are not reinstalled.
@@ -794,7 +805,7 @@ available in the dashboard under **Settings → Danger zone**.
 
 ```bash
 har telemetry status [--json]
-har telemetry enable [--level full|outline|usage]      (old name: on)
+har telemetry enable [--level full|outline|usage] [--agents claude,codex,cursor]   (old name: on)
 har telemetry disable [--uninstall|--no-uninstall]     (old name: off)
 har telemetry uninstall
 har telemetry flush [--json]
@@ -823,8 +834,8 @@ One **level** is stored; each includes the ones below it:
 
 | Level | Records |
 |-------|---------|
-| `full` (default) | Everything in `outline`, plus prompts, agent replies and tool inputs/outputs |
-| `outline` | `usage`, plus the trajectory: one row per prompt, generation, tool call and subagent with timing — no text |
+| `full` | Everything in `outline`, plus prompts, agent replies and tool inputs/outputs |
+| `outline` (default) | `usage`, plus the trajectory: one row per prompt, generation, tool call and subagent with timing — no text |
 | `usage` | Tokens per turn and per subagent from the agent hook (otel-hook spans and token metrics, no event records, no text), priced by the receiver |
 | `off` | Nothing |
 
@@ -841,7 +852,11 @@ what changed, diff-style, and before its first change it keeps a copy of the fil
 
 `enable` records consent, stores the level (replacing the previous one outright), ensures
 Mission Control is running, registers the hooks and rewrites the hook config; start a new
-agent session to pick it up. `disable` records the refusal, sets the level to `off` and stops
+agent session to pick it up. Without `--level` it keeps the level chosen earlier on this
+machine, else records at `outline`, the same default as `har onboard`. It does not hook an
+agent left out when you set up your agents (`skipAgents`, kept across `disable`); it says
+which, with the command that hooks it. `--agents claude,codex` names the agents to hook:
+that clears their exclusion, and the installed agents it does not name are left out. `disable` records the refusal, sets the level to `off` and stops
 export; on a terminal it asks whether to remove the hooks too (`--uninstall` does it without
 asking, `--no-uninstall` keeps them). `uninstall` does what `disable` does and removes every
 hook entry HAR added, and only those: a file whose only change since HAR's first edit was

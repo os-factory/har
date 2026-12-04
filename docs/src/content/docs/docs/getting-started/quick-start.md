@@ -43,7 +43,9 @@ shows the default and the current state with each question, and links the docs:
 
 The answers are recorded (the gate in `.har/stages.json`, proofs in
 `.har/harness.env`, telemetry and crash reports in `~/.har/`), so `har env maintain`
-never asks again or overrides them. The last screen lists each choice with the command
+never asks again or overrides them. One exception: while telemetry is on and nothing
+receives it (no Mission Control and no destination), `har env maintain` asks where it
+should go, with the HAR HQ offer. The last screen lists each choice with the command
 that changes it, then the next steps. The adaptation prompt for your coding agent is
 written to `.har/ADAPT-PROMPT.md`, and onboarding offers to copy it to the clipboard.
 

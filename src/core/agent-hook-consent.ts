@@ -87,13 +87,19 @@ export function readAgentHookConsent(): AgentHookConsent {
   };
 }
 
-/** Record an answer. Replaces any earlier one, grandfathered or not. */
+/**
+ * Record an answer. Replaces any earlier one, grandfathered or not. The agents
+ * left out (`skipAgents`) are a separate choice: a caller that names them
+ * replaces the list (an empty list clears it); one that does not (`har
+ * telemetry enable` without `--agents`, `disable`, maintain) keeps it, so a
+ * later grant never hooks an agent the user left out.
+ */
 export function recordAgentHookConsent(
   state: 'granted' | 'declined',
   origin: AgentHookConsentOrigin,
   detail: { detectedIn?: string[]; skipAgents?: readonly AgentSettingsAgent[] } = {},
 ): AgentHookConsent {
-  const skipAgents = state === 'granted' ? (detail.skipAgents ?? []).filter(isSettingsAgent) : [];
+  const skipAgents = (detail.skipAgents ?? readAgentHookConsent().skipAgents ?? []).filter(isSettingsAgent);
   const consent: AgentHookConsent = {
     state,
     origin,

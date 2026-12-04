@@ -287,6 +287,8 @@ describe('har env maintain on a repository last maintained by 1.x', () => {
       proofStorage: ['push'],
       telemetry: true,
       telemetryLevel: 'outline',
+      missionControl: false,
+      hq: false,
       errorReporting: false,
     });
 
@@ -310,7 +312,18 @@ describe('har env maintain on a repository last maintained by 1.x', () => {
     expect(output).toContain('Step 3 of 4 — Apply');
     expect(output).toContain('Step 4 of 4 — Help us improve HAR');
     expect(output).toContain('Sent: the error, its stack trace, the command or tool name, the HAR version and the OS.');
-    expect(asked).toEqual(['telemetry', 'telemetryLevel', 'commitGate', 'proofs', 'proofStorage', 'errorReporting']);
+    // "Where" follows "record" and "how much", as in onboarding; both declined: recorded nowhere yet.
+    expect(asked).toEqual([
+      'telemetry',
+      'telemetryLevel',
+      'missionControl',
+      'hq',
+      'commitGate',
+      'proofs',
+      'proofStorage',
+      'errorReporting',
+    ]);
+    expect(output).toContain('Recorded nowhere yet — Mission Control is not running and no other destination is set.');
     // The questions come before the long maintenance prompt.
     expect(output.indexOf('Step 2 of 4')).toBeLessThan(output.indexOf('Review harness drift with your coding agent'));
 

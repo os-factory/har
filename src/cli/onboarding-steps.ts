@@ -3,13 +3,21 @@ import * as path from 'path';
 import chalk from 'chalk';
 import { readAgentHookConsent, describeAgentHookConsent } from '../core/agent-hook-consent';
 import { detectInstalledAgents, tildePath, type AgentSettingsAgent } from '../core/agent-settings';
-import { isDockerUsable, describeDockerStatus, type DockerStatus } from '../core/docker-status';
+import { detectDockerStatus, isDockerUsable, describeDockerStatus, type DockerStatus } from '../core/docker-status';
 import { findRepositoryEntry, resolveRepositoryReference } from '../core/destination-scopes';
 import { hqDestination } from '../core/hq-repositories';
 import { HAR_DOCS_URL, listPluginChoices, ONBOARDING_WELCOME_LINES } from '../core/onboarding';
 import { displayPortalTargetLabel, getActivePortalConnection } from '../core/portal-targets';
-import { hasTelemetryPreference, readTelemetryPreference, type TelemetryLevel } from '../core/telemetry-config';
+import {
+  DEFAULT_TELEMETRY_LEVEL,
+  getTelemetryLevel,
+  hasTelemetryPreference,
+  preferredTelemetryLevel,
+  readTelemetryPreference,
+  type TelemetryLevel,
+} from '../core/telemetry-config';
 import { readDestinations } from '../core/telemetry-destinations';
+import { telemetryHasDestination } from '../core/telemetry-route';
 import type { HarnessProfile } from '../harness/generator';
 import { AGENT_SKILL_TARGETS } from '../harness/agent-skills';
 import { PluginId } from '../harness/plugins';
@@ -49,8 +57,8 @@ export const ONBOARDING_STEP_TITLES = {
 } as const;
 export type OnboardingStep = keyof typeof ONBOARDING_STEP_TITLES;
 
-/** The level onboarding offers when this machine has none yet. */
-export const ONBOARDING_DEFAULT_TELEMETRY_LEVEL: TelemetryLevel = 'outline';
+/** The level onboarding offers when this machine has none yet: the default everywhere (Outline). */
+export const ONBOARDING_DEFAULT_TELEMETRY_LEVEL: TelemetryLevel = DEFAULT_TELEMETRY_LEVEL;
 
 /**
  * Step headers: a blank line and a rule, then `Step n of N — <title>`.
@@ -208,6 +216,12 @@ export interface AgentAnswers {
   skills?: AgentSkillTarget[];
   /** Installed agents left out: HAR writes no telemetry hook into their settings. */
   skipHookAgents: AgentSettingsAgent[];
+  /**
+   * True when this run chose the agents (asked, or `--agents`): the Apply step
+   * records `skipHookAgents` as the new exclusion. Otherwise the exclusion
+   * recorded earlier stands (`skipHookAgents` then shows it).
+   */
+  chosen: boolean;
   /** The installed agents that will get hooks (for the telemetry step's wording). */
   hookAgents: AgentSettingsAgent[];
 }
@@ -237,8 +251,11 @@ export async function stepAgents(
 ): Promise<AgentAnswers> {
   const installed = detectInstalledAgents().map((file) => file.agent);
   const explicit = typeof options.flags.agents === 'string';
+  // Agents left out earlier stay out until someone chooses again.
+  const leftOut = installed.filter((agent) => (readAgentHookConsent().skipAgents ?? []).includes(agent));
+  const unchosen = { skipHookAgents: leftOut, hookAgents: installed.filter((agent) => !leftOut.includes(agent)), chosen: false };
   if (options.flags.enabled === false) {
-    return { enabled: false, skipHookAgents: [], hookAgents: installed };
+    return { enabled: false, ...unchosen };
   }
   if (!options.ask || explicit) {
     const chosen = explicit
@@ -249,13 +266,14 @@ export async function stepAgents(
             .includes(target),
         )
       : undefined;
-    const skip = chosen ? installed.filter((agent) => !chosen.includes(agent)) : [];
+    const skip = chosen ? installed.filter((agent) => !chosen.includes(agent)) : undefined;
     return {
       ...(explicit ? { agents: options.flags.agents } : {}),
       // Skills default to yes: an explicit list installs them for that list, else for what is detected.
       skills: chosen ?? [...AGENT_SKILL_TARGETS],
-      skipHookAgents: skip,
-      hookAgents: installed.filter((agent) => !skip.includes(agent)),
+      ...(skip
+        ? { skipHookAgents: skip, hookAgents: installed.filter((agent) => !skip.includes(agent)), chosen: true }
+        : unchosen),
     };
   }
 
@@ -275,7 +293,7 @@ export async function stepAgents(
     AGENT_SKILL_TARGETS.map((target) => ({
       name: `${AGENT_LABELS[target]}${installed.includes(target) ? '' : ' (not found here)'}`,
       value: target,
-      checked: installed.includes(target),
+      checked: installed.includes(target) && !leftOut.includes(target),
     })),
   );
   let skills: AgentSkillTarget[] = [];
@@ -296,6 +314,7 @@ export async function stepAgents(
     skills,
     skipHookAgents,
     hookAgents: installed.filter((agent) => targets.includes(agent)),
+    chosen: true,
   };
 }
 
@@ -325,8 +344,7 @@ export interface TelemetryAnswers {
 
 /** The level offered: the one chosen on this machine (machine-wide), else Outline. */
 export function offeredTelemetryLevel(): TelemetryLevel {
-  const current = hasTelemetryPreference() ? readTelemetryPreference().level : ONBOARDING_DEFAULT_TELEMETRY_LEVEL;
-  return current === 'off' ? ONBOARDING_DEFAULT_TELEMETRY_LEVEL : current;
+  return preferredTelemetryLevel();
 }
 
 function isRepositorySentToHq(repoPath: string): boolean {
@@ -471,20 +489,49 @@ export async function stepTelemetry(
     };
   }
 
-  // Where
-  let startControl = flags.control;
+  const where = await askTelemetryWhere({
+    repoPath: options.repoPath,
+    level,
+    docker,
+    ...(flags.control !== undefined ? { control: flags.control } : {}),
+  });
+  const { startControl, hqScope } = where;
+  say(`More: ${TELEMETRY_DOCS_URL}`);
+  return {
+    ...base,
+    record,
+    level,
+    startControl,
+    ...(hqScope ? { hqScope } : {}),
+  };
+}
+
+/**
+ * Where agent sessions go, the same questions in onboarding and maintain:
+ * Mission Control on this machine; if declined, the hosted HAR HQ portal
+ * (signing in now, the repository added in the Apply step); if declined too,
+ * the "Recorded nowhere yet" warning with its fixes, unless a destination
+ * set up earlier already receives them. A `--control` flag answers the first.
+ */
+async function askTelemetryWhere(options: {
+  repoPath: string;
+  level: TelemetryLevel;
+  docker: DockerStatus;
+  control?: boolean;
+}): Promise<{ startControl: boolean; hqScope?: HqScope }> {
+  let startControl = options.control;
   if (startControl === undefined) {
-    const usable = isDockerUsable(docker);
+    const usable = isDockerUsable(options.docker);
     startControl = await prompter.confirm(
       'missionControl',
-      `Keep them in Mission Control on this machine? (a local dashboard; Docker: ${usable ? describeDockerStatus(docker) : 'not available — needed'})`,
+      `Keep them in Mission Control on this machine? (a local dashboard; Docker: ${usable ? describeDockerStatus(options.docker) : 'not available — needed'})`,
       usable,
     );
   }
   let hqScope: HqScope | undefined;
   const connection = getActivePortalConnection();
   const sent = isRepositorySentToHq(options.repoPath);
-  const hqLevel = level as HqScope;
+  const hqLevel = options.level as HqScope;
   if (!startControl) {
     const useHq = await prompter.confirm(
       'hq',
@@ -504,7 +551,7 @@ export async function stepTelemetry(
         );
       }
     }
-    if (!hqScope) warn(`Recorded ${TELEMETRY_NOWHERE_TEXT}`);
+    if (!hqScope && !telemetryHasDestination()) warn(`Recorded ${TELEMETRY_NOWHERE_TEXT}`);
   } else if (connection) {
     const alsoHq = await prompter.confirm(
       'hq',
@@ -513,14 +560,19 @@ export async function stepTelemetry(
     );
     if (alsoHq) hqScope = hqLevel;
   }
-  say(`More: ${TELEMETRY_DOCS_URL}`);
-  return {
-    ...base,
-    record,
-    level,
-    startControl,
-    ...(hqScope ? { hqScope } : {}),
-  };
+  return { startControl, ...(hqScope ? { hqScope } : {}) };
+}
+
+/**
+ * Telemetry is on (consent granted and confirmed, a level above off) and
+ * nothing receives it: Mission Control is not set up here, and no
+ * destination (HAR HQ included) is enabled.
+ */
+export function telemetryRecordedNowhere(): boolean {
+  const consent = readAgentHookConsent();
+  if (consent.state !== 'granted' || telemetryConsentPending(consent)) return false;
+  if (getTelemetryLevel() === 'off') return false;
+  return !telemetryHasDestination();
 }
 
 /**
@@ -530,37 +582,73 @@ export async function stepTelemetry(
  * answers; `--yes` and a run without a terminal keep what is there.
  */
 export function maintainTelemetryPending(options: { yes: boolean; flag?: string }): boolean {
-  return options.flag === undefined && !options.yes && prompter.interactive() && telemetryConsentPending();
+  if (options.yes || !prompter.interactive()) return false;
+  const flagged = parseTelemetryFlag(options.flag);
+  if (flagged) return flagged.consent === 'granted' && (telemetryConsentPending() || telemetryRecordedNowhere());
+  return telemetryConsentPending() || telemetryRecordedNowhere();
 }
 
+export interface MaintainTelemetryAnswers {
+  /** An answer to record in the Apply step; undefined keeps what is recorded. */
+  record?: NonNullable<TelemetryAnswers['record']>;
+  /** Start Mission Control in the Apply step. */
+  startControl: boolean;
+  /** Add this repository to HAR HQ at this scope in the Apply step. */
+  hqScope?: HqScope;
+}
+
+/**
+ * The rule: the step runs (with a terminal, without `--yes`) while the
+ * consent is open, as before, or when telemetry is on but recorded nowhere
+ * (no Mission Control set up here and no destination, HAR HQ included). An
+ * open consent asks "record?", "how much" (only when no level was chosen),
+ * then "where", like onboarding; recorded-nowhere asks only "where". A
+ * `--telemetry` flag answers the first two, and "where" is still asked on a
+ * terminal when the answer turns recording on with nowhere to send it.
+ */
 export async function stepMaintainTelemetry(
   screen: StepScreen,
-  options: { yes: boolean; flag?: string },
-): Promise<TelemetryAnswers['record']> {
+  options: { repoPath: string; yes: boolean; flag?: string },
+): Promise<MaintainTelemetryAnswers> {
   const flagged = parseTelemetryFlag(options.flag);
-  if (flagged) return { ...flagged, origin: 'maintain' };
-  if (!maintainTelemetryPending(options)) return undefined;
+  const flaggedRecord = flagged ? { ...flagged, origin: 'maintain' as const } : undefined;
+  if (!maintainTelemetryPending(options)) {
+    return { ...(flaggedRecord ? { record: flaggedRecord } : {}), startControl: false };
+  }
+  const consentOpen = telemetryConsentPending();
   screen.begin('telemetry', TELEMETRY_WHY);
   say(`Now: ${consentNow()}`);
-  const granted = await prompter.confirm('telemetry', 'Record agent sessions?', true);
-  if (!granted) return { consent: 'declined', origin: 'maintain' };
-  let level: TelemetryLevel | undefined;
-  if (!hasTelemetryPreference() || readTelemetryPreference().level === 'off') {
-    level = await prompter.select<TelemetryLevel>(
-      'telemetryLevel',
-      'How much should HAR record?',
-      telemetryLevelChoices()
-        .filter((choice) => choice.value !== 'off')
-        .map((choice) => ({ name: choice.name, value: choice.value })),
-      ONBOARDING_DEFAULT_TELEMETRY_LEVEL,
-    );
+
+  let record: MaintainTelemetryAnswers['record'] = flaggedRecord;
+  if (!record && consentOpen) {
+    const granted = await prompter.confirm('telemetry', 'Record agent sessions?', true);
+    if (!granted) {
+      say('Not recorded: no hook is installed. Turn it on later: har telemetry enable');
+      return { record: { consent: 'declined', origin: 'maintain' }, startControl: false };
+    }
+    let level: TelemetryLevel | undefined;
+    if (!hasTelemetryPreference() || readTelemetryPreference().level === 'off') {
+      level = await prompter.select<TelemetryLevel>(
+        'telemetryLevel',
+        'How much should HAR record?',
+        telemetryLevelChoices()
+          .filter((choice) => choice.value !== 'off')
+          .map((choice) => ({ name: choice.name, value: choice.value })),
+        ONBOARDING_DEFAULT_TELEMETRY_LEVEL,
+      );
+    }
+    record = { consent: 'granted', ...(level ? { level } : {}), origin: 'maintain' };
   }
+  if (!consentOpen && !telemetryHasDestination()) {
+    say('Where: nowhere yet — Mission Control is not set up on this machine and no other destination is set.');
+  }
+  const where = await askTelemetryWhere({
+    repoPath: options.repoPath,
+    level: record?.level ?? preferredTelemetryLevel(),
+    docker: detectDockerStatus(),
+  });
   say(`More: ${TELEMETRY_DOCS_URL}`);
-  return {
-    consent: 'granted',
-    ...(level ? { level } : {}),
-    origin: 'maintain',
-  };
+  return { ...(record ? { record } : {}), ...where };
 }
 
 // ---------------------------------------------------------------------------
