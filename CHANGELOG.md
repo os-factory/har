@@ -1,3 +1,9 @@
+## [2.0.0-next.23](https://github.com/os-factory/har/compare/v2.0.0-next.22...v2.0.0-next.23) (2026-12-04)
+
+### Features
+
+* seven-step onboarding flow shared with env maintain ([#655](https://github.com/os-factory/har/issues/655)) ([c166e48](https://github.com/os-factory/har/commit/c166e489387bb9ac1a5b141b8bef9852587d56d4)), closes [#653](https://github.com/os-factory/har/issues/653) [#654](https://github.com/os-factory/har/issues/654)
+
 ## [2.0.0-next.22](https://github.com/os-factory/har/compare/v2.0.0-next.21...v2.0.0-next.22) (2026-12-04)
 
 ### Bug Fixes
