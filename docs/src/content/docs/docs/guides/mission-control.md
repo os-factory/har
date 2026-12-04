@@ -267,7 +267,7 @@ and offers `outline`, the default everywhere; each level includes the ones below
 | Level | What Mission Control gets |
 |-------|---------------------------|
 | `full` | Prompts, agent replies, tool inputs and outputs — plus everything below |
-| `outline` (the default: `har onboard`, and `har telemetry enable` with no level and no earlier choice) | The trajectory: one row per prompt, generation, tool call and subagent, with timing and outcome — no text |
+| `outline` (the default: `har onboard`, and `har telemetry enable` with no level and no earlier choice; a machine whose hooks an earlier HAR installed keeps `full`) | The trajectory: one row per prompt, generation, tool call and subagent, with timing and outcome — no text |
 | `usage` | Tokens per turn and per subagent from the agent hook, priced by Mission Control — no trajectory, no text |
 | `off` | Nothing |
 

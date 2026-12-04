@@ -9,8 +9,9 @@ import {
 } from '../core/agent-hook-consent';
 import { tildePath, type AgentSettingsAgent } from '../core/agent-settings';
 import { installCommitHooksAndReport } from '../core/commit-gate-onboarding';
-import { findRepositoryEntry, resolveRepositoryReference } from '../core/destination-scopes';
+import { findRepositoryEntry, repositoryKey, resolveRepositoryReference } from '../core/destination-scopes';
 import {
+  maybeShowErrorReportingNotice,
   readErrorReportingPreference,
   resolveErrorReporting,
   writeErrorReportingPreference,
@@ -534,6 +535,9 @@ export function applyTelemetryAnswer(
   answer: { consent: 'granted' | 'declined'; level?: TelemetryLevel; skipAgents?: readonly AgentSettingsAgent[] },
   flow: FeatureFlow | 'onboard-yes',
 ): TelemetryLevel {
+  // Read before recording: replacing a grandfathered record changes what an unstored level reads as.
+  const current = getTelemetryLevel();
+  const chosenBefore = hasTelemetryPreference();
   recordAgentHookConsent(answer.consent, flow, answer.skipAgents ? { skipAgents: answer.skipAgents } : {});
   if (answer.consent === 'declined') {
     writeTelemetryLevel('off');
@@ -544,10 +548,9 @@ export function applyTelemetryAnswer(
     }
     return 'off';
   }
-  const current = getTelemetryLevel();
   const level = answer.level ?? (current === 'off' ? DEFAULT_TELEMETRY_LEVEL : current);
   // A machine where nobody chose a level gets the one this answer implies.
-  if (answer.level !== undefined || current === 'off' || !hasTelemetryPreference()) writeTelemetryLevel(level);
+  if (answer.level !== undefined || current === 'off' || !chosenBefore) writeTelemetryLevel(level);
   return level;
 }
 
@@ -598,14 +601,16 @@ export function errorReportingPending(): boolean {
 // ---------------------------------------------------------------------------
 
 export function describeGateLine(gate: CommitGateState, changeCommand: string): string {
-  const installed =
-    gate.choice === 'off'
-      ? ''
-      : gate.hooksInstalled
-        ? ', hooks installed'
-        : ', hooks not installed (har hooks install)';
+  const change = `${changeCommand} --commit-gate off|warn|block`;
+  // A mode without its hooks checks nothing: never present it as enforced.
+  if (gate.choice !== 'off' && !gate.hooksInstalled) {
+    return gate.recorded
+      ? `Commit gate:   ${gate.choice} chosen, but the gate hooks are not installed, so nothing is checked (install: har hooks install; change: ${change})`
+      : `Commit gate:   not chosen yet — .har/stages.json says ${gate.choice}, but the gate hooks are not installed, so nothing is checked (choose: ${change})`;
+  }
+  const installed = gate.choice === 'off' ? '' : ', hooks installed';
   const recorded = gate.recorded ? '' : ' — not chosen yet';
-  return `Commit gate:   ${gate.choice}${installed}${recorded} (change: ${changeCommand} --commit-gate off|warn|block)`;
+  return `Commit gate:   ${gate.choice}${installed}${recorded} (change: ${change})`;
 }
 
 export function describeProofLines(proofs: ProofState, changeCommand: string): string[] {
@@ -646,22 +651,87 @@ export function describeTelemetryNowhereLine(options: {
   consent: AgentHookConsent;
   level: TelemetryLevel;
   controlStarted: boolean;
+  /** The repository the summary is about: explains a HAR HQ that cannot match its sessions. */
+  repoPath?: string;
 }): string | undefined {
   if (options.consent.state !== 'granted' || options.level === 'off' || options.controlStarted) return undefined;
-  let names: string[];
+  let route: ReturnType<typeof resolveAgentTelemetryRoute>['route'];
   try {
-    names = routeDestinationNames(resolveAgentTelemetryRoute(getOtelHooksHome()).route);
+    route = resolveAgentTelemetryRoute(getOtelHooksHome()).route;
   } catch {
     return undefined;
   }
-  if (names.length > 0) return undefined;
+  const blocked = options.repoPath ? hqSessionsBlockedByRemote(options.repoPath) : undefined;
+  if (blocked) {
+    // Anything but HAR HQ receiving the sessions (Mission Control, another destination)?
+    const others =
+      route.mode === 'fanout' &&
+      (route.missionControl !== undefined || route.destinations.some((destination) => destination.preset !== 'hq'));
+    return others ? undefined : `Traces go:     ${describeHqWithoutRemote(blocked)}`;
+  }
+  if (routeDestinationNames(route).length > 0) return undefined;
   return `Traces go:     ${TELEMETRY_NOWHERE_TEXT}`;
+}
+
+/**
+ * This repository goes to HAR HQ, but HQ cannot get its agent sessions:
+ * otel-hook matches a session to a repository by its remote URL, and the
+ * HQ entry has none (no `origin`, or one that is not a URL). Undefined when
+ * HQ does not list this repository, or lists it with a URL.
+ */
+export function hqSessionsBlockedByRemote(repoPath: string): { scope: string; remoteNow: boolean } | undefined {
+  try {
+    const hq = hqDestination(readDestinations().destinations);
+    if (!hq || !hq.enabled) return undefined;
+    const reference = resolveRepositoryReference(repoPath);
+    const entry = findRepositoryEntry(hq, {
+      ...(reference.path ? { repoPath: reference.path } : {}),
+      ...(reference.url ? { repositoryUrl: reference.url } : {}),
+    });
+    if (!entry || entry.scope === 'off' || repositoryKey(entry.url)) return undefined;
+    return { scope: entry.scope, remoteNow: Boolean(repositoryKey(reference.url)) };
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether `repoPath` has a URL remote (`origin`) HAR HQ can match its agent sessions by. */
+export function hasUrlRemote(repoPath: string): boolean {
+  try {
+    return Boolean(repositoryKey(resolveRepositoryReference(repoPath).url));
+  } catch {
+    return false;
+  }
+}
+
+/** Why HAR HQ gets this repository's runs and proofs but not its agent sessions, and the fix. */
+export function describeHqWithoutRemote(options: { scope: string; remoteNow: boolean }): string {
+  return options.remoteNow
+    ? `HAR HQ gets this repository’s runs and proofs, but not its agent sessions: sessions are matched to a repository by its remote URL, and HAR HQ lists this one without it. Fix: har hq repos add . --scope ${options.scope}`
+    : `HAR HQ gets this repository’s runs and proofs, but not its agent sessions: sessions are matched to a repository by its remote URL, and this repository has no URL remote (origin). Fix: git remote add origin <url>, then har hq repos add . --scope ${options.scope}`;
 }
 
 /** Agent sessions are recorded but nothing receives them, and the three ways out. */
 export const TELEMETRY_NOWHERE_TEXT =
   'nowhere yet — Mission Control is not running and no other destination is set. ' +
   'Fix: har control up   •   or: har telemetry destination add <name> …   •   or: har hq connect';
+
+/**
+ * The crash-report summary line of `har onboard` and `har env maintain`. They
+ * suppress the first-run notice at the top; when their question was not asked
+ * (--yes, no terminal) and reporting is on only by default, this line is the
+ * notice: what is sent and what never is, recorded as shown.
+ */
+export function describeErrorReportingSummaryLine(): string {
+  const state = resolveErrorReporting();
+  if (state.dsnConfigured && state.enabled && state.source === 'default') {
+    const pending = maybeShowErrorReportingNotice({ print: true, write: () => undefined });
+    if (pending) {
+      return 'Crash reports: on (default, not asked) — sent: the error, its stack trace, the command, the HAR version and the OS; never arguments, file contents or prompts (change: har error-reporting off)';
+    }
+  }
+  return describeErrorReportingLine();
+}
 
 export function describeErrorReportingLine(): string {
   const state = resolveErrorReporting();

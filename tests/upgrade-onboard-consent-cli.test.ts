@@ -325,7 +325,7 @@ describe('har env maintain on a repository last maintained by 1.x', () => {
     ]);
     expect(output).toContain('Recorded nowhere yet — Mission Control is not running and no other destination is set.');
     // The questions come before the long maintenance prompt.
-    expect(output.indexOf('Step 2 of 4')).toBeLessThan(output.indexOf('Review harness drift with your coding agent'));
+    expect(output.indexOf('Step 2 of 4')).toBeLessThan(output.indexOf('Maintenance prompt for your coding agent'));
 
     expect(readJson(stagesFile(repo)).commitGate).toEqual({
       enabled: true,
@@ -387,10 +387,17 @@ describe('har env maintain on a repository last maintained by 1.x', () => {
     expect(telemetryJson().agentHooks).toBeUndefined();
     expect(errorReportingJson().enabled).toBeUndefined();
     expect(agentBytes()).toEqual(agentsBefore);
-    expect(output).toContain('Commit gate:   block, hooks not installed (har hooks install) — not chosen yet');
+    // Nothing enforces "block" without the gate hooks: the line says so instead of "block".
+    expect(output).toContain(
+      'Commit gate:   not chosen yet — .har/stages.json says block, but the gate hooks are not installed, so nothing is checked (choose: har env maintain --commit-gate off|warn|block)',
+    );
     expect(output).toContain('Proofs:        off — not chosen yet');
     expect(output).toContain('Telemetry:     not answered yet — no hooks installed (change: har telemetry enable)');
-    expect(output).toContain('Crash reports: on (default) (change: har error-reporting off)');
+    // Not asked under --yes: one line in the summary carries the notice instead of a banner.
+    expect(output).toContain(
+      'Crash reports: on (default, not asked) — sent: the error, its stack trace, the command, the HAR version and the OS; never arguments, file contents or prompts (change: har error-reporting off)',
+    );
+    expect(output).not.toContain('HAR sends anonymous crash reports');
     expect(output).toContain('--yes kept every feature as it was and turned on nothing new');
   });
 
@@ -556,7 +563,21 @@ describe('har onboard', () => {
     expect(errorReportingJson().enabled).toBeUndefined();
     expect(output).toContain('Commit gate:   warn, hooks installed (change: har env maintain --commit-gate off|warn|block)');
     expect(output).toContain('Proofs:        off (change: har env maintain --proofs off|notes|notes+trailers)');
-    expect(output).toContain('Crash reports: on (default)');
+    expect(output).toContain('Crash reports: on (default, not asked)');
+  });
+
+  it('--yes on a machine whose hooks predate levels keeps recording Full', async () => {
+    const repo = gitRepo();
+    fs.mkdirSync(path.join(home, '.har'), { recursive: true });
+    fs.writeFileSync(
+      path.join(home, '.har', 'telemetry.json'),
+      JSON.stringify({ agentHooks: { consent: 'granted', origin: 'grandfathered', recordedAt: 'x' } }),
+    );
+    answer({});
+
+    await onboard(repo, '--yes');
+
+    expect(telemetryJson().level).toBe('full');
   });
 
   it('--yes keeps a telemetry "no" given earlier', async () => {

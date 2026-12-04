@@ -24,8 +24,10 @@ import { runHqUpgradeMigration } from '../core/hq-upgrade';
 export async function runCli(): Promise<void> {
   const args = hideBin(process.argv);
   const command = commandPathFromArgs(args);
-  // `har onboard` asks about crash reports itself, as its last question: no notice on top.
-  initErrorReporting({ surface: command === 'mcp' ? 'mcp' : 'cli', command, notice: command !== 'onboard' });
+  // `har onboard` and `har env maintain` ask about crash reports themselves, last;
+  // when they do not ask (--yes, no terminal), their summary carries the notice.
+  const asksItself = command === 'onboard' || command === 'env maintain';
+  initErrorReporting({ surface: command === 'mcp' ? 'mcp' : 'cli', command, notice: !asksItself });
   // 1.x → 2.0: keep sending to the hosted receiver a connected machine used (once).
   runHqUpgradeMigration();
   await yargs(args)

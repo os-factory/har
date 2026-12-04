@@ -4,7 +4,7 @@ import { finishWithError } from '../finish-command';
 import { harnessExists } from '../../harness/parser';
 import type { HarnessProfile } from '../../harness/generator';
 import { PluginId } from '../../harness/plugins';
-import { detectAgentTargets } from '../../harness/agent-skills';
+import { detectAgentTargets, recordAgentsAnswered } from '../../harness/agent-skills';
 import {
   HAR_AGENT_SLOT_MIN,
   HAR_AGENT_SLOT_ONBOARD_MAX,
@@ -14,7 +14,7 @@ import {
   resolveErrorReporting,
   writeErrorReportingPreference,
 } from '../../core/error-reporting-config';
-import { readAgentHookConsent, type AgentHookConsent } from '../../core/agent-hook-consent';
+import { readAgentHookConsent, recordSkippedAgents, type AgentHookConsent } from '../../core/agent-hook-consent';
 import { detectInstalledAgents, tildePath } from '../../core/agent-settings';
 import { FACTORY_PROOF_MODES, type FactoryProofMode } from '../../core/proof';
 import {
@@ -47,7 +47,7 @@ import {
   COMMIT_GATE_FLAG_VALUES,
   ERROR_REPORTING_DOCS_URL,
   ERROR_REPORTING_EXPLANATION,
-  describeErrorReportingLine,
+  describeErrorReportingSummaryLine,
   describeGateLine,
   describeProofLines,
   describeTelemetryLine,
@@ -363,6 +363,8 @@ export async function handleOnboard(argv: OnboardArgs): Promise<void> {
             quiet: true,
           });
           describeIntegrations(integrations);
+          // Step 3 answered the agents question for this repository: maintain does not ask it again.
+          recordAgentsAnswered(repoPath, [...agents.hookAgents, ...agents.skipHookAgents, ...(agents.skills ?? [])]);
         }
         // Consent before the hooks: nothing writes an agent's settings without it.
         if (telemetry.record) {
@@ -375,6 +377,8 @@ export async function handleOnboard(argv: OnboardArgs): Promise<void> {
             },
             telemetry.record.origin,
           );
+        } else if (agents.chosen) {
+          recordSkippedAgents(agents.skipHookAgents);
         }
         if (telemetry.yesGrant) {
           const notice = describeYesTelemetryGrant(telemetry.level, { stdinIsTTY: Boolean(process.stdin.isTTY) });
@@ -465,9 +469,8 @@ function printHandOff(input: {
   if (result.telemetry !== 'off' && input.consent.state === 'granted') {
     say(`  ${pad('Level')}${level.label} — ${level.summary} (change: har telemetry enable --level full|outline|usage)`);
     if (input.skippedHookAgents.length > 0) {
-      const all = [...input.agents, ...input.skippedHookAgents].join(',');
       say(
-        `  ${pad('Agent hooks')}not in ${input.skippedHookAgents.join(', ')} (not chosen; change: har telemetry enable --agents ${all})`,
+        `  ${pad('Agent hooks')}not in ${input.skippedHookAgents.join(', ')} (not chosen; hook: har telemetry enable --agents ${input.skippedHookAgents.join(',')})`,
       );
     }
   }
@@ -492,11 +495,12 @@ function printHandOff(input: {
     consent: input.consent,
     level: result.telemetry,
     controlStarted: result.controlStarted,
+    repoPath: result.repoPath,
   });
   if (nowhere) warn(nowhere);
   if (input.gate) say(`  ${describeGateLine(input.gate, 'har env maintain')}`);
   if (input.proofs) for (const line of describeProofLines(input.proofs, 'har env maintain')) say(`  ${line}`);
-  say(`  ${describeErrorReportingLine()}`);
+  say(`  ${describeErrorReportingSummaryLine()}`);
   if (!isDockerUsable(result.docker)) say(`  ${pad('Docker')}${describeDockerStatus(result.docker)}`);
 
   console.error('');

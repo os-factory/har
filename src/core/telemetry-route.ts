@@ -14,7 +14,12 @@ import {
 import { DEFAULT_CONTROL_API_URL, getControlApiUrl, isControlEnabled } from './control-config';
 import { controlContainerExists } from './control-lifecycle';
 import { isTelemetryEnabled } from './telemetry-config';
-import { missionControlDestination, readTelemetryDestinations } from './telemetry-destinations';
+import {
+  missionControlDestination,
+  readDestinations,
+  readTelemetryDestinations,
+  resolveHqToken,
+} from './telemetry-destinations';
 
 /**
  * Where agent hook telemetry goes (`@osfactory/otel-hook`): fan-out at the producer.
@@ -226,6 +231,12 @@ export function resolveAgentTelemetryRoute(
 export function telemetryHasDestination(env: NodeJS.ProcessEnv = process.env): boolean {
   try {
     if (agentRouteDestinations(readTelemetryDestinations(env).destinations).length > 0) return true;
+    // A signed-in HAR HQ counts even when no repository it lists has a URL
+    // remote yet: sessions then miss it for a reason the summary explains.
+    const hq = readDestinations(env).destinations.find(
+      (destination) => destination.preset === 'hq' && destination.enabled && destination.signals.length > 0,
+    );
+    if (hq && resolveHqToken(env) && (hq.repositories ?? []).some((entry) => entry.scope !== 'off')) return true;
   } catch {
     // An unreadable destinations file sends nothing.
   }

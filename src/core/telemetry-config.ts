@@ -14,11 +14,27 @@ export const TELEMETRY_LEVELS = ['off', 'usage', 'outline', 'full'] as const;
 export type TelemetryLevel = (typeof TELEMETRY_LEVELS)[number];
 
 /**
- * The level HAR records at when nobody chose one: onboarding's default,
- * `har telemetry enable` without `--level`, and a machine with no choice yet.
- * Outline: every step and its timing, no text.
+ * The level offered when a choice is made now: onboarding, `har env maintain`
+ * asking an open consent, `har telemetry enable` on a machine without HAR's
+ * hooks, and a machine with no choice yet. Outline: every step and its
+ * timing, no text. A machine whose hooks an earlier HAR installed and that
+ * never stored a level keeps reading as `full`, as it always did
+ * (`GRANDFATHERED_TELEMETRY_LEVEL`).
  */
 export const DEFAULT_TELEMETRY_LEVEL: TelemetryLevel = 'outline';
+
+/** The level of a machine with hooks from an earlier HAR (consent `grandfathered`) and no stored level. */
+export const GRANDFATHERED_TELEMETRY_LEVEL: TelemetryLevel = 'full';
+
+/** The level a file with no stored level reads as: Full on a grandfathered machine, else the default. */
+function unchosenLevel(stored: StoredPreferenceFile | undefined): TelemetryLevel {
+  const hooks = stored?.agentHooks;
+  const grandfathered =
+    typeof hooks === 'object' && hooks !== null && !Array.isArray(hooks) &&
+    (hooks as Record<string, unknown>).origin === 'grandfathered' &&
+    (hooks as Record<string, unknown>).consent === 'granted';
+  return grandfathered ? GRANDFATHERED_TELEMETRY_LEVEL : DEFAULT_TELEMETRY_LEVEL;
+}
 
 /**
  * Exporter switches, all derived from the level. Every agent signal comes from
@@ -208,7 +224,7 @@ export function readTelemetryPreference(): TelemetryPreference {
     ? parsed.level
     : storesLevel(parsed)
       ? levelFromLegacySignals(parsed.enabled !== false, parsed.signals)
-      : DEFAULT_TELEMETRY_LEVEL;
+      : unchosenLevel(parsed);
   return preferenceFor(level, {
     portalTrajectory: parsed.portalTrajectory === true,
     agentHooks:
@@ -292,6 +308,17 @@ export function hasTelemetryPreference(): boolean {
 export function preferredTelemetryLevel(): TelemetryLevel {
   const stored = hasTelemetryPreference() ? readTelemetryPreference().level : DEFAULT_TELEMETRY_LEVEL;
   return stored === 'off' ? DEFAULT_TELEMETRY_LEVEL : stored;
+}
+
+/**
+ * The level to keep when nobody is asked (`--yes`, no terminal, `har
+ * telemetry enable` without `--level`): what this machine records now —
+ * the stored level, Full on a grandfathered machine with none stored — else
+ * the default. Never `off`.
+ */
+export function currentTelemetryLevelOrDefault(): TelemetryLevel {
+  const level = readTelemetryPreference().level;
+  return level === 'off' ? DEFAULT_TELEMETRY_LEVEL : level;
 }
 
 /**

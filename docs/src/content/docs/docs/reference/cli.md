@@ -53,10 +53,12 @@ What each answer records, so `har env maintain` and `har env launch` follow it:
 - **Agents** (step 3). Skills go to `.claude/skills/`, `.cursor/commands/` and, for
   Codex, `~/.codex/prompts/`. An installed agent you leave out gets no telemetry hook
   (`skipAgents` in the consent), also from a later `har telemetry enable`, `har env
-  launch` or `har env maintain`; one you install later does. `--agents` answers both
-  questions; `--no-agents` installs no skills. Without a choice in this run (`--yes`
-  without `--agents`), the agents left out earlier stay out.
-  `har telemetry enable --agents …` chooses again.
+  launch` or `har env maintain`. One you install later is asked about by the next
+  `har env maintain` (the agents answered are `agentsAnswered` in
+  `.har/manifest.json`). `--agents` answers both questions for this onboarding;
+  `--no-agents` installs no skills. Without a choice in this run (`--yes` without
+  `--agents`), the agents left out earlier stay out. `har telemetry enable --agents
+  codex` hooks a left-out agent later and leaves the others as they are.
 - **Telemetry** (step 4): consent to install HAR's hooks into the global settings of
   the agents chosen in step 3 — Claude Code, Codex and Cursor, each counted as installed
   when its `~/.claude`, `~/.codex` or `~/.cursor` directory exists. A no records
@@ -70,6 +72,11 @@ What each answer records, so `har env maintain` and `har env launch` follow it:
   proofs — at the scope of the chosen level (`har hq repos add . --scope <level>`).
   With neither Mission Control nor HQ, it says the sessions are recorded nowhere yet,
   with the fixes: `har control up`, `har hq connect`, `har telemetry destination add`.
+  HQ matches agent sessions to a repository by its remote URL: choosing HQ for a
+  repository with no URL remote (no `origin`, or a local path) says at once that HQ
+  gets its runs and proofs but not its agent sessions, with the fix (`git remote add
+  origin <url>`, then `har hq repos add . --scope <level>`); the hand-off's "Traces go"
+  line says it again.
 - **Commit gate** — `off`, `warn` or `block` — recorded in `.har/stages.json`
   (`commitGate`, with `recordedBy: onboard`). `--commit-gate off|warn|block`
   answers; the older `prompt` / `always` / `never` still work.
@@ -106,7 +113,8 @@ The hand-off lists each choice with the command that owns it — `har telemetry 
 `har proof disable` / `sync`, `har error-reporting on|off` — so changing one answer
 never means onboarding again. Then the next steps: commit `.har/`, adapt it with your
 agent, launch, verify. The adaptation prompt is written to `.har/ADAPT-PROMPT.md`
-(one line points to it, and onboarding offers to copy it), not printed.
+(one line points to it, and onboarding offers to copy it on a terminal; `--yes` never
+copies), not printed.
 
 This is the first-run command for a new repository — do not substitute `har env
 init` in user-facing copy.
@@ -175,7 +183,9 @@ har env maintain [--yes] [--finalize]
 
 Besides validating `.har/`, `maintain` runs the steps of
 [`har onboard`](#har-onboard) whose answer is not recorded yet, in the same order and
-with the same screens, and skips the rest: telemetry (consent, also when it was only
+with the same screens, and skips the rest: your agents (only the installed agents this
+repository never answered about — a 1.x repository, or an agent installed since; the
+agents already set up keep their skills), telemetry (consent, also when it was only
 inferred from hooks an earlier HAR installed, origin `grandfathered`; the level only
 when none was chosen, default Outline; then where, as in onboarding: Mission Control
 on this machine, else the hosted HAR HQ portal, else "recorded nowhere yet" with the
@@ -183,9 +193,13 @@ fixes), the commit gate, proofs and where they are stored, then crash reports la
 When the consent is already answered, the telemetry step is skipped unless telemetry
 is on and recorded nowhere (no Mission Control set up on this machine and no
 destination, HAR HQ included): then it asks only where, so an existing install gets
-the HAR HQ offer. A `--telemetry` level that turns recording on with nowhere to send
+the HAR HQ offer. HAR HQ chosen for a repository with no URL remote counts as an
+answer: maintain then prints why HQ gets no agent sessions, and the fix, instead of
+asking again. A `--telemetry` level that turns recording on with nowhere to send
 it asks where too. It asks before it changes anything and before it
-prints the maintenance or migration prompt, then records each answer (origin
+prints the maintenance or migration prompt (saved to `.har/ADAPT-PROMPT.md` or
+`.har/MIGRATE-PROMPT.md`; maintain prints the path, the length and what it does, then
+offers the clipboard on a terminal, never under `--yes`), then records each answer (origin
 `maintain`). A recorded answer is never asked again nor changed, unless a flag names a
 new one: a gate turned off stays off, and hooks you removed are not reinstalled.
 `maintain` is also how one answer changes later: `--commit-gate`, `--proofs`,
@@ -852,11 +866,14 @@ what changed, diff-style, and before its first change it keeps a copy of the fil
 
 `enable` records consent, stores the level (replacing the previous one outright), ensures
 Mission Control is running, registers the hooks and rewrites the hook config; start a new
-agent session to pick it up. Without `--level` it keeps the level chosen earlier on this
-machine, else records at `outline`, the same default as `har onboard`. It does not hook an
+agent session to pick it up. Without `--level` it keeps the level in effect on this
+machine: the one chosen earlier; else `full` on a machine whose hooks an earlier HAR
+installed (consent `grandfathered`), so it records no less than before; else `outline`,
+the same default as `har onboard`. It does not hook an
 agent left out when you set up your agents (`skipAgents`, kept across `disable`); it says
-which, with the command that hooks it. `--agents claude,codex` names the agents to hook:
-that clears their exclusion, and the installed agents it does not name are left out. `disable` records the refusal, sets the level to `off` and stops
+which, with the command that hooks it. `--agents codex` adds agents: the ones it names
+are hooked and their exclusion is cleared, every other agent keeps its state, and an
+unknown name is refused. `disable` records the refusal, sets the level to `off` and stops
 export; on a terminal it asks whether to remove the hooks too (`--uninstall` does it without
 asking, `--no-uninstall` keeps them). `uninstall` does what `disable` does and removes every
 hook entry HAR added, and only those: a file whose only change since HAR's first edit was

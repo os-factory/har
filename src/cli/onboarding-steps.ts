@@ -10,6 +10,7 @@ import { HAR_DOCS_URL, listPluginChoices, ONBOARDING_WELCOME_LINES } from '../co
 import { displayPortalTargetLabel, getActivePortalConnection } from '../core/portal-targets';
 import {
   DEFAULT_TELEMETRY_LEVEL,
+  currentTelemetryLevelOrDefault,
   getTelemetryLevel,
   hasTelemetryPreference,
   preferredTelemetryLevel,
@@ -19,7 +20,8 @@ import {
 import { readDestinations } from '../core/telemetry-destinations';
 import { telemetryHasDestination } from '../core/telemetry-route';
 import type { HarnessProfile } from '../harness/generator';
-import { AGENT_SKILL_TARGETS } from '../harness/agent-skills';
+import { AGENT_SKILL_TARGETS, scaffoldedAgents } from '../harness/agent-skills';
+import { readManifest } from '../harness/manifest';
 import { PluginId } from '../harness/plugins';
 import type { AgentSkillTarget } from '../harness/schema';
 import { HAR_AGENT_SLOT_MIN, HAR_AGENT_SLOT_ONBOARD_MAX } from '../harness/stages';
@@ -27,6 +29,8 @@ import { divider, warn } from '../utils/logging';
 import { signInToHq } from './commands/hq';
 import {
   askRepoFeatureQuestions,
+  describeHqWithoutRemote,
+  hasUrlRemote,
   parseTelemetryFlag,
   prompter,
   say,
@@ -318,6 +322,92 @@ export async function stepAgents(
   };
 }
 
+/**
+ * Agents installed on this machine whose "set up / install HAR skills"
+ * question was never answered for this repository: not scaffolded, not
+ * recorded as answered in the manifest, and not left out on this machine.
+ * A repository from HAR 1.x, or an agent installed since onboarding.
+ */
+export function unansweredAgents(repoPath: string): AgentSkillTarget[] {
+  const manifest = readManifest(repoPath);
+  if (!manifest) return [];
+  const settled = new Set<string>([
+    ...scaffoldedAgents(repoPath),
+    ...(manifest.agentsAnswered ?? []),
+    ...(readAgentHookConsent().skipAgents ?? []),
+  ]);
+  const installed = detectInstalledAgents().map((file) => file.agent);
+  return AGENT_SKILL_TARGETS.filter((agent) => installed.includes(agent) && !settled.has(agent));
+}
+
+export interface MaintainAgentAnswers {
+  /** The agents asked about (recorded as answered for this repository). */
+  asked: AgentSkillTarget[];
+  /** Those set up: hooked when telemetry is on. */
+  chosen: AgentSkillTarget[];
+  /** Those also getting HAR skills now. */
+  skills: AgentSkillTarget[];
+}
+
+/**
+ * Onboarding's "Your agents" step, in `har env maintain`: asked only about
+ * the agents never answered for this repository (`unansweredAgents`). The
+ * agents already set up keep their skills; one left out stays out.
+ */
+export async function stepMaintainAgents(
+  screen: StepScreen,
+  options: { repoPath: string; show: boolean },
+): Promise<MaintainAgentAnswers | undefined> {
+  if (!options.show) return undefined;
+  const open = unansweredAgents(options.repoPath);
+  if (open.length === 0) return undefined;
+  screen.begin('agents', [
+    'HAR writes its workflow into AGENTS.md, which every agent reads. HAR skills (/har-wt, /setup-har, …)',
+    'let an agent launch, verify and complete a slot on its own.',
+  ]);
+  const installedFiles = detectInstalledAgents();
+  const scaffolded = scaffoldedAgents(options.repoPath);
+  const leftOut = readAgentHookConsent().skipAgents ?? [];
+  const settledLabels = [
+    ...scaffolded.map((agent) => `${AGENT_LABELS[agent]} (HAR skills installed)`),
+    ...AGENT_SKILL_TARGETS.filter((agent) => leftOut.includes(agent) && !scaffolded.includes(agent)).map(
+      (agent) => `${AGENT_LABELS[agent]} (left out)`,
+    ),
+  ];
+  if (settledLabels.length > 0) say(`Already answered: ${settledLabels.join(', ')}.`);
+  say(
+    `Found on this machine and not set up for this repository yet: ${open
+      .map((agent) => {
+        const file = installedFiles.find((entry) => entry.agent === agent);
+        return file ? `${AGENT_LABELS[agent]} (${tildePath(path.dirname(file.path))})` : AGENT_LABELS[agent];
+      })
+      .join(', ')}`,
+  );
+  const chosen = await prompter.checkbox<AgentSkillTarget>(
+    'agentTargets',
+    'Agents to set up (space to toggle, enter to confirm)',
+    open.map((agent) => ({ name: AGENT_LABELS[agent], value: agent, checked: true })),
+  );
+  let skills: AgentSkillTarget[] = [];
+  if (chosen.length > 0) {
+    const codexNote = chosen.includes('codex') ? ' (Codex skills are global: ~/.codex/prompts)' : '';
+    const install = await prompter.confirm(
+      'installSkills',
+      `Install HAR skills for ${chosen.map((agent) => AGENT_LABELS[agent]).join(', ')}?${codexNote}`,
+      true,
+    );
+    if (install) skills = chosen;
+  }
+  const notChosen = open.filter((agent) => !chosen.includes(agent));
+  if (notChosen.length > 0) {
+    say(
+      `Left out: ${notChosen.map((agent) => AGENT_LABELS[agent]).join(', ')} — no HAR skills, and no telemetry hooks in its settings (hook it later: har telemetry enable --agents ${notChosen.join(',')}).`,
+    );
+  }
+  say(`More: ${HAR_DOCS_URL}/guides/agent-integrations/`);
+  return { asked: open, chosen, skills };
+}
+
 // ---------------------------------------------------------------------------
 // Step 4 — Telemetry
 // ---------------------------------------------------------------------------
@@ -409,8 +499,8 @@ export async function stepTelemetry(
     if (consent.state === 'declined') {
       return { ...base, level: 'off', startControl: flags.control ?? false };
     }
-    const level =
-      hasTelemetryPreference() && readTelemetryPreference().level !== 'off' ? readTelemetryPreference().level : offered;
+    // Nobody is asked: keep what this machine records (Full on a grandfathered one), else the default.
+    const level = currentTelemetryLevelOrDefault();
     return {
       ...base,
       ...(consent.state === 'unset'
@@ -428,7 +518,7 @@ export async function stepTelemetry(
     };
   }
   if (flags.telemetry === undefined && !options.interactive) {
-    const level = consent.state === 'declined' ? 'off' : offered;
+    const level = consent.state === 'declined' ? 'off' : currentTelemetryLevelOrDefault();
     return {
       ...base,
       level,
@@ -549,6 +639,7 @@ async function askTelemetryWhere(options: {
         say(
           `${signedIn.label} will receive this repository at scope ${hqScope}: its agent telemetry, runs and proofs (har hq repos add . --scope ${hqScope}, in the Apply step).`,
         );
+        if (!hasUrlRemote(options.repoPath)) warn(describeHqWithoutRemote({ scope: hqScope, remoteNow: false }));
       }
     }
     if (!hqScope && !telemetryHasDestination()) warn(`Recorded ${TELEMETRY_NOWHERE_TEXT}`);
@@ -558,7 +649,10 @@ async function askTelemetryWhere(options: {
       `Also send this repository to HAR HQ (${displayPortalTargetLabel(connection)})? Its agent telemetry, runs and proofs, at scope ${hqLevel}`,
       sent,
     );
-    if (alsoHq) hqScope = hqLevel;
+    if (alsoHq) {
+      hqScope = hqLevel;
+      if (!hasUrlRemote(options.repoPath)) warn(describeHqWithoutRemote({ scope: hqScope, remoteNow: false }));
+    }
   }
   return { startControl, ...(hqScope ? { hqScope } : {}) };
 }
@@ -644,7 +738,7 @@ export async function stepMaintainTelemetry(
   }
   const where = await askTelemetryWhere({
     repoPath: options.repoPath,
-    level: record?.level ?? preferredTelemetryLevel(),
+    level: record?.level ?? currentTelemetryLevelOrDefault(),
     docker: detectDockerStatus(),
   });
   say(`More: ${TELEMETRY_DOCS_URL}`);

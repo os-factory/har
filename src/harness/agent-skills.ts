@@ -172,6 +172,27 @@ function recordScaffoldedFiles(
   });
 }
 
+/**
+ * Record that the agents question was answered for these agents in this
+ * repository (chosen or not), so `har env maintain` does not ask it again.
+ * No-op when no harness manifest exists yet.
+ */
+export function recordAgentsAnswered(repoPath: string, agents: readonly AgentSkillTarget[]): void {
+  const manifest = readManifest(repoPath);
+  if (!manifest) return;
+  const answered = AGENT_SKILL_TARGETS.filter(
+    (agent) => agents.includes(agent) || (manifest.agentsAnswered ?? []).includes(agent),
+  );
+  if (answered.length === (manifest.agentsAnswered ?? []).length) return;
+  writeManifest(repoPath, { ...manifest, agentsAnswered: answered });
+}
+
+/** Agents with HAR skills scaffolded in this repository, per its manifest. */
+export function scaffoldedAgents(repoPath: string): AgentSkillTarget[] {
+  const scaffolded = new Set((readManifest(repoPath)?.scaffoldedAgentFiles ?? []).map((entry) => entry.agent));
+  return AGENT_SKILL_TARGETS.filter((agent) => scaffolded.has(agent));
+}
+
 export function removeAgentSkills(repoPath: string, agents: AgentSkillTarget[]): string[] {
   const removed: string[] = [];
   for (const file of renderSkillFiles(agents)) {

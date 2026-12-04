@@ -5,11 +5,11 @@ import {
   describeAgentHookConsent,
   readAgentHookConsent,
   recordAgentHookConsent,
+  resolveAgentHookConsent,
   detectExistingHarHooks,
 } from '../../core/agent-hook-consent';
 import {
   describeAgentSettingsChanges,
-  detectInstalledAgents,
   inspectAgentSettings,
   tildePath,
   uninstallAgentHooks,
@@ -41,7 +41,7 @@ import {
   getTelemetryPreferencePath,
   getTelemetrySignals,
   hasTelemetryPreference,
-  preferredTelemetryLevel,
+  currentTelemetryLevelOrDefault,
   isTelemetryEnabled,
   readTelemetryPreference,
   writeTelemetryLevel,
@@ -205,7 +205,9 @@ async function handleStatus(argv: { json: boolean }): Promise<void> {
   info(
     `Preference:    ${getTelemetryPreferencePath()}${
       !hasTelemetryPreference()
-        ? ` (not chosen yet — reads as the default ${DEFAULT_TELEMETRY_LEVEL}; no hook is installed without consent)`
+        ? ` (not chosen yet — reads as ${preference.level}${
+            preference.level === DEFAULT_TELEMETRY_LEVEL ? ', the default' : ', kept from an earlier HAR install'
+          }; no hook is installed without consent)`
         : preference.updatedAt
           ? ` (updated ${preference.updatedAt})`
           : ''
@@ -319,17 +321,19 @@ export function parseHookAgents(raw: string): AgentSettingsAgent[] {
   return HOOK_AGENTS.filter((agent) => names.includes(agent));
 }
 
-async function handleEnable(argv: { level: TelemetryLevel; agents?: AgentSettingsAgent[] }): Promise<void> {
+async function handleEnable(argv: { level?: TelemetryLevel; agents?: AgentSettingsAgent[] }): Promise<void> {
   header('har telemetry enable');
-  // Agents left out during onboarding stay out; --agents chooses again (the
-  // installed agents it does not name are left out instead).
+  // A machine with hooks from an earlier HAR is recorded as grandfathered first,
+  // so an unnamed level keeps what it records (Full when it never stored one).
+  resolveAgentHookConsent();
+  const level = argv.level ?? currentTelemetryLevelOrDefault();
+  // Agents left out during onboarding stay out; --agents adds the ones it
+  // names (their exclusion is cleared) and leaves every other agent as it is.
   const skipAgents = argv.agents
-    ? detectInstalledAgents()
-        .map((file) => file.agent)
-        .filter((agent) => !argv.agents!.includes(agent))
+    ? (readAgentHookConsent().skipAgents ?? []).filter((agent) => !argv.agents!.includes(agent))
     : undefined;
   recordAgentHookConsent('granted', 'command', skipAgents ? { skipAgents } : {});
-  const preference = writeTelemetryLevel(argv.level);
+  const preference = writeTelemetryLevel(level);
   const described = describeTelemetryLevel(preference.level);
   success(`Telemetry level: ${preference.level} — ${described.label}: ${described.summary}.`);
   if (preference.signals.prompts) {
@@ -344,12 +348,9 @@ async function handleEnable(argv: { level: TelemetryLevel; agents?: AgentSetting
   if (hooks.message) success(hooks.message);
   if (hooks.warning) warn(hooks.warning);
   if (hooks.agentsNotChosen) {
-    const hooked = detectInstalledAgents()
-      .map((file) => file.agent)
-      .filter((agent) => !hooks.agentsNotChosen!.includes(agent));
     info(
       `Left out when you set up your agents, so not hooked: ${hooks.agentsNotChosen.join(', ')}. ` +
-        `Hook them too: har telemetry enable --agents ${[...hooked, ...hooks.agentsNotChosen].join(',')}`,
+        `Hook them too: har telemetry enable --agents ${hooks.agentsNotChosen.join(',')}`,
     );
   }
   if (hooks.settingsChanges.length > 0) printSettingsChanges(hooks.settingsChanges);
@@ -372,11 +373,11 @@ async function handleEnable(argv: { level: TelemetryLevel; agents?: AgentSetting
  * level chosen earlier on this machine, else the default (Outline), as in
  * onboarding.
  */
-export function resolveOnLevel(argv: { level?: string; prompts?: boolean }): TelemetryLevel {
+export function resolveOnLevel(argv: { level?: string; prompts?: boolean }): TelemetryLevel | undefined {
   if (argv.level) return argv.level as TelemetryLevel;
   if (argv.prompts === true) return 'full';
   if (argv.prompts === false) return 'outline';
-  return preferredTelemetryLevel();
+  return undefined;
 }
 
 /** Stop export and record the refusal: nothing exports, and launch never writes the agent settings. */
@@ -596,7 +597,7 @@ export const telemetryCommand = {
             .option('agents', {
               type: 'string',
               describe:
-                'Agents to hook, comma-separated (claude,codex,cursor). Without it, agents left out during onboarding stay unhooked; installed agents not named here are left out',
+                'Also hook these agents, comma-separated (claude,codex,cursor), clearing their exclusion. Other agents keep their state: without it, agents left out during onboarding stay unhooked',
             })
             .option('prompts', {
               type: 'boolean',

@@ -149,6 +149,7 @@ export function finalizeHarness(
     existing?.profile,
     computeTemplateChecksums(repoPath, profile),
   );
-  writeManifest(repoPath, manifest);
+  // The agents question answered for this repository stays answered.
+  writeManifest(repoPath, existing?.agentsAnswered ? { ...manifest, agentsAnswered: existing.agentsAnswered } : manifest);
   success('Harness adaptation complete.');
 }

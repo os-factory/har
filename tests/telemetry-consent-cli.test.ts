@@ -513,7 +513,7 @@ describe('telemetry consent (#642)', () => {
     expect(read(codexFile())).toBe(CODEX_BEFORE);
     expect(output).not.toContain('Changed ~/.codex');
     expect(output).toContain('not chosen, so skipped: codex');
-    expect(output).toContain('Hook them too: har telemetry enable --agents claude,cursor,codex');
+    expect(output).toContain('Hook them too: har telemetry enable --agents codex');
     expect(telemetryJson()).toMatchObject({ agentHooks: { consent: 'granted', origin: 'command', skipAgents: ['codex'] } });
 
     // Off and on again: the exclusion is the user's agent choice, not the consent, so it stands.
@@ -523,21 +523,35 @@ describe('telemetry consent (#642)', () => {
     expect(read(codexFile())).toBe(CODEX_BEFORE);
 
     // Naming the agent hooks it and clears the exclusion.
-    const named = await telemetry('enable', '--agents', 'claude,codex,cursor');
+    const named = await telemetry('enable', '--agents', 'codex');
     expect(named).toContain('Changed ~/.codex/hooks.json (Codex):');
     expect(JSON.stringify(readJson(codexFile()))).toContain('run-otel-hook.sh --provider codex');
     expect(JSON.stringify(readJson(codexFile()))).toContain('echo hi');
     expect(telemetryJson().agentHooks).not.toHaveProperty('skipAgents');
   });
 
-  it('enable --agents leaves out the installed agents it does not name, and refuses an unknown one', async () => {
-    const output = await telemetry('enable', '--agents', 'claude');
+  it('enable --agents adds the agents it names and leaves every other agent as it was, and refuses an unknown one', async () => {
+    // Codex and Cursor were left out during onboarding.
+    fs.mkdirSync(path.dirname(path.join(home, '.har', 'telemetry.json')), { recursive: true });
+    fs.writeFileSync(
+      path.join(home, '.har', 'telemetry.json'),
+      JSON.stringify({
+        level: 'outline',
+        agentHooks: { consent: 'granted', origin: 'onboard', skipAgents: ['codex', 'cursor'] },
+      }),
+    );
+    const output = await telemetry('enable', '--agents', 'cursor');
 
+    // Claude Code was never left out: it is hooked; Codex stays out; Cursor's exclusion is cleared.
     expect(JSON.stringify(readJson(claudeFile()))).toContain('run-otel-hook.sh --provider claude-code');
     expect(read(codexFile())).toBe(CODEX_BEFORE);
-    expect(fs.existsSync(cursorFile())).toBe(false);
-    expect(output).toContain('not chosen, so skipped: cursor, codex');
-    expect(telemetryJson()).toMatchObject({ agentHooks: { skipAgents: ['codex', 'cursor'] } });
+    expect(output).toContain('Hook them too: har telemetry enable --agents codex');
+    expect(telemetryJson()).toMatchObject({ agentHooks: { skipAgents: ['codex'] } });
+
+    // Naming an agent that was not left out changes nothing else.
+    await telemetry('enable', '--agents', 'claude');
+    expect(telemetryJson()).toMatchObject({ agentHooks: { skipAgents: ['codex'] } });
+    expect(read(codexFile())).toBe(CODEX_BEFORE);
 
     const unknown = await telemetry('enable', '--agents', 'claude,vim');
     expect(unknown).toContain('Unknown agent in --agents: vim');
@@ -560,6 +574,28 @@ describe('telemetry consent (#642)', () => {
     // After disable (level off) the default applies again.
     await telemetry('disable', '--no-uninstall');
     await telemetry('enable');
+    expect(telemetryJson()).toMatchObject({ level: 'outline' });
+  });
+
+  it('a machine that had hooks before levels existed keeps recording Full; enable with no level keeps it', async () => {
+    // Consent carried over from an earlier HAR, no level ever stored.
+    fs.mkdirSync(path.dirname(path.join(home, '.har', 'telemetry.json')), { recursive: true });
+    fs.writeFileSync(
+      path.join(home, '.har', 'telemetry.json'),
+      JSON.stringify({ agentHooks: { consent: 'granted', origin: 'grandfathered', detectedIn: [claudeFile()] } }),
+    );
+    const status = await telemetry('status');
+    expect(status).toContain('kept from an earlier HAR install');
+    expect(status).toContain('full');
+
+    const output = await telemetry('enable');
+    expect(output).toContain('Telemetry level: full');
+    expect(telemetryJson()).toMatchObject({ level: 'full', agentHooks: { origin: 'command' } });
+  });
+
+  it('enable on a machine with no hooks and no level records Outline', async () => {
+    const output = await telemetry('enable');
+    expect(output).toContain('Telemetry level: outline');
     expect(telemetryJson()).toMatchObject({ level: 'outline' });
   });
 });

@@ -53,6 +53,7 @@ export interface AgentHookConsent {
 }
 
 const SETTINGS_AGENTS: readonly AgentSettingsAgent[] = ['claude', 'codex', 'cursor'];
+const AGENT_ORDER = SETTINGS_AGENTS;
 
 function isSettingsAgent(value: unknown): value is AgentSettingsAgent {
   return typeof value === 'string' && (SETTINGS_AGENTS as readonly string[]).includes(value);
@@ -115,6 +116,33 @@ export function recordAgentHookConsent(
     ...(consent.skipAgents ? { skipAgents: consent.skipAgents } : {}),
   });
   return consent;
+}
+
+/**
+ * Change only the agents left out, keeping the recorded answer, its origin
+ * and its date. Nothing is written while consent is unset: there is no
+ * answer to attach the list to (the repository's manifest still records
+ * that the agents question was answered).
+ */
+export function recordSkippedAgents(skipAgents: readonly AgentSettingsAgent[]): AgentHookConsent {
+  const current = readAgentHookConsent();
+  if (current.state === 'unset') return current;
+  const skip = AGENT_ORDER.filter((agent) => skipAgents.includes(agent));
+  const next: AgentHookConsent = {
+    state: current.state,
+    ...(current.origin ? { origin: current.origin } : {}),
+    ...(current.recordedAt ? { recordedAt: current.recordedAt } : {}),
+    ...(current.detectedIn ? { detectedIn: current.detectedIn } : {}),
+    ...(skip.length > 0 ? { skipAgents: skip } : {}),
+  };
+  writeAgentHooksRecord({
+    consent: next.state,
+    ...(next.origin ? { origin: next.origin } : {}),
+    ...(next.recordedAt ? { recordedAt: next.recordedAt } : {}),
+    ...(next.detectedIn ? { detectedIn: next.detectedIn } : {}),
+    ...(next.skipAgents ? { skipAgents: next.skipAgents } : {}),
+  });
+  return next;
 }
 
 /**

@@ -89,6 +89,7 @@ jest.mock('../src/core/portal-connect', () => {
 import { envCommand } from '../src/cli/commands/env';
 import { onboardCommand } from '../src/cli/commands/onboard';
 import { prompter } from '../src/cli/feature-questions';
+import { copyTextToClipboard } from '../src/utils/clipboard';
 import { addTelemetryDestination, buildOtlpDestination } from '../src/core/telemetry-destinations';
 
 const ENV_KEYS = [
@@ -414,7 +415,7 @@ describe('har onboard: seven steps', () => {
       skipAgents: ['codex'],
     });
     expect(telemetryJson().level).toBe('usage');
-    expect(output).toContain('Agent hooks:   not in codex (not chosen; change: har telemetry enable --agents claude,codex)');
+    expect(output).toContain('Agent hooks:   not in codex (not chosen; hook: har telemetry enable --agents codex)');
     // Skills for the chosen agent only.
     expect(fs.existsSync(path.join(repo, '.claude', 'skills', 'har-wt', 'SKILL.md'))).toBe(true);
     expect(fs.existsSync(path.join(home, '.codex', 'prompts', 'har-wt.md'))).toBe(false);
@@ -494,6 +495,42 @@ describe('har onboard: seven steps', () => {
     expect(hq.repositories).toEqual([expect.objectContaining({ scope: 'outline' })]);
     expect(output).toContain('this repository at scope outline');
     expect(output).not.toContain('Recorded nowhere yet');
+  });
+
+  it('HAR HQ chosen for a repository with no URL remote: says at once that agent sessions cannot reach it, and how to fix it', async () => {
+    const repo = gitRepo();
+    git(repo, 'remote', 'remove', 'origin');
+    answer({
+      agentTargets: ['claude'],
+      installSkills: true,
+      telemetry: true,
+      telemetryLevel: 'outline',
+      missionControl: false,
+      hq: true,
+      commitGate: 'warn',
+      proofs: 'off',
+      errorReporting: true,
+    });
+
+    const output = await onboard(repo, '--skip-guide', '--profile', 'cli', '--agent-slots', '2', '--no-plugins');
+
+    const explanation =
+      'HAR HQ gets this repository’s runs and proofs, but not its agent sessions: sessions are matched to a repository by its remote URL, and this repository has no URL remote (origin). Fix: git remote add origin <url>, then har hq repos add . --scope outline';
+    // At the question, before Apply, and again in the hand-off instead of "nowhere yet".
+    expect(output.indexOf(explanation)).toBeGreaterThan(-1);
+    expect(output.indexOf(explanation)).toBeLessThan(output.indexOf('— Commit gate and proofs'));
+    expect(output).toContain(`Traces go:     ${explanation}`);
+    expect(output).not.toContain('Traces go:     nowhere yet');
+  });
+
+  it('--yes never copies the adaptation prompt to the clipboard and prints its path', async () => {
+    const repo = gitRepo();
+    answer({});
+
+    const output = await onboard(repo, '--yes', '--skip-guide', '--profile', 'cli', '--agent-slots', '2', '--no-plugins');
+
+    expect(copyTextToClipboard).not.toHaveBeenCalled();
+    expect(output).toContain('--yes does not copy to the clipboard: the prompt is in .har/ADAPT-PROMPT.md');
   });
 
   it('skips "how much" and "where" when recording is declined', async () => {
@@ -594,7 +631,7 @@ describe('har env maintain reuses the steps and skips the answered ones', () => 
     expect(output).toContain('Step 2 of 3 — Apply');
     expect(output).toContain('Step 3 of 3 — Help us improve HAR');
     expect(output).not.toContain('Commit gate and proofs');
-    expect(output.indexOf('Step 3 of 3')).toBeLessThan(output.indexOf('Review harness drift with your coding agent'));
+    expect(output.indexOf('Step 3 of 3')).toBeLessThan(output.indexOf('Maintenance prompt for your coding agent'));
     expect(telemetryJson().agentHooks).toMatchObject({
       consent: 'granted',
       origin: 'maintain',
@@ -606,10 +643,114 @@ describe('har env maintain reuses the steps and skips the answered ones', () => 
     fs.rmSync(path.join(home, '.har', 'error-reporting.json'), { force: true });
     const { asked } = answer({});
 
-    await maintain(repo, '--yes');
+    const output = await maintain(repo, '--yes');
 
     expect(asked).toEqual([]);
-    expect(fs.existsSync(path.join(home, '.har', 'error-reporting.json'))).toBe(false);
+    // Crash reports stay at their default; only "the notice was shown" is recorded, by the summary line.
+    expect(readJson(path.join(home, '.har', 'error-reporting.json')).enabled).toBeUndefined();
+    expect(output).toContain('Crash reports: on (default, not asked) — sent: the error, its stack trace');
+    // --yes never copies to the clipboard: the path is printed instead.
+    expect(output).toContain('--yes does not copy to the clipboard: the prompt is in .har/ADAPT-PROMPT.md');
+    expect(copyTextToClipboard).not.toHaveBeenCalled();
+  });
+
+  it('saves the maintenance prompt to a file and prints its path, length and purpose, not the prompt', async () => {
+    const repo = await onboarded();
+    answer({ adaptationPromptClipboard: false });
+
+    const output = await maintain(repo);
+
+    const prompt = fs.readFileSync(path.join(repo, '.har', 'ADAPT-PROMPT.md'), 'utf8');
+    expect(output).toMatch(
+      new RegExp(`Maintenance prompt for your coding agent: \\.har/ADAPT-PROMPT\\.md \\(${prompt.split('\n').length} lines\\) — it reviews`),
+    );
+    const body = prompt.split('\n').filter((line) => line.trim().length > 40);
+    expect(body.length).toBeGreaterThan(0);
+    for (const line of body) expect(output).not.toContain(line);
+  });
+
+  it('asks "Your agents" only about an agent installed since onboarding, then never again', async () => {
+    const repo = await onboarded();
+    // Cursor arrives after onboarding (Claude Code chosen, Codex left out then).
+    fs.mkdirSync(path.join(home, '.cursor'), { recursive: true });
+    const { asked, choices } = answer({ agentTargets: ['cursor'], installSkills: true });
+
+    const output = await maintain(repo);
+
+    expect(asked).toEqual(['agentTargets', 'installSkills']);
+    expect(choices.agentTargets).toEqual([{ name: 'Cursor', value: 'cursor', checked: true }]);
+    expect(output).toContain('Step 1 of 2 — Your agents');
+    expect(output).toContain('Already answered: Claude Code (HAR skills installed), Codex (left out).');
+    expect(output).toContain('Agents:        set up cursor (HAR skills installed)');
+    expect(fs.existsSync(path.join(repo, '.cursor', 'commands', 'har-wt.md'))).toBe(true);
+    expect(fs.existsSync(path.join(repo, '.claude', 'skills', 'har-wt', 'SKILL.md'))).toBe(true);
+    expect(readJson(path.join(repo, '.har', 'manifest.json')).agentsAnswered).toEqual(
+      expect.arrayContaining(['claude', 'codex', 'cursor']),
+    );
+    expect(telemetryJson().agentHooks.skipAgents).toEqual(['codex']);
+
+    jest.restoreAllMocks();
+    const again = answer({});
+    await maintain(repo);
+    expect(again.asked).toEqual([]);
+  });
+
+  it('asks "Your agents" on a repository that never answered it, and leaves out the agent not chosen', async () => {
+    const repo = await onboarded();
+    // As HAR 1.x left it: skills for Claude Code only, no answer recorded for Codex.
+    const manifestPath = path.join(repo, '.har', 'manifest.json');
+    const manifest = readJson(manifestPath);
+    delete manifest.agentsAnswered;
+    fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
+    const telemetry = telemetryJson();
+    delete telemetry.agentHooks.skipAgents;
+    fs.writeFileSync(path.join(home, '.har', 'telemetry.json'), JSON.stringify(telemetry));
+    const { asked } = answer({ agentTargets: [] });
+
+    const output = await maintain(repo);
+
+    expect(asked).toEqual(['agentTargets']);
+    expect(output).toContain('Left out: Codex — no HAR skills, and no telemetry hooks in its settings');
+    expect(fs.existsSync(path.join(home, '.codex', 'prompts', 'har-wt.md'))).toBe(false);
+    expect(telemetryJson().agentHooks).toMatchObject({ consent: 'granted', origin: 'onboard', skipAgents: ['codex'] });
+
+    jest.restoreAllMocks();
+    const yes = answer({});
+    await maintain(repo, '--yes');
+    expect(yes.asked).toEqual([]);
+  });
+
+  it('--yes does not ask "Your agents" and keeps the skills that exist', async () => {
+    const repo = await onboarded();
+    fs.mkdirSync(path.join(home, '.cursor'), { recursive: true });
+    const { asked } = answer({});
+
+    const output = await maintain(repo, '--yes');
+
+    expect(asked).toEqual([]);
+    expect(fs.existsSync(path.join(repo, '.cursor', 'commands', 'har-wt.md'))).toBe(false);
+    expect(output).toContain('--yes kept every feature as it was');
+  });
+
+  it('HAR HQ chosen for a repository without a URL remote: says sessions cannot reach it, and does not ask again', async () => {
+    const repo = await onboarded({ destination: false });
+    git(repo, 'remote', 'set-url', 'origin', path.join(home, 'elsewhere.git'));
+    const { asked } = answer({ missionControl: false, hq: true });
+
+    const output = await maintain(repo);
+
+    expect(asked).toEqual(['missionControl', 'hq']);
+    const explanation =
+      'HAR HQ gets this repository’s runs and proofs, but not its agent sessions: sessions are matched to a repository by its remote URL, and this repository has no URL remote (origin). Fix: git remote add origin <url>, then har hq repos add . --scope outline';
+    expect(output).toContain(explanation);
+    expect(output).toContain(`Traces go:     ${explanation}`);
+    expect(output).not.toContain('Traces go:     nowhere yet');
+
+    jest.restoreAllMocks();
+    const again = answer({});
+    const second = await maintain(repo);
+    expect(again.asked).toEqual([]);
+    expect(second).toContain(`Traces go:     ${explanation}`);
   });
 
   it('telemetry on but recorded nowhere: asks only "where", offers HAR HQ, and sends this repository there', async () => {
@@ -624,7 +765,7 @@ describe('har env maintain reuses the steps and skips the answered ones', () => 
     expect(output).toContain('Step 1 of 2 — Telemetry, a feature for you');
     expect(output).toContain('Step 2 of 2 — Apply');
     expect(output).toContain('Where: nowhere yet');
-    expect(output.indexOf('Step 2 of 2')).toBeLessThan(output.indexOf('Review harness drift with your coding agent'));
+    expect(output.indexOf('Step 2 of 2')).toBeLessThan(output.indexOf('Maintenance prompt for your coding agent'));
     expect(signIns).toEqual(['https://hq.example.test']);
     const destinations = readJson(path.join(home, '.har', 'destinations', 'destinations.json'));
     const hq = destinations.destinations.find((destination: { preset: string }) => destination.preset === 'hq');

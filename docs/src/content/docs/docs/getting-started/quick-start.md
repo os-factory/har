@@ -47,7 +47,8 @@ never asks again or overrides them. One exception: while telemetry is on and not
 receives it (no Mission Control and no destination), `har env maintain` asks where it
 should go, with the HAR HQ offer. The last screen lists each choice with the command
 that changes it, then the next steps. The adaptation prompt for your coding agent is
-written to `.har/ADAPT-PROMPT.md`, and onboarding offers to copy it to the clipboard.
+written to `.har/ADAPT-PROMPT.md`, and onboarding offers to copy it to the clipboard
+(never with `--yes`).
 
 Non-interactive defaults (telemetry on at `outline`, HAR skills for the detected
 agents, proofs off, commit gate `warn`, crash reports on), printed one line per

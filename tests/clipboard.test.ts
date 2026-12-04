@@ -118,7 +118,7 @@ describe('offerAdaptationPromptClipboard', () => {
     expect(copied).toBe(false);
   });
 
-  it('auto-copies with --yes without prompting', async () => {
+  it('never copies with --yes, and prints the file path', async () => {
     Object.defineProperty(process.stdin, 'isTTY', { configurable: true, value: false });
     Object.defineProperty(process.stderr, 'isTTY', { configurable: true, value: true });
 
@@ -154,9 +154,15 @@ describe('offerAdaptationPromptClipboard', () => {
       return { status: 1, error: undefined } as ReturnType<typeof spawnSync>;
     });
 
-    const write = jest.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    const lines: string[] = [];
+    const log = jest.spyOn(console, 'error').mockImplementation((...parts: unknown[]) => {
+      lines.push(parts.map(String).join(' '));
+    });
     const copied = await offerAdaptationPromptClipboard('prompt body', { autoYes: true });
-    expect(copied).toBe(true);
-    write.mockRestore();
+    // --yes never touches the clipboard, even where a clipboard tool exists: it points to the file.
+    expect(copied).toBe(false);
+    expect(mockedSpawnSync).not.toHaveBeenCalled();
+    expect(lines.join('\n')).toContain('--yes does not copy to the clipboard: the prompt is in .har/ADAPT-PROMPT.md');
+    log.mockRestore();
   });
 });
