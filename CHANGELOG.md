@@ -1,3 +1,10 @@
+## [2.0.0-next.22](https://github.com/os-factory/har/compare/v2.0.0-next.21...v2.0.0-next.22) (2026-12-04)
+
+### Bug Fixes
+
+* ask before telemetry is stored or hooked on a first run ([#653](https://github.com/os-factory/har/issues/653)) ([5aa6781](https://github.com/os-factory/har/commit/5aa6781d41a19e8fbda58d4302cca63c2216ba22))
+* keep a second CLI off the shared Mission Control and smooth the first run ([#654](https://github.com/os-factory/har/issues/654)) ([2717b9b](https://github.com/os-factory/har/commit/2717b9bb8466b3a89b551a68cfdf8a8dc46111b9))
+
 ## [2.0.0-next.21](https://github.com/os-factory/har/compare/v2.0.0-next.20...v2.0.0-next.21) (2026-12-03)
 
 ### Features
