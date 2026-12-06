@@ -489,6 +489,52 @@ describe('har env maintain on a repository last maintained by 1.x', () => {
   });
 });
 
+describe('har env maintain --finalize and plain runs (#588, #560)', () => {
+  it('--finalize at a terminal asks nothing and refreshes no hook or integration', async () => {
+    const repo = await oneXRepo();
+    answer({});
+    await maintain(repo, '--commit-gate', 'warn', '--yes');
+    expect(preCommitInstalled(repo)).toBe(true);
+    fs.mkdirSync(path.join(repo, '.cursor', 'rules'), { recursive: true });
+    const rule = path.join(repo, '.cursor', 'rules', 'har-workflow.mdc');
+    fs.writeFileSync(rule, 'my own rule\n');
+    jest.restoreAllMocks();
+
+    const asked = answer({});
+    const output = await maintain(repo, '--finalize');
+
+    expect(asked).toEqual([]);
+    expect(output).not.toContain('Installed HAR pre-commit and post-commit hooks');
+    expect(output).not.toContain('HAR will:');
+    expect(read(rule)).toBe('my own rule\n');
+    expect(output).toContain('--finalize only records the adaptation');
+  });
+
+  it('--finalize without --summary keeps the recorded summary and createdAt', async () => {
+    const repo = await oneXRepo();
+    answer({});
+    await maintain(repo, '--finalize', '--yes', '--summary', 'Adapted for this repo');
+    const first = readJson(path.join(repo, '.har', 'manifest.json'));
+
+    await maintain(repo, '--finalize', '--yes');
+
+    const second = readJson(path.join(repo, '.har', 'manifest.json'));
+    expect(second.adaptationSummary).toBe('Adapted for this repo');
+    expect(second.createdAt).toBe(first.createdAt);
+  });
+
+  it('a plain maintain on a current harness leaves manifest.json untouched', async () => {
+    const repo = await oneXRepo();
+    answer({});
+    await maintain(repo, '--yes');
+    const before = read(path.join(repo, '.har', 'manifest.json'));
+
+    await maintain(repo, '--yes');
+
+    expect(read(path.join(repo, '.har', 'manifest.json'))).toBe(before);
+  });
+});
+
 describe('har onboard', () => {
   it('asks for telemetry consent before writing any agent settings, and a "no" installs nothing', async () => {
     const repo = gitRepo();

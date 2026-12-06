@@ -50,6 +50,13 @@ describe('commit gate onboarding', () => {
 
     expect(getHooksStatus(dir).preCommitInstalled).toBe(true);
     expect(getHooksStatus(dir).postCommitInstalled).toBe(true);
+    // Installing is the answer: recorded so maintain never asks or overrides it (#588).
+    expect(readStageRegistry(dir).commitGate).toEqual({
+      enabled: true,
+      mode: 'block',
+      scope: 'worktrees',
+      recordedBy: 'onboard',
+    });
   });
 
   it('reports a gate that core.hooksPath keeps from running as not installed, without failing', async () => {
