@@ -438,7 +438,16 @@ describe('har onboard: seven steps', () => {
     expect(output).toContain('push now: har proof sync');
     expect(output).toContain('Crash reports: off (change: har error-reporting on)');
     expect(output).not.toContain('har onboard --commit-gate');
-    expect(output).toMatch(/Next:\n {2}1\. Commit the harness: git add \.har AGENTS\.md/);
+    // The rail ends in an arrow pointing at the next steps.
+    expect(output).toMatch(/╰──▶ Next:\n {7}1\. Commit the harness: git add \.har AGENTS\.md/);
+    // Each step closes into a commit summarizing its answers.
+    expect(output).toContain('●  profile cli · 2 slots · plugins: none');
+    expect(output).toContain('●  Usage only → Mission Control');
+    expect(output).toContain('●  gate block · proofs notes+trailers');
+    // The previews: what Usage records, where it goes, and a proof on this repository's own last commit.
+    expect(output).toContain('What one agent turn records at Usage only:');
+    expect(output).toMatch(/Claude Code\n.*╰─────▶ Mission Control/);
+    expect(output).toMatch(/Preview — your last commit once it passes a full verify, with a proof:\n.*● {2}[0-9a-f]{7} {2}init {3}✓ verified/);
     expect(output).toContain('Launch a slot: har env launch 1');
     expect(output).toContain('Verify it: har env verify 1 --full');
     // Hooks only for the chosen agents: Codex is installed but was left out.
@@ -570,6 +579,11 @@ describe('har onboard: seven steps', () => {
 
     expect(copyTextToClipboard).not.toHaveBeenCalled();
     expect(output).toContain('--yes does not copy to the clipboard: the prompt is in .har/ADAPT-PROMPT.md');
+    // Nobody is at a terminal: plain lines, no banner, rail or animation.
+    expect(output).not.toContain('│');
+    expect(output).not.toContain('╰──▶');
+    expect(output).not.toContain('a reproducible place for your agents to work');
+    expect(output).toMatch(/Next:\n {2}1\. /);
   });
 
   it('skips "how much" and "where" when recording is declined', async () => {

@@ -1,4 +1,5 @@
 import * as path from 'path';
+import chalk from 'chalk';
 import inquirer from 'inquirer';
 import {
   describeAgentHookConsent,
@@ -50,7 +51,7 @@ import {
 } from '../core/telemetry-config';
 import { readDestinations } from '../core/telemetry-destinations';
 import { resolveAgentTelemetryRoute, routeDestinationNames } from '../core/telemetry-route';
-import { info, success, warn } from '../utils/logging';
+import { emit, getLinePrefix, info, success, warn } from '../utils/logging';
 
 /**
  * The questions `har onboard` and `har env maintain` ask about optional
@@ -78,13 +79,14 @@ export const prompter = {
         message,
         choices: [...choices],
         default: defaultValue,
+        ...promptTheme(),
       },
     ]);
     return answer[name];
   },
   async confirm(name: string, message: string, defaultValue: boolean): Promise<boolean> {
     const answer = await inquirer.prompt<Record<string, boolean>>([
-      { type: 'confirm', name, message, default: defaultValue },
+      { type: 'confirm', name, message, default: defaultValue, ...promptTheme() },
     ]);
     return answer[name];
   },
@@ -94,7 +96,7 @@ export const prompter = {
     choices: ReadonlyArray<{ name: string; value: T; checked?: boolean; disabled?: string }>,
   ): Promise<T[]> {
     const answer = await inquirer.prompt<Record<string, T[]>>([
-      { type: 'checkbox', name, message, choices: [...choices] },
+      { type: 'checkbox', name, message, choices: [...choices], ...promptTheme() },
     ]);
     return answer[name] ?? [];
   },
@@ -105,13 +107,13 @@ export const prompter = {
     validate: (value: number | undefined) => true | string,
   ): Promise<number> {
     const answer = await inquirer.prompt<Record<string, number>>([
-      { type: 'number', name, message, default: defaultValue, validate },
+      { type: 'number', name, message, default: defaultValue, validate, ...promptTheme() },
     ]);
     return answer[name];
   },
   /** Wait for Enter (the welcome screen). */
   async pause(name: string, message: string): Promise<void> {
-    await inquirer.prompt([{ type: 'input', name, message }]);
+    await inquirer.prompt([{ type: 'input', name, message, ...promptTheme() }]);
   },
 };
 
@@ -194,7 +196,17 @@ export const ERROR_REPORTING_EXPLANATION = [
 
 /** Plain lines under a step header (no `==>` prefix: the header already says what this is). */
 export function say(lines: readonly string[] | string): void {
-  for (const line of typeof lines === 'string' ? [lines] : lines) console.error(line);
+  for (const line of typeof lines === 'string' ? [lines] : lines) emit(line);
+}
+
+/**
+ * Inquirer's prompt prefix, behind the current line prefix: on onboarding's
+ * rail, each question and its answer sit on the `│` margin like every line.
+ */
+function promptTheme(): { theme?: { prefix: { idle: string; done: string } } } {
+  const margin = getLinePrefix();
+  if (!margin) return {};
+  return { theme: { prefix: { idle: `${margin}${chalk.blue('?')}`, done: `${margin}${chalk.green('✓')}` } } };
 }
 
 function explain(lines: readonly string[]): void {
@@ -221,6 +233,8 @@ export interface RepoFeatureOptions {
    * (its runs and proofs included): the HQ storage choice is on and fixed.
    */
   hqChosen?: boolean;
+  /** Lines shown before the proofs question (onboarding's preview of a proof on this repository). */
+  proofPreview?: readonly string[];
 }
 
 /** The answers to the gate and proof questions, gathered before anything is written. */
@@ -401,6 +415,11 @@ export async function askRepoFeatureQuestions(options: RepoFeatureOptions): Prom
     if (ask) {
       say('');
       explain(PROOFS_EXPLANATION);
+      if (options.proofPreview && options.proofPreview.length > 0) {
+        say('');
+        say(options.proofPreview);
+        say('');
+      }
       say(`More: ${PROOFS_DOCS_URL}`);
       answers.proofs = await prompter.select<FactoryProofMode>(
         'proofs',

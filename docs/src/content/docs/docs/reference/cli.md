@@ -21,6 +21,15 @@ question, and links the page with the details.
 | 6. Apply | Nothing: every write happens here, with one line per change. |
 | 7. Help us improve HAR | Send crash reports to the HAR maintainers (yes; published builds only). |
 
+At a terminal the steps are drawn as a git graph: each step opens a node, its
+lines run down a rail, and answering closes it into a commit with a one-line
+summary of the answers. Step 2 draws a slot for each agent in parallel, step 4
+shows what one agent turn records at the chosen level and where it goes, and
+step 5 previews a proof on the repository's own last commit, with its verify
+stages. Animations last under a second and end on the static picture;
+`HAR_NO_ANIMATION=1` turns them off. `--yes` and runs without a terminal print
+plain lines.
+
 Nothing is written before step 6, except the HAR HQ sign-in when you choose it in
 step 4. Step 6 writes in this order: `.har/`, the commit gate and proofs (git-factory,
 the notes refspec and `notes.rewriteRef`, the git hooks), `AGENTS.md`, skills, the
