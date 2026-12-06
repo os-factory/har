@@ -148,5 +148,11 @@ fallback.)
 | `HAR_CONTROL_BUILD` | Build Mission Control from source |
 | `HAR_CONTROL_OTLP_GRPC_PORT` | Host port for Mission Control's OTLP/gRPC receiver (default `4317`; `0` or `off` to not publish it) |
 
+## Terminal output
+
+| Variable | Meaning |
+| --- | --- |
+| `HAR_NO_ANIMATION` | Any value: `har onboard` draws its banner and step graph without animation. Animation is already off without a terminal, in CI (`CI` set) and with `TERM=dumb` |
+
 Treat credentials as shell or secret-manager values, never as committed
 `harness.env` content.

@@ -1,4 +1,5 @@
 import * as path from 'path';
+import chalk from 'chalk';
 import inquirer from 'inquirer';
 import {
   describeAgentHookConsent,
@@ -50,7 +51,7 @@ import {
 } from '../core/telemetry-config';
 import { readDestinations } from '../core/telemetry-destinations';
 import { resolveAgentTelemetryRoute, routeDestinationNames } from '../core/telemetry-route';
-import { info, success, warn } from '../utils/logging';
+import { emit, getLinePrefix, info, success, warn } from '../utils/logging';
 
 /**
  * The questions `har onboard` and `har env maintain` ask about optional
@@ -78,13 +79,14 @@ export const prompter = {
         message,
         choices: [...choices],
         default: defaultValue,
+        ...promptTheme(),
       },
     ]);
     return answer[name];
   },
   async confirm(name: string, message: string, defaultValue: boolean): Promise<boolean> {
     const answer = await inquirer.prompt<Record<string, boolean>>([
-      { type: 'confirm', name, message, default: defaultValue },
+      { type: 'confirm', name, message, default: defaultValue, ...promptTheme() },
     ]);
     return answer[name];
   },
@@ -94,7 +96,7 @@ export const prompter = {
     choices: ReadonlyArray<{ name: string; value: T; checked?: boolean; disabled?: string }>,
   ): Promise<T[]> {
     const answer = await inquirer.prompt<Record<string, T[]>>([
-      { type: 'checkbox', name, message, choices: [...choices] },
+      { type: 'checkbox', name, message, choices: [...choices], ...promptTheme() },
     ]);
     return answer[name] ?? [];
   },
@@ -105,13 +107,13 @@ export const prompter = {
     validate: (value: number | undefined) => true | string,
   ): Promise<number> {
     const answer = await inquirer.prompt<Record<string, number>>([
-      { type: 'number', name, message, default: defaultValue, validate },
+      { type: 'number', name, message, default: defaultValue, validate, ...promptTheme() },
     ]);
     return answer[name];
   },
   /** Wait for Enter (the welcome screen). */
   async pause(name: string, message: string): Promise<void> {
-    await inquirer.prompt([{ type: 'input', name, message }]);
+    await inquirer.prompt([{ type: 'input', name, message, ...promptTheme() }]);
   },
 };
 
@@ -169,16 +171,28 @@ export const COMMIT_GATE_EXPLANATION = [
  * in-toto statement git-factory writes over the git tree.
  */
 export const PROOFS_EXPLANATION = [
-  'A proof lets a reviewer or CI check that this exact commit passed a full verify, bound to its work unit.',
-  'Each is a git note: stage names, results and timings, digests of the stage logs, the git tree, the work unit',
-  'and the HAR version. No code and no log text.',
+  'A proof records that this exact commit passed your full verify, bound to its work unit. Anyone with the',
+  'repository checks it with har proof verify, without running anything again.',
+  '  note      a git note: stage names, results and timings, digests of the stage logs, the git tree, the work',
+  '            unit and the HAR version. No code and no log text.',
+  '  trailers  Work-Unit, Factory-Run and Factory-Attestation lines in the commit message, pointing at the note',
+  'Why it matters: the agent already ran your full verify on this tree. CI can check the proof',
+  '(har proof verify main..HEAD) instead of running the same stages again: less CI time, faster merges.',
+  'Proofs are self-reported (the run happened on the agent’s machine): keep in CI what must run independently.',
   `Turning proofs on installs git-factory (@osfactory/factory-proof@${FACTORY_PROOF_VERSION}) under ~/.har/factory-proof.`,
 ] as const;
 
 export const PROOF_STORAGE_EXPLANATION = [
   'Local git notes (refs/notes/factory) are always written. They can also be pushed with the repository',
-  '(har proof sync, run by har env complete; never forced), and sent to HAR HQ with this repository’s runs.',
+  '(har proof sync, run by har env complete; never forced), and sent to HAR HQ.',
 ] as const;
+
+/** What HAR HQ receives with a repository at scope usage: more than proofs, so say it where HQ is offered. */
+export function hqReceivesText(repoPath: string): string {
+  return hasUrlRemote(repoPath)
+    ? 'proofs, verify runs, and agent telemetry (tokens and cost; no prompts, code or logs)'
+    : 'proofs and verify runs (agent telemetry needs a URL remote to match sessions to this repository)';
+}
 
 export const COMMIT_GATE_DOCS_URL = `${DOCS}/guides/verification/#install-the-commit-gate`;
 export const PROOFS_DOCS_URL = `${DOCS}/guides/factory-commits/`;
@@ -194,7 +208,17 @@ export const ERROR_REPORTING_EXPLANATION = [
 
 /** Plain lines under a step header (no `==>` prefix: the header already says what this is). */
 export function say(lines: readonly string[] | string): void {
-  for (const line of typeof lines === 'string' ? [lines] : lines) console.error(line);
+  for (const line of typeof lines === 'string' ? [lines] : lines) emit(line);
+}
+
+/**
+ * Inquirer's prompt prefix, behind the current line prefix: on onboarding's
+ * rail, each question and its answer sit on the `│` margin like every line.
+ */
+function promptTheme(): { theme?: { prefix: { idle: string; done: string } } } {
+  const margin = getLinePrefix();
+  if (!margin) return {};
+  return { theme: { prefix: { idle: `${margin}${chalk.blue('?')}`, done: `${margin}${chalk.green('✓')}` } } };
 }
 
 function explain(lines: readonly string[]): void {
@@ -221,6 +245,10 @@ export interface RepoFeatureOptions {
    * (its runs and proofs included): the HQ storage choice is on and fixed.
    */
   hqChosen?: boolean;
+  /** Lines shown before the proofs question (onboarding's preview of a proof on this repository). */
+  proofPreview?: readonly string[];
+  /** Draws where each proof goes once storage is chosen (onboarding's rail). */
+  proofRoute?: (destinations: { name: string; detail: string }[]) => Promise<void>;
 }
 
 /** The answers to the gate and proof questions, gathered before anything is written. */
@@ -276,7 +304,8 @@ async function askProofStorage(
   hqChosen: boolean,
 ): Promise<StorageChoice[]> {
   explain(PROOF_STORAGE_EXPLANATION);
-  if (hqChosen) say('HAR HQ: already on — step 4 sends this repository’s runs and proofs there.');
+  if (hqChosen) say('HAR HQ: already on — step 4 sends this repository there: its telemetry, runs and proofs.');
+  else say(`HAR HQ gets this repository’s ${hqReceivesText(repoPath)}.`);
   const picked = await prompter.checkbox<StorageChoice>(
     'proofStorage',
     'Besides local notes, where should proofs go? (space to toggle, enter to confirm)',
@@ -291,10 +320,10 @@ async function askProofStorage(
             name: 'HAR HQ',
             value: 'hq',
             checked: true,
-            disabled: 'already on: step 4 sends this repository’s runs and proofs',
+            disabled: 'already on: step 4 sends this repository’s telemetry, runs and proofs',
           }
         : {
-            name: 'HAR HQ (this repository’s runs, proofs and usage)',
+            name: 'HAR HQ (proofs, plus this repository’s verify runs and agent telemetry)',
             value: 'hq',
             checked: isRepositorySentToHq(repoPath),
           },
@@ -340,7 +369,7 @@ function sendRepositoryToHq(repoPath: string): {
     chooseHqRepositories([{ reference: resolveRepositoryReference(repoPath), scope: 'usage' }]);
     return {
       connected: true,
-      line: `HAR HQ: ${displayPortalTargetLabel(connection)} now receives this repository’s runs, proofs and usage (more: har hq repos add . --scope outline|full)`,
+      line: `HAR HQ: ${displayPortalTargetLabel(connection)} now receives this repository’s proofs, runs and agent telemetry, at scope usage (more: har hq repos add . --scope outline|full)`,
     };
   } catch (err) {
     return {
@@ -401,6 +430,11 @@ export async function askRepoFeatureQuestions(options: RepoFeatureOptions): Prom
     if (ask) {
       say('');
       explain(PROOFS_EXPLANATION);
+      if (options.proofPreview && options.proofPreview.length > 0) {
+        say('');
+        say(options.proofPreview);
+        say('');
+      }
       say(`More: ${PROOFS_DOCS_URL}`);
       answers.proofs = await prompter.select<FactoryProofMode>(
         'proofs',
@@ -426,6 +460,13 @@ export async function askRepoFeatureQuestions(options: RepoFeatureOptions): Prom
       const storage = await askProofStorage(repoPath, proofsBefore.push, options.hqChosen === true);
       answers.proofsPush = storage.includes('push');
       answers.proofsHq = storage.includes('hq');
+      if (options.proofRoute) {
+        await options.proofRoute([
+          { name: 'refs/notes/factory', detail: 'this machine, always' },
+          ...(answers.proofsPush ? [{ name: 'origin', detail: 'pushed with the repository by har env complete' }] : []),
+          ...(answers.proofsHq ? [{ name: 'HAR HQ', detail: 'with its verify runs and agent telemetry' }] : []),
+        ]);
+      }
     } else if (options.hqChosen) {
       answers.proofsHq = true;
     }
