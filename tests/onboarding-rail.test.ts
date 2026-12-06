@@ -2,6 +2,7 @@ import {
   motionAllowed,
   play,
   proofPreviewLines,
+  proofRouteLines,
   slotForkLines,
   staticBanner,
   stepProgress,
@@ -109,9 +110,27 @@ describe('onboarding rail', () => {
     expect(lines.join('\n')).toContain('typecheck · build · unit-tests · lint · e2e +2');
     expect(lines.join('\n')).toContain('refs/notes/factory');
     expect(lines.join('\n')).toContain('2.1.0');
+    // The trailers that point at the note, as placeholders (no invented ids), and the check that reads both.
+    expect(lines[2]).toMatch(/^│ {2}Work-Unit: <source>:<id> +commit message trailers \(notes\+trailers\)$/);
+    expect(lines[3]).toContain('Factory-Run: <run-id>; trace=<trace-id>');
+    expect(lines[4]).toContain('Factory-Attestation: sha256:<digest>');
+    expect(lines.at(-1)).toContain('╰──▶ har proof verify main..HEAD  ✓ L1');
 
     const fresh = proofPreviewLines({ stages: [], harVersion: '2.1.0' });
     expect(fresh[1]).toContain('your next commit');
     expect(fresh.join('\n')).toContain('your verify stages');
+  });
+
+  it('routes each proof to local notes and the chosen destinations', () => {
+    expect(
+      proofRouteLines([
+        { name: 'refs/notes/factory', detail: 'this machine, always' },
+        { name: 'HAR HQ', detail: 'with its verify runs and agent telemetry' },
+      ]),
+    ).toEqual([
+      'each proof',
+      '  ╰──┬──▶ refs/notes/factory  this machine, always',
+      '     ╰──▶ HAR HQ              with its verify runs and agent telemetry',
+    ]);
   });
 });

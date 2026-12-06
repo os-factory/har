@@ -266,12 +266,24 @@ export async function showTelemetryRoute(
   await play(rowByRow(lines), lines, { motion, delayMs: 70 });
 }
 
+/** Where each proof goes: local notes always, then what was chosen. */
+export function proofRouteLines(destinations: readonly RouteDestination[]): string[] {
+  return telemetryRouteLines(['each proof'], destinations);
+}
+
+export async function showProofRoute(destinations: readonly RouteDestination[], motion: boolean): Promise<void> {
+  const lines = proofRouteLines(destinations);
+  await play(rowByRow(lines), lines, { motion, delayMs: 70 });
+}
+
 const MAX_PREVIEW_STAGES = 5;
 
 /**
  * What a proof carries, on this repository's own last commit and verify
  * stages: the fields of the `factory-run` predicate (core/proof.ts) in the
- * git note git-factory writes. Labelled as a preview: nothing is attested.
+ * git note git-factory writes, the trailers that point at it, and the check
+ * that reads both. Labelled as a preview: nothing is attested, and the
+ * trailer values are placeholders, never invented ids.
  */
 export function proofPreviewLines(input: {
   commit?: { sha: string; subject: string };
@@ -293,14 +305,20 @@ export function proofPreviewLines(input: {
         ? `${input.stages.slice(0, MAX_PREVIEW_STAGES).join(' · ')} +${input.stages.length - MAX_PREVIEW_STAGES}`
         : input.stages.join(' · ');
   const field = (name: string, value: string) => `${railColor.moss('┆')}    ${name.padEnd(8)} ${value}`;
+  const trailer = (name: string, value: string, note = '') =>
+    `${railColor.green('│')}  ${`${chalk.bold(`${name}:`)} ${value}`}${note ? `${' '.repeat(Math.max(2, 50 - name.length - value.length))}${railColor.muted(note)}` : ''}`;
   return [
     chalk.dim(`Preview — ${input.commit ? 'your last commit' : 'a commit'} once it passes a full verify, with a proof:`),
     commit,
-    `${railColor.moss('┆')}  git note in refs/notes/factory`,
+    trailer('Work-Unit', '<source>:<id>', 'commit message trailers (notes+trailers)'),
+    trailer('Factory-Run', '<run-id>; trace=<trace-id>', 'the verify run, and its trace'),
+    trailer('Factory-Attestation', 'sha256:<digest>', 'seals the note below'),
+    `${railColor.moss('┆')}  git note in refs/notes/factory${' '.repeat(22)}${railColor.muted('notes and notes+trailers')}`,
     field('stages', `${stages}  ${railColor.muted('results, timings, log digests')}`),
     field('tree', railColor.muted('the exact git tree that passed')),
     field('work', railColor.muted('its work unit (har env launch --work-id …)')),
     field('har', railColor.muted(input.harVersion)),
     field('never', railColor.muted('your code or log text')),
+    `${railColor.moss('╰──▶')} ${chalk.bold('har proof verify main..HEAD')}  ${railColor.green('✓ L1')}  ${railColor.muted('the check a reviewer or CI runs')}`,
   ];
 }

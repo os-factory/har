@@ -25,8 +25,10 @@ At a terminal the steps are drawn as a git graph: each step opens a node, its
 lines run down a rail, and answering closes it into a commit with a one-line
 summary of the answers. Step 2 draws a slot for each agent in parallel, step 4
 shows what one agent turn records at the chosen level and where it goes, and
-step 5 previews a proof on the repository's own last commit, with its verify
-stages. Animations last under a second and end on the static picture;
+step 5 previews a proof on the repository's own last commit: the
+`Work-Unit`, `Factory-Run` and `Factory-Attestation` trailers (as placeholders),
+the note with its verify stages, and the `har proof verify` check that reads them,
+then draws where each proof goes. Animations last under a second and end on the static picture;
 `HAR_NO_ANIMATION=1` turns them off. `--yes` and runs without a terminal print
 plain lines.
 
@@ -94,11 +96,15 @@ What each answer records, so `har env maintain` and `har env launch` follow it:
   `.har/harness.env`. A proof lets a reviewer or CI check that this exact commit
   passed a full verify, bound to its work unit. Each note holds the stage names,
   results and timings, digests of the stage logs, the git tree, the work unit and the
-  HAR version: no code and no log text. When proofs are on, it asks where they go:
+  HAR version: no code and no log text. Because the agent already ran the full
+  verify on that tree, CI can run `har proof verify main..HEAD` instead of the same
+  stages again; proofs are self-reported, so keep in CI what must run
+  independently. When proofs are on, it asks where they go:
   local notes are always kept; you can also push them with the repository
   (`HAR_FACTORY_PROOF_PUSH=on`: `har env complete` runs `har proof sync`;
   `--proofs-push` / `--no-proofs-push`) and send them to HAR HQ, already on when
-  step 4 chose HQ.
+  step 4 chose HQ. HAR HQ receives the repository at scope `usage`: proofs, verify
+  runs, and agent telemetry (tokens and cost) when the repository has a URL remote.
 - **Crash reports** (step 7, published builds): asked last, apart from telemetry.
   Sent: the error, its stack trace, the command or tool name, the HAR version and the
   OS. Never sent: arguments, repository content, file contents or prompts.

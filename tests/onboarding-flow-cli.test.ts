@@ -443,11 +443,17 @@ describe('har onboard: seven steps', () => {
     // Each step closes into a commit summarizing its answers.
     expect(output).toContain('●  profile cli · 2 slots · plugins: none');
     expect(output).toContain('●  Usage only → Mission Control');
-    expect(output).toContain('●  gate block · proofs notes+trailers');
+    expect(output).toContain('●  gate block · proofs notes+trailers → notes, origin');
     // The previews: what Usage records, where it goes, and a proof on this repository's own last commit.
     expect(output).toContain('What one agent turn records at Usage only:');
     expect(output).toMatch(/Claude Code\n.*╰─────▶ Mission Control/);
     expect(output).toMatch(/Preview — your last commit once it passes a full verify, with a proof:\n.*● {2}[0-9a-f]{7} {2}init {3}✓ verified/);
+    expect(output).toContain('Factory-Attestation: sha256:<digest>');
+    // Why proofs matter: CI can check them instead of running the same stages again.
+    expect(output).toContain('instead of running the same stages again');
+    // Where each proof goes, once storage is chosen; HQ is offered with what it also receives.
+    expect(output).toMatch(/each proof\n.*╰──┬──▶ refs\/notes\/factory {2}this machine, always\n.*╰──▶ origin/);
+    expect(output).toContain('HAR HQ gets this repository’s proofs, verify runs, and agent telemetry');
     expect(output).toContain('Launch a slot: har env launch 1');
     expect(output).toContain('Verify it: har env verify 1 --full');
     // Hooks only for the chosen agents: Codex is installed but was left out.

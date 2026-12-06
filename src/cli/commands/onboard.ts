@@ -353,7 +353,13 @@ export async function handleOnboard(argv: OnboardArgs): Promise<void> {
         [
           features.gate ? `gate ${features.gate}` : 'gate as chosen earlier',
           features.proofs ? `proofs ${features.proofs}` : 'proofs as chosen earlier',
-        ].join(' · '),
+        ]
+          .join(' · ')
+          .concat(
+            features.proofsPush || features.proofsHq
+              ? ` → ${['notes', ...(features.proofsPush ? ['origin'] : []), ...(features.proofsHq ? ['HAR HQ'] : [])].join(', ')}`
+              : '',
+          ),
       );
     }
 

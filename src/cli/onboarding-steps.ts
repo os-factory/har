@@ -46,6 +46,7 @@ import {
 import {
   closeNode,
   proofPreviewLines,
+  showProofRoute,
   railColor,
   railGutter,
   railHeader,
@@ -855,7 +856,12 @@ export async function stepGateAndProofs(
   }
   return askRepoFeatureQuestions({
     ...options,
-    ...(options.show && screen.rail ? { proofPreview: proofPreviewFor(options.repoPath) } : {}),
+    ...(options.show && screen.rail
+      ? {
+          proofPreview: proofPreviewFor(options.repoPath),
+          proofRoute: (destinations: RouteDestination[]) => showProofRoute(destinations, screen.motion),
+        }
+      : {}),
   });
 }
 
