@@ -1,6 +1,7 @@
 ---
 import BaseLayout from './BaseLayout.astro';
 import Header from '../components/Header.astro';
+import Footer from '../components/Footer.astro';
 
 interface Props {
   title: string;
@@ -14,7 +15,7 @@ const { title, description, canonicalPath, ogImagePath } = Astro.props;
 <BaseLayout
   title={title}
   description={description}
-  bodyClass="home-page blog-page"
+  bodyClass="kit blog-page"
   canonicalPath={canonicalPath}
   ogImagePath={ogImagePath}
 >
@@ -22,4 +23,5 @@ const { title, description, canonicalPath, ogImagePath } = Astro.props;
   <main>
     <slot />
   </main>
+  <Footer />
 </BaseLayout>

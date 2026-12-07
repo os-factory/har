@@ -43,7 +43,7 @@ test.describe('Blog', () => {
   test('2.0.0 announcement covers the standards and points at the upgrade guide', async ({ page }) => {
     await page.goto('/blog/har-2-0-0/');
     await expect(page.locator('h1')).toContainText('HAR 2.0.0');
-    await expect(page.locator('.blog-article-head .eyebrow')).toHaveText(/Release/i);
+    await expect(page.locator('.blog-article-head .post-kicker')).toHaveText(/Release/i);
     await expect(page.locator('.blog-prose')).toContainText('open standards instead of HAR-specific records');
     await expect(page.locator('h2', { hasText: 'Factory Commits' })).toBeVisible();
     await expect(page.locator('h2', { hasText: 'What changes for a 1.x user' })).toBeVisible();
@@ -76,7 +76,7 @@ test.describe('Blog', () => {
   test('1.0.0 announcement covers the change and points at migration', async ({ page }) => {
     await page.goto('/blog/har-1-0-0/');
     await expect(page.locator('h1')).toContainText('HAR 1.0.0');
-    await expect(page.locator('.blog-article-head .eyebrow')).toHaveText(/Release/i);
+    await expect(page.locator('.blog-article-head .post-kicker')).toHaveText(/Release/i);
     await expect(page.locator('.blog-prose')).toContainText(
       'the runtime lives in the package, and .har/ is only what is yours',
     );
@@ -134,7 +134,7 @@ test.describe('Blog', () => {
     await expect(page.getByRole('button', { name: /Copy v1\.0\.0 migration prompt/i })).toHaveCount(0);
     await expect(page.locator('.blog-prose')).toHaveCSS('opacity', '1');
     await expect(page.getByRole('link', { name: '← Journal' })).toHaveCount(0);
-    await expect(page.locator('.blog-article-head .eyebrow')).toHaveText(/Method/i);
+    await expect(page.locator('.blog-article-head .post-kicker')).toHaveText(/Method/i);
   });
 
   test('legacy road-to-1.0 docs URL redirects to the announcement', async ({ page }) => {

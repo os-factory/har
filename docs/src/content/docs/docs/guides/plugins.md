@@ -326,8 +326,8 @@ You can also copy an existing bundled plugin under HAR’s `src/templates/plugin
 never a stack-specific tool API.
 
 There is no separate remote app-store yet: discovery is **bundled with the CLI** or an
-**explicit** path / npm / git spec. The [plugin marketplace](/plugins/) page catalogs
-shipped plugins; community packages install the same way once published.
+**explicit** path / npm / git spec. `har env add-plugin --list` shows the shipped
+plugins; community packages install the same way once published.
 
 ## Deprecated alias
 

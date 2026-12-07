@@ -42,3 +42,23 @@
 .k-btn--primary:hover { opacity: .88; border-color: var(--k-text); }
 .k-btn--sm { min-height: 36px; padding: 0 14px; }
 .k-btn svg { width: 15px; height: 15px; flex: none; }
+
+/* Site pages (home, blog): header, main, footer stacked on the kit background. */
+body.kit { min-height: 100dvh; display: flex; flex-direction: column; background: var(--k-bg); overflow-x: clip; }
+body.kit > main { flex: 1; }
+.k-dots { background-color: var(--k-bg-deep); background-image: var(--k-dots); background-size: 24px 24px; background-position: 12px 12px; }
+
+/* Blog article body in kit colours (layout rules for .blog-prose stay in global.css). */
+.kit .blog-prose { font-size: 17px; line-height: 1.7; color: var(--k-text-badge); }
+.kit .blog-prose :is(h2, h3, strong) { color: var(--k-text); }
+.kit .blog-prose h2 { font-size: 24px; letter-spacing: -.02em; }
+.kit .blog-prose a { color: var(--k-text); text-decoration-color: var(--k-line-4); }
+.kit .blog-prose a:hover { color: var(--k-har-hover); text-decoration-color: currentColor; }
+.kit .blog-prose code { background: var(--k-line); color: var(--k-text); }
+.kit .blog-prose pre { border: 1px solid var(--k-line-2); border-radius: 0; background: var(--k-bg-deep); }
+.kit .blog-prose pre code { background: none; }
+.kit .blog-prose li::marker { color: var(--k-text-4); }
+.kit .blog-prose blockquote { border-left-color: var(--k-har); color: var(--k-text-2); }
+.kit .blog-prose :is(th, td) { border-color: var(--k-line-2); }
+.kit .blog-prose th { background: var(--k-bg-deep); color: var(--k-text-3); }
+.kit .migration-callout { border-color: var(--k-line-2); border-radius: 0; background: var(--k-bg-deep); }

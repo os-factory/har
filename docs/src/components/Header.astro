@@ -3,14 +3,13 @@ import { version } from '../../../package.json';
 import { harStars } from '../lib/github-stars';
 
 interface Props {
-  active?: 'home' | 'blog' | 'plugins';
+  active?: 'home' | 'blog';
 }
 
 const { active = 'home' } = Astro.props;
 const stars = await harStars();
 const nav = [
   { label: 'Docs', href: '/docs' },
-  { label: 'Plugins', href: '/plugins/', id: 'plugins' },
   { label: 'Blog', href: '/blog/', id: 'blog' },
 ];
 ---

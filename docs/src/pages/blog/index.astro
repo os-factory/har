@@ -1,52 +1,43 @@
 ---
 import BlogLayout from '../../layouts/BlogLayout.astro';
-import Footer from '../../components/Footer.astro';
+import PostCard from '../../components/blog/PostCard.astro';
 import { getCollection } from 'astro:content';
 
 const posts = (await getCollection('blog')).sort(
   (a, b) => b.data.date.getTime() - a.data.date.getTime(),
 );
-
-const dateFormat = new Intl.DateTimeFormat('en-GB', {
-  day: 'numeric',
-  month: 'long',
-  year: 'numeric',
-});
 ---
 <BlogLayout
   title="HAR journal"
   description="Writing on the harness, the factory line, and what the gates actually catch."
   canonicalPath="/blog/"
 >
-<section class="hero blueprint-surface blog-hero">
-<div class="container">
-<div class="hero-copy">
-<div class="eyebrow"><span class="eyebrow-dot"></span> Journal</div>
-<h1>Notes from the line.</h1>
-<p class="hero-lede">Releases, stations, gates, and the questions the line actually caught.</p>
-</div>
-</div>
-</section>
-<div class="page-frame">
-<section class="section blog-index-section">
-<div class="container">
-<ul class="blog-index-list">
-{posts.map((post) => (
-<li>
-<a class="blog-post-card" href={`/blog/${post.id}/`}>
-<span class="blog-post-meta">
-<time datetime={post.data.date.toISOString()}>{dateFormat.format(post.data.date)}</time>
-{post.data.kicker && <span>{post.data.kicker}</span>}
-</span>
-<h2>{post.data.title}</h2>
-<p>{post.data.description}</p>
-<span class="blog-post-read">Read <span aria-hidden="true">→</span></span>
-</a>
-</li>
-))}
-</ul>
-</div>
-</section>
-<Footer />
-</div>
+  <section class="k-dots">
+    <div class="k-wrap head">
+      <p class="k-lab">Journal</p>
+      <h1>Notes from the line.</h1>
+      <p class="sub">Releases, stations, gates, and the questions the line actually caught.</p>
+    </div>
+  </section>
+  <section class="k-wrap list-wrap">
+    <ul class="blog-index-list">
+      {posts.map((post, i) => (
+        <li class:list={{ first: i === 0 }}><PostCard post={post} wide={i === 0} /></li>
+      ))}
+    </ul>
+  </section>
 </BlogLayout>
+
+<style>
+  .k-dots { border-bottom: 1px solid var(--k-line); }
+  .head { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; padding-block: 72px 64px; }
+  h1 { margin: 0; font-size: var(--k-h1); font-weight: 600; line-height: 1.04; letter-spacing: -.035em; text-wrap: balance; }
+  .sub { margin: 0; max-width: 58ch; font-size: var(--k-sub); line-height: 1.5; color: var(--k-text-badge); }
+  .list-wrap { padding-block: 48px 96px; }
+  .blog-index-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
+  .first { grid-column: 1 / -1; }
+  @media (max-width: 760px) {
+    .head { padding-block: 48px 40px; }
+    .blog-index-list { grid-template-columns: minmax(0, 1fr); }
+  }
+</style>

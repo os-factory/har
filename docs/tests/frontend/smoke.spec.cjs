@@ -31,21 +31,12 @@ test.describe('Frontend smoke', () => {
     );
   });
 
-  test('plugin marketplace lists every plugin with a working detail page', async ({ page }) => {
-    await page.goto('/plugins/');
-    await expect(page.locator('h1')).toContainText('Verification stages your agents must pass');
-    for (const name of ['Playwright', 'RocketSim', 'Kerno', 'Gitleaks', 'Trivy', 'Semgrep']) {
-      await expect(page.locator('.plugin-card h2', { hasText: name })).toBeVisible();
+  test('plugin pages are off the site and redirect to the plugin docs', async ({ request }) => {
+    for (const path of ['/plugins/', '/plugins/semgrep/']) {
+      const response = await request.get(path, { maxRedirects: 0 });
+      expect(response.status()).toBe(301);
+      expect(response.headers().location).toBe('/docs/guides/plugins/');
     }
-    await expect(page.locator('a.plugin-card-custom')).toHaveAttribute(
-      'href',
-      '/docs/guides/plugins/#your-own-checks',
-    );
-    await expect(page.locator('.install-cmd')).toContainText('har env add-plugin');
-    await page.locator('a.plugin-card', { hasText: 'Gitleaks' }).click();
-    await expect(page).toHaveURL(/\/plugins\/gitleaks\/$/);
-    await expect(page.locator('h1')).toContainText('Gitleaks');
-    await expect(page.locator('.install-command')).toContainText('har env add-plugin gitleaks');
   });
 
   test('docs introduction is reachable', async ({ page }) => {

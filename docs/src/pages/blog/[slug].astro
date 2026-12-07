@@ -1,26 +1,23 @@
 ---
 import BlogLayout from '../../layouts/BlogLayout.astro';
-import Footer from '../../components/Footer.astro';
 import MigrationPrompt from '../../components/MigrationPrompt.astro';
 import PrPipeline from '../../components/blog/PrPipeline.astro';
+import PostCard from '../../components/blog/PostCard.astro';
+import { fmtDate } from '../../lib/dates';
 import { getCollection, render } from 'astro:content';
 
 export async function getStaticPaths() {
-  const posts = await getCollection('blog');
+  const posts = (await getCollection('blog')).sort(
+    (a, b) => b.data.date.getTime() - a.data.date.getTime(),
+  );
   return posts.map((post) => ({
     params: { slug: post.id },
-    props: { post },
+    props: { post, related: posts.filter((p) => p.id !== post.id).slice(0, 2) },
   }));
 }
 
-const { post } = Astro.props;
+const { post, related } = Astro.props;
 const { Content } = await render(post);
-
-const dateFormat = new Intl.DateTimeFormat('en-GB', {
-  day: 'numeric',
-  month: 'long',
-  year: 'numeric',
-});
 ---
 <BlogLayout
   title={`${post.data.title} — HAR`}
@@ -28,28 +25,43 @@ const dateFormat = new Intl.DateTimeFormat('en-GB', {
   canonicalPath={`/blog/${post.id}/`}
   ogImagePath={post.data.shareImage}
 >
-<section class="hero blueprint-surface blog-hero blog-hero-article">
-<div class="container">
-<header class="blog-article-head">
-<div class="eyebrow"><span class="eyebrow-dot"></span> {post.data.kicker ?? 'Journal'}</div>
-<h1>{post.data.title}</h1>
-<p class="hero-lede">{post.data.description}</p>
-<p class="blog-article-date">
-<time datetime={post.data.date.toISOString()}>{dateFormat.format(post.data.date)}</time>
-</p>
-</header>
-</div>
-</section>
-<div class="page-frame">
-<section class="section blog-article-section">
-<div class="container">
-<article class="blog-prose">
-{post.data.migrationPrompt && <MigrationPrompt />}
-{post.data.leadFigure === 'pr-pipeline' && <PrPipeline />}
-<Content />
-</article>
-</div>
-</section>
-<Footer />
-</div>
+  <header class="blog-article-head">
+    <a class="back" href="/blog/"><span aria-hidden="true">←</span> All posts</a>
+    <p class="post-kicker">{post.data.kicker ?? 'Journal'}</p>
+    <h1>{post.data.title}</h1>
+    <p class="standfirst">{post.data.description}</p>
+    <p class="byline"><time datetime={post.data.date.toISOString()}>{fmtDate(post.data.date)}</time></p>
+  </header>
+  <article class="blog-prose">
+    {post.data.migrationPrompt && <MigrationPrompt />}
+    {post.data.leadFigure === 'pr-pipeline' && <PrPipeline />}
+    <Content />
+  </article>
+  {related.length > 0 && (
+    <section class="related" aria-labelledby="keep-reading">
+      <div class="k-wrap">
+        <h2 id="keep-reading" class="k-lab">Keep reading</h2>
+        <ul>{related.map((p) => <li><PostCard post={p} /></li>)}</ul>
+      </div>
+    </section>
+  )}
 </BlogLayout>
+
+<style>
+  .blog-article-head, .blog-prose { max-width: 760px; margin: 0 auto; padding-inline: var(--k-gutter); box-sizing: content-box; }
+  .blog-article-head { padding-top: 64px; }
+  .back { font: 400 12px/1 var(--mono); letter-spacing: .02em; color: var(--k-text-4); transition: color .15s; }
+  .back:hover { color: var(--k-har); }
+  .post-kicker { margin: 28px 0 0; font: 500 11px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--k-har); }
+  h1 { margin: 14px 0 0; font-size: clamp(32px, 4.6vw, 50px); font-weight: 600; line-height: 1.08; letter-spacing: -.03em; text-wrap: balance; }
+  .standfirst { margin: 22px 0 0; max-width: 60ch; font-size: 19px; line-height: 1.55; color: var(--k-text-2); }
+  .byline { margin: 26px 0 0; padding-top: 22px; border-top: 1px solid var(--k-line); font: 400 12px/1 var(--mono); color: var(--k-text-4); }
+  .blog-prose { padding-block: 48px 96px; }
+  .related { padding-block: 56px 96px; border-top: 1px solid var(--k-line); background: var(--k-bg-deep); }
+  .related h2 { margin-bottom: 24px; }
+  .related ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
+  @media (max-width: 760px) {
+    .blog-article-head { padding-top: 40px; }
+    .related ul { grid-template-columns: minmax(0, 1fr); }
+  }
+</style>

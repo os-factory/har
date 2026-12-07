@@ -37,6 +37,10 @@ const redirects = Object.fromEntries(
 // The docs landing was consolidated into the Introduction; send /docs there.
 redirects['/docs'] = '/docs/getting-started/introduction/';
 redirects['/enterprise'] = 'https://harhq.com/';
+// The plugin pages are off the site for now; send old links to the plugin docs.
+for (const slug of ['', 'playwright', 'cypress', 'rocketsim', 'kerno', 'gitleaks', 'trivy', 'semgrep']) {
+	redirects[`/plugins/${slug}`.replace(/\/$/, '')] = '/docs/guides/plugins/';
+}
 redirects['/docs/project/road-to-1-0'] = '/blog/har-1-0-0/';
 redirects['/docs/project/road-to-1-0/'] = '/blog/har-1-0-0/';
 
