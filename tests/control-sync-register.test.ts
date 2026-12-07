@@ -14,22 +14,28 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { ensureRepoRegisteredWithControl } from '../src/core/control-sync';
 import { listRegisteredRepos } from '../src/core/control-registry';
+import { readSyncSelection, writeSyncSelection } from '../src/core/control-sync-selection';
 
 const realFetch = global.fetch;
 
 describe('ensureRepoRegisteredWithControl', () => {
   let registryPath: string;
   let repoPath: string;
+  let previousSelectionPath: string | undefined;
 
   beforeEach(() => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'har-registry-'));
     registryPath = path.join(tmpDir, 'repos.json');
     repoPath = fs.mkdtempSync(path.join(os.tmpdir(), 'har-registry-repo-'));
     process.env.HAR_CONTROL_REGISTRY_PATH = registryPath;
+    previousSelectionPath = process.env.HAR_CONTROL_SYNC_SELECTION_PATH;
+    process.env.HAR_CONTROL_SYNC_SELECTION_PATH = path.join(tmpDir, 'sync-selection.json');
   });
 
   afterEach(() => {
     delete process.env.HAR_CONTROL_REGISTRY_PATH;
+    if (previousSelectionPath === undefined) delete process.env.HAR_CONTROL_SYNC_SELECTION_PATH;
+    else process.env.HAR_CONTROL_SYNC_SELECTION_PATH = previousSelectionPath;
     (global as unknown as { fetch: unknown }).fetch = realFetch;
     fs.rmSync(repoPath, { recursive: true, force: true });
   });
@@ -71,5 +77,34 @@ describe('ensureRepoRegisteredWithControl', () => {
 
     // Local registry write still happens even when the API call fails.
     expect(listRegisteredRepos()).toEqual([repoPath]);
+  });
+
+  it('does not add the repo to a saved sync selection', async () => {
+    writeSyncSelection(['/repos/other']);
+    (global as unknown as { fetch: unknown }).fetch = jest.fn(async () => ({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      text: async () => '',
+      json: async () => ({ id: 'repo-1' }),
+    }));
+
+    await ensureRepoRegisteredWithControl(repoPath, 'http://127.0.0.1:3847');
+
+    expect(readSyncSelection()).toEqual(['/repos/other']);
+  });
+
+  it('does not create a sync selection when the user has never saved one', async () => {
+    (global as unknown as { fetch: unknown }).fetch = jest.fn(async () => ({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      text: async () => '',
+      json: async () => ({ id: 'repo-1' }),
+    }));
+
+    await ensureRepoRegisteredWithControl(repoPath, 'http://127.0.0.1:3847');
+
+    expect(readSyncSelection()).toBeNull();
   });
 });

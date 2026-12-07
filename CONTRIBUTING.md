@@ -207,7 +207,11 @@ For CLI/library repos:
 har onboard --yes --profile cli --no-control --no-plugins
 ```
 
-Paste `.har/ADAPT-PROMPT.md` into your coding agent to adapt the scaffold.
+Paste `.har/ADAPT-PROMPT.md` into your coding agent to adapt the scaffold, then
+commit `.har/` in that checkout before `har env launch`. A worktree is cut from
+HEAD, so an uncommitted harness is not in the slot. That setup commit has proof
+level `none` until a full verify of the same tree adds a note. See the
+[quick start](https://harproject.dev/docs/getting-started/quick-start/).
 
 ### Useful flags
 

@@ -342,6 +342,9 @@ export async function ensureRepoRegisteredWithControl(
 ): Promise<void> {
   const canonical = canonicalizeControlRepoPath(repoPath);
   recordRepoForControlSync(canonical);
+  // Selection is a separate opt-in (#634): `har onboard` adds the repo when
+  // Mission Control is chosen, and `har control register` adds it explicitly.
+  // Registration alone must not widen a saved selection.
   try {
     await registerRepoWithControl({ repoPath: canonical, apiUrl });
   } catch (err) {

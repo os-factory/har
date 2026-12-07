@@ -38,7 +38,7 @@ HAR provides four workflows:
 
 | Workflow | Purpose |
 | --- | --- |
-| `/setup-har` | Install HAR, choose a profile, initialize, adapt, prove, and commit a harness |
+| `/setup-har` | Install HAR, choose a profile, initialize, adapt, commit the harness, then prove it |
 | `/har-wt` | Launch a slot, work only in its worktree, and verify the task |
 | `/har-maintain` | inspect drift, apply maintenance updates, finalize, and re-verify |
 | `/factory-line` | Run one station of a declared multi-station program (`*.line.json`) |

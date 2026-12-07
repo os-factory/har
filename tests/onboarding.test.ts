@@ -3,6 +3,7 @@ import * as os from 'os';
 import * as path from 'path';
 import {
   applyOnboardingTelemetry,
+  describeMissionControlStatus,
   finalizeOnboardingAdaptation,
   listPluginChoices,
   ONBOARDING_WELCOME_LINES,
@@ -176,6 +177,16 @@ describe('telemetry level defaults and flags', () => {
       'usage',
       'off',
     ]);
+  });
+});
+
+describe('Mission Control hand-off line', () => {
+  const apiUrl = 'http://127.0.0.1:3847';
+
+  it('reports a server that is already running when this onboard did not start it', () => {
+    expect(describeMissionControlStatus('already-running', apiUrl)).toBe(`already running (${apiUrl})`);
+    expect(describeMissionControlStatus('started', apiUrl)).toBe(`running (${apiUrl})`);
+    expect(describeMissionControlStatus('not-started', apiUrl)).toBe('not started');
   });
 });
 
