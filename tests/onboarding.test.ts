@@ -54,6 +54,7 @@ describe('onboarding welcome', () => {
     expect(ids).toContain('trivy');
     expect(ids).toContain('semgrep');
     expect(ids).toContain('cypress');
+    expect(ids).toContain('ticket-review');
     expect(choices.every((c) => c.label.includes(c.id))).toBe(true);
   });
 });

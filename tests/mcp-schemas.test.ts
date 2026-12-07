@@ -38,6 +38,15 @@ describe('MCP tool schemas', () => {
       stderr: '',
       previewUrls: { api: 'http://localhost:8010' },
     });
+    // Installed plugins' session notes survive the MCP output schema.
+    expect(
+      LaunchEnvironmentOutputSchema.parse({
+        code: 0,
+        stdout: '',
+        stderr: '',
+        sessionNotes: [{ pluginId: 'ticket-review', notes: ['run the stage'] }],
+      }).sessionNotes,
+    ).toEqual([{ pluginId: 'ticket-review', notes: ['run the stage'] }]);
 
     RunVerificationOutputSchema.parse({
       code: 0,

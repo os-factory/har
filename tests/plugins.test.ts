@@ -9,7 +9,7 @@ import {
   primaryStageId,
   readPluginManifest,
 } from '../src/harness/plugins';
-import { readPluginLedger } from '../src/harness/plugin-ledger';
+import { collectPluginSessionNotes, readPluginLedger } from '../src/harness/plugin-ledger';
 import { readProfileManifest } from '../src/harness/profiles';
 import {
   harnessAllocatesAppPorts,
@@ -225,6 +225,68 @@ describe('plugins', () => {
     expect(findPhantomVerificationStageIds(registry)).toEqual([]);
   });
 
+  it('applies ticket-review plugin to a scaffolded harness', () => {
+    const repoPath = makeTempRepo('har-ticket-review');
+    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'cli' });
+
+    const result = applyPlugin(repoPath, 'ticket-review', { skipCi: true });
+
+    expect(result.pluginId).toBe('ticket-review');
+    expect(result.stageId).toBe('ticket-review');
+    expect(result.docsPath).toBe('.har/stages/TICKET-REVIEW.md');
+    for (const file of ['ticket-review.sh', 'ticket-review.cjs', 'TICKET-REVIEW.md']) {
+      expect(fs.existsSync(path.join(repoPath, '.har', 'stages', file))).toBe(true);
+    }
+    const stat = fs.statSync(path.join(repoPath, '.har', 'stages', 'ticket-review.sh'));
+    expect(stat.mode & 0o111).not.toBe(0);
+
+    const registry = readStageRegistry(repoPath);
+    expect(registry.stages.find((s) => s.id === 'ticket-review')).toMatchObject({
+      id: 'ticket-review',
+      kind: 'custom',
+      script: 'stages/ticket-review.sh',
+      tier: 'full',
+      acceptsArgs: ['--refresh', '--confirm'],
+    });
+    expect(registry.verificationStages).toEqual(expect.arrayContaining(['ticket-review']));
+    expect(findPhantomVerificationStageIds(registry)).toEqual([]);
+
+    // Session notes are copied into the ledger so launch can show them.
+    const entry = readPluginLedger(repoPath)?.plugins.find((p) => p.id === 'ticket-review');
+    expect(entry?.sessionNotes?.length).toBeGreaterThan(0);
+    const notes = collectPluginSessionNotes(repoPath);
+    expect(notes).toEqual([{ pluginId: 'ticket-review', notes: entry?.sessionNotes }]);
+    expect(notes[0].notes.join('\n')).toMatch(/har env run-stage <slot> ticket-review/);
+    expect(notes[0].notes.join('\n')).not.toMatch(/\bPR\b|pull request/i);
+    expect(collectPluginSessionNotes(repoPath, 3)[0].notes.join('\n')).toMatch(/har env run-stage 3 ticket-review/);
+  });
+
+  it('a bundled install whose ledger entry predates sessionNotes reads them from the bundled manifest', () => {
+    const repoPath = makeTempRepo('har-old-notes');
+    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'cli' });
+    applyPlugin(repoPath, 'ticket-review');
+    const ledgerPath = path.join(repoPath, '.har', 'plugins.json');
+    const ledger = JSON.parse(fs.readFileSync(ledgerPath, 'utf8'));
+    const entry = ledger.plugins.find((p: { id: string }) => p.id === 'ticket-review');
+    const bundled = entry.sessionNotes;
+    delete entry.sessionNotes;
+    fs.writeFileSync(ledgerPath, JSON.stringify(ledger));
+
+    expect(collectPluginSessionNotes(repoPath)).toEqual([{ pluginId: 'ticket-review', notes: bundled }]);
+
+    // An explicit empty list in the ledger is kept as is.
+    entry.sessionNotes = [];
+    fs.writeFileSync(ledgerPath, JSON.stringify(ledger));
+    expect(collectPluginSessionNotes(repoPath)).toEqual([]);
+  });
+
+  it('plugins without sessionNotes add nothing to launch', () => {
+    const repoPath = makeTempRepo('har-no-notes');
+    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'cli' });
+    applyPlugin(repoPath, 'semgrep', { skipCi: true });
+    expect(collectPluginSessionNotes(repoPath)).toEqual([]);
+  });
+
   it('applies cypress plugin to a scaffolded harness', () => {
     const repoPath = makeTempRepo('har-cypress');
     fs.writeFileSync(
@@ -282,7 +344,7 @@ describe('plugins', () => {
   it('every shipped plugin manifest passes schema validation', () => {
     const ids = listPluginIds();
     expect(ids).toEqual(
-      expect.arrayContaining(['playwright', 'rocketsim', 'kerno', 'gitleaks', 'trivy', 'semgrep', 'cypress']),
+      expect.arrayContaining(['playwright', 'rocketsim', 'kerno', 'gitleaks', 'trivy', 'semgrep', 'cypress', 'ticket-review']),
     );
 
     for (const id of ids) {

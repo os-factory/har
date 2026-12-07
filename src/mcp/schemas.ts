@@ -143,6 +143,10 @@ export const LaunchEnvironmentOutputSchema = ShellRunOutputSchema.extend({
   branch: z.string().optional(),
   workUnitId: z.string().optional(),
   attemptId: z.guid().optional(),
+  sessionNotes: z
+    .array(z.object({ pluginId: z.string(), notes: z.array(z.string()) }))
+    .optional()
+    .describe('Instructions from installed plugins — follow them during this session'),
   blocked: z.boolean().optional(),
   occupiedSlot: z
     .object({

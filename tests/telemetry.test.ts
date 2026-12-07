@@ -22,6 +22,7 @@ import {
   buildSessionKey,
   buildTelemetryEnvBlock,
 } from '../src/core/telemetry-env';
+import { upsertWorkUnit } from '../src/core/work-units';
 import {
   buildOtelHookSetupArgs,
   buildOtelHooksConfig,
@@ -388,6 +389,41 @@ describe('telemetry env', () => {
     const attrs = { sessionKey: 's1', agentId: 1, repoPath: '/r', workDir: '/r' };
     expect(buildTelemetryEnvBlock(attrs)).not.toContain('factory.local.');
     expect(withLocalPathsRoute(() => buildTelemetryEnvBlock(attrs))).toContain('factory.local.checkout_path=/r');
+  });
+
+  it('exports the bound work unit URL, source and title for project stages', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'har-env-work-'));
+    fs.mkdirSync(path.join(dir, '.har'), { recursive: true });
+    fs.writeFileSync(path.join(dir, '.har', 'manifest.json'), '{}\n');
+    upsertWorkUnit(dir, {
+      workUnitId: 'gh-42',
+      source: 'github',
+      sourceUrl: 'https://github.com/org/repo/issues/42',
+      title: 'Add the thing',
+    });
+    const envFile = path.join(dir, '.env.agent.1');
+    appendTelemetryEnvToFile(envFile, {
+      sessionKey: 's1',
+      agentId: 1,
+      repoPath: dir,
+      workDir: dir,
+      workUnitId: 'gh-42',
+    });
+    const text = fs.readFileSync(envFile, 'utf8');
+    expect(text).toContain('HAR_WORK_URL=https://github.com/org/repo/issues/42');
+    expect(text).toContain('HAR_WORK_SOURCE=github');
+    expect(text).toContain("HAR_WORK_TITLE='Add the thing'");
+
+    // No record for the id → no work URL lines, no throw.
+    appendTelemetryEnvToFile(envFile, {
+      sessionKey: 's1',
+      agentId: 1,
+      repoPath: dir,
+      workDir: dir,
+      workUnitId: 'unknown-1',
+    });
+    expect(fs.readFileSync(envFile, 'utf8')).not.toContain('HAR_WORK_URL=');
+    fs.rmSync(dir, { recursive: true, force: true });
   });
 
   it('quotes OTEL_RESOURCE_ATTRIBUTES when the repo path contains a space', () => {
