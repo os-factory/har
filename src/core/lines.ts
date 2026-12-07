@@ -1,4 +1,5 @@
 import * as crypto from 'crypto';
+import * as fs from 'fs';
 import * as path from 'path';
 import {
   applyLine,
@@ -23,9 +24,12 @@ import { listBundledLineIds, listLocalLineIds } from '../harness/line-resolve';
 import type { LineScope } from '../harness/line-scope';
 import { readStageRegistry, stageRequiresAgentId } from '../harness/stages';
 import type { LineGateStage, LineProgram, LineRequired, LineStation } from '../harness/schema';
-import { getCurrentBranch, getHeadSha } from './change-batch';
+import { getCheckoutTopLevel, getCurrentBranch, getHeadSha } from './change-batch';
 import { publishLineGateRun, queueFactoryLines } from './ingest-publish';
 import { recordLineGateRun } from './line-gates';
+import { recordLineTreeResult } from './line-results';
+import { getHarnessDir, resolveHarnessRoot } from '../harness/manifest';
+import { resolveValidationCheckoutDir } from './validations';
 import { listSlotRegistryEntries, readSlotRegistry, resolveStageDefinitionRoot } from './slot-registry';
 import { listRuns } from './runs';
 import { HarUsageError } from './expected-errors';
@@ -247,9 +251,45 @@ export interface RunLineGateResult {
   pass: boolean;
   skipped: boolean;
   skipReason?: string;
+  /**
+   * Working-tree hash the result was recorded against
+   * (`.har/validations/lines/<treeHash>.json`); absent outside a git checkout.
+   */
+  treeHash?: string;
 }
 
 const REASON_TAIL_LINES = 5;
+
+/**
+ * Record a gate result against the tree of the checkout it ran in, so the
+ * commit gate and `complete` can find it. Fail-open: a checkout that cannot
+ * be hashed must never fail the gate.
+ */
+function recordGateTreeResult(input: {
+  repoPath: string;
+  checkoutDir: string;
+  lineId: string;
+  stationId: string;
+  gate: Pick<RunLineGateResult, 'gateRunId' | 'scope' | 'pass' | 'skipped'>;
+  finishedAt: string;
+}): string | undefined {
+  try {
+    return recordLineTreeResult({
+      checkoutDir: input.checkoutDir,
+      harnessRoot: resolveHarnessRoot(input.repoPath),
+      lineId: input.lineId,
+      stationId: input.stationId,
+      result: {
+        status: input.gate.skipped ? 'skipped' : input.gate.pass ? 'pass' : 'fail',
+        gateRunId: input.gate.gateRunId,
+        scope: input.gate.scope,
+        finishedAt: input.finishedAt,
+      },
+    })?.treeHash;
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * Why a gate stage failed, so a caller need not open the run record: the
@@ -313,6 +353,7 @@ export async function runLineGate(options: RunLineGateOptions): Promise<RunLineG
     const slot =
       options.agentId !== undefined ? readSlotRegistry(repoPath, options.agentId) : null;
     const checkout = slot?.workDir ?? repoPath;
+    const finishedAt = new Date().toISOString();
     const record = recordLineGateRun({
       gateRunId,
       lineId,
@@ -329,10 +370,32 @@ export async function runLineGate(options: RunLineGateOptions): Promise<RunLineG
       skipped: result.skipped,
       skipReason: result.skipReason,
       startedAt,
-      finishedAt: new Date().toISOString(),
+      finishedAt,
+    });
+    // The tree the stages ran on: the slot's worktree root (as verify keys
+    // its validation record), else the root of the checkout the gate ran in
+    // (a nested harness like control/ sits below it; the commit gate keys
+    // there). A root without its own .har/ has no commit gate and nowhere
+    // ignored to keep the record, so nothing is recorded for it.
+    const topLevel = getCheckoutTopLevel(repoPath);
+    const treeHash = recordGateTreeResult({
+      repoPath,
+      checkoutDir: slot
+        ? resolveValidationCheckoutDir({
+            worktreePath: slot.worktreePath,
+            workDir: slot.workDir,
+            harnessRoot: resolveHarnessRoot(repoPath),
+          })
+        : topLevel && fs.existsSync(getHarnessDir(topLevel))
+          ? topLevel
+          : repoPath,
+      lineId,
+      stationId: options.station,
+      gate: { gateRunId, scope, pass: result.pass, skipped: result.skipped },
+      finishedAt,
     });
     await publishLineGateRun(record);
-    return { gateRunId, ...result };
+    return { gateRunId, ...result, ...(treeHash ? { treeHash } : {}) };
   };
 
   if (program.gate.optInEnv && !options.force && process.env[program.gate.optInEnv] !== '1') {

@@ -252,3 +252,40 @@ export const LineGateRunSchema = z
 
 export type LineGateRun = z.infer<typeof LineGateRunSchema>;
 export type LineGateRunStage = z.infer<typeof LineGateRunStageSchema>;
+
+/**
+ * A line's latest result at one station on one tree. `skipped` (opt-in env
+ * unset) never counts as passed: the gate did not run.
+ */
+export const LineTreeStationResultSchema = z.object({
+  status: z.enum(['pass', 'fail', 'skipped']),
+  /** The `.har/line-gates/` record that produced this result. */
+  gateRunId: z.guid(),
+  scope: z.enum(['team', 'personal']),
+  finishedAt: z.string(),
+});
+
+export type LineTreeStationResult = z.infer<typeof LineTreeStationResultSchema>;
+
+/**
+ * Every line result for one tree — `.har/validations/lines/<treeHash>.json`.
+ *
+ * The line counterpart of a validation record: keyed by the same working-tree
+ * hash, so the commit gate and `complete` can ask "did the required lines pass
+ * on exactly this tree?". Kept apart from the validation record, which is one
+ * verify's factory run.
+ */
+export const LineTreeResultsSchema = z
+  .object({
+    treeHash: z.string().regex(/^[0-9a-f]{40,64}$/),
+    headSha: z.string().optional(),
+    branch: z.string().optional(),
+    lines: z.record(
+      LineIdSchema,
+      z.object({ stations: z.record(StationIdSchema, LineTreeStationResultSchema) }),
+    ),
+    updatedAt: z.string(),
+  })
+  .passthrough();
+
+export type LineTreeResults = z.infer<typeof LineTreeResultsSchema>;
