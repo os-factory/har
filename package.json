@@ -1,7 +1,7 @@
 {
   "name": "@osfactory/har",
   "version": "2.3.0",
-  "description": "HAR: open agent harness CLI and MCP server for coding agents, isolated worktrees, and software-factory workflows",
+  "description": "The open verification harness for agentic engineering. Available as a CLI and an MCP server, it runs every coding agent in its own isolated worktree, with deterministic verification and verifiable proof.",
   "keywords": [
     "har",
     "harness",
