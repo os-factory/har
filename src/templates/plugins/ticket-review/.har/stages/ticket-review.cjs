@@ -19,7 +19,7 @@
  *   criteria.json   the acceptance criteria, their source, and the lock
  *   assessment.json the agent's result + evidence per criterion
  *   report.json     everything, for the agent and the evidence pipeline
- *   report.md       a short table for the PR description
+ *   report.md       a short table: AC, title, result, and why for gaps
  *
  * A copy of these files is kept in the main checkout, under
  * <harness>/<artifactsDir>/ticket-review/<work id>/, because teardown deletes
@@ -145,7 +145,7 @@ function skeletonAssessment(criteria) {
   const out = {
     $comment:
       'One entry per criterion. result: met | partial | not_met | not_verifiable. ' +
-      'title: a few words for the PR table. evidence: "src/a.ts:10-40", "test: tests/a.test.ts › case", ' +
+      'title: a few words for the report table. evidence: "src/a.ts:10-40", "test: tests/a.test.ts › case", ' +
       '"stage: unit-tests". notes: why — required for anything but met.',
     criteria: {},
   };
@@ -333,7 +333,7 @@ function buildReport(input) {
   };
 }
 
-// ── Rendering: a short table for the PR description ──────────────────────────
+// ── Rendering: a short table (AC, title, result, why) ────────────────────────
 
 function cell(text) {
   return String(text).replace(/\|/g, '\\|').replace(/\n+/g, ' ').trim();
@@ -773,7 +773,6 @@ function run(argv, env = process.env, deps = {}) {
     }
     if (lockInfo.changedAfterLock) log('⚠ the criteria changed after they were locked — this shows in the report.');
   }
-  actions.push(`When you open the PR, paste ${rel(files.reportMd)} into its description.`);
   if (report.status === 'fail') {
     log(strict ? '✗ TICKET_REVIEW_STRICT=1: gaps fail verify.' : '✗ TICKET_REVIEW_CONFIRM=required: the drafted criteria are not confirmed.');
   }

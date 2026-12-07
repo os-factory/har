@@ -257,7 +257,7 @@ describe('plugins', () => {
     const notes = collectPluginSessionNotes(repoPath);
     expect(notes).toEqual([{ pluginId: 'ticket-review', notes: entry?.sessionNotes }]);
     expect(notes[0].notes.join('\n')).toMatch(/har env run-stage <slot> ticket-review/);
-    expect(notes[0].notes.join('\n')).toMatch(/report\.md into the description/);
+    expect(notes[0].notes.join('\n')).not.toMatch(/\bPR\b|pull request/i);
     expect(collectPluginSessionNotes(repoPath, 3)[0].notes.join('\n')).toMatch(/har env run-stage 3 ticket-review/);
   });
 

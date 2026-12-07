@@ -152,7 +152,7 @@ describe('ticket-review report', () => {
     expect(report.criteria[0].evidence[0].stale).toBe(true);
   });
 
-  it('renders a short PR table: AC, title, result, and why only for gaps', () => {
+  it('renders a short table: AC, title, result, and why only for gaps', () => {
     const md = review.renderMarkdown(
       review.buildReport({ ...base, confirm: 'ask', changedAfterLock: true, lock: { codeChangedBeforeLock: false } }),
     );
@@ -367,7 +367,7 @@ describe('ticket-review stage run', () => {
     expect(doc.lock).toMatchObject({ codeChangedBeforeLock: false });
     expect(Object.keys(readOut('assessment.json').criteria)).toEqual(['AC-1', 'AC-2']);
     expect(fs.readFileSync(out('report.md'), 'utf8')).toContain('## Ticket review: 0/2 met');
-    expect(result.data.actions.at(-1)).toMatch(/paste .*report\.md into its description/);
+    expect(result.data.actions.join('\n')).not.toMatch(/\bPR\b|pull request/i);
   });
 
   it('keeps a copy of its files in the main checkout, per work id, that outlives the slot', () => {

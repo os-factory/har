@@ -6,7 +6,7 @@ can run it on its own with `har env run-stage <slot> ticket-review`.
 
 It answers one question: **does this change do what the ticket asked?** HAR
 never calls a model. You, the coding agent, read the ticket and judge the
-change. The stage records that, checks it, and writes a short table for the PR.
+change. The stage records that, checks it, and writes a report as verify evidence.
 
 ## Workflow for the agent
 
@@ -47,13 +47,12 @@ change. The stage records that, checks it, and writes a short table for the PR.
    ```
 
    - `result`: `met`, `partial`, `not_met` or `not_verifiable`.
-   - `title`: a few words. It is the "What" column of the PR table.
+   - `title`: a few words. It is the "What" column of the report table.
    - `evidence`: file refs (`path` or `path:lines`), `test: <file> › <name>`,
      `test: <name>`, `stage: <id>`, `commit: …`, or `note: …`.
    - `notes`: the "Why" column. Required for every result except `met`.
 5. **Run `har env verify <slot> --full`**, then **read `report.md`**: a passing
    verify does not show this stage's warnings. Fix what it flags.
-6. **When you open the PR**, paste `report.md` into the description.
 
 ## Files
 
@@ -65,7 +64,7 @@ All in `<work dir>/.har/artifacts/ticket-review/` (gitignored, one set per slot)
 | `criteria.json` | agent (criteria), stage (lock, confirmation) | Criteria, their source (`ticket`, `agent`, `human`), the lock, confirmation |
 | `assessment.json` | agent | Result, title, evidence and notes per criterion |
 | `report.json` | stage | Everything, with warnings and checks; sent with the verify evidence |
-| `report.md` | stage | The short PR table |
+| `report.md` | stage | A short table: AC, title, result, and why for gaps |
 
 Each run also copies these files to the main checkout, under
 `.har/artifacts/ticket-review/<work id>/`, because teardown deletes the slot's
@@ -109,3 +108,16 @@ work dir. That copy is not committed (`.har/artifacts/` is ignored).
 
 With no ticket bound, the stage skips and passes. Criteria taken straight from
 the ticket never need confirmation.
+
+## Using the report
+
+The stage only produces evidence. It never opens, edits or comments on a PR,
+and it doesn't tell the agent to. `report.json` and `report.md` are collected
+with the other verify evidence.
+
+To have the agent put the table on the PR, say so in your own `AGENTS.md`, for
+example:
+
+```markdown
+When you open a PR, add `.har/artifacts/ticket-review/report.md` to its description.
+```

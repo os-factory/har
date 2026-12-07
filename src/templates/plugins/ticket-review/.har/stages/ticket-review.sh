@@ -2,7 +2,7 @@
 # Ticket review for an agent slot.
 # Saves the bound ticket and has the agent copy its acceptance criteria (or
 # draft them), checks the agent's per-criterion assessment against the session, and
-# writes a short PR table. HAR never calls a model.
+# writes report.md and report.json as verify evidence. HAR never calls a model.
 # Outputs JSON to stdout, human-readable progress and actions to stderr.
 #
 # Usage: ./.har/stages/ticket-review.sh <agent-id> [--refresh] [--confirm]

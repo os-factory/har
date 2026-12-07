@@ -263,8 +263,8 @@ har env add-plugin ticket-review
 ```
 
 This adds a `ticket-review` custom stage (tier `full`). It checks a change
-against the acceptance criteria of the ticket bound to the slot and writes a
-short table for the PR description. HAR never calls a model: the coding agent
+against the acceptance criteria of the ticket bound to the slot and writes the
+result as verify evidence. HAR never calls a model: the coding agent
 already in the session does the judgment, and the stage records and checks it.
 
 1. **Bind a ticket** at launch (`--work-url`) or later (`har env work-bind`).
@@ -287,13 +287,18 @@ already in the session does the judgment, and the stage records and checks it.
    checks the evidence: files changed in the session, tests that exist, stages
    that passed, and evidence edited after the assessment.
 5. **Report.** `har env verify <slot> --full` writes `report.md`, a table of AC,
-   title, result and the reason for any gap, for the agent to paste into the PR.
+   title, result and the reason for any gap.
    `report.json` keeps the detail and travels with the other verify evidence.
    A copy of the stage's files stays in the main checkout, under
    `.har/artifacts/ticket-review/<work id>/`, after the slot is torn down.
 
 With no ticket bound, the stage skips and passes. Gaps are warnings by default.
 `TICKET_REVIEW_STRICT=1` in `.har/harness.env` makes them fail verify.
+
+The plugin only produces evidence. It never opens, edits or comments on a PR,
+and it doesn't tell the agent to. To have the table on your PRs, say so in your
+own `AGENTS.md` (for example: "When you open a PR, add
+`.har/artifacts/ticket-review/report.md` to its description").
 
 ## Your own checks
 
