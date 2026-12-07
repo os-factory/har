@@ -9,7 +9,7 @@ CLI package, Mission Control, or the index of all harnesses, see the root
 
 ## Stack
 
-- Astro 7 + Starlight, React islands, Playwright for browser-e2e / screenshots
+- Astro 7 + Starlight, Playwright for browser-e2e / screenshots
 - Node.js ≥ 22.12
 
 ## Layout

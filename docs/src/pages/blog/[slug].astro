@@ -21,7 +21,7 @@ const { Content, headings } = await render(post);
 const toc = headings.filter((h) => h.depth === 2);
 ---
 <BlogLayout
-  title={`${post.data.title} — HAR`}
+  title={`${post.data.title} · HAR`}
   description={post.data.description}
   canonicalPath={`/blog/${post.id}/`}
   ogImagePath={post.data.shareImage}

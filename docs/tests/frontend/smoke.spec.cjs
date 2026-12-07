@@ -12,7 +12,7 @@ test.describe('Frontend smoke', () => {
       'href',
       'https://github.com/os-factory/har',
     );
-    await expect(page.getByRole('link', { name: /What's new in 2\.0/i })).toHaveAttribute(
+    await expect(page.getByRole('link', { name: /What's new in HAR 2\.0/i })).toHaveAttribute(
       'href',
       '/blog/har-2-0-0/',
     );

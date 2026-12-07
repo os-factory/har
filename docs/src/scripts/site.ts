@@ -6,22 +6,6 @@ declare global {
   }
 }
 
-const revealObserver = 'IntersectionObserver' in window
-  ? new IntersectionObserver((entries) => {
-      entries.forEach((entry) => {
-        if (entry.isIntersecting) {
-          entry.target.classList.add('is-visible');
-          revealObserver?.unobserve(entry.target);
-        }
-      });
-    }, { threshold: 0.12 })
-  : null;
-
-document.querySelectorAll('.reveal').forEach((element) => {
-  if (revealObserver) revealObserver.observe(element);
-  else element.classList.add('is-visible');
-});
-
 for (const copyButton of document.querySelectorAll<HTMLElement>('[data-copy]')) {
   copyButton.addEventListener('click', async () => {
     const label = copyButton.querySelector<HTMLElement>('[data-copy-label]');

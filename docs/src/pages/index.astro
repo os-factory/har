@@ -6,14 +6,15 @@ import Footer from '../components/Footer.astro';
 const install = 'npm install -g @osfactory/har@latest';
 ---
 <BaseLayout
-  title="HAR — Open agent harness (CLI + MCP) for coding agents"
-  description="HAR is an open-source agent harness — CLI and MCP server — for multi-agent coding workflows. Isolated worktrees, deterministic verification, and software-factory observability for Claude Code, Cursor, and Codex."
+  title="HAR · Open agent harness (CLI + MCP) for coding agents"
+  description="HAR is an open-source agent harness, CLI and MCP server, for multi-agent coding workflows. Isolated worktrees, deterministic verification, and software-factory observability for Claude Code, Cursor, and Codex."
   bodyClass="kit landing"
   canonicalPath="/"
 >
   <Header />
   <main>
     <section class="k-wrap intro" aria-label="HAR">
+      <a class="news in" style="--t:100ms" href="/blog/har-2-0-0/"><span class="news-tag">New</span><span>What's new in HAR 2.0</span><span class="news-arrow" aria-hidden="true">→</span></a>
       <p class="k-lab in" style="--t:200ms">Open verification harness for agentic engineering</p>
       <svg class="mark" viewBox="0 0 652 230" role="img" aria-label="HAR">
         <defs>
@@ -45,7 +46,7 @@ const install = 'npm install -g @osfactory/har@latest';
         </div>
         <a class="k-btn k-btn--primary" href="/docs">Read the docs</a>
       </div>
-      <p class="setup in" style="--t:1850ms"><span>Apache-2.0</span><span aria-hidden="true">·</span><span>Any MCP agent</span><span aria-hidden="true">·</span><a href="/blog/har-2-0-0/">What's new in 2.0 →</a></p>
+      <p class="setup in" style="--t:1850ms"><span>Apache-2.0</span><span class="dot" aria-hidden="true">·</span><span>Works with any agent, any stack, any workflow</span></p>
     </section>
   </main>
   <Footer />
@@ -57,20 +58,26 @@ const install = 'npm install -g @osfactory/har@latest';
   .intro { position: relative; flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding-block: 56px 64px; }
   .mark { display: block; width: min(100%, 620px); height: auto; margin: 32px auto -40px; overflow: visible; }
   h1 { position: relative; margin: 0; font-size: var(--k-h1); font-weight: 600; line-height: 1.04; letter-spacing: -.035em; max-width: 18ch; text-wrap: balance; }
+  .intro .k-lab { display: block; line-height: 1.6; text-wrap: balance; }
+  .intro .k-lab::before { margin-right: 8px; }
+  .intro .k-lab::after { margin-left: 8px; }
   .sub { margin: 24px 0 0; max-width: 58ch; font-size: var(--k-sub); line-height: 1.5; color: var(--k-text-badge); text-wrap: balance; }
   .get { display: flex; flex-wrap: wrap; justify-content: center; align-items: stretch; gap: 12px; margin-top: 36px; }
   .term { position: relative; display: flex; align-items: center; border: 1px solid var(--k-line-2); background: var(--k-bg); }
-  .term pre { margin: 0; padding: 8px 52px 8px 16px; overflow-x: auto; background: none; font: 400 14px/22px var(--mono); color: var(--k-text); text-align: left; }
+  .term pre { flex: 1; min-width: 0; margin: 0; padding: 8px 12px 8px 16px; overflow-x: auto; background: none; font: 400 14px/22px var(--mono); color: var(--k-text); text-align: left; }
   .term pre span { color: var(--k-har); user-select: none; }
-  .copy { position: absolute; top: 50%; right: 6px; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; margin-top: -15px; border: 1px solid var(--k-line-2); border-radius: var(--k-r-xs); background: var(--k-bg); color: var(--k-text-3); cursor: pointer; transition: color .15s, border-color .15s; }
+  .copy { flex: none; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; margin-right: 6px; border: 1px solid var(--k-line-2); border-radius: var(--k-r-xs); background: var(--k-bg); color: var(--k-text-3); cursor: pointer; transition: color .15s, border-color .15s; }
   .copy:hover { color: var(--k-text); border-color: var(--k-line-4); }
   .copy svg { grid-area: 1 / 1; width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
   .copy .ok, .copy:global(.done) .cp { visibility: hidden; }
   .copy:global(.done) .ok { visibility: visible; }
   .copy:global(.done) { color: var(--k-har); }
   .setup { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 10px; margin: 24px 0 0; font: 400 11px/1.4 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--k-text-3); }
-  .setup a { color: var(--k-text-2); transition: color .15s; }
-  .setup a:hover { color: var(--k-har-hover); }
+  .news { display: inline-flex; align-items: center; gap: 10px; margin-bottom: 28px; padding: 5px 14px 5px 5px; border: 1px solid var(--k-line-2); border-radius: 999px; background: var(--k-bg); font-size: 14px; color: var(--k-text); transition: border-color .15s; }
+  .news:hover { border-color: color-mix(in srgb, var(--k-har) 60%, transparent); }
+  .news-tag { padding: 4px 9px; border-radius: 999px; background: color-mix(in srgb, var(--k-har) 16%, transparent); font: 500 10.5px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--k-har); }
+  .news-arrow { color: var(--k-text-3); transition: transform .15s, color .15s; }
+  .news:hover .news-arrow { transform: translateX(2px); color: var(--k-har-hover); }
 
   /* Load: the outline draws letter by letter, its faint fill breathes in after,
      and the copy rises out of a soft blur a beat apart. Fill modes keep it fully shown at the end. */
@@ -94,6 +101,8 @@ const install = 'npm install -g @osfactory/har@latest';
     .get { align-self: stretch; }
     .term { width: 100%; }
     .get .k-btn { width: 100%; }
+    .setup span:last-child { flex-basis: 100%; text-wrap: balance; }
+    .setup .dot { display: none; }
   }
-  @media (max-width: 420px) { .term pre { padding-right: 44px; font-size: 12.5px; } }
+  @media (max-width: 420px) { .term pre { white-space: pre-wrap; font-size: 12.5px; } }
 </style>
