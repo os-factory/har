@@ -5,6 +5,7 @@ import { resolveAgentEnvFile } from '../core/slot-status';
 import { readSlotRegistry, resolveSlotDefinitionRoot } from '../core/slot-registry';
 import { detectProcessManager } from './launch';
 import { lifecycleHookPath } from './hooks';
+import { resolveVerifyLinePlan } from '../harness/verify-line';
 
 export interface VerifyPlan {
   /** Bash program that sources the agent env and execs the stage runner. */
@@ -59,6 +60,11 @@ export function resolveVerifyRunner(repoRoot: string): string {
   return resolveVerifyRunnerFor(repoRoot);
 }
 
+/** Single-quote a value for bash. */
+function shellQuote(value: string): string {
+  return `'${value.replace(/'/g, `'\\''`)}'`;
+}
+
 export class VerifyPlanError extends Error {
   constructor(
     message: string,
@@ -107,6 +113,14 @@ export function buildVerifyPlan(
   const definitionDir = getHarnessDir(definitionRoot);
 
   const full = args.includes('--full');
+  // A repo with the `verify` line instead of verificationStages runs that
+  // line's station (BE-3858); the runner reads the ids from HAR_VERIFY_STAGES.
+  const linePlan = resolveVerifyLinePlan(definitionRoot, { full });
+  const lineExports = linePlan
+    ? `export HAR_VERIFY_STAGES=${shellQuote(JSON.stringify(linePlan.stageIds))}
+export HAR_VERIFY_LINE=${shellQuote(`${linePlan.lineId}@${linePlan.station}`)}
+echo "    Line:     ${linePlan.lineId}@${linePlan.station}" >&2`
+    : 'unset HAR_VERIFY_STAGES HAR_VERIFY_LINE';
   const banner =
     pm === 'simulator'
       ? `==> Verifying agent ${agentId} in \${WORK_DIR}...`
@@ -135,6 +149,7 @@ echo "    Stages:   ${path.join(definitionDir, 'stages.json')}" >&2
 export HAR_HARNESS_DIR=${JSON.stringify(harnessDir)}
 export HAR_DEFINITION_DIR=${JSON.stringify(definitionDir)}
 export WORK_DIR AGENT_ID
+${lineExports}
 ENV_FILE=${JSON.stringify(envFile)}
 export ENV_FILE
 if [ -f ${JSON.stringify(preVerifyHook)} ]; then

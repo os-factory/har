@@ -37,7 +37,7 @@ import {
 } from '../core/lines';
 import { addWorkUnitLinks } from '../core/work-units';
 import { FACTORY_PROOF_LEVELS, type FactoryProofQueryResult, runFactoryProofCarry, runFactoryProofQuery } from '../core/proof';
-import { verifyLinesNextStep } from '../core/verify-lines';
+import { summarizeRequiredLines, verifyLinesNextStep } from '../core/verify-lines';
 import { bindWorkUnit } from '../core/work-bind';
 import { resolveHarnessRoot } from '../harness/manifest';
 import { runDoctor } from '../harness/doctor';
@@ -311,7 +311,7 @@ export const HAR_MCP_TOOLS: Tool[] = [
   {
     name: 'har_run_verification',
     description:
-      'Run the project verification pipeline for an agent slot. Returns status, timing, and failed-step output (passing steps omit logs; stdout is not the raw JSON dump), plus `proof` (Factory Commits outcome) after a full verify when a proof was attempted (only when HAR_FACTORY_PROOF=notes|notes+trailers in .har/harness.env; unset means off), and `proofNote` when that proof was also added to the note on HEAD because HEAD already had the verified tree (re-verify after a rebase or amend), and `proofHint` (one line) when that proof names no work unit because the slot is not bound to one — bind it with har_bind_work_unit and verify again so the proof and the Work-Unit trailer carry it. Factory line gates are never run here; after a pass, `lines` lists the installed lines with runAll (station, force) for this slot — check what one covers with har_line_describe and run it with har_run_line_gate (line, runAll.station, runAll.force, agentId) if it covers your change.',
+      'Run the project verification pipeline for an agent slot. Returns status, timing, and failed-step output (passing steps omit logs; stdout is not the raw JSON dump), plus `proof` (Factory Commits outcome) after a full verify when a proof was attempted (only when HAR_FACTORY_PROOF=notes|notes+trailers in .har/harness.env; unset means off), and `proofNote` when that proof was also added to the note on HEAD because HEAD already had the verified tree (re-verify after a rebase or amend), and `proofHint` (one line) when that proof names no work unit because the slot is not bound to one — bind it with har_bind_work_unit and verify again so the proof and the Work-Unit trailer carry it. In a repo with the `verify` line (no verificationStages), this runs that line: up to `quick`, or with full: true up to `full` and then every other required line (`requiredLines`; one that fails fails the call, as it fails the commit gate) — `line` names the station run. Otherwise factory line gates are never run here. After a pass, `lines` lists the installed lines (with the `verify` line: only optional lines not green yet) with runAll (station, force) for this slot — check what one covers with har_line_describe and run it with har_run_line_gate (line, runAll.station, runAll.force, agentId) if it covers your change.',
     inputSchema: objectJsonSchema(
       {
         repo: repoJsonProperty,
@@ -853,7 +853,11 @@ export async function handleMcpToolCall(
           ...(result.proof ? { proof: result.proof } : {}),
           ...(result.proofNote ? { proofNote: result.proofNote } : {}),
           ...(result.proofHint ? { proofHint: result.proofHint } : {}),
-          lines: passed ? verifyLinesNextStep(repo, agentId) : undefined,
+          ...(result.verifyLine ? { line: `${result.verifyLine.lineId}@${result.verifyLine.station}` } : {}),
+          ...(result.requiredLines ? { requiredLines: summarizeRequiredLines(result.requiredLines) } : {}),
+          lines: passed
+            ? verifyLinesNextStep(repo, agentId, { optionalOnly: Boolean(result.verifyLine) })
+            : undefined,
         }),
       );
     }

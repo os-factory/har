@@ -68,7 +68,21 @@ try {
   process.exit(2);
 }
 
-const ids = Array.isArray(registry.verificationStages) ? registry.verificationStages : [];
+// HAR_VERIFY_STAGES: the stage ids of the `verify` line's station, in a repo
+// that has the line instead of verificationStages. The station already decides
+// what runs, so the tier filter does not apply to them.
+let lineIds;
+if (process.env.HAR_VERIFY_STAGES) {
+  try {
+    const parsed = JSON.parse(process.env.HAR_VERIFY_STAGES);
+    if (Array.isArray(parsed)) lineIds = parsed.filter((id) => typeof id === 'string');
+  } catch {
+    process.stderr.write('verify-runner: HAR_VERIFY_STAGES is not a JSON array of stage ids; ignoring it\n');
+  }
+}
+const fromLine = lineIds !== undefined;
+const listName = fromLine ? `the ${process.env.HAR_VERIFY_LINE || 'verify'} line` : 'verificationStages';
+const ids = fromLine ? lineIds : Array.isArray(registry.verificationStages) ? registry.verificationStages : [];
 const stages = Array.isArray(registry.stages) ? registry.stages : [];
 
 const plan = [];
@@ -79,13 +93,13 @@ for (const id of ids) {
     phantoms.push(id);
     continue;
   }
-  if (!full && stage.tier !== 'quick') continue;
+  if (!fromLine && !full && stage.tier !== 'quick') continue;
   plan.push(stage);
 }
 
 for (const id of phantoms) {
   process.stderr.write(
-    `  ! verificationStages id "${id}" has no registered runnable stage — fix .har/stages.json (har env doctor reports this)\n`,
+    `  ! ${listName} lists "${id}", which has no registered runnable stage — fix .har/stages.json (har env doctor reports this)\n`,
   );
 }
 

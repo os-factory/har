@@ -1,5 +1,7 @@
 import type { LineScope } from '../harness/line-scope';
-import { listLines, type LineRunAll } from './lines';
+import { readAllLineLedgerEntries } from '../harness/line-ledger';
+import { VERIFY_LINE_ID } from '../harness/verify-line';
+import { listLines, type LineRunAll, type RunLineGatesResult } from './lines';
 
 /**
  * Factory lines as an optional next step after `har env verify` (BE-3795).
@@ -29,15 +31,27 @@ export interface VerifyNextStepLine {
  * that cannot be read are left out (`har line list` shows them). Never throws:
  * a broken line must not break verify.
  */
-export function verifyLinesNextStep(repoPath: string, agentId: number): VerifyNextStepLine[] {
+export function verifyLinesNextStep(
+  repoPath: string,
+  agentId: number,
+  options: { optionalOnly?: boolean } = {},
+): VerifyNextStepLine[] {
   let installed;
   try {
     installed = listLines(repoPath, { agentId }).installed;
   } catch {
     return [];
   }
+  // With the `verify` line (BE-3858), verify --full already ran it and every
+  // required line: offer only the optional lines that are not green yet.
+  const required = options.optionalOnly
+    ? new Set(readAllLineLedgerEntries(repoPath).filter((e) => e.scope === 'team' && e.required).map((e) => e.id))
+    : new Set<string>();
   return installed.flatMap((line) =>
-    line.unreadable || !line.runAll || !line.scope
+    line.unreadable ||
+    !line.runAll ||
+    !line.scope ||
+    (options.optionalOnly && (line.lineId === VERIFY_LINE_ID || required.has(line.lineId) || line.allGreen))
       ? []
       : [
           {
@@ -52,3 +66,24 @@ export function verifyLinesNextStep(repoPath: string, agentId: number): VerifyNe
         ],
   );
 }
+
+/** The required lines a full verify ran, for --json and MCP. */
+export function summarizeRequiredLines(result: RunLineGatesResult): {
+  pass: boolean;
+  lines: Array<{ lineId: string; station: string; pass: boolean; skipped: boolean; reusedFrom?: string; failed: string[] }>;
+  errors: RunLineGatesResult['errors'];
+} {
+  return {
+    pass: result.pass,
+    lines: result.lines.map((line) => ({
+      lineId: line.lineId,
+      station: line.station,
+      pass: line.pass,
+      skipped: line.skipped,
+      ...(line.reusedFrom ? { reusedFrom: line.reusedFrom } : {}),
+      failed: line.stages.filter((stage) => stage.status !== 'pass' && stage.status !== 'skipped').map((s) => s.stageId),
+    })),
+    errors: result.errors,
+  };
+}
+

@@ -12,7 +12,8 @@ import {
   removeMaintainBundle,
 } from '../harness/maintain-bundle';
 import { readManifest, getHarnessDir, stampManifestWriter } from '../harness/manifest';
-import { getVerificationStageIds, getAgentSlotRange, listStages, syncAgentSlotsToHarnessEnv } from '../harness/stages';
+import { getVerifyStageIds } from '../harness/verify-line';
+import { getAgentSlotRange, listStages, syncAgentSlotsToHarnessEnv } from '../harness/stages';
 import { ensureEcosystemVerificationStages } from '../harness/verification';
 import { removeStaleRunnerCopy } from '../harness/stage-runner';
 import { DoctorReport, runDoctor } from '../harness/doctor';
@@ -117,7 +118,7 @@ export function describeProject(repoPath: string): ProjectDescription {
     manifest,
     scripts: listHarnessScripts(resolved),
     stages: present ? listStages(resolved) : [],
-    verificationStages: present ? getVerificationStageIds(resolved) : [],
+    verificationStages: present ? getVerifyStageIds(resolved) : [],
     agentSlots: present ? getAgentSlotRange(resolved) : null,
     stackHints: {
       language: manifest?.stack?.language,
