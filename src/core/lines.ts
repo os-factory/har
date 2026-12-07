@@ -479,6 +479,162 @@ export async function runLineGate(options: RunLineGateOptions): Promise<RunLineG
   return await persist({ lineId, scope, station: options.station, stages: results, pass, skipped: false });
 }
 
+/** Which lines `runLineGates` runs: the required ones, the named ones, or every team line. */
+export type LineGateSelection = 'required' | 'named' | 'all';
+
+export interface LineGateTarget {
+  lineId: string;
+  station: string;
+  /** Team policy from `har line require` — the commit gate checks these. */
+  required: boolean;
+}
+
+export interface RunLineGatesOptions {
+  repoPath: string;
+  /** Lines to run; with none and no `all`, every required team line runs. */
+  lineIds?: string[];
+  /** Every team line, each to its last station. */
+  all?: boolean;
+  /** Station to run up to; only with exactly one named line (default: its last). */
+  station?: string;
+  agentId?: number;
+  /** Run lines whose opt-in env var is not set. */
+  force?: boolean;
+}
+
+/** A line that could not run at all (unknown line or station, a stage that needs --agent, …). */
+export interface LineGateError {
+  lineId: string;
+  station: string;
+  error: string;
+}
+
+export interface RunLineGatesResult {
+  selection: LineGateSelection;
+  targets: LineGateTarget[];
+  /** One result per line that ran (or was skipped by its opt-in env var), in target order. */
+  lines: RunLineGateResult[];
+  errors: LineGateError[];
+  /**
+   * Every line that ran passed and none failed to run. A skipped line fails
+   * the result only when it is required: a gate that did not run proves nothing.
+   */
+  pass: boolean;
+  /** Set when there was nothing to run. */
+  message?: string;
+}
+
+function lastStationId(program: LineProgram): string {
+  const last = program.stations[program.stations.length - 1];
+  if (!last) throw new Error(`Line "${program.id}" has no stations.`);
+  return last.id;
+}
+
+/**
+ * Lines a `runLineGates` call runs, in a stable order. Required and all-lines
+ * selections only look at team lines: personal lines run only when named and
+ * never count towards the gate.
+ */
+export function resolveLineGateTargets(
+  definitionRoot: string,
+  options: Pick<RunLineGatesOptions, 'lineIds' | 'all' | 'station'>,
+): { selection: LineGateSelection; targets: LineGateTarget[] } {
+  const named = [...new Set(options.lineIds ?? [])];
+  if (options.all && named.length > 0) {
+    throw new Error('Pass either --all or --line, not both.');
+  }
+  if (options.station && named.length !== 1) {
+    throw new Error('A station can only be given with exactly one --line.');
+  }
+  const teamEntries = readAllLineLedgerEntries(definitionRoot).filter((entry) => entry.scope === 'team');
+  const requiredStation = new Map(
+    teamEntries.filter((entry) => entry.required).map((entry) => [entry.id, entry.required!.station]),
+  );
+  const programOf = (lineId: string): LineProgram => {
+    const program = readInstalledLineProgram(definitionRoot, lineId);
+    if (!program) throw new Error(`Line not installed: ${lineId}`);
+    return program;
+  };
+
+  if (named.length > 0) {
+    return {
+      selection: 'named',
+      targets: named.map((lineId) => ({
+        lineId,
+        station: options.station ?? lastStationId(programOf(lineId)),
+        required: requiredStation.has(lineId),
+      })),
+    };
+  }
+  if (options.all) {
+    return {
+      selection: 'all',
+      targets: [...new Set(teamEntries.map((entry) => entry.id))].sort().map((lineId) => ({
+        lineId,
+        station: lastStationId(programOf(lineId)),
+        required: requiredStation.has(lineId),
+      })),
+    };
+  }
+  return {
+    selection: 'required',
+    targets: [...requiredStation.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([lineId, station]) => ({ lineId, station, required: true })),
+  };
+}
+
+/**
+ * Run several lines' gates in one call: the required lines (default), the
+ * named ones, or every team line. Every line runs even when an earlier one
+ * fails, so one call reports everything to fix; each line still stops at its
+ * first failing station. Each line goes through `runLineGate`, so it gets its
+ * own gate record and per-tree result.
+ */
+export async function runLineGates(options: RunLineGatesOptions): Promise<RunLineGatesResult> {
+  const repoPath = path.resolve(options.repoPath);
+  const definitionRoot = resolveStageDefinitionRoot(repoPath, options.agentId);
+  const { selection, targets } = resolveLineGateTargets(definitionRoot, options);
+
+  if (targets.length === 0) {
+    return {
+      selection,
+      targets,
+      lines: [],
+      errors: [],
+      pass: true,
+      message:
+        selection === 'required'
+          ? 'No required lines: nothing to run. Mark one with "har line require <id>", or run lines with --line <id> or --all.'
+          : 'No team lines installed: nothing to run.',
+    };
+  }
+
+  const lines: RunLineGateResult[] = [];
+  const errors: LineGateError[] = [];
+  for (const target of targets) {
+    try {
+      lines.push(
+        await runLineGate({
+          repoPath,
+          lineId: target.lineId,
+          station: target.station,
+          agentId: options.agentId,
+          force: options.force,
+        }),
+      );
+    } catch (err) {
+      errors.push({ lineId: target.lineId, station: target.station, error: (err as Error).message });
+    }
+  }
+
+  const requiredIds = new Set(targets.filter((t) => t.required || selection === 'required').map((t) => t.lineId));
+  const pass =
+    errors.length === 0 &&
+    lines.every((line) => (line.skipped ? !requiredIds.has(line.lineId) : line.pass));
+  return { selection, targets, lines, errors, pass };
+}
+
 /** Scaffold a project-owned line at `.har/lines/<id>/`. */
 export function createLineBundle(
   repoPath: string,

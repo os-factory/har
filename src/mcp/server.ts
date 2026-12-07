@@ -33,6 +33,7 @@ import {
   describeLines,
   listLines,
   runLineGate,
+  runLineGates,
 } from '../core/lines';
 import { addWorkUnitLinks } from '../core/work-units';
 import { FACTORY_PROOF_LEVELS, type FactoryProofQueryResult, runFactoryProofCarry, runFactoryProofQuery } from '../core/proof';
@@ -579,19 +580,28 @@ export const HAR_MCP_TOOLS: Tool[] = [
   {
     name: 'har_run_line_gate',
     description:
-      'Run one station\'s cumulative gate: every gate stage tagged at that station or earlier. Runs through the normal stage runner and writes run records; does not call verify and does not widen the verify plan.',
+      'Run factory line gates. A station\'s gate is its cumulative set: every gate stage tagged at that station or earlier. With no line, lines or all, runs every required team line up to its required station (what the commit gate checks); `lines` runs the named lines, `all` every team line, each to its last station. Every line runs even when one fails; the result lists each line plus an overall `pass`. With `station` and one `line`, runs that single gate and returns the single-gate result as before. Records each result against the working tree, writes run records; does not call verify and does not widen the verify plan.',
     inputSchema: objectJsonSchema(
       {
         repo: repoJsonProperty,
-        station: { type: 'string', description: 'Station id whose cumulative gate should run' },
-        line: { type: 'string', description: 'Line id when more than one is installed' },
+        station: {
+          type: 'string',
+          description: "Station to run up to, with one line (default: the line's last station)",
+        },
+        line: { type: 'string', description: 'One line to run' },
+        lines: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Lines to run (default: every required line)',
+        },
+        all: { type: 'boolean', description: 'Run every team line to its last station' },
         agentId: agentIdJsonProperty,
         force: {
           type: 'boolean',
           description: 'Run even when the program declares an opt-in env var that is not set',
         },
       },
-      ['station'],
+      [],
     ),
   },
 ];
@@ -1072,14 +1082,29 @@ export async function handleMcpToolCall(
     case 'har_run_line_gate': {
       const input = RunLineGateInputSchema.parse({ ...args, repo });
       const agentId = input.agentId === undefined ? undefined : validateAgentId(input.agentId, repo);
-      const result = await runLineGate({
-        repoPath: repo,
-        lineId: input.line,
-        station: input.station,
-        agentId,
-        force: input.force,
-      });
-      return jsonContent(result);
+      const lineIds = [...(input.line ? [input.line] : []), ...(input.lines ?? [])];
+      // `station` with one line keeps the single-gate result; everything else runs several lines.
+      if (input.station && lineIds.length <= 1 && !input.all) {
+        return jsonContent(
+          await runLineGate({
+            repoPath: repo,
+            lineId: lineIds[0],
+            station: input.station,
+            agentId,
+            force: input.force,
+          }),
+        );
+      }
+      return jsonContent(
+        await runLineGates({
+          repoPath: repo,
+          lineIds,
+          all: input.all,
+          station: input.station,
+          agentId,
+          force: input.force,
+        }),
+      );
     }
 
     default:
