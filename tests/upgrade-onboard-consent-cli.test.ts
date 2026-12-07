@@ -62,6 +62,12 @@ import { envCommand } from '../src/cli/commands/env';
 import { onboardCommand } from '../src/cli/commands/onboard';
 import { prompter } from '../src/cli/feature-questions';
 import { initHarness } from '../src/core/harness';
+import { getHarPackageVersion } from '../src/core/package-version';
+import { compareHarnessToTemplate } from '../src/harness/drift';
+import { runDoctor } from '../src/harness/doctor';
+import { writeSlotRegistry } from '../src/core/slot-registry';
+import { HAR_SECTION_END, HAR_SECTION_START } from '../src/harness/instruction-files';
+import { HarnessManifestSchema } from '../src/harness/schema';
 
 const ENV_KEYS = [
   'HOME',
@@ -532,6 +538,101 @@ describe('har env maintain --finalize and plain runs (#588, #560)', () => {
     await maintain(repo, '--yes');
 
     expect(read(path.join(repo, '.har', 'manifest.json'))).toBe(before);
+  });
+
+  it('maintain twice leaves manifest.json (schema key order) and AGENTS.md unchanged, even a section without blank lines at its markers', async () => {
+    const repo = await oneXRepo();
+    answer({});
+    await maintain(repo, '--finalize', '--yes', '--summary', 'Adapted for this repo');
+    const manifestPath = path.join(repo, '.har', 'manifest.json');
+    const agentsPath = path.join(repo, 'AGENTS.md');
+    const manifest = readJson(manifestPath);
+    expect(Object.keys(manifest)).toEqual(
+      Object.keys(HarnessManifestSchema.shape).filter((key) => key in manifest),
+    );
+    expect(Object.keys(manifest.fileChecksums)).toEqual(Object.keys(manifest.fileChecksums).sort());
+    // A formatter dropped the blank lines inside the managed markers.
+    const tight = read(agentsPath)
+      .replace(`${HAR_SECTION_START}\n\n`, `${HAR_SECTION_START}\n`)
+      .replace(`\n\n${HAR_SECTION_END}`, `\n${HAR_SECTION_END}`);
+    expect(tight).not.toBe(read(agentsPath));
+    fs.writeFileSync(agentsPath, tight);
+
+    await maintain(repo, '--yes');
+    const once = { manifest: read(manifestPath), agents: read(agentsPath) };
+    await maintain(repo, '--yes');
+
+    expect(read(manifestPath)).toBe(once.manifest);
+    expect(read(agentsPath)).toBe(once.agents);
+    expect(once.agents).toBe(tight);
+    await maintain(repo, '--finalize', '--yes');
+    expect(read(agentsPath)).toBe(tight);
+  });
+
+  it('feature answers recorded by a --finalize run are not drift on the next run', async () => {
+    const repo = await oneXRepo();
+    answer({});
+    await maintain(repo, '--finalize', '--yes', '--commit-gate', 'warn', '--proofs', 'notes+trailers', '--no-proofs-push');
+
+    expect(harnessEnv(repo)).toMatch(/^HAR_FACTORY_PROOF=notes\+trailers$/m);
+    expect(readJson(stagesFile(repo)).commitGate).toMatchObject({ mode: 'warn', recordedBy: 'maintain' });
+    const drift = compareHarnessToTemplate(repo);
+    expect(drift.userAdapted).toEqual([]);
+    expect(drift.conflict).toEqual([]);
+    for (const file of ['harness.env', 'stages.json']) {
+      expect(drift.files.find((f) => f.file === file)?.status).toBe('unchanged');
+    }
+  });
+});
+
+describe('har env maintain right after an upgrade, with slots still running', () => {
+  const occupy = (repo: string, agentId: number, status: 'active' | 'starting' | 'completed' = 'active') =>
+    writeSlotRegistry(repo, {
+      agentId,
+      projectName: 'fixture',
+      mode: 'root',
+      workDir: repo,
+      status,
+      notifyControl: false,
+    });
+
+  it('warns once, under --yes, naming each occupied slot and the old → new version', async () => {
+    const repo = await oneXRepo();
+    occupy(repo, 1);
+    occupy(repo, 2, 'completed');
+    answer({});
+
+    const output = await maintain(repo, '--yes');
+
+    expect(output).toContain(`HAR upgraded 1.31.0 → ${getHarPackageVersion()} with 1 slot still running:`);
+    expect(output).toContain(`slot 1 (active) — ${repo}`);
+    expect(output).not.toContain('slot 2 (');
+    expect(output).toContain('`har env teardown <id>` + `har env launch <id>`');
+    expect(output).toContain('`har env verify <id> --full`');
+    expect(output).toContain('`har mcp`');
+    // Versions match from now on: the next run says nothing.
+    expect(await maintain(repo, '--yes')).not.toContain('HAR upgraded');
+  });
+
+  it('says nothing when no slot is running', async () => {
+    const repo = await oneXRepo();
+    occupy(repo, 1, 'completed');
+    answer({});
+    expect(await maintain(repo, '--yes')).not.toContain('HAR upgraded');
+  });
+
+  it('doctor warns (and passes) while the CLI is newer than the harness writer and a slot runs', async () => {
+    const repo = await oneXRepo();
+    occupy(repo, 1, 'starting');
+
+    const report = runDoctor(repo);
+
+    expect(report.ok).toBe(true);
+    const finding = report.findings.find((f) => f.check === 'cli-version');
+    expect(finding).toMatchObject({ severity: 'warning' });
+    expect(finding?.message).toContain('slot 1 (starting)');
+    expect(finding?.remedy).toContain('har env launch <id>');
+    expect(report.checks.find((c) => c.id === 'cli-version')?.status).toBe('warn');
   });
 });
 

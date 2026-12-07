@@ -255,6 +255,8 @@ describe('adaptation prompts with maintain bundle', () => {
         },
       ],
       adapted: [],
+      merged: [],
+      noMergeBase: [],
       pluginDrift: [],
       pluginActions: [],
       stale: [{ file: 'agent-cli.sh', hint: 'Leftover scaffold.' }],

@@ -26,3 +26,6 @@ ecosystem.agent.*.config.cjs
 
 # Personal factory lines and their stage scripts (har line … --personal)
 local/
+
+# Stock templates from the last init / maintain --finalize: the local merge base for har env maintain
+.base/

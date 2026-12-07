@@ -320,6 +320,12 @@ function upsertMarkedBlock(
 ): { content: string; action: 'updated' | 'appended' } {
   const existingBlock = findLastCompleteMarkedBlock(content, startMarker, endMarker);
   if (existingBlock) {
+    // Same section up to blank lines at the markers: leave the file as is, so
+    // a reformatted but unchanged section never churns.
+    const inner = (b: string) => b.slice(startMarker.length, b.length - endMarker.length).trim();
+    if (inner(content.slice(existingBlock.start, existingBlock.end)) === inner(block)) {
+      return { content, action: 'updated' };
+    }
     const newContent =
       content.slice(0, existingBlock.start) + block + content.slice(existingBlock.end);
     return { content: newContent, action: 'updated' };

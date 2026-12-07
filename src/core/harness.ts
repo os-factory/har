@@ -5,7 +5,7 @@ import { retireLifecycleShims } from '../harness/lifecycle-shims';
 import { ensureHarLocalIgnored } from '../harness/line-scope';
 import { finalizeAgentsMdInstructionFiles } from '../harness/agent-md';
 import { validateHarness, smokeTestHarness, ValidationResult } from '../harness/validator';
-import { compareHarnessToTemplate, HarnessDriftResult } from '../harness/drift';
+import { applyTemplateMerges, compareHarnessToTemplate, HarnessDriftResult } from '../harness/drift';
 import {
   buildMaintainBundle,
   MaintainBundleResult,
@@ -13,6 +13,7 @@ import {
 } from '../harness/maintain-bundle';
 import { readManifest, getHarnessDir, stampManifestWriter } from '../harness/manifest';
 import { getHarPackageVersion } from './package-version';
+import { upgradeSlotWarning, type UpgradeSlotWarning } from './upgrade-slots';
 import { getVerificationStageIds, getAgentSlotRange, listStages, syncAgentSlotsToHarnessEnv } from '../harness/stages';
 import { ensureEcosystemVerificationStages } from '../harness/verification';
 import { removeStaleRunnerCopy } from '../harness/stage-runner';
@@ -79,6 +80,10 @@ export interface MaintainHarnessResult {
   migration?: MaintainMigrationInfo;
   /** Stale stock stage-runner copy maintain removed (path relative to .har/). */
   removedStaleRunner?: string;
+  /** `.har/` files this run updated with a clean three-way merge of upstream template changes. */
+  mergedFiles: string[];
+  /** This run is the upgrade (CLI newer than the harness writer) and slots are still running. */
+  upgradeSlots?: UpgradeSlotWarning;
 }
 
 export interface ProjectDescription {
@@ -163,6 +168,8 @@ export async function maintainHarness(options: MaintainHarnessOptions): Promise<
   if (!fs.existsSync(harnessDir)) {
     throw new Error('No .har/ found. Run "har onboard" first.');
   }
+  // Read before anything below stamps the manifest with this version.
+  const upgradeSlots = upgradeSlotWarning(repoPath, readManifest(repoPath)?.cliVersion) ?? undefined;
 
   // Versioned migrations (#241): a pre-1.0 harness is detected on every
   // maintain. Plain maintain only plans + writes the MIGRATE prompt (compat
@@ -222,7 +229,11 @@ export async function maintainHarness(options: MaintainHarnessOptions): Promise<
   if (readManifest(repoPath)?.cliVersion !== getHarPackageVersion() || migration?.applied || removedStaleRunner) {
     stampManifestWriter(repoPath);
   }
-  const drift = compareHarnessToTemplate(repoPath);
+  let drift = compareHarnessToTemplate(repoPath);
+  // Clean three-way merges of upstream template changes land in .har/ now
+  // (finalize included, so its baseline never skips an unapplied delta).
+  const mergedFiles = applyTemplateMerges(repoPath, drift);
+  if (mergedFiles.length > 0) drift = compareHarnessToTemplate(repoPath);
   const validation = validateHarness(repoPath);
 
   if (options.finalize) {
@@ -245,10 +256,12 @@ export async function maintainHarness(options: MaintainHarnessOptions): Promise<
       drift: compareHarnessToTemplate(repoPath),
       doctor: runDoctor(repoPath),
       removedStaleRunner,
+      mergedFiles,
+      upgradeSlots,
     };
   }
 
-  const bundle = buildMaintainBundle(repoPath, validation, drift);
+  const bundle = buildMaintainBundle(repoPath, validation, drift, mergedFiles);
 
   return {
     validation,
@@ -257,6 +270,8 @@ export async function maintainHarness(options: MaintainHarnessOptions): Promise<
     bundle,
     migration,
     removedStaleRunner,
+    mergedFiles,
+    upgradeSlots,
   };
 }
 

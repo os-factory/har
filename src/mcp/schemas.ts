@@ -49,6 +49,8 @@ export const DescribeProjectOutputSchema = z.object({
       missing: z.array(z.string()),
       userAdapted: z.array(z.string()),
       upstreamUpdated: z.array(z.string()),
+      /** Upstream changes that merge cleanly (three-way); maintain applies them. */
+      merged: z.array(z.string()).optional(),
       conflict: z.array(z.string()),
       extra: z.array(z.string()),
       unchanged: z.array(z.string()),

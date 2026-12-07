@@ -268,16 +268,16 @@ When the CLI is not installed: `npx @osfactory/har env setup-infra`, `npx @osfac
 When a new `@osfactory/har` release changes harness templates or run storage:
 
 ```bash
-npm install -g @osfactory/har@latest    # updates CLI/MCP/run storage — does not touch project .har/
-har env maintain                  # validation + drift report + adaptation prompt
+har upgrade                       # npm install -g @osfactory/har@latest; warns about slots still running
+har env maintain                  # validation, merges clean template changes into .har/, drift report + adaptation prompt
 # apply updates with your coding agent (paste .har/ADAPT-PROMPT.md)
 har env verify 1 --full
 ```
 
 | Command | Effect | Risk |
 |---------|--------|------|
-| `npm install -g @osfactory/har@latest` | New run layout, MCP, core behavior | Safe for `.har/` |
-| `har env maintain` | Drift report vs bundled templates | Safe — in-place |
+| `har upgrade` (or `npm install -g @osfactory/har@latest`) | New run layout, MCP, core behavior | Safe for `.har/`; `har upgrade` warns about slots still running |
+| `har env maintain` | Merges clean upstream template changes into `.har/`; drift report for the rest | Safe — review `git diff .har/` |
 | `har env init --force` | Replaces entire `.har/` | **Destructive** — loses customizations |
 
 Do not use `har env init --force` on an adapted project harness.

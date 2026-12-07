@@ -45,6 +45,12 @@ findings for lifecycle stages that now live in the package. `init`, `maintain`,
 `@osfactory/har` (this checkout, or `node_modules/@osfactory/har`) is preferred
 over a stale global install.
 
+The other way round — the running CLI is newer than `manifest.cliVersion` and
+slots are still running — doctor adds a `cli-version` warning (never a failure)
+naming each slot: they keep the files the old version generated at launch until
+`har env teardown <id>` + `har env launch <id>`. It clears once `har env maintain`
+stamps the new version.
+
 ## What doctor does not do
 
 Doctor never judges your customizations — an adapted stage command, a hook's

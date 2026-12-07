@@ -5,7 +5,8 @@ description: Update HAR without losing repository-specific adaptations.
 
 The installed CLI and the checked-in harness evolve independently. Updating the npm
 package gives you new CLI, MCP, run-storage, and bundled-template behavior; it does
-not rewrite `.har/`.
+not rewrite `.har/`. `har env maintain` does: it merges upstream template changes that
+apply cleanly and reports the rest.
 
 :::note
 Upgrading a **pre-1.0** harness to HAR 1.0? That is a one-time shape change
@@ -18,9 +19,17 @@ This page covers routine upgrades within the same major version.
 ## Safe upgrade path
 
 ```bash
-npm install -g @osfactory/har@latest
+har upgrade
 har env maintain
 ```
+
+`har upgrade` warns about slots that are still running, then upgrades: they keep the
+files the old version generated until `har env teardown <id>` +
+`har env launch <id>`. See
+[`har upgrade`](/docs/reference/cli/#har-upgrade). Plain
+`npm install -g @osfactory/har@latest` still works (and is how you get `har upgrade`
+the first time); it just skips the warning. The
+first `har env maintain` after an upgrade repeats the warning for running slots.
 
 `maintain` validates the current harness and reports:
 
@@ -33,8 +42,26 @@ har env maintain
 It writes a maintenance bundle and adaptation prompt where changes need review.
 Apply the prompt with your coding agent.
 
-After a manual adaptation, record the new checksums. `--finalize` changes nothing
-else: no hooks, Cursor rule or skills are reinstalled, and without `--summary` the
+### Template changes merge onto your customizations
+
+Init and `--finalize` store the stock templates they recorded in `.har/.base/`
+(gitignored, local to your machine). On the next upgrade, `maintain` merges only what changed upstream —
+old stock → new stock — into your customized files:
+
+- a change that applies cleanly is written into `.har/` and listed as **merged**;
+  review it with `git diff .har/`;
+- a change that overlaps your edits is a **conflict**, and its diff in
+  `.har/maintain/diffs/` shows only the upstream change, not your whole
+  customization.
+
+A harness last finalized by an older HAR, or on another machine (a fresh clone),
+has no `.har/.base/` yet: maintain falls
+back to diffing your file against the new template and says so. The next
+`--finalize` writes the base.
+
+After a manual adaptation, record the new checksums. `--finalize` applies any clean
+merge still pending (so the new baseline never skips one) and changes nothing else:
+no hooks, Cursor rule or skills are reinstalled, and without `--summary` the
 recorded summary is kept.
 
 ```bash

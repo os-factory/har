@@ -1080,6 +1080,28 @@ destinations you configure (Mission Control, HAR HQ, your own OTLP endpoints).
   `HAR_SENTRY_DSN` reports nothing, and `HAR_SENTRY_DSN=<your DSN> npm run build` reports to your
   own Sentry project.
 
+## `har upgrade`
+
+```bash
+har upgrade [target] [--dry-run] [--repo .]
+```
+
+Upgrades the globally installed HAR with `npm install -g @osfactory/har@<target>`
+(a version or dist-tag, default `latest`). Before installing it warns — it never
+refuses — about slots still running in this repository or one in
+`~/.har/repos.json`. They keep the files the old version generated at launch:
+`har env teardown <id>` + `har env launch <id>` picks up template changes, and
+`har env verify <id> --full` re-records validations. Restart `har mcp` and
+Mission Control (`har control up`).
+
+`--dry-run` prints the warning only. After the install, run `har env maintain`
+in each repository; the command lists the ones it knows (this one and
+`~/.har/repos.json`). There is no MCP tool: upgrading replaces the running server.
+
+`har upgrade` always installs with `npm install -g`. If HAR is a project
+devDependency or was installed with another package manager, upgrade it there
+instead; the preflight is still available as `har upgrade --dry-run`.
+
 ## `har mcp`
 
 ```bash
