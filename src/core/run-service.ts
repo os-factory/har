@@ -41,6 +41,7 @@ import {
 import { resolveHarnessRoot } from '../harness/manifest';
 import { collectPluginSessionNotes } from '../harness/plugin-ledger';
 import { runDoctor, summarizeDoctorReport } from '../harness/doctor';
+import { ensureCommitGateHooks } from './commit-gate-onboarding';
 import { describeAgentTelemetryRoute } from './telemetry-route';
 import { getArtifactsDir, readStageRegistry, resolveStage } from '../harness/stages';
 import { collectEnvironmentStatus, renderEnvironmentStatusText } from './slot-status';
@@ -324,6 +325,10 @@ export class RunService {
     }
 
     const harnessRoot = resolveHarnessRoot(options.repoPath);
+    // #541: the committed config records the gate on, but git hooks are per clone.
+    // Install the missing ones before the env opens (never asks; one line).
+    const gateHooks = ensureCommitGateHooks(harnessRoot);
+    if (gateHooks.line) addBanner(gateHooks.line);
     if (process.env.NODE_ENV !== 'test') {
       // The pinned git-factory, for a repository that writes Factory Commits proofs.
       const { describeEnsureFactoryProof, ensureFactoryProof } = await import('./proof');
