@@ -487,7 +487,7 @@ har line require <id> [--station <station>] [--json]
 har line unrequire <id> [--json]
 har line list [--scope team|personal] [--json]
 har line describe [id] [--json]
-har line gate <station> [--line <id>] [--agent <slot>] [--force] [--json]
+har line gate [station] [--line <id>]... [--all] [--agent <slot>] [--force] [--json]
 ```
 
 A **factory line** is a program: an ordered set of stations plus a cumulative
@@ -501,8 +501,18 @@ touches `verificationStages`. Default `har env verify --full` takes exactly as
 long as it did before. Line gate stages run on demand:
 
 ```bash
-har line gate S2 --line my-line
+har line gate S2 --line my-line            # one line, up to station S2
+har line gate                              # every required line, up to its required station
+har line gate --line a-line --line b-line  # named lines, each to its last station
+har line gate --all                        # every team line, each to its last station
 ```
+
+Running several lines, every line runs even when an earlier one fails, so one
+call reports everything to fix; each line still stops at its first failing
+station. The command exits 1 unless every line that ran passed. A line whose
+opt-in env var is not set is skipped; a skipped **required** line counts as not
+passed. Personal lines run only when named. Each run is also recorded against
+the working tree it checked, in `.har/validations/lines/<tree>.json`.
 
 `har line list` is the inventory: each installed line's title, first sentence
 of its description, stations, progress and the command that runs every

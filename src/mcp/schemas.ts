@@ -437,8 +437,14 @@ export const LineDescribeInputSchema = z.object({
 
 export const RunLineGateInputSchema = z.object({
   repo: z.string().default('.'),
-  station: z.string().min(1).describe('Station id whose cumulative gate should run'),
-  line: z.string().min(1).optional().describe('Line id when more than one is installed'),
+  station: z
+    .string()
+    .min(1)
+    .optional()
+    .describe("Station to run up to; with `line` (or one entry in `lines`); default: the line's last station"),
+  line: z.string().min(1).optional().describe('One line to run'),
+  lines: z.array(z.string().min(1)).optional().describe('Lines to run; default (no line, lines or all): every required line'),
+  all: z.boolean().default(false).describe('Run every team line to its last station'),
   agentId: z.number().int().optional().describe('Agent slot to run the stages in'),
   force: z
     .boolean()
