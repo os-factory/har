@@ -1,3 +1,9 @@
+## [2.2.1](https://github.com/os-factory/har/compare/v2.2.0...v2.2.1) (2026-12-07)
+
+### Bug Fixes
+
+* gate commits and keep records out of a slot of an uncommitted harness ([#667](https://github.com/os-factory/har/issues/667)) ([f69c36c](https://github.com/os-factory/har/commit/f69c36c95a6aa8b8dddf5d98a9a32ae921321d28)), closes [#253](https://github.com/os-factory/har/issues/253) [#551](https://github.com/os-factory/har/issues/551) [#598](https://github.com/os-factory/har/issues/598)
+
 ## [2.2.0](https://github.com/os-factory/har/compare/v2.1.0...v2.2.0) (2026-12-06)
 
 ### Features
