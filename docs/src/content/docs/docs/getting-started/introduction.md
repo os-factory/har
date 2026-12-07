@@ -1,14 +1,14 @@
 ---
 title: Introduction
-description: HAR is the open verification harness for agentic engineering. A CLI and MCP server with isolated worktrees, deterministic verification and verifiable proof for any coding agent.
+description: HAR is the open verification harness for agentic engineering. Available as a CLI and an MCP server, it runs every coding agent in its own isolated worktree, with deterministic verification and verifiable proof.
 banner:
   content: |
     <strong>HAR 2.0.0 is here:</strong> standard OpenTelemetry and Factory Commits proofs in git.
     <a href="/blog/har-2-0-0/">Read the announcement</a> · <a href="/docs/guides/upgrading-to-2-0/">Upgrade from 1.x</a>
 ---
 
-HAR is the open-source **verification harness** for agentic engineering, a CLI and
-MCP server for building multi-agent coding workflows. Run a fleet of coding agents in isolated
+HAR is the open-source **verification harness** for agentic engineering, available
+as a CLI and an MCP server. Run a fleet of coding agents in isolated
 worktrees, with deterministic validation gates, verifiable proof, and full
 observability. Use it as a portable software factory across any coding agent.
 
