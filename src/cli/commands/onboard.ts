@@ -366,6 +366,7 @@ export async function handleOnboard(argv: OnboardArgs): Promise<void> {
     // 6. Apply: every write, in dependency order.
     screen.begin('apply', interactive ? ['Writing your answers. Nothing was changed before this step.'] : []);
     let gate: CommitGateState | undefined;
+    let gateHooksNotInstalled: string | undefined;
     let proofs: ProofState | undefined;
     let integrations: Awaited<ReturnType<typeof applyAgentIntegrations>> | undefined;
     const result = await runOnboarding({
@@ -388,6 +389,7 @@ export async function handleOnboard(argv: OnboardArgs): Promise<void> {
           if (features) {
             const applied = applyRepoFeatureAnswers(featureOptions, features);
             gate = applied.gate;
+            gateHooksNotInstalled = applied.gateHooksNotInstalled;
             proofs = applied.proofs;
           }
           integrations = await applyAgentIntegrations({
@@ -466,6 +468,7 @@ export async function handleOnboard(argv: OnboardArgs): Promise<void> {
     printHandOff({
       result,
       gate,
+      ...(gateHooksNotInstalled ? { gateHooksNotInstalled } : {}),
       proofs,
       integrations,
       agents: agents.hookAgents,
@@ -518,6 +521,8 @@ const pad = (label: string) => `${label}:`.padEnd(15) + (label.length >= 14 ? ' 
 function printHandOff(input: {
   result: OnboardResult;
   gate?: CommitGateState;
+  /** Why the gate's hooks were not installed (refused, or the install failed). */
+  gateHooksNotInstalled?: string;
   proofs?: ProofState;
   integrations?: Awaited<ReturnType<typeof applyAgentIntegrations>>;
   agents: readonly string[];
@@ -577,7 +582,7 @@ function printHandOff(input: {
     repoPath: result.repoPath,
   });
   if (nowhere) warn(nowhere);
-  if (input.gate) say(`  ${describeGateLine(input.gate, 'har env maintain')}`);
+  if (input.gate) say(`  ${describeGateLine(input.gate, 'har env maintain', input.gateHooksNotInstalled)}`);
   if (input.proofs) for (const line of describeProofLines(input.proofs, 'har env maintain')) say(`  ${line}`);
   say(`  ${describeErrorReportingSummaryLine()}`);
   if (!isDockerUsable(result.docker)) say(`  ${pad('Docker')}${describeDockerStatus(result.docker)}`);

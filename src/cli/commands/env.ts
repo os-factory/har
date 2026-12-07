@@ -966,7 +966,7 @@ export async function handleMaintain(argv: {
         `Agents:        ${agentStep.chosen.length > 0 ? `set up ${agentStep.chosen.join(', ')} (workflow in AGENTS.md)` : 'none of the new ones set up'}${left.length > 0 ? `; left out ${left.join(', ')} (hook: har telemetry enable --agents ${left.join(',')})` : ''}`,
       );
     }
-    info(describeGateLine(repoFeatures.gate, 'har env maintain'));
+    info(describeGateLine(repoFeatures.gate, 'har env maintain', repoFeatures.gateHooksNotInstalled));
     for (const line of describeProofLines(repoFeatures.proofs, 'har env maintain')) info(line);
     info(describeTelemetryLine(telemetry.consent));
     const nowhere = describeTelemetryNowhereLine({

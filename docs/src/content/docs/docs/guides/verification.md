@@ -34,26 +34,44 @@ the run a commit of that tree binds to, in its proof and trailers.
 
 ## Install the commit gate
 
-Init and maintain now offer to install the gate according to the user's onboarding
-preferences. Configure that default once:
+The gate's choice (`off`, `warn` or `block`) lives in `.har/stages.json`, which
+you commit. Its hooks do not: git keeps hooks per clone and never shares them. So
+HAR installs them wherever the committed config records `warn` or `block` as chosen
+(`"recordedBy"`, see [Configure policy](#configure-policy)) and this clone has none:
 
-```bash
-har preferences configure
-```
+- `har onboard` and `har env maintain` install them when you choose `warn` or
+  `block`, and when the gate was chosen earlier (by a teammate, on another clone,
+  or by an earlier HAR): `Commit gate: block (chosen earlier) — installing its
+  hooks in this clone`. `har env maintain --finalize` installs none.
+- `har env launch` (and MCP `har_launch_environment`) installs them before it
+  opens the environment, and says so in one launch line. It never asks. A clone
+  whose hooks are already installed sees no change and no extra line. A
+  `commitGate` nobody chose yet (the scaffold default, a 1.x harness) gets no
+  hooks: launch prints one line saying how to choose.
 
-Install or inspect it directly at any time:
+To keep HAR from installing them on your machine, set the `never` preference
+(`har preferences configure`), or pass `--commit-gate never` to onboard or
+maintain. To turn the gate off for everyone, record it:
+`har env maintain --commit-gate off`.
+
+Install or inspect them directly at any time:
 
 ```bash
 har hooks install
 har hooks status
 ```
 
-HAR installs repository-level pre-commit and post-commit hooks that cover its
-worktrees:
+HAR writes them to this clone's hooks directory (`git rev-parse --git-path hooks`),
+which every worktree of the checkout shares:
 
 - pre-commit hashes the staged change batch and compares it with successful full
   validation;
 - post-commit associates the new commit SHA with that validation.
+
+A hook already there keeps its content: HAR adds a marked block to it.
+`har hooks uninstall` removes the block. When `core.hooksPath` is set (husky), HAR
+writes nothing there on launch and prints one line pointing at
+`har hooks install --managed` (see below).
 
 The gate is intentionally based on content, not timestamps or branch names.
 
@@ -112,9 +130,12 @@ worktree scope enforces agent sessions while warning in ordinary checkouts.
 
 `har onboard` and `har env maintain` ask for the gate (`off`, `warn` or `block`)
 when nobody chose it yet, and record the answer with `"recordedBy": "onboard"` or
-`"maintain"`. From then on `har env maintain` never changes the gate, and never
-reinstalls hooks you removed, unless you pass `--commit-gate off|warn|block`. A gate
-set to `"enabled": false` by hand counts as chosen too.
+`"maintain"`. From then on `har env maintain` never changes the gate unless you
+pass `--commit-gate off|warn|block`; it only installs the hooks of a `warn` or
+`block` gate that this clone lacks. A gate set to `"enabled": false` by hand counts
+as chosen too. `har env init` records `"enabled": false` when you decline the hooks
+(or your preference is `never`), so the committed config never says the gate is on
+when nobody chose it.
 
 ## Correct sequence
 

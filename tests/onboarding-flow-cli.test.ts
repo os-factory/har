@@ -88,7 +88,8 @@ jest.mock('../src/core/portal-connect', () => {
 
 import { envCommand } from '../src/cli/commands/env';
 import { onboardCommand } from '../src/cli/commands/onboard';
-import { prompter } from '../src/cli/feature-questions';
+import { COMMIT_GATE_EXPLANATION, prompter } from '../src/cli/feature-questions';
+import { getHooksStatus } from '../src/core/hooks';
 import { copyTextToClipboard } from '../src/utils/clipboard';
 import { addTelemetryDestination, buildOtlpDestination } from '../src/core/telemetry-destinations';
 
@@ -874,6 +875,97 @@ describe('har env maintain reuses the steps and skips the answered ones', () => 
     const second = answer({ commitGate: 'off' });
     await maintain(repo);
     expect(second.defaults.commitGate).toBe('off');
+  });
+
+  /** As a fresh clone sees it: the gate recorded in .har/stages.json, no hooks in this clone (#656). */
+  function recordGateWithoutHooks(repo: string, gate: Record<string, unknown>): void {
+    const stagesPath = path.join(repo, '.har', 'stages.json');
+    const stages = readJson(stagesPath);
+    stages.commitGate = gate;
+    fs.writeFileSync(stagesPath, JSON.stringify(stages, null, 2));
+    for (const hook of ['pre-commit', 'post-commit', 'commit-msg']) {
+      fs.rmSync(path.join(repo, '.git', 'hooks', hook), { force: true });
+    }
+    expect(getHooksStatus(repo).preCommitInstalled).toBe(false);
+  }
+  const RECORDED_BLOCK = { enabled: true, mode: 'block', scope: 'worktrees', recordedBy: 'onboard' };
+
+  it('the gate explanation says warn and block install a pre-commit hook in this clone (#656)', () => {
+    expect(COMMIT_GATE_EXPLANATION.join('\n')).toContain(
+      "warn and block install a git pre-commit hook (and a post-commit hook) in this clone's hooks directory",
+    );
+    expect(COMMIT_GATE_EXPLANATION.join('\n')).toContain('An existing hook keeps its content: HAR adds a marked block.');
+  });
+
+  it('maintain installs the hooks of a gate chosen earlier, without asking again, and says so (#656)', async () => {
+    const repo = await onboarded();
+    recordGateWithoutHooks(repo, RECORDED_BLOCK);
+    const { asked } = answer({});
+
+    const output = await maintain(repo);
+
+    expect(asked).toEqual([]);
+    expect(getHooksStatus(repo)).toMatchObject({ preCommitInstalled: true, postCommitInstalled: true });
+    expect(output).toContain('Commit gate: block (chosen earlier) — installing its hooks in this clone');
+    expect(output).toContain('Commit gate:   block, hooks installed');
+    expect(output).not.toContain('hooks are not installed');
+  });
+
+  it('onboarding a repository whose gate was chosen earlier installs its hooks in this clone (#656)', async () => {
+    const repo = await onboarded();
+    recordGateWithoutHooks(repo, RECORDED_BLOCK);
+
+    const output = await onboard(repo, '--yes', '--skip-guide', '--no-plugins');
+
+    expect(getHooksStatus(repo)).toMatchObject({ preCommitInstalled: true, postCommitInstalled: true });
+    expect(readJson(path.join(repo, '.har', 'stages.json')).commitGate).toEqual(RECORDED_BLOCK);
+    expect(output).toContain('Commit gate:   block, hooks installed');
+  });
+
+  it('--commit-gate never keeps the gate and installs nothing; the hand-off says why (#656)', async () => {
+    const repo = await onboarded();
+    recordGateWithoutHooks(repo, RECORDED_BLOCK);
+
+    const output = await onboard(repo, '--yes', '--skip-guide', '--no-plugins', '--commit-gate', 'never');
+
+    expect(getHooksStatus(repo)).toMatchObject({ preCommitInstalled: false, postCommitInstalled: false });
+    expect(output).toContain('Commit gate:   block, hooks not installed (--commit-gate never), so nothing is checked');
+  });
+
+  it('a gate recorded off installs no hooks (#656)', async () => {
+    const repo = await onboarded();
+    recordGateWithoutHooks(repo, { ...RECORDED_BLOCK, enabled: false });
+    const { asked } = answer({});
+
+    await maintain(repo);
+
+    expect(asked).toEqual([]);
+    expect(getHooksStatus(repo)).toMatchObject({ preCommitInstalled: false, postCommitInstalled: false });
+  });
+
+  it('with core.hooksPath set, finishes with the managed-hooks pointer and does not claim the hooks are installed (#656)', async () => {
+    const repo = await onboarded();
+    recordGateWithoutHooks(repo, RECORDED_BLOCK);
+    fs.mkdirSync(path.join(repo, '.husky', '_'), { recursive: true });
+    git(repo, 'config', 'core.hooksPath', '.husky/_');
+    const { asked } = answer({});
+
+    const output = await maintain(repo);
+
+    expect(asked).toEqual([]);
+    expect(output).toContain('har hooks install --managed');
+    expect(output).not.toContain('Commit gate:   block, hooks installed');
+    expect(output).toContain('Commit gate:   block, hooks not installed (core.hooksPath is ".husky/_"');
+  });
+
+  it('maintain --finalize does not install the hooks of a gate chosen earlier (#588)', async () => {
+    const repo = await onboarded();
+    recordGateWithoutHooks(repo, RECORDED_BLOCK);
+    answer({});
+
+    await maintain(repo, '--finalize');
+
+    expect(getHooksStatus(repo).preCommitInstalled).toBe(false);
   });
 
   it('does not ask "where" when telemetry is off', async () => {
