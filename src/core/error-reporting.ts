@@ -1,9 +1,11 @@
 import * as os from 'os';
 import type { ErrorEvent } from '@sentry/core';
 import { getHarPackageVersion } from './package-version';
+import { isReportableError } from './expected-errors';
 import {
   getOrCreateInstallId,
   getSentryDsn,
+  getSentryEnvironment,
   maybeShowErrorReportingNotice,
   resolveErrorReporting,
 } from './error-reporting-config';
@@ -96,9 +98,11 @@ function loadClient(current: ReportingConfig): Promise<SentryModule | undefined>
   client ??= (async () => {
     try {
       const Sentry = await import('./sentry-client');
+      const version = getHarPackageVersion();
       Sentry.initHarSentry({
         dsn: current.dsn,
-        release: `har@${getHarPackageVersion()}`,
+        release: `har@${version}`,
+        environment: getSentryEnvironment(version),
         userId: getOrCreateInstallId(),
         tags: {
           surface: current.surface,
@@ -117,8 +121,8 @@ function loadClient(current: ReportingConfig): Promise<SentryModule | undefined>
 
 /**
  * Report an error HAR caught (top-level CLI failure, command catch, MCP tool crash) and wait,
- * at most `timeoutMs`, for it to be sent. Does nothing when reporting is off; never throws, so
- * it can't mask the original failure.
+ * at most `timeoutMs`, for it to be sent. Does nothing when reporting is off, or for a Ctrl+C or
+ * a usage mistake (see expected-errors); never throws, so it can't mask the original failure.
  */
 export async function reportError(
   err: unknown,
@@ -126,7 +130,7 @@ export async function reportError(
   timeoutMs = 2000,
 ): Promise<void> {
   const current = config;
-  if (!current) return;
+  if (!current || !isReportableError(err)) return;
   try {
     const Sentry = await loadClient(current);
     if (!Sentry) return;
