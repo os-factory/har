@@ -2,8 +2,10 @@
 import '@fontsource-variable/geist';
 import '@fontsource-variable/geist-mono';
 import '../styles/global.css';
+import '../styles/kit.css';
+import geistFont from '@fontsource-variable/geist/files/geist-latin-wght-normal.woff2?url';
+import geistMonoFont from '@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2?url';
 import PostHog from '../components/posthog.astro';
-import DashboardImageModal from '../components/DashboardImageModal.astro';
 
 interface Props {
   title: string;
@@ -16,7 +18,7 @@ interface Props {
 
 const {
   title,
-  description = 'HAR is an open-source agent harness — CLI and MCP server — for multi-agent coding workflows. Isolated worktrees, deterministic verification, and software-factory observability for Claude Code, Cursor, and Codex.',
+  description = 'HAR is an open-source agent harness, CLI and MCP server, for multi-agent coding workflows. Isolated worktrees, deterministic verification, and software-factory observability for Claude Code, Cursor, and Codex.',
   bodyClass = '',
   canonicalPath = Astro.url.pathname,
   ogImagePath,
@@ -42,8 +44,7 @@ const jsonLd = {
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content={description} />
-    <meta name="theme-color" content="#f6f4ee" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#0e1116" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="HAR" />
     <meta property="og:title" content={title} />
@@ -56,21 +57,22 @@ const jsonLd = {
     <meta name="twitter:image" content={ogImage} />
     <link rel="canonical" href={canonical} />
     <link rel="icon" type="image/png" href="/assets/har-logo.png" />
+    <link rel="preload" as="font" type="font/woff2" href={geistFont} crossorigin />
+    <link rel="preload" as="font" type="font/woff2" href={geistMonoFont} crossorigin />
+    <link rel="preload" as="image" href="/assets/har-logo.png" />
     <title>{title}</title>
     <script type="application/ld+json" set:html={JSON.stringify(jsonLd)} />
     <PostHog />
     <script is:inline>
       (() => {
-        const stored = localStorage.getItem('har-theme');
-        const theme = stored === 'light' || stored === 'dark' ? stored : 'dark';
-        document.documentElement.dataset.theme = theme;
-        document.documentElement.style.colorScheme = theme;
+        // The site pages follow kerno.io and are dark-only; the docs keep their own theme toggle.
+        document.documentElement.dataset.theme = 'dark';
+        document.documentElement.style.colorScheme = 'dark';
       })();
     </script>
   </head>
   <body class={bodyClass}>
     <slot />
-    <DashboardImageModal />
     <script>
       import '../scripts/site';
     </script>

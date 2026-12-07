@@ -187,6 +187,21 @@ jobs:
             echo "No new release — skipped version cut and downstream publish jobs"
           fi
 
+  # The site's version chip reads package.json at build time, and the release
+  # commit is [skip ci], so rebuild the docs from main once a version is cut.
+  # A workflow_dispatch from GITHUB_TOKEN may start another workflow; Pages only
+  # deploys from main, so the build must run there rather than on the tag.
+  refresh-docs:
+    needs: release
+    if: needs.release.outputs.released == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow run docs.yml --repo "$GITHUB_REPOSITORY" --ref main
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   # Native amd64 + arm64 builds in parallel (see publish-docker.yml). Skips
   # rebuild when the exact version tag already exists (e.g. re-run after npm failed).
   publish-docker:

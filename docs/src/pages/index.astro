@@ -2,339 +2,107 @@
 import BaseLayout from '../layouts/BaseLayout.astro';
 import Header from '../components/Header.astro';
 import Footer from '../components/Footer.astro';
-import HeroFlow from '../components/HeroFlow.astro';
-import AnnouncementBanner from '../components/AnnouncementBanner.astro';
-import { formatHeroRunTotal } from '../lib/hero-stage-meta';
-import { plugins } from '../data/plugins';
 
-const heroRunTotal = formatHeroRunTotal();
-
-// Customer logos — the first row shows a rotating window over the full set.
-const customers = [
-  { src: '/assets/logo-notion.svg', alt: 'Notion' },
-  { src: '/assets/logo-figma.svg', alt: 'Figma' },
-  { src: '/assets/logo-stripe.svg', alt: 'Stripe' },
-  { src: '/assets/logo-sentry.svg', alt: 'Sentry' },
-  { src: '/assets/logo-datadog.svg', alt: 'Datadog' },
-  { src: '/assets/logo-aws.svg', alt: 'Amazon Web Services' },
-  { src: '/assets/logo-adobe.svg', alt: 'Adobe' },
-  { src: '/assets/logo-salesforce.svg', alt: 'Salesforce' },
-  { src: '/assets/logo-uber.svg', alt: 'Uber' },
-  { src: '/assets/logo-spotify.svg', alt: 'Spotify' },
-  { src: '/assets/logo-accenture.svg', alt: 'Accenture' },
-];
+const install = 'npm install -g @osfactory/har@latest';
 ---
 <BaseLayout
-  title="HAR — Open agent harness (CLI + MCP) for coding agents"
-  description="HAR is an open-source agent harness — CLI and MCP server — for multi-agent coding workflows. Isolated worktrees, deterministic verification, and software-factory observability for Claude Code, Cursor, and Codex."
-  bodyClass="home-page has-release-banner"
+  title="HAR · Open agent harness (CLI + MCP) for coding agents"
+  description="HAR is an open-source agent harness, CLI and MCP server, for multi-agent coding workflows. Isolated worktrees, deterministic verification, and software-factory observability for Claude Code, Cursor, and Codex."
+  bodyClass="kit landing"
   canonicalPath="/"
 >
-  <AnnouncementBanner
-    href="/blog/har-2-0-0/"
-    title="v2.0.0 is here"
-    copy="Standard OpenTelemetry and Factory Commits proofs in git"
-  />
-  <Header active="home" />
+  <Header />
   <main>
-<section class="hero blueprint-surface">
-<div class="container hero-grid">
-<div class="hero-copy reveal">
-<div class="eyebrow"><span class="eyebrow-dot"></span> Open harness · Agent-agnostic</div>
-<h1>Build AI coding workflows you can trust and verify.</h1>
-<p class="hero-lede">HAR runs every coding agent in an isolated, consistent environment, with deterministic validation, verifiable proof, and full observability. Extensible to your own workflow.</p>
-<div class="hero-install">
-<button aria-label="Copy install command" class="install-command" data-copy="npm install -g @osfactory/har@latest" type="button">
-<span class="terminal-prompt">$</span>
-<code>npm install -g @osfactory/har@latest</code>
-<span class="copy-label" data-copy-label="">Copy</span>
-</button>
-<a class="hero-docs-link" href="/docs">Read the docs <span aria-hidden="true">→</span></a>
-</div>
-<div class="compatibility">
-<div class="compat-row">
-<span class="compat-label">Works with</span>
-<div class="agent-logos" role="list" aria-label="Compatible coding agents" data-rotate>
-<span class="agent-logo" role="listitem"><svg height="1em" viewBox="0 0 24 24" width="1em" xmlns="http://www.w3.org/2000/svg"><title>Claude Code</title><path clip-rule="evenodd" d="M20.998 10.949H24v3.102h-3v3.028h-1.487V20H18v-2.921h-1.487V20H15v-2.921H9V20H7.488v-2.921H6V20H4.487v-2.921H3V14.05H0V10.95h3V5h17.998v5.949zM6 10.949h1.488V8.102H6v2.847zm10.51 0H18V8.102h-1.49v2.847z" fill="#D97757" fill-rule="evenodd"></path></svg></span>
-<span class="agent-logo" role="listitem"><svg fill="currentColor" fill-rule="evenodd" height="1em" viewBox="0 0 24 24" width="1em" xmlns="http://www.w3.org/2000/svg"><title>Cursor</title><path d="M22.106 5.68L12.5.135a.998.998 0 00-.998 0L1.893 5.68a.84.84 0 00-.419.726v11.186c0 .3.16.577.42.727l9.607 5.547a.999.999 0 00.998 0l9.608-5.547a.84.84 0 00.42-.727V6.407a.84.84 0 00-.42-.726zm-.603 1.176L12.228 22.92c-.063.108-.228.064-.228-.061V12.34a.59.59 0 00-.295-.51l-9.11-5.26c-.107-.062-.063-.228.062-.228h18.55c.264 0 .428.286.296.514z"></path></svg></span>
-<span class="agent-logo" role="listitem"><svg fill="currentColor" fill-rule="evenodd" height="1em" viewBox="0 0 24 24" width="1em" xmlns="http://www.w3.org/2000/svg"><title>Codex</title><path clip-rule="evenodd" d="M8.086.457a6.105 6.105 0 013.046-.415c1.333.153 2.521.72 3.564 1.7a.117.117 0 00.107.029c1.408-.346 2.762-.224 4.061.366l.063.03.154.076c1.357.703 2.33 1.77 2.918 3.198.278.679.418 1.388.421 2.126a5.655 5.655 0 01-.18 1.631.167.167 0 00.04.155 5.982 5.982 0 011.578 2.891c.385 1.901-.01 3.615-1.183 5.14l-.182.22a6.063 6.063 0 01-2.934 1.851.162.162 0 00-.108.102c-.255.736-.511 1.364-.987 1.992-1.199 1.582-2.962 2.462-4.948 2.451-1.583-.008-2.986-.587-4.21-1.736a.145.145 0 00-.14-.032c-.518.167-1.04.191-1.604.185a5.924 5.924 0 01-2.595-.622 6.058 6.058 0 01-2.146-1.781c-.203-.269-.404-.522-.551-.821a7.74 7.74 0 01-.495-1.283 6.11 6.11 0 01-.017-3.064.166.166 0 00.008-.074.115.115 0 00-.037-.064 5.958 5.958 0 01-1.38-2.202 5.196 5.196 0 01-.333-1.589 6.915 6.915 0 01.188-2.132c.45-1.484 1.309-2.648 2.577-3.493.282-.188.55-.334.802-.438.286-.12.573-.22.861-.304a.129.129 0 00.087-.087A6.016 6.016 0 015.635 2.31C6.315 1.464 7.132.846 8.086.457zm-.804 7.85a.848.848 0 00-1.473.842l1.694 2.965-1.688 2.848a.849.849 0 001.46.864l1.94-3.272a.849.849 0 00.007-.854l-1.94-3.393zm5.446 6.24a.849.849 0 000 1.695h4.848a.849.849 0 000-1.696h-4.848z"></path></svg></span>
-<span class="agent-logo" role="listitem"><svg fill="currentColor" fill-rule="evenodd" height="1em" viewBox="0 0 24 24" width="1em" xmlns="http://www.w3.org/2000/svg"><title>GitHub Copilot</title><path d="M19.245 5.364c1.322 1.36 1.877 3.216 2.11 5.817.622 0 1.2.135 1.592.654l.73.964c.21.278.323.61.323.955v2.62c0 .339-.173.669-.453.868C20.239 19.602 16.157 21.5 12 21.5c-4.6 0-9.205-2.583-11.547-4.258-.28-.2-.452-.53-.453-.868v-2.62c0-.345.113-.679.321-.956l.73-.963c.392-.517.974-.654 1.593-.654l.029-.297c.25-2.446.81-4.213 2.082-5.52 2.461-2.54 5.71-2.851 7.146-2.864h.198c1.436.013 4.685.323 7.146 2.864zm-7.244 4.328c-.284 0-.613.016-.962.05-.123.447-.305.85-.57 1.108-1.05 1.023-2.316 1.18-2.994 1.18-.638 0-1.306-.13-1.851-.464-.516.165-1.012.403-1.044.996a65.882 65.882 0 00-.063 2.884l-.002.48c-.002.563-.005 1.126-.013 1.69.002.326.204.63.51.765 2.482 1.102 4.83 1.657 6.99 1.657 2.156 0 4.504-.555 6.985-1.657a.854.854 0 00.51-.766c.03-1.682.006-3.372-.076-5.053-.031-.596-.528-.83-1.046-.996-.546.333-1.212.464-1.85.464-.677 0-1.942-.157-2.993-1.18-.266-.258-.447-.661-.57-1.108-.32-.032-.64-.049-.96-.05zm-2.525 4.013c.539 0 .976.426.976.95v1.753c0 .525-.437.95-.976.95a.964.964 0 01-.976-.95v-1.752c0-.525.437-.951.976-.951zm5 0c.539 0 .976.426.976.95v1.753c0 .525-.437.95-.976.95a.964.964 0 01-.976-.95v-1.752c0-.525.437-.951.976-.951zM7.635 5.087c-1.05.102-1.935.438-2.385.906-.975 1.037-.765 3.668-.21 4.224.405.394 1.17.657 1.995.657h.09c.649-.013 1.785-.176 2.73-1.11.435-.41.705-1.433.675-2.47-.03-.834-.27-1.52-.63-1.813-.39-.336-1.275-.482-2.265-.394zm6.465.394c-.36.292-.6.98-.63 1.813-.03 1.037.24 2.06.675 2.47.968.957 2.136 1.104 2.776 1.11h.044c.825 0 1.59-.263 1.995-.657.555-.556.765-3.187-.21-4.224-.45-.468-1.335-.804-2.385-.906-.99-.088-1.875.058-2.265.394zM12 7.615c-.24 0-.525.015-.84.044.03.16.045.336.06.526l-.001.159a2.94 2.94 0 01-.014.25c.225-.022.425-.027.612-.028h.366c.187 0 .387.006.612.028-.015-.146-.015-.277-.015-.409.015-.19.03-.365.06-.526a9.29 9.29 0 00-.84-.044z"></path></svg></span>
-</div>
-<div class="agent-pool" data-pool hidden aria-hidden="true">
-<span class="agent-logo" role="listitem"><svg fill="currentColor" fill-rule="evenodd" height="1em" viewBox="0 0 24 24" width="1em" xmlns="http://www.w3.org/2000/svg"><title>Cline</title><path d="M17.035 3.991c2.75 0 4.98 2.24 4.98 5.003v1.667l1.45 2.896a1.01 1.01 0 01-.002.909l-1.448 2.864v1.668c0 2.762-2.23 5.002-4.98 5.002H7.074c-2.751 0-4.98-2.24-4.98-5.002V17.33l-1.48-2.855a1.01 1.01 0 01-.003-.927l1.482-2.887V8.994c0-2.763 2.23-5.003 4.98-5.003h9.962zM8.265 9.6a2.274 2.274 0 00-2.274 2.274v4.042a2.274 2.274 0 004.547 0v-4.042A2.274 2.274 0 008.265 9.6zm7.326 0a2.274 2.274 0 00-2.274 2.274v4.042a2.274 2.274 0 104.548 0v-4.042A2.274 2.274 0 0015.59 9.6z"></path><path d="M12.054 5.558a2.779 2.779 0 100-5.558 2.779 2.779 0 000 5.558z"></path></svg></span>
-<span class="agent-logo" role="listitem"><svg fill="currentColor" fill-rule="evenodd" height="1em" viewBox="0 0 24 24" width="1em" xmlns="http://www.w3.org/2000/svg"><title>opencode</title><path d="M16 6H8v12h8V6zm4 16H4V2h16v20z"></path></svg></span>
-<span class="agent-logo" role="listitem"><svg height="1em" viewBox="0 0 24 24" width="1em" xmlns="http://www.w3.org/2000/svg"><title>Mistral</title><path d="M3.428 3.4h3.429v3.428H3.428V3.4zm13.714 0h3.43v3.428h-3.43V3.4z" fill="gold"></path><path d="M3.428 6.828h6.857v3.429H3.429V6.828zm10.286 0h6.857v3.429h-6.857V6.828z" fill="#FFAF00"></path><path d="M3.428 10.258h17.144v3.428H3.428v-3.428z" fill="#FF8205"></path><path d="M3.428 13.686h3.429v3.428H3.428v-3.428zm6.858 0h3.429v3.428h-3.429v-3.428zm6.856 0h3.43v3.428h-3.43v-3.428z" fill="#FA500F"></path><path d="M0 17.114h10.286v3.429H0v-3.429zm13.714 0H24v3.429H13.714v-3.429z" fill="#E10500"></path></svg></span>
-<span class="agent-logo" role="listitem"><svg height="1em" viewBox="0 0 24 24" width="1em" xmlns="http://www.w3.org/2000/svg"><title>Amp</title><path d="M15.087 23.18L12.03 24l-2.097-7.823-5.738 5.738-2.251-2.251 5.718-5.719-7.769-2.082.82-3.057 11.294 3.08 3.08 11.295z" fill="#F34E3F"></path><path d="M19.505 18.762l-3.057.82-2.564-9.573-9.572-2.564.819-3.057 11.295 3.079 3.08 11.295z" fill="#F34E3F"></path><path d="M23.893 14.374l-3.057.82-2.565-9.572L8.7 3.057 9.52 0l11.295 3.08 3.079 11.294z" fill="#F34E3F"></path></svg></span>
-<span class="agent-logo" role="listitem"><svg fill="currentColor" fill-rule="evenodd" height="1em" viewBox="0 0 24 24" width="1em" xmlns="http://www.w3.org/2000/svg"><title>Pi</title><path clip-rule="evenodd" d="M1 1h16.5v11H12v5.5H6.5V23H1V1zm5.5 5.5V12H12V6.5H6.5z"></path><path d="M17.5 12H23v11h-5.5V12z"></path></svg></span>
-</div>
-<span class="agent-more">any MCP agent</span>
-</div>
-</div>
-</div>
-<div class="hero-visual reveal reveal-delay-1" data-hero-terminal aria-label="HAR workflow diagram">
-          <div class="hero-terminal-stage" data-hero-terminal-stage>
-            <HeroFlow />
-            <div class="floating-note floating-note-top" data-hero-parallax><span>agentSlots</span><strong>3</strong></div>
-            <div class="floating-note floating-note-bottom" data-hero-parallax><span>last run</span><strong>passed in {heroRunTotal}</strong></div>
-          </div>
-          <button class="hero-play" type="button" data-video-open aria-label="Watch the HAR demo video">
-            <span class="hero-play-btn"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></span>
+    <section class="k-wrap intro" aria-label="HAR">
+      <a class="news in" style="--t:100ms" href="/blog/har-2-0-0/"><span class="news-tag">New</span><span>What's new in HAR 2.0</span><span class="news-arrow" aria-hidden="true">→</span></a>
+      <p class="k-lab in" style="--t:200ms">Open verification harness for agentic engineering</p>
+      <svg class="mark" viewBox="0 0 652 230" role="img" aria-label="HAR">
+        <defs>
+          <linearGradient id="mark-stroke" x1="0" y1="0" x2="0" y2="230" gradientUnits="userSpaceOnUse">
+            <stop offset="0" stop-color="#8fbf9a" />
+            <stop offset=".55" stop-color="#8fbf9a" stop-opacity=".45" />
+            <stop offset="1" stop-color="#8fbf9a" stop-opacity="0" />
+          </linearGradient>
+          <linearGradient id="mark-fill" x1="0" y1="0" x2="0" y2="230" gradientUnits="userSpaceOnUse">
+            <stop offset="0" stop-color="#8fbf9a" stop-opacity=".09" />
+            <stop offset="1" stop-color="#8fbf9a" stop-opacity="0" />
+          </linearGradient>
+        </defs>
+        <g fill="url(#mark-fill)" stroke="url(#mark-stroke)" stroke-width="1.6">
+          <path pathLength="1" d="M20 15H66V93H154V15H200V215H154V135H66V215H20Z" />
+          <path pathLength="1" d="M295 15H365L430 215H378L364 172H296L282 215H230Z M330 70L349.5 130H310.5Z" />
+          <path pathLength="1" d="M460 15H565C605 15 630 40 630 78C630 108 614 128 590 137L632 215H580L543 143H506V215H460Z M506 57H560C576 57 584 66 584 79C584 92 576 101 560 101H506Z" />
+        </g>
+      </svg>
+      <h1 class="in" style="--t:1100ms">Build AI coding workflows you can trust and verify.</h1>
+      <p class="sub in" style="--t:1350ms">HAR runs every agent in its own isolated, consistent worktree, with deterministic validation, verifiable proof, and full observability.</p>
+      <div class="get in" style="--t:1600ms">
+        <div class="term">
+          <pre aria-label="Install command"><code><span>$ </span>{install}</code></pre>
+          <button class="copy" type="button" data-copy={install} aria-label="Copy command" title="Copy command">
+            <svg class="cp" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2" /><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1" /></svg>
+            <svg class="ok" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" /></svg>
           </button>
         </div>
-</div>
-<div class="hero-fade"></div>
-</section>
-  <div class="page-frame">
-<section class="section customers reveal">
-<div class="container">
-<div class="customers-label">Trusted by engineers from</div>
-<div class="customers-marquee">
-<div class="customers-track">
-{customers.map((c) => (<span class="customer-slot"><span class="customer-logo" role="img" aria-label={c.alt} style={`--logo:url(${c.src})`}></span></span>))}
-{customers.map((c) => (<span class="customer-slot" aria-hidden="true"><span class="customer-logo" style={`--logo:url(${c.src})`}></span></span>))}
-</div>
-</div>
-</div>
-</section>
-<section class="signal-strip">
-<div class="container what-grid reveal">
-<div class="what-cell">
-<svg class="what-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.97 12.92A2 2 0 0 0 2 14.63v3.24a2 2 0 0 0 .97 1.71l3 1.8a2 2 0 0 0 2.06 0L12 19v-5.5l-5-3-4.03 2.42Z"/><path d="m7 16.5-4.74-2.85"/><path d="m7 16.5 5-3"/><path d="M7 16.5v5.17"/><path d="M12 13.5V19l3.97 2.38a2 2 0 0 0 2.06 0l3-1.8a2 2 0 0 0 .97-1.71v-3.24a2 2 0 0 0-.97-1.71L17 10.5l-5 3Z"/><path d="m17 16.5-5-3"/><path d="m17 16.5 4.74-2.85"/><path d="M17 16.5v5.17"/><path d="M7.97 4.42A2 2 0 0 0 7 6.13v4.37l5 3 5-3V6.13a2 2 0 0 0-.97-1.71l-3-1.8a2 2 0 0 0-2.06 0l-3 1.8Z"/><path d="M12 8 7.26 5.15"/><path d="m12 8 4.74-2.85"/><path d="M12 13.5V8"/></svg>
-<h3>Every agent works the same way</h3>
-<p>Each agent gets its own isolated worktree, ports, and environment, set up the same way every time, one agent or a whole fleet.</p>
-</div>
-<div class="what-cell">
-<svg class="what-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>
-<h3>Trust every result</h3>
-<p>Each task runs the same deterministic checks and leaves logs, artifacts, and a validated tree hash your reviewers can inspect.</p>
-</div>
-<div class="what-cell">
-<svg class="what-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>
-<h3>Zero vendor lock-in</h3>
-<p>The harness lives in your own repo and reads the same for any coding agent, so you can switch tools freely and adapt it to your workflow.</p>
-</div>
-</div>
-</section>
-<section class="section section-light" id="why">
-<div class="container split-intro reveal">
-<div>
-<div class="section-kicker">What HAR gives you</div>
-<h2>Everything your agents need to run, verify, and hand off work you can trust.</h2>
-</div>
-</div>
-<div class="container what-grid reveal">
-<div class="what-cell">
-<svg class="what-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></svg>
-<h3>Isolated slots</h3>
-<p>Each agent works in its own worktree with dedicated ports and a database, so the main checkout stays clean.</p>
-</div>
-<div class="what-cell">
-<svg class="what-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>
-<h3>Deterministic checks</h3>
-<p>The project's real checks run through the same pipeline every time and return a consistent result.</p>
-</div>
-<div class="what-cell">
-<svg class="what-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v5h5"/><path d="M16 13H8"/><path d="M16 17H8"/><path d="M10 9H8"/></svg>
-<h3>Evidence trail</h3>
-<p>Every run can leave logs, artifacts, and a validated tree hash tied to the exact code that was checked.</p>
-</div>
-<div class="what-cell">
-<svg class="what-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10 12.5-2 2.5 2 2.5"/><path d="m14 12.5 2 2.5-2 2.5"/><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>
-<h3>One contract</h3>
-<p>A machine-readable .har/ folder that Claude Code, Cursor, Codex, and any MCP agent read the same way.</p>
-</div>
-<div class="what-cell">
-<svg class="what-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></svg>
-<h3>Mission Control</h3>
-<p>A local dashboard for every repository, worktree, run, validation, and artifact across your projects.</p>
-</div>
-<div class="what-cell">
-<svg class="what-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="7" height="7" x="14" y="3" rx="1"/><path d="M10 21V8a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-5a1 1 0 0 0-1-1H3"/></svg>
-<h3>Plugins</h3>
-<p>Extend the harness with framework-specific stages like Playwright, or build your own.</p>
-</div>
-</div>
-</section>
-<section class="section" id="workflow">
-<div class="container workflow-heading reveal">
-<div class="section-kicker">How HAR works</div>
-<h2>From an assigned task to a validated branch.</h2>
-<p>HAR gives every agent its own clean slot, runs the project's real checks on the result, and keeps the evidence, so agents stay focused on the code and reviewers can trust what comes back.</p>
-</div>
-<div class="container workflow-stage reveal">
-<div aria-label="Workflow stages" class="workflow-tabs" role="tablist">
-<button class="active" data-workflow-tab="discover" type="button"><span>01</span> Discover</button>
-<button data-workflow-tab="isolate" type="button"><span>02</span> Isolate</button>
-<button data-workflow-tab="build" type="button"><span>03</span> Build</button>
-<button data-workflow-tab="verify" type="button"><span>04</span> Verify</button>
-<button data-workflow-tab="handoff" type="button"><span>05</span> Hand off</button>
-</div>
-<div class="workflow-detail">
-<div class="workflow-copy" data-workflow-copy="">
-<span class="workflow-label">01 — Discover</span>
-<h3>The agent reads one stable interface.</h3>
-<p>The agent asks HAR what the repository can launch, verify, inspect, reset, and tear down, all through one interface.</p>
-<a class="workflow-doc-link" href="/docs/reference/mcp/">MCP tools <span aria-hidden="true">→</span></a>
-</div>
-<div class="workflow-visual-panel">
-<div class="visual-panel-header"><span>HAR MCP</span><small>project description</small></div>
-<div class="mcp-call">
-<span class="mcp-method">tool</span>
-<strong>har_describe_project</strong>
-<small>repo: /workspace/my-app</small>
-</div>
-<div class="json-card"><pre>&#123;
-  <span>"profile"</span>: "default",
-  <span>"agentSlots"</span>: 3,
-  <span>"stages"</span>: [
-    "launch", "verify", "test"
-  ]
-&#125;</pre></div>
-</div>
-</div>
-</div>
-</section>
-<section class="section control-section" id="control">
-<div class="container control-grid">
-<div class="control-copy reveal">
-<div class="control-copy-top">
-<div class="section-kicker">Mission Control</div>
-<a class="text-link" href="/docs/guides/mission-control/">Read about Mission Control <span>→</span></a>
-</div>
-<div class="control-copy-head">
-<h2>See what every agent is doing.</h2>
-<p>Mission Control is a local dashboard that puts every repository, agent slot, run, verification, log, and artifact in one view. Watch one agent or your whole fleet as it works, and open any run to see exactly what happened.</p>
-</div>
-<div class="what-grid control-boxes">
-<div class="what-cell">
-<svg class="what-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/></svg>
-<h3>Live slots</h3>
-<p>Watch every active slot with its worktree, branch, and preview URL, and spot a dirty tree or drift as soon as it appears.</p>
-</div>
-<div class="what-cell">
-<svg class="what-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>
-<h3>Run history</h3>
-<p>Open a timeline of every run with its stage, trigger, duration, and status, alongside the logs, artifacts, and cost behind each one.</p>
-</div>
-<div class="what-cell">
-<svg class="what-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/></svg>
-<h3>Traceable results</h3>
-<p>Every result links back to the validation stages that ran and the exact Git tree they checked.</p>
-</div>
-</div>
-</div>
-<div class="dashboard-frame reveal reveal-delay-1">
-<div class="dashboard-chrome">
-<div><i></i><i></i><i></i></div>
-<span>localhost:3847 / mission-control</span>
-<b>HAR</b>
-</div>
-<img alt="HAR Mission Control repository dashboard" src="/assets/mission-control-overview.png" data-dashboard-zoom />
-<div class="dashboard-overlay dashboard-overlay-one"><span>Active slots</span><strong>27</strong><small>across 6 repositories</small></div>
-<div class="dashboard-overlay dashboard-overlay-two"><span>Latest verification</span><strong><i></i> All checks passed</strong><small>31.2 seconds ago</small></div>
-</div>
-</div>
-</section>
-<section class="section stack-section" id="stack">
-<div class="container">
-<div class="control-copy-top">
-<div class="section-kicker">Works with your stack</div>
-</div>
-<div class="stack-group reveal">
-<span class="stack-label">Profiles · adapt the harness to your project</span>
-<div class="what-grid stack-boxes">
-<div class="what-cell">
-<svg class="what-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>
-<h3>Web app</h3>
-<p>For web applications and services. HAR runs your app with per-slot ports and optional shared Docker infrastructure.</p>
-</div>
-<div class="what-cell">
-<svg class="what-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 11 2-2-2-2"/><path d="M11 13h4"/><rect width="18" height="18" x="3" y="3" rx="2"/></svg>
-<h3>CLI / library</h3>
-<p>For CLIs, libraries, and packages. HAR sets up the worktree and toolchain it needs to build and test.</p>
-</div>
-<div class="what-cell">
-<svg class="what-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/></svg>
-<h3>iOS app</h3>
-<p>For Xcode and Swift apps. HAR drives xcodebuild and the iOS Simulator, with optional RocketSim flows.</p>
-</div>
-<div class="stack-group-link-bar">
-<a class="stack-group-link" href="/docs/guides/profiles/">Learn about profiles <span aria-hidden="true">→</span></a>
-</div>
-</div>
-</div>
-<div class="stack-group reveal">
-<span class="stack-label">Plugins · framework checks you can add</span>
-<div class="what-grid stack-boxes">
-<div class="what-cell">
-<img class="what-icon what-logo" src="/assets/logo-playwright.svg" alt="Playwright" width="28" height="28" loading="lazy" />
-<h3>Playwright</h3>
-<p>Adds a browser-e2e stage with frontend, API health, and accessibility smoke specs.</p>
-</div>
-<div class="what-cell">
-<img class="what-icon what-logo" src="/assets/logo-cypress.svg" alt="Cypress" width="28" height="28" loading="lazy" />
-<h3>Cypress</h3>
-<p>Adds a cypress-e2e stage that runs headless end-to-end specs against the slot’s app.</p>
-</div>
-<div class="what-cell">
-<img class="what-icon what-logo" src="/assets/logo-semgrep.svg" alt="Semgrep" width="28" height="28" loading="lazy" />
-<h3>Semgrep</h3>
-<p>Adds a sast stage that scans every agent worktree for security findings before code lands.</p>
-</div>
-<a class="what-cell what-cell-link" href="/docs/guides/plugins/#your-own-checks">
-<svg class="what-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
-<h3>Your own checks</h3>
-<p>Custom stages for project-only checks, or publish a plugin from the <code>os-factory/har-plugin</code> template via path, npm, or git.</p>
-</a>
-<div class="stack-group-link-bar plugin-link-bar">
-<a class="stack-group-link" href="/plugins/">Explore the plugin marketplace <span aria-hidden="true">→</span></a>
-<span class="plugin-count">{plugins.length} plugins · path / npm / git</span>
-</div>
-</div>
-</div>
-</div>
-</section>
-<section class="section teams-cta" id="teams">
-<div class="container reveal">
-<div class="section-kicker">For teams</div>
-<h2>Bring HAR to your whole organization.</h2>
-<p>HAR HQ is the hosted team layer for HAR, with governance, analytics, and cost attribution across every agent in your org.</p>
-<a class="button button-primary" href="https://harhq.com/" target="_blank" rel="noopener noreferrer">Go to HAR HQ <span aria-hidden="true">→</span></a>
-</div>
-</section>
-  <Footer />
-  </div>
+        <a class="k-btn k-btn--primary" href="/docs">Read the docs</a>
+      </div>
+      <p class="setup in" style="--t:1850ms"><span>Apache-2.0</span><span class="dot" aria-hidden="true">·</span><span>Works with any agent, any stack, any workflow</span></p>
+    </section>
   </main>
-  <div class="video-modal" data-video-modal hidden>
-    <button class="video-modal-backdrop" type="button" data-video-close aria-label="Close video"></button>
-    <div class="video-modal-dialog" role="dialog" aria-modal="true" aria-label="HAR demo video">
-      <button class="video-modal-close" type="button" data-video-close aria-label="Close">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
-      </button>
-      <div class="video-modal-frame" data-video-slot></div>
-    </div>
-  </div>
+  <Footer />
 </BaseLayout>
 
 <style>
-  .hero-play { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 6; display: inline-flex; flex-direction: column; align-items: center; gap: 12px; padding: 0; background: none; border: 0; cursor: pointer; }
-  .hero-play-btn { display: grid; place-items: center; width: 74px; height: 74px; border-radius: 50%; background: var(--blue); color: #fff; box-shadow: 0 18px 50px rgba(11,15,20,.4); transition: transform .2s ease, box-shadow .2s ease; }
-  .hero-play:hover .hero-play-btn { transform: scale(1.06); box-shadow: 0 22px 60px rgba(11,15,20,.5); }
-  .hero-play-btn svg { width: 30px; height: 30px; margin-left: 4px; }
+  main { position: relative; flex: 1; display: flex; background-color: var(--k-bg-deep); }
+  main::before { content: ""; position: absolute; inset: 0; background-image: var(--k-dots); background-size: 24px 24px; background-position: 12px 12px; pointer-events: none; }
+  .intro { position: relative; flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding-block: 56px 64px; }
+  .mark { display: block; width: min(100%, 620px); height: auto; margin: 32px auto -40px; overflow: visible; }
+  h1 { position: relative; margin: 0; font-size: var(--k-h1); font-weight: 600; line-height: 1.04; letter-spacing: -.035em; max-width: 18ch; text-wrap: balance; }
+  .intro .k-lab { display: block; line-height: 1.6; text-wrap: balance; }
+  .intro .k-lab::before { margin-right: 8px; }
+  .intro .k-lab::after { margin-left: 8px; }
+  .sub { margin: 24px 0 0; max-width: 58ch; font-size: var(--k-sub); line-height: 1.5; color: var(--k-text-badge); text-wrap: balance; }
+  .get { display: flex; flex-wrap: wrap; justify-content: center; align-items: stretch; gap: 12px; margin-top: 36px; }
+  .term { position: relative; display: flex; align-items: center; border: 1px solid var(--k-line-2); background: var(--k-bg); }
+  .term pre { flex: 1; min-width: 0; margin: 0; padding: 8px 12px 8px 16px; overflow-x: auto; background: none; font: 400 14px/22px var(--mono); color: var(--k-text); text-align: left; }
+  .term pre span { color: var(--k-har); user-select: none; }
+  .copy { flex: none; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; margin-right: 6px; border: 1px solid var(--k-line-2); border-radius: var(--k-r-xs); background: var(--k-bg); color: var(--k-text-3); cursor: pointer; transition: color .15s, border-color .15s; }
+  .copy:hover { color: var(--k-text); border-color: var(--k-line-4); }
+  .copy svg { grid-area: 1 / 1; width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .copy .ok, .copy:global(.done) .cp { visibility: hidden; }
+  .copy:global(.done) .ok { visibility: visible; }
+  .copy:global(.done) { color: var(--k-har); }
+  .setup { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 10px; margin: 24px 0 0; font: 400 11px/1.4 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--k-text-3); }
+  .news { display: inline-flex; align-items: center; gap: 10px; margin-bottom: 28px; padding: 5px 14px 5px 5px; border: 1px solid var(--k-line-2); border-radius: 999px; background: var(--k-bg); font-size: 14px; color: var(--k-text); transition: border-color .15s; }
+  .news:hover { border-color: color-mix(in srgb, var(--k-har) 60%, transparent); }
+  .news-tag { padding: 4px 9px; border-radius: 999px; background: color-mix(in srgb, var(--k-har) 16%, transparent); font: 500 10.5px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--k-har); }
+  .news-arrow { color: var(--k-text-3); transition: transform .15s, color .15s; }
+  .news:hover .news-arrow { transform: translateX(2px); color: var(--k-har-hover); }
 
-  .video-modal[hidden] { display: none; }
-  .video-modal { position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; padding: 24px; }
-  .video-modal-backdrop { position: absolute; inset: 0; background: rgba(6,9,12,.82); backdrop-filter: blur(4px); border: 0; margin: 0; padding: 0; cursor: pointer; }
-  .video-modal-dialog { position: relative; width: min(980px, 100%); }
-  .video-modal-frame { position: relative; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; background: #000; box-shadow: 0 40px 120px rgba(0,0,0,.6); }
-  .video-modal-frame :global(iframe) { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
-  .video-modal-close { position: absolute; top: -46px; right: 0; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; background: rgba(255,255,255,.14); color: #fff; border: 0; cursor: pointer; transition: background .15s ease; }
-  .video-modal-close:hover { background: rgba(255,255,255,.26); }
-  .video-modal-close svg { width: 18px; height: 18px; }
-  @media (max-width: 600px) { .hero-play-btn { width: 60px; height: 60px; } .video-modal-close { top: 8px; right: 8px; } }
-  /* Plugin marketplace CTA — count stays in sync with src/data/plugins.ts. */
-  .plugin-link-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-  .plugin-count { font-family: var(--mono); font-size: 12px; letter-spacing: .03em; color: var(--muted); }
-  a.what-cell-link { display: block; color: inherit; text-decoration: none; transition: background .15s ease; }
-  a.what-cell-link:hover { background: var(--theme-surface-raised); }
+  /* Load: the outline draws letter by letter, its faint fill breathes in after,
+     and the copy rises out of a soft blur a beat apart. Fill modes keep it fully shown at the end. */
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.landing .site-head) { animation: fade 1.6s cubic-bezier(.16, 1, .3, 1) backwards; }
+    main::before { animation: fade 3s ease-out backwards; }
+    .mark { animation: settle 3.2s cubic-bezier(.16, 1, .3, 1) .15s backwards; }
+    .mark path { stroke-dasharray: 1; stroke-dashoffset: 1; fill-opacity: 0; animation: draw 3.4s cubic-bezier(.65, 0, .35, 1) var(--d) forwards, ink 2.4s ease-out calc(var(--d) + 2.6s) forwards; }
+    .mark path:nth-child(1) { --d: .3s; }
+    .mark path:nth-child(2) { --d: .55s; }
+    .mark path:nth-child(3) { --d: .8s; }
+    .in { animation: rise 1.8s cubic-bezier(.16, 1, .3, 1) var(--t, 0ms) backwards; }
+  }
+  @keyframes fade { from { opacity: 0; } }
+  @keyframes settle { from { opacity: 0; transform: translateY(24px) scale(.985); } }
+  @keyframes draw { to { stroke-dashoffset: 0; } }
+  @keyframes ink { to { fill-opacity: 1; } }
+  @keyframes rise { from { opacity: 0; transform: translateY(16px); filter: blur(10px); } }
+  @media (max-width: 600px) {
+    .mark { margin-bottom: -20px; }
+    .get { align-self: stretch; }
+    .term { width: 100%; }
+    .get .k-btn { width: 100%; }
+    .setup span:last-child { flex-basis: 100%; text-wrap: balance; }
+    .setup .dot { display: none; }
+  }
+  @media (max-width: 420px) { .term pre { white-space: pre-wrap; font-size: 12.5px; } }
 </style>

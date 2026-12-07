@@ -1,46 +1,55 @@
 ---
-import ThemeToggle from './ThemeToggle.astro';
+import { version } from '../../../package.json';
+import { harStars } from '../lib/github-stars';
 
 interface Props {
-  active?: 'home' | 'blog' | 'plugins' | 'teams';
-  solid?: boolean;
+  active?: 'home' | 'blog';
 }
 
-const { active = 'home', solid = false } = Astro.props;
+const { active = 'home' } = Astro.props;
+const stars = await harStars();
+const nav = [
+  { label: 'Docs', href: '/docs' },
+  { label: 'Blog', href: '/blog/', id: 'blog' },
+];
 ---
-<header class:list={['site-header', { 'site-header-solid': solid }]} data-header>
-  <div class="container nav-shell">
-    <a class="brand" href="/" aria-label="HAR home">
-      <span class="brand-mark"><img src="/assets/har-logo.png" alt="" /></span>
-    </a>
-    <div class="nav-right">
-      <nav class="desktop-nav" aria-label="Primary navigation">
-        <a href="/docs">Docs</a>
-        <a href="/blog/" class:list={{ active: active === 'blog' }} aria-current={active === 'blog' ? 'page' : undefined}>Blog</a>
-        <a href="/plugins/" class:list={{ active: active === 'plugins' }} aria-current={active === 'plugins' ? 'page' : undefined}>Plugins</a>
-        <a href="https://harhq.com/" target="_blank" rel="noopener noreferrer">Teams</a>
-      </nav>
-      <div class="nav-actions">
-        <iframe
-          class="github-star"
-          src="https://ghbtns.com/github-btn.html?user=os-factory&repo=har&type=star&count=true"
-          title="GitHub"
-          width="86"
-          height="20"
-        ></iframe>
-        <ThemeToggle />
-        <button class="menu-button" type="button" aria-expanded="false" aria-controls="mobile-menu" data-menu-button>
-          <span></span><span></span>
-          <span class="sr-only">Toggle menu</span>
-        </button>
-      </div>
+<header class="kit site-head">
+  <div class="k-wrap bar">
+    <a class="logo" href="/" aria-label="HAR home"><img src="/assets/har-logo.png" alt="" width="24" height="24" />HAR<span class="ver">v{version}</span></a>
+    <nav class="nav" aria-label="Main">
+      {nav.map((l) => (
+        <a class="nl" href={l.href} aria-current={l.id === active ? 'page' : undefined}>{l.label}</a>
+      ))}
+      <a class="nl" href="https://kerno.io" target="_blank" rel="noopener noreferrer">For teams <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a>
+    </nav>
+    <div class="acts">
+      <a class="k-btn k-btn--sm" href="https://github.com/os-factory/har" target="_blank" rel="noopener noreferrer" aria-label={stars ? `Star HAR on GitHub, ${stars} stars` : 'Star HAR on GitHub'}>
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2 0 1.9 1.2 1.9 1.2 1 1.8 2.8 1.3 3.5 1 0-.8.4-1.3.7-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.2.5-2.3 1.3-3.1-.2-.4-.6-1.6 0-3.2 0 0 1-.3 3.4 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.6 1.6.2 2.8 0 3.2.9.8 1.3 1.9 1.3 3.2 0 4.6-2.8 5.6-5.5 5.9.5.4.9 1 .9 2.2v3.3c0 .3.1.7.8.6A12 12 0 0 0 12 .3"/></svg>
+        <span class="stars-l">Star us on GitHub</span>
+        {stars && <span class="stars"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 .25a.75.75 0 0 1 .673.418l1.882 3.815 4.21.612a.75.75 0 0 1 .416 1.279l-3.046 2.97.719 4.192a.75.75 0 0 1-1.088.791L8 12.347l-3.766 1.98a.75.75 0 0 1-1.088-.79l.72-4.194L.818 6.374a.75.75 0 0 1 .416-1.28l4.21-.611L7.327.668A.75.75 0 0 1 8 .25Z"/></svg>{stars}</span>}
+      </a>
     </div>
   </div>
-  <div class="mobile-menu" id="mobile-menu" data-mobile-menu>
-    <a href="/docs">Documentation</a>
-    <a href="/blog/">Blog</a>
-    <a href="/plugins/">Plugins</a>
-    <a href="https://harhq.com/" target="_blank" rel="noopener noreferrer">Teams</a>
-    <a href="https://github.com/os-factory/har">Star on GitHub</a>
-  </div>
 </header>
+
+<style>
+  .site-head { position: sticky; top: 0; z-index: 50; border-bottom: 1px solid var(--k-line); background: color-mix(in srgb, var(--k-bg) 92%, transparent); backdrop-filter: blur(10px); }
+  .bar { display: flex; align-items: center; gap: 24px; min-height: 60px; }
+  .logo { display: flex; align-items: center; gap: 10px; flex: 1 1 0; color: var(--k-text); font-weight: 600; font-size: 16px; letter-spacing: -.01em; }
+  .logo img { width: 24px; height: 24px; border-radius: 5px; }
+  .ver { padding: 2px 6px; border: 1px solid var(--k-line-2); border-radius: var(--k-r-xs); font: 400 10px/1.2 var(--mono); letter-spacing: .08em; color: var(--k-text-3); }
+  .nav { display: flex; align-items: center; gap: 2px; font-size: 14px; }
+  .nl { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; color: var(--k-text-3); white-space: nowrap; transition: color .15s; }
+  .nl:hover, .nl[aria-current] { color: var(--k-text); }
+  .nl svg { width: 12px; height: 12px; color: var(--k-text-4); }
+  .acts { display: flex; justify-content: flex-end; flex: 1 1 0; }
+  .stars { display: inline-flex; align-items: center; gap: 5px; margin-left: 2px; padding-left: 10px; border-left: 1px solid var(--k-line-4); color: var(--k-text-2); font-variant-numeric: tabular-nums; }
+  .stars svg { width: 12px; height: 12px; color: var(--k-har); }
+  @media (max-width: 900px) {
+    .logo, .acts { flex: none; }
+    .bar { flex-wrap: wrap; gap: 0 16px; padding-block: 8px; }
+    .acts { margin-left: auto; }
+    .nav { order: 3; flex-basis: 100%; margin-left: -12px; overflow-x: auto; scrollbar-width: none; }
+  }
+  @media (max-width: 600px) { .stars-l { display: none; } }
+</style>
