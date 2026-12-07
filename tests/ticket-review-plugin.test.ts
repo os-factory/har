@@ -448,6 +448,28 @@ describe('ticket-review stage run', () => {
     expect(md).toContain('_The criteria were set after coding had started._');
   });
 
+  it('keeps criteria the agent wrote to a fresh criteria.json, without the stage fields', () => {
+    run([], { HAR_WORK_URL: GH_URL });
+    fs.writeFileSync(out('criteria.json'), JSON.stringify({ criteria: HEALTH_CRITERIA }));
+    const result = run([], { HAR_WORK_URL: GH_URL });
+    expect(result.data.state).toBe('ready');
+    expect(result.data.total).toBe(2);
+    const doc = readOut('criteria.json');
+    expect(doc.criteria).toHaveLength(2);
+    expect(doc.ticket).toMatchObject({ url: GH_URL });
+    expect(doc.lock).toMatchObject({ codeChangedBeforeLock: false });
+  });
+
+  it('starts over when criteria.json belongs to another ticket', () => {
+    start();
+    const doc = readOut('criteria.json');
+    doc.ticket.url = 'https://github.com/o/r/issues/99';
+    fs.writeFileSync(out('criteria.json'), JSON.stringify(doc));
+    const result = run([], { HAR_WORK_URL: GH_URL });
+    expect(result.data.state).toBe('needs-criteria');
+    expect(readOut('criteria.json').criteria).toEqual([]);
+  });
+
   it('notices a changed ticket and asks for the criteria again on --refresh', () => {
     start();
     ghBody = '## Done when\n\n- A brand new requirement';

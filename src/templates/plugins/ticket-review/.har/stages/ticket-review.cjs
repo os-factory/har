@@ -659,16 +659,17 @@ function run(argv, env = process.env, deps = {}) {
 
   // 2. The criteria.
   let doc = readJson(files.criteria);
-  const sameTicket = doc && doc.ticket && doc.ticket.url === ticket.url;
-  if (!doc || !sameTicket || (flags.refresh && !ticket.unreadable)) {
+  if (Array.isArray(doc)) doc = { criteria: doc };
+  const ticketRef = { source: ticket.source, url: ticket.url, title: ticket.title, hash: ticketHash };
+  const storedUrl = doc && doc.ticket && doc.ticket.url;
+  const otherTicket = Boolean(storedUrl) && storedUrl !== ticket.url;
+  if (!doc || typeof doc !== 'object' || otherTicket || (flags.refresh && !ticket.unreadable)) {
     // The agent writes the criteria (copied from the ticket, or drafted).
-    doc = {
-      version: 3,
-      ticket: { source: ticket.source, url: ticket.url, title: ticket.title, hash: ticketHash },
-      criteria: [],
-      confirmedAt: null,
-      lock: null,
-    };
+    doc = { version: 3, ticket: ticketRef, criteria: [], confirmedAt: null, lock: null };
+  } else if (!doc.ticket) {
+    // The agent wrote criteria.json from scratch ({ "criteria": [...] }) instead of
+    // editing the stage's file: keep its criteria and put the ticket back.
+    doc = { version: 3, confirmedAt: null, lock: null, ...doc, ticket: ticketRef };
   }
   doc.criteria = normalizeCriteria(doc.criteria);
   const ticketChanged = Boolean(doc.ticket.hash && doc.ticket.hash !== ticketHash);
