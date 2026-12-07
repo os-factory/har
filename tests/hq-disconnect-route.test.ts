@@ -22,7 +22,7 @@ const ENV_KEYS = [
   'HAR_CREDENTIALS_PATH',
   'HAR_PORTAL_URL',
   'HAR_PORTAL_TOKEN',
-  'HAR_HQ_INGEST_URL',
+  'HAR_KERNO_INGEST_URL',
 ] as const;
 
 let tmp: string;
@@ -42,7 +42,7 @@ beforeEach(() => {
   process.env.HAR_DESTINATIONS_DIR = path.join(tmp, 'destinations');
   process.env.HAR_PORTAL_TARGETS_PATH = path.join(tmp, 'portal-targets.json');
   process.env.HAR_CREDENTIALS_PATH = path.join(tmp, 'credentials.json');
-  process.env.HAR_HQ_INGEST_URL = 'http://hq.test/ingest';
+  process.env.HAR_KERNO_INGEST_URL = 'http://hq.test/ingest';
   writeTelemetryLevel('full');
 
   // otel-hook installed in the hooks home (what `har telemetry on` leaves behind).

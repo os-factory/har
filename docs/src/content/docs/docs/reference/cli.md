@@ -700,11 +700,16 @@ har kerno status [--json]               # alias: har kerno list
 har kerno disconnect [--json]
 ```
 
-HAR HQ is now Kerno. `har hq …`, the 2.x name, still runs the same subcommands
-and flags with a deprecation warning on stderr; switch scripts to `har kerno`.
-The same goes for `--hq-trajectory` (now `--kerno-trajectory`), `--preset hq` (now
-`--preset kerno`), `HAR_HQ_INGEST_URL` (now `HAR_KERNO_INGEST_URL`) and the MCP tool
-`har_hq_status` (now `har_kerno_status`).
+HAR HQ is now Kerno. The 2.x names keep working through 2.x and are removed in 3.0;
+each prints a deprecation warning on stderr (stdout and `--json` are unchanged):
+
+| 2.x name | Use |
+|---|---|
+| `har hq …` | `har kerno …` (same subcommands and flags) |
+| `har onboard --hq-trajectory` | `--kerno-trajectory` |
+| `har telemetry destination add --preset hq` | `--preset kerno` |
+| `HAR_HQ_INGEST_URL` | `HAR_KERNO_INGEST_URL` (also a `har env doctor` hint while only the old one is set) |
+| MCP `har_hq_status` | `har_kerno_status` (the old name still answers, unlisted and without a warning) |
 
 Kerno receives only the repositories you choose, each at its scope:
 

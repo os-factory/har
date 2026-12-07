@@ -84,6 +84,8 @@ interface OnboardArgs {
   telemetry?: TelemetryChoice;
   /** Forward the full trajectory to the connected Kerno org. */
   kernoTrajectory?: boolean;
+  /** Deprecated 2.x name of {@link kernoTrajectory}. */
+  hqTrajectory?: boolean;
   control?: boolean;
   plugins?: string | false;
   skipGuide: boolean;
@@ -238,6 +240,15 @@ function parseOnboardCommitGate(flag: CommitGateFlag | undefined): 'prompt' | 'a
  * browser sign-in, when chosen in step 4, is the one exception), and the
  * crash-report question comes last, on its own.
  */
+/** Said (stderr) when the 2.x `--hq-trajectory` is used: it still works, for now. */
+export const HQ_TRAJECTORY_DEPRECATION = '--hq-trajectory is deprecated — HAR HQ is now Kerno: use --kerno-trajectory';
+
+/** `--kerno-trajectory`, else the 2.x `--hq-trajectory` (with a deprecation warning). */
+export function kernoTrajectoryFlag(argv: Pick<OnboardArgs, 'kernoTrajectory' | 'hqTrajectory'>): boolean | undefined {
+  if (argv.hqTrajectory !== undefined) warn(HQ_TRAJECTORY_DEPRECATION);
+  return argv.kernoTrajectory ?? argv.hqTrajectory;
+}
+
 export async function handleOnboard(argv: OnboardArgs): Promise<void> {
   const repoPath = path.resolve(argv.repo);
   const interactive = !argv.yes && prompter.interactive();
@@ -328,7 +339,7 @@ export async function handleOnboard(argv: OnboardArgs): Promise<void> {
       interactive,
       docker,
       hookAgents: agents.hookAgents,
-      flags: { yes: argv.yes, telemetry: argv.telemetry, control: argv.control, hqTrajectory: argv.kernoTrajectory },
+      flags: { yes: argv.yes, telemetry: argv.telemetry, control: argv.control, hqTrajectory: kernoTrajectoryFlag(argv) },
       defaultStartControl,
     });
     await screen.end('telemetry', summarizeTelemetry(telemetry));
@@ -637,9 +648,13 @@ export const onboardCommand = {
           'Telemetry consent and level: full (prompts, replies, tool I/O) · outline (steps, no text) · usage (tokens, cost) · off (no hooks installed). on = full. Older on-no-prompts still works.',
         coerce: coerceTelemetryFlag,
       })
+      .option('hq-trajectory', {
+        type: 'boolean',
+        hidden: true,
+        describe: 'Deprecated 2.x name of --kerno-trajectory',
+      })
       .option('kerno-trajectory', {
         type: 'boolean',
-        alias: 'hq-trajectory',
         describe:
           'Send this repository to the connected Kerno org with its full trajectory (--no-kerno-trajectory: usage and outline). Interactively, step 4 offers Kerno at the chosen level instead',
       })

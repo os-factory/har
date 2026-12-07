@@ -44,7 +44,7 @@ beforeEach(() => {
   delete process.env.HAR_PORTAL_TRAJECTORY;
   env = {
     HAR_DESTINATIONS_DIR: path.join(tmp, 'destinations'),
-    HAR_HQ_INGEST_URL: 'https://receiver.example.com/ingest',
+    HAR_KERNO_INGEST_URL: 'https://receiver.example.com/ingest',
     HAR_CONTROL_DISABLED: 'true',
   };
 });

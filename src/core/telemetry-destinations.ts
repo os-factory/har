@@ -28,6 +28,7 @@ import {
 import { getControlApiUrl, isControlEnabled } from './control-config';
 import { buildOtelHookScopes } from './destination-scopes';
 import { kernoApiUrlFor } from './portal-hosts';
+import { warn } from '../utils/logging';
 import { getActivePortalConnection, portalTargetIdentityKey } from './portal-targets';
 
 /**
@@ -52,6 +53,16 @@ export const DEFAULT_LANGFUSE_HOST = 'https://cloud.langfuse.com';
 export const HQ_INGEST_URL_ENV = 'HAR_KERNO_INGEST_URL';
 /** The 2.x name of {@link HQ_INGEST_URL_ENV}, still read when the new one is unset. */
 export const LEGACY_HQ_INGEST_URL_ENV = 'HAR_HQ_INGEST_URL';
+
+/** Said (stderr, once per process) when only the 2.x variable is set, and by `har env doctor`. */
+export const LEGACY_HQ_INGEST_URL_DEPRECATION = `${LEGACY_HQ_INGEST_URL_ENV} is deprecated — HAR HQ is now Kerno: rename it ${HQ_INGEST_URL_ENV}`;
+
+let legacyIngestUrlWarned = false;
+
+/** Whether only the 2.x {@link LEGACY_HQ_INGEST_URL_ENV} is set (so it is the one read). */
+export function usesLegacyHqIngestUrl(env: NodeJS.ProcessEnv = process.env): boolean {
+  return !env[HQ_INGEST_URL_ENV]?.trim() && Boolean(env[LEGACY_HQ_INGEST_URL_ENV]?.trim());
+}
 
 export function getDestinationsDir(env: NodeJS.ProcessEnv = process.env): string {
   const override = env[HAR_DESTINATIONS_DIR_ENV];
@@ -288,6 +299,10 @@ export function resolveDestinationHeaders(
  * API host's `/api/har/ingest` when HAR knows it, else `<portal>/ingest`.
  */
 export function defaultHqIngestBaseUrl(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  if (usesLegacyHqIngestUrl(env) && !legacyIngestUrlWarned) {
+    legacyIngestUrlWarned = true;
+    warn(LEGACY_HQ_INGEST_URL_DEPRECATION);
+  }
   const override = env[HQ_INGEST_URL_ENV]?.trim() || env[LEGACY_HQ_INGEST_URL_ENV]?.trim();
   if (override) return override.replace(/\/+$/, '');
   let portalUrl = env.HAR_PORTAL_URL?.trim();

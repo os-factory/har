@@ -49,7 +49,7 @@ beforeEach(() => {
   tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'har-scopes-')));
   process.env.HAR_DESTINATIONS_DIR = path.join(tmp, 'destinations');
   process.env.HAR_TELEMETRY_CONFIG_PATH = path.join(tmp, 'telemetry.json');
-  process.env.HAR_HQ_INGEST_URL = 'https://receiver.example.com/ingest';
+  process.env.HAR_KERNO_INGEST_URL = 'https://receiver.example.com/ingest';
   process.env.HAR_PORTAL_TOKEN = 'hq-key';
   delete process.env.HAR_TELEMETRY;
   process.env.HAR_CONTROL_DISABLED = 'true';

@@ -190,8 +190,12 @@ function presetLabel(preset: DestinationPreset): string {
   return preset === 'hq' ? KERNO_PRESET : preset;
 }
 
-/** The stored preset a `--preset` value names: `kerno` (and the 2.x `hq`) store `hq`. */
+/** Said (stderr) when the 2.x `--preset hq` is used: it still works, for now. */
+export const HQ_PRESET_DEPRECATION = '--preset hq is deprecated — HAR HQ is now Kerno: use --preset kerno';
+
+/** The stored preset a `--preset` value names: `kerno` (and the 2.x `hq`, with a warning) store `hq`. */
 export function presetFromFlag(value: string): DestinationPreset {
+  if (value === 'hq') warn(HQ_PRESET_DEPRECATION);
   return (value === KERNO_PRESET ? 'hq' : value) as DestinationPreset;
 }
 
