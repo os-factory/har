@@ -2,18 +2,20 @@
   <img src="assets/logo.png" alt="HAR logo" width="120">
 </p>
 
-# HAR: The open harness for AI coding workflows you can trust and verify
+# HAR: The open verification harness for agentic engineering
 
 [![Release](https://img.shields.io/github/v/release/os-factory/har)](https://github.com/os-factory/har/releases)
 [![CI](https://github.com/os-factory/har/actions/workflows/test.yml/badge.svg)](https://github.com/os-factory/har/actions/workflows/test.yml)
 [![Documentation](https://img.shields.io/badge/docs-harproject.dev-38c976)](https://harproject.dev/)
 [![GitHub stars](https://img.shields.io/github/stars/os-factory/har?style=social)](https://github.com/os-factory/har)
 
+**[Docs](https://harproject.dev) · [Blog](https://harproject.dev/blog/) · [HAR for teams](https://kerno.io)**
+
 > [!NOTE]
 > **HAR 2.0.0 is here.** HAR now produces open standards: every full verification becomes a [Factory Commits](https://github.com/os-factory/factory-commits) proof recorded in git that any tool can check, and every agent session and verification becomes standard OpenTelemetry for the backend of your choice.
 > [Read the announcement](https://harproject.dev/blog/har-2-0-0/) · [Upgrade from 1.x](https://harproject.dev/docs/guides/upgrading-to-2-0/)
 
-HAR is an open-source **agent harness** for AI coding workflows you can trust and verify. It runs every coding agent in its own isolated, consistent **worktree**, with deterministic validation, verifiable proof, and full observability. Run one agent or a whole fleet, with the same quality and control. It wraps the tools, tests, and CI you already use, and stays yours to customize.
+HAR is the open-source **verification harness** for agentic engineering. It runs every coding agent in its own isolated, consistent **worktree**, with deterministic validation, verifiable proof, and full observability. Run one agent or a whole fleet, with the same quality and control. It wraps the tools, tests, and CI you already use, and stays yours to customize.
 
 <table align="center">
   <tr>
@@ -135,18 +137,9 @@ Everything beyond install and first commands lives at [harproject.dev](https://h
 
 See [CONTRIBUTING.md](./CONTRIBUTING.md) for local setup, the dogfood harness loop, and architecture. Coding agents working on this repo should start with [AGENTS.md](./AGENTS.md). Maintainer release process: [RELEASING.md](./RELEASING.md).
 
-## Sponsors
+## Maintainers
 
-HAR is sponsored by [Kerno](https://kerno.io), runtime code and security tester for coding agents.
-
-<p align="left">
-  <a href="https://kerno.io">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="assets/kerno-logo.svg">
-      <img src="assets/kerno-logo-dark.svg" alt="Kerno" height="36">
-    </picture>
-  </a>
-</p>
+HAR is maintained by [Kerno](https://kerno.io).
 
 ## License
 
