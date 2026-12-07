@@ -38,6 +38,7 @@ export type RecordLineGateRunInput = Pick<
   | 'pass'
   | 'skipped'
   | 'skipReason'
+  | 'reusedFrom'
   | 'startedAt'
   | 'finishedAt'
 >;

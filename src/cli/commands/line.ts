@@ -144,6 +144,10 @@ function handleLinePromote(argv: { id?: string; repo: string; json: boolean }): 
 }
 
 function printGateStages(result: RunLineGateResult): void {
+  if (result.reusedFrom) {
+    info(`Already passed on this tree (gate run ${result.reusedFrom.slice(0, 8)}): nothing ran. --rerun runs it again.`);
+    return;
+  }
   if (result.skipped) {
     info(result.skipReason ?? 'Gate skipped.');
     for (const stage of result.stages) {
@@ -154,7 +158,11 @@ function printGateStages(result: RunLineGateResult): void {
   for (const stage of result.stages) {
     const mark = stage.status === 'pass' ? '✓' : stage.status === 'skipped' ? '·' : '✗';
     const detail = stage.reason ? ` — ${stage.reason}` : '';
-    const ms = stage.durationMs !== undefined ? ` (${Math.round(stage.durationMs / 100) / 10}s)` : '';
+    const ms = stage.reused
+      ? ' (reused: ran earlier in this call)'
+      : stage.durationMs !== undefined
+        ? ` (${Math.round(stage.durationMs / 100) / 10}s)`
+        : '';
     console.error(`  ${mark} ${stage.stageId}  from ${stage.fromStation}  ${stage.status}${ms}${detail}`);
   }
 }
@@ -167,6 +175,7 @@ async function handleLineGates(argv: {
   all: boolean;
   agent?: number;
   force: boolean;
+  rerun: boolean;
   json: boolean;
 }): Promise<void> {
   const result = await runLineGates({
@@ -176,6 +185,7 @@ async function handleLineGates(argv: {
     station: argv.station,
     agentId: argv.agent,
     force: argv.force,
+    rerun: argv.rerun,
   });
 
   if (argv.json) {
@@ -190,7 +200,7 @@ async function handleLineGates(argv: {
   }
   for (const line of result.lines) {
     const required = result.targets.find((t) => t.lineId === line.lineId)?.required ? ', required' : '';
-    const verdict = line.skipped ? 'skipped' : line.pass ? 'passed' : 'FAILED';
+    const verdict = line.skipped ? 'skipped' : line.reusedFrom ? 'already passed on this tree' : line.pass ? 'passed' : 'FAILED';
     console.error(`${line.pass && !line.skipped ? '✓' : line.skipped ? '·' : '✗'} ${line.lineId} @ ${line.station} (${line.scope}${required}) — ${verdict}`);
     printGateStages(line);
   }
@@ -214,6 +224,7 @@ async function handleLineGate(argv: {
   all: boolean;
   agent?: number;
   force: boolean;
+  rerun: boolean;
   json: boolean;
 }): Promise<void> {
   const repoPath = path.resolve(argv.repo);
@@ -229,6 +240,7 @@ async function handleLineGate(argv: {
         all: argv.all,
         agent: argv.agent,
         force: argv.force,
+        rerun: argv.rerun,
         json: argv.json,
       });
     }
@@ -239,6 +251,7 @@ async function handleLineGate(argv: {
       station: argv.station,
       agentId: argv.agent,
       force: argv.force,
+      rerun: argv.rerun,
     });
 
     if (argv.json) {
@@ -573,6 +586,12 @@ export const lineCommand = {
               default: false,
               describe: 'Run even when the program declares an opt-in env var that is not set',
             })
+            .option('rerun', {
+              type: 'boolean',
+              default: false,
+              describe:
+                'Run everything: do not skip a line that already passed on this tree, nor share a stage between lines',
+            })
             .option('json', { type: 'boolean', default: false, describe: 'Emit structured JSON' }),
         (argv) =>
           handleLineGate({
@@ -582,6 +601,7 @@ export const lineCommand = {
             all: argv.all as boolean,
             agent: argv.agent as number | undefined,
             force: argv.force as boolean,
+            rerun: argv.rerun as boolean,
             json: argv.json as boolean,
           }),
       )
