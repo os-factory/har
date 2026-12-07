@@ -48,8 +48,10 @@ import { getActivePortalConnection, portalTargetIdentityKey } from './portal-tar
 
 export const DEFAULT_LANGFUSE_HOST = 'https://cloud.langfuse.com';
 
-/** Overrides the ingest base URL of an `hq` destination added without `--base-url`. */
-export const HQ_INGEST_URL_ENV = 'HAR_HQ_INGEST_URL';
+/** Overrides the ingest base URL of an `hq` (Kerno) destination added without `--base-url`. */
+export const HQ_INGEST_URL_ENV = 'HAR_KERNO_INGEST_URL';
+/** The 2.x name of {@link HQ_INGEST_URL_ENV}, still read when the new one is unset. */
+export const LEGACY_HQ_INGEST_URL_ENV = 'HAR_HQ_INGEST_URL';
 
 export function getDestinationsDir(env: NodeJS.ProcessEnv = process.env): string {
   const override = env[HAR_DESTINATIONS_DIR_ENV];
@@ -230,8 +232,8 @@ export function destinationIngestBaseUrl(destination: HarDestination): string | 
 }
 
 /**
- * The HAR HQ ingest key: `HAR_PORTAL_TOKEN`, else the saved connection's token
- * (`har hq connect`). Read at send time, never stored in the destination list.
+ * The Kerno ingest key: `HAR_PORTAL_TOKEN`, else the saved connection's token
+ * (`har kerno connect`). Read at send time, never stored in the destination list.
  */
 export function resolveHqToken(env: NodeJS.ProcessEnv = process.env): string | undefined {
   const fromEnv = env.HAR_PORTAL_TOKEN?.trim();
@@ -244,10 +246,10 @@ export function resolveHqToken(env: NodeJS.ProcessEnv = process.env): string | u
 }
 
 /**
- * Which HAR HQ connection data goes to now, as a stable non-secret key: the
+ * Which Kerno connection data goes to now, as a stable non-secret key: the
  * saved connection's portal and org (`<portal>#<org id>`, unchanged by token
  * refresh), or for a `HAR_PORTAL_TOKEN` override a digest of that key.
- * Undefined when HAR is not logged in. Queued HAR HQ data is bound to it at
+ * Undefined when HAR is not logged in. Queued Kerno data is bound to it at
  * enqueue time and sent only while it is unchanged.
  */
 export function hqConnectionIdentity(env: NodeJS.ProcessEnv = process.env): string | undefined {
@@ -280,12 +282,13 @@ export function resolveDestinationHeaders(
 }
 
 /**
- * Default ingest base URL of an `hq` destination: `HAR_HQ_INGEST_URL`, else
- * derived from the HAR HQ URL (`HAR_PORTAL_URL` or the saved connection): the
+ * Default ingest base URL of an `hq` destination: `HAR_KERNO_INGEST_URL` (or
+ * the 2.x `HAR_HQ_INGEST_URL`), else
+ * derived from the Kerno URL (`HAR_PORTAL_URL` or the saved connection): the
  * API host's `/api/har/ingest` when HAR knows it, else `<portal>/ingest`.
  */
 export function defaultHqIngestBaseUrl(env: NodeJS.ProcessEnv = process.env): string | undefined {
-  const override = env[HQ_INGEST_URL_ENV]?.trim();
+  const override = env[HQ_INGEST_URL_ENV]?.trim() || env[LEGACY_HQ_INGEST_URL_ENV]?.trim();
   if (override) return override.replace(/\/+$/, '');
   let portalUrl = env.HAR_PORTAL_URL?.trim();
   if (!portalUrl) {
@@ -452,7 +455,7 @@ export function buildLangfuseDestination(options: {
   });
 }
 
-/** An `hq` destination: HAR HQ's ingest v2 receiver, keyed by the HAR HQ token (never stored here). */
+/** An `hq` destination: Kerno's ingest v2 receiver, keyed by the Kerno token (never stored here). */
 export function buildHqDestination(options: {
   name?: string;
   baseUrl: string;

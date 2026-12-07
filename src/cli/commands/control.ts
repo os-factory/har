@@ -2,7 +2,7 @@ import * as path from 'path';
 import inquirer from 'inquirer';
 import type { Argv } from 'yargs';
 import { getControlApiUrl, isControlEnabled } from '../../core/control-config';
-import { handleHqConnect } from './hq';
+import { handleHqConnect } from './kerno';
 import { inspectControlUpReadiness } from '../../core/control-port';
 import {
   discoverHarRepos,
@@ -86,7 +86,7 @@ export const controlCommand = {
             .option('portal', {
               type: 'boolean',
               describe:
-                'Send this repo to HAR HQ when HQ is a destination (har telemetry destination add hq). Use --no-portal to keep it local-only.',
+                'Send this repo to Kerno when Kerno is a destination (har kerno connect). Use --no-portal to keep it local-only.',
             }),
         handleRegister,
       )
@@ -143,7 +143,7 @@ export const controlCommand = {
       )
       .command(
         'login',
-        'Deprecated alias for har hq connect',
+        'Deprecated alias for har kerno connect',
         (y: Argv) =>
           y
             .option('portal', {
@@ -157,7 +157,7 @@ export const controlCommand = {
             .option('repo', {
               type: 'string',
               array: true,
-              describe: 'Repository to send to HAR HQ (with --scope); see har hq connect',
+              describe: 'Repository to send to Kerno (with --scope); see har kerno connect',
             }),
         (argv) =>
           handleHqConnect({
@@ -324,7 +324,7 @@ async function handleRegister(argv: {
     } else {
       success('Registered and synced with Mission Control');
       if (!isRepoPortalSyncEnabled(repoPath)) {
-        info('Local-only — nothing is sent to HAR HQ');
+        info('Local-only — nothing is sent to Kerno');
       }
     }
   } catch (err: unknown) {
@@ -502,7 +502,7 @@ async function handleUnregister(argv: {
 }
 
 export const CONTROL_SYNC_CLOUD_REMOVED =
-  'har control sync --cloud was removed in 2.0: send to a hosted receiver with har hq connect or har telemetry destination add.';
+  'har control sync --cloud was removed in 2.0: send to a hosted receiver with har kerno connect or har telemetry destination add.';
 
 async function handleSync(argv: {
   select: boolean;
@@ -639,14 +639,14 @@ async function handleSync(argv: {
 }
 
 /**
- * 1.x switch for forwarding the trajectory to HAR HQ. In 2.0 HAR HQ receives
+ * 1.x switch for forwarding the trajectory to Kerno. In 2.0 Kerno receives
  * each repository at the scope chosen for it, so this only points there.
  */
 async function handleTrajectory(argv: { state?: string }): Promise<void> {
   header('har control trajectory');
-  info('HAR 2.0 sends to HAR HQ per repository, at the scope you choose (off, usage, outline, full).');
-  info('  see what is sent:        har hq status');
-  if (argv.state === 'on') info('  send the full trajectory: har hq repos add <repo> --scope full --content raw');
-  else if (argv.state === 'off') info('  keep the text local:     har hq repos add <repo> --scope outline');
-  else info('  change a repository:     har hq repos add <repo> --scope <off|usage|outline|full>');
+  info('HAR 2.0 sends to Kerno per repository, at the scope you choose (off, usage, outline, full).');
+  info('  see what is sent:        har kerno status');
+  if (argv.state === 'on') info('  send the full trajectory: har kerno repos add <repo> --scope full --content raw');
+  else if (argv.state === 'off') info('  keep the text local:     har kerno repos add <repo> --scope outline');
+  else info('  change a repository:     har kerno repos add <repo> --scope <off|usage|outline|full>');
 }

@@ -226,12 +226,12 @@ export function resolveAgentTelemetryRoute(
 /**
  * Whether agent sessions have somewhere to go, whatever the level: Mission
  * Control set up on this machine (and receiving a signal), or an enabled
- * destination with a signal, HAR HQ included. Never throws.
+ * destination with a signal, Kerno included. Never throws.
  */
 export function telemetryHasDestination(env: NodeJS.ProcessEnv = process.env): boolean {
   try {
     if (agentRouteDestinations(readTelemetryDestinations(env).destinations).length > 0) return true;
-    // A signed-in HAR HQ counts even when no repository it lists has a URL
+    // A signed-in Kerno counts even when no repository it lists has a URL
     // remote yet: sessions then miss it for a reason the summary explains.
     const hq = readDestinations(env).destinations.find(
       (destination) => destination.preset === 'hq' && destination.enabled && destination.signals.length > 0,

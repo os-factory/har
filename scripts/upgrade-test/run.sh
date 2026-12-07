@@ -256,7 +256,7 @@ JSON
   check row-env-vars "$(two_has 'HAR_SYNC_OVERLAP_MS' && echo PASS || echo FAIL)" "a removed HAR_* variable that is set is named" "#640"
   check row-verify "$(two_has '30.?min|time limit|timeoutMs' && echo PASS || echo FAIL)" "verify changes (time limit, signals, stdin) are announced" "#640"
   check row-announce "$(two_has 'upgrading-to-2-0' && echo PASS || echo FAIL)" "maintain announces 2.0 with the guide's link" "#640"
-  check row-hq N/A "HAR HQ re-login: the sandbox never logs in"
+  check row-hq N/A "Kerno re-login: the sandbox never logs in"
   check row-control N/A "Mission Control upgrade: disabled in the sandbox (covered by tests/launch-outdated-control-cli.test.ts)"
   check docker-untouched "$([ ! -s "$SBX/docker-calls.log" ] || ! grep -qE 'docker (rm|run|pull|stop|kill)' "$SBX/docker-calls.log" && echo PASS || echo FAIL)" \
     "no docker pull/run/rm (stub log: $(wc -l < "$SBX/docker-calls.log" 2>/dev/null || echo 0) calls)"

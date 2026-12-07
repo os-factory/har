@@ -17,10 +17,10 @@ import { listValidationBindings, listWorkAttempts } from './work-units';
 
 /**
  * Records are queued when they are made, and only for a receiver that takes
- * the repository then: what a repository did before it was chosen for HAR HQ
+ * the repository then: what a repository did before it was chosen for Kerno
  * was never queued for it. Choosing it queues that history from the local
  * records — factory runs (with their proofs, the evidence still on disk and
- * the commit bindings), attempts, work units and session segments — so HAR HQ
+ * the commit bindings), attempts, work units and session segments — so Kerno
  * does not start empty. Receivers upsert by natural key, so what was already
  * sent is a no-op, and each destination still gets only what its scope takes.
  */

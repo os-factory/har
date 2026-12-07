@@ -90,7 +90,7 @@ receiver. In 2.0 the hosted receiver is opt-in per repository, so the upgrade
 logs the user out. Twice, in a sandbox `HOME` of its own: HAR 1.x
 (`@osfactory/har@1`, or `HAR_E2E_HAR1_CLI`) initialises two fixture
 repositories, A and B, sets telemetry to `full` and logs in to the hosted
-receiver with its ingest key (`har hq connect --api-key`, portal URL = the
+receiver with its ingest key (`har kerno connect --api-key`, portal URL = the
 ingest base without `/ingest`), attaching both — `--no-trajectory` in the
 `usage` variant, `--trajectory` in the `full` one. The same `HOME` then runs
 the CLI under test with no hosted-receiver variables and stdin closed.
@@ -98,13 +98,13 @@ the CLI under test with no hosted-receiver variables and stdin closed.
 - `16 [<variant>] logout`: the first 2.0 command printed the logout notice
   once, removed the stored login and its tokens, added no `hq` destination,
   kept the 1.x attachments and trajectory choice as login defaults, and
-  `har hq status` says the user was logged out; hook commands carry today's flags.
+  `har kerno status` says the user was logged out; hook commands carry today's flags.
 - `16 [<variant>] maintain`: maintain removed the stage runner 1.x committed in
   `.har/lib/verify-runner.mjs` and left `verificationStages` alone.
 - Work in A while logged out (launch, a Claude Code and a Codex turn, full
   verify, commit, complete): `logged-out @hosted` checks the hosted receiver holds
   none of it (no work unit, no span, metric point or trajectory record).
-- `har hq connect --repo A --scope usage` (or `--scope full --content redacted`),
+- `har kerno connect --repo A --scope usage` (or `--scope full --content redacted`),
   non-interactive: `connect` checks there was no prompt, the `hq` destination
   lists A only, otel-hook's `hq` entry is scoped to A's repository with the
   scope's signals and content mode, and Mission Control stays unscoped with raw text.

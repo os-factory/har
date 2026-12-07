@@ -2,7 +2,7 @@
   "contractVersion": 1,
   "id": "usage-integrity",
   "title": "Usage integrity",
-  "description": "LLM usage shipped to HAR HQ is counted exactly once and where it happened. Each station adds a question the gate keeps asking: do the usage invariants (I1-I5) catch every shape the usage audit found, and does the real path — OTLP into Mission Control, attribution, har control sync — ship usage that keeps them.",
+  "description": "LLM usage shipped to Kerno is counted exactly once and where it happened. Each station adds a question the gate keeps asking: do the usage invariants (I1-I5) catch every shape the usage audit found, and does the real path — OTLP into Mission Control, attribution, har control sync — ship usage that keeps them.",
   "skills": [
     {
       "id": "factory-line",

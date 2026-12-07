@@ -3,7 +3,7 @@ import { AsyncLocalStorage } from 'async_hooks';
 /**
  * One consistent read of the machine for the duration of a sync.
  *
- * A Mission Control / HQ sync collects slot status for every source of a repo
+ * A Mission Control / Kerno sync collects slot status for every source of a repo
  * (the canonical checkout and each linked worktree with its own `.har`), and
  * both legs used to collect it again. Every pass re-ran `pm2 jlist` (machine
  * wide, ~0.6s through the package runner) and two `git rev-parse` per

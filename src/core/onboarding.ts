@@ -22,7 +22,7 @@ import {
 import { ensureTelemetryInfrastructure } from './telemetry-ensure';
 import { repositoryKey, resolveRepositoryReference } from './destination-scopes';
 
-/** HAR HQ matches agent sessions to a repository by its remote URL. */
+/** Kerno matches agent sessions to a repository by its remote URL. */
 function hasUrlOrigin(repoPath: string): boolean {
   try {
     return Boolean(repositoryKey(resolveRepositoryReference(repoPath).url));
@@ -79,7 +79,7 @@ export const ONBOARDING_WELCOME_LINES: readonly string[] = [
   '  Verify      har env verify <n> --full runs your stages; har env complete <n> frees the slot, keeps the branch',
   '  Commit gate a pre-commit check that the change being committed passed a full verify',
   '  Proofs      a git note on each verified commit, bound to its work unit, that a reviewer or CI can check',
-  '  See it      Mission Control on this machine, or the hosted HAR HQ: runs, proofs, agent sessions and cost',
+  '  See it      Mission Control on this machine, or the hosted Kerno portal: runs, proofs, agent sessions and cost',
   `Needs Node.js 20+, git and Docker (${DOCKER_INSTALL_URL}).`,
   `More: ${HAR_DOCS_URL}/getting-started/concepts/`,
 ];
@@ -89,8 +89,8 @@ export interface OnboardOptions {
   profile: HarnessProfile;
   telemetry: TelemetryChoice;
   /**
-   * Forward the full trajectory to the connected HAR HQ org. Applied only when
-   * an HQ connection exists; undefined leaves the org's setting as it is.
+   * Forward the full trajectory to the connected Kerno org. Applied only when
+   * an Kerno connection exists; undefined leaves the org's setting as it is.
    */
   hqTrajectory?: boolean;
   startControl: boolean;
@@ -125,8 +125,8 @@ export interface OnboardOptions {
    */
   afterScaffold?: () => Promise<void>;
   /**
-   * Send this repository to the connected HAR HQ at this scope (onboarding's
-   * "where": HQ instead of, or besides, Mission Control). Ignored without a
+   * Send this repository to the connected Kerno org at this scope (onboarding's
+   * "where": Kerno instead of, or besides, Mission Control). Ignored without a
    * connection.
    */
   hqScope?: 'usage' | 'outline' | 'full';
@@ -138,9 +138,9 @@ export interface OnboardResult {
   harnessInitialized: boolean;
   harnessAlreadyPresent: boolean;
   telemetry: TelemetryChoice;
-  /** HQ trajectory forwarding after onboarding; null when not connected to HQ. */
+  /** Kerno trajectory forwarding after onboarding; null when not connected to Kerno. */
   hqTrajectory: boolean | null;
-  /** The scope this repository is sent to HAR HQ at, when onboarding added it; null otherwise. */
+  /** The scope this repository is sent to Kerno at, when onboarding added it; null otherwise. */
   hqScope: 'usage' | 'outline' | 'full' | null;
   controlStarted: boolean;
   controlApiUrl: string;
@@ -220,10 +220,10 @@ export async function applyOnboardingTelemetry(
 }
 
 /**
- * Apply the HQ trajectory choice to the onboarded repository: HAR HQ is
+ * Apply the Kerno trajectory choice to the onboarded repository: Kerno is
  * opt-in per repository in 2.0, so the choice sets this repository's scope
  * (`full` with raw text, else `outline`). Returns the choice, or null when not
- * logged in to HAR HQ (nothing to apply) or no choice was made.
+ * logged in to Kerno (nothing to apply) or no choice was made.
  */
 export function applyOnboardingHqTrajectory(forward: boolean | undefined, repoPath = '.'): boolean | null {
   const connection = getActivePortalConnection();
@@ -234,7 +234,7 @@ export function applyOnboardingHqTrajectory(forward: boolean | undefined, repoPa
       forward ? { reference, scope: 'full', content: 'raw' } : { reference, scope: 'outline' },
     ]);
   } catch (err) {
-    warn(`Could not update what HAR HQ receives: ${err instanceof Error ? err.message : String(err)}`);
+    warn(`Could not update what Kerno receives: ${err instanceof Error ? err.message : String(err)}`);
     return null;
   }
   success(
@@ -246,20 +246,20 @@ export function applyOnboardingHqTrajectory(forward: boolean | undefined, repoPa
 }
 
 /**
- * Send this repository to the connected HAR HQ at `scope` — what
- * `har hq repos add . --scope <scope>` does: its agent telemetry, runs and
+ * Send this repository to the connected Kerno org at `scope` — what
+ * `har kerno repos add . --scope <scope>` does: its agent telemetry, runs and
  * proofs. Returns the scope, or null when not connected or it failed.
  */
 export function applyOnboardingHqScope(scope: 'usage' | 'outline' | 'full', repoPath = '.'): 'usage' | 'outline' | 'full' | null {
   const connection = getActivePortalConnection();
   if (!connection) {
-    warn('HAR HQ: not signed in, so this repository is not sent. Sign in and add it: har hq connect');
+    warn('Kerno: not signed in, so this repository is not sent. Sign in and add it: har kerno connect');
     return null;
   }
   try {
     chooseHqRepositories([{ reference: resolveRepositoryReference(repoPath), scope }]);
   } catch (err) {
-    warn(`Could not add this repository to HAR HQ: ${err instanceof Error ? err.message : String(err)}`);
+    warn(`Could not add this repository to Kerno: ${err instanceof Error ? err.message : String(err)}`);
     return null;
   }
   success(
@@ -421,7 +421,7 @@ export async function runOnboarding(
   }
 
   // Writes in dependency order: the harness first, so registering the repository
-  // with Mission Control and the hooks find it; then telemetry, HQ, Mission Control.
+  // with Mission Control and the hooks find it; then telemetry, Kerno, Mission Control.
   if (options.afterScaffold) await options.afterScaffold();
 
   await applyTelemetry(options.telemetry);

@@ -20,7 +20,7 @@ import {
 } from '../src/core/portal-targets';
 import { readDestinations } from '../src/core/telemetry-destinations';
 
-/** 1.x → 2.0: a machine logged in to HAR HQ is logged out, and nothing is sent until it chooses repositories. */
+/** 1.x → 2.0: a machine logged in to Kerno is logged out, and nothing is sent until it chooses repositories. */
 
 let tmp: string;
 let env: NodeJS.ProcessEnv;
@@ -76,7 +76,7 @@ function makeDir(name: string): string {
   return dir;
 }
 
-describe('2.0 upgrade logs a 1.x HAR HQ login out', () => {
+describe('2.0 upgrade logs a 1.x Kerno login out', () => {
   it('removes the stored connection and tokens, adds no destination, prints one notice, once', () => {
     const repo = makeDir('app');
     connect1x({ repos: [repo] });
@@ -87,7 +87,7 @@ describe('2.0 upgrade logs a 1.x HAR HQ login out', () => {
     expect(outcome.status).toBe('logged-out');
     expect(lines).toEqual([`[har] ${HQ_LOGOUT_NOTICE}`]);
     expect(lines[0]).toBe(
-      '[har] HAR 2.0 sends to HAR HQ only for repositories you choose. Run `har hq connect` to log in again.',
+      '[har] HAR 2.0 sends to Kerno only for repositories you choose. Run `har kerno connect` to log in again.',
     );
     expect(getActivePortalConnection()).toBeNull();
     expect(fs.readFileSync(process.env.HAR_PORTAL_TARGETS_PATH as string, 'utf8')).not.toContain('org-a-token');
@@ -143,7 +143,7 @@ describe('informational status line', () => {
     const repo = makeDir('app');
     connect1x({ repos: [repo] });
     migrateHqLogout(env);
-    expect(hqStatusHint(env)).toMatch(/^Logged out of HAR HQ by the upgrade to 2\.0: .* har hq connect$/);
+    expect(hqStatusHint(env)).toMatch(/^Logged out of Kerno by the upgrade to 2\.0: .* har kerno connect$/);
 
     // Doctor: a hint, never a warning or an error.
     const report = withIngestHealth(
@@ -151,7 +151,7 @@ describe('informational status line', () => {
       await collectIngestHealth({ env }),
     );
     expect(report.findings).toEqual([]);
-    expect(report.hints).toEqual([expect.stringMatching(/Logged out of HAR HQ/)]);
+    expect(report.hints).toEqual([expect.stringMatching(/Logged out of Kerno/)]);
 
     connect1x();
     expect(hqStatusHint(env)).toMatch(/no repository is chosen/);

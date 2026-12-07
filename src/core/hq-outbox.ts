@@ -5,14 +5,14 @@ import { readDestinations } from './telemetry-destinations';
 import { purgeTelemetrySpool } from './telemetry-spool';
 
 /**
- * What HAR holds for HAR HQ but has not sent yet: entries in the ingest queue
- * of every login-keyed destination (records, proofs, evidence) and HAR HQ
+ * What HAR holds for Kerno but has not sent yet: entries in the ingest queue
+ * of every login-keyed destination (records, proofs, evidence) and Kerno
  * copies in the OTLP spool. Queued data was consented to for one login and one
  * repository; when either goes away it is deleted, not sent later.
  *
- * - {@link purgeHqOutbox}: after `har hq disconnect` or an org switch at login.
- * - {@link pruneHqOutbox}: after `har hq repos remove` (or any scope change):
- *   drops what the HAR HQ destination no longer accepts.
+ * - {@link purgeHqOutbox}: after `har kerno disconnect` or an org switch at login.
+ * - {@link pruneHqOutbox}: after `har kerno repos remove` (or any scope change):
+ *   drops what the Kerno destination no longer accepts.
  *
  * The drain and the spool flush check the same binding before every send, so
  * this is hygiene, not the only guard.
@@ -37,7 +37,7 @@ function loginKeyedDestinations(env: NodeJS.ProcessEnv): Map<string, HarDestinat
   }
 }
 
-/** Delete everything queued or spooled for HAR HQ. Never throws. */
+/** Delete everything queued or spooled for Kerno. Never throws. */
 export function purgeHqOutbox(env: NodeJS.ProcessEnv = process.env): HqOutboxPurge {
   const hq = loginKeyedDestinations(env);
   const queued = purgeIngestQueueEntries((name, entry) => entry.consent !== undefined || hq.has(name), env);
@@ -66,7 +66,7 @@ function queueEntryAccepted(destination: HarDestination | undefined, entry: Inge
 }
 
 /**
- * Delete what HAR HQ no longer accepts: queued entries whose repository is not
+ * Delete what Kerno no longer accepts: queued entries whose repository is not
  * listed above `off` any more (evidence: not at `outline` or `full` any more,
  * per `destinationAcceptsRepository`), and spooled copies whose repository no longer
  * gets traces. Never throws.

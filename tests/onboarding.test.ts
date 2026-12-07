@@ -34,7 +34,7 @@ describe('onboarding welcome', () => {
     expect(body).toContain('Proofs');
     expect(body).toContain('work unit');
     expect(body).toContain('Mission Control');
-    expect(body).toContain('HAR HQ');
+    expect(body).toContain('Kerno');
   });
 
   it('tells the user Docker is required, with a docs link', () => {

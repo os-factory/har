@@ -23,7 +23,7 @@ Onboarding is seven steps, one screen each. Each step says why in a few lines,
 shows the default and the current state with each question, and links the docs:
 
 1. **Welcome to HAR**: slots, verify → complete, the commit gate, proofs, and where
-   to see it all (Mission Control here, or the hosted HAR HQ).
+   to see it all (Mission Control here, or the hosted Kerno portal).
 2. **This repository**: the harness profile (`default`, `cli` or `ios`), how many
    agents may run in parallel (`--agent-slots`), and the verification tools HAR
    found in the repository (for example a `playwright.config.ts` or a
@@ -36,10 +36,10 @@ shows the default and the current state with each question, and links the docs:
    agents you chose; nothing is written there until you agree), how much — `full`
    (prompts, replies, tool I/O), `outline` (every step, no text; the default) or
    `usage` (tokens, cost) — and where: Mission Control on this machine, or else the
-   hosted HAR HQ (signing in opens your browser).
+   hosted Kerno portal (signing in opens your browser).
 5. **Commit gate and proofs**: `off`, `warn` or `block` unverified commits; proofs
    `off`, `notes` or `notes+trailers`, and, when on, whether notes are pushed with the
-   repository (`har env complete` runs `har proof sync`) or sent to HAR HQ.
+   repository (`har env complete` runs `har proof sync`) or sent to Kerno.
 6. **Apply**: every write happens here, one line each.
 7. **Help us improve HAR**: crash reports to the HAR maintainers (on by default).
 
@@ -47,7 +47,7 @@ The answers are recorded (the gate in `.har/stages.json`, proofs in
 `.har/harness.env`, telemetry and crash reports in `~/.har/`), so `har env maintain`
 never asks again or overrides them. One exception: while telemetry is on and nothing
 receives it (no Mission Control and no destination), `har env maintain` asks where it
-should go, with the HAR HQ offer. The last screen lists each choice with the command
+should go, with the Kerno offer. The last screen lists each choice with the command
 that changes it, then the next steps. The adaptation prompt for your coding agent is
 written to `.har/ADAPT-PROMPT.md`, and onboarding offers to copy it to the clipboard
 (never with `--yes`).

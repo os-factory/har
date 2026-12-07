@@ -329,9 +329,9 @@ export const HAR_MCP_TOOLS: Tool[] = [
     inputSchema: objectJsonSchema({ repo: repoJsonProperty }),
   },
   {
-    name: 'har_hq_status',
+    name: 'har_kerno_status',
     description:
-      'Read-only: whether this machine is logged in to HAR HQ and which repositories it receives, at which scope (off/usage/outline/full, text none/redacted/masked/raw). Logging in and choosing repositories are human-only (har hq connect, har hq repos add).',
+      'Read-only: whether this machine is logged in to Kerno and which repositories it receives, at which scope (off/usage/outline/full, text none/redacted/masked/raw). Logging in and choosing repositories are human-only (har kerno connect, har kerno repos add).',
     inputSchema: objectJsonSchema({}),
   },
   {
@@ -858,7 +858,9 @@ export async function handleMcpToolCall(
       };
     }
 
-    case 'har_hq_status': {
+    // `har_hq_status`: the 2.x name, unlisted but still answered for agents with a cached tool list.
+    case 'har_hq_status':
+    case 'har_kerno_status': {
       const status = describeHqStatus();
       return jsonContent({
         connection: status.connection

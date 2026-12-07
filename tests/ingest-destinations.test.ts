@@ -121,7 +121,7 @@ describe('one destination list, direct fan-out (ADR 0005 sections 2, 4, 6)', () 
     process.env.HAR_DESTINATIONS_DIR = path.join(tmp, 'destinations');
     process.env.HAR_INGEST_QUEUE_DIR = path.join(tmp, 'queue');
     process.env.HAR_SESSIONS_DIR = path.join(tmp, 'sessions');
-    // The HAR HQ override: url + key, no saved connection or attachment needed.
+    // The Kerno override: url + key, no saved connection or attachment needed.
     process.env.HAR_PORTAL_URL = 'http://hq.test';
     process.env.HAR_PORTAL_TOKEN = HQ_TOKEN;
     writeTelemetryLevel('full');
@@ -184,7 +184,7 @@ describe('one destination list, direct fan-out (ADR 0005 sections 2, 4, 6)', () 
       expect(() => buildHqDestination({ baseUrl: '' })).toThrow();
     });
 
-    it('never writes the HAR HQ key into the list, and resolves it for the OTLP side at send time', () => {
+    it('never writes the Kerno key into the list, and resolves it for the OTLP side at send time', () => {
       writeDestinations({ version: 2, destinations: receiversList() });
       expect(fs.readFileSync(getDestinationsPath(), 'utf8')).not.toContain(HQ_TOKEN);
       const otlp = materializeOtlpDestinations(readDestinations());

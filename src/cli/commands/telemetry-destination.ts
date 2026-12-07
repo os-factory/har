@@ -145,9 +145,9 @@ export function destinationFromAddArgs(
     } else if (argv.preset === 'hq') {
       const baseUrl = argv.baseUrl ?? defaultHqIngestBaseUrl(env);
       if (!baseUrl) {
-        throw new Error('--preset hq needs --base-url <ingest base URL>, HAR_HQ_INGEST_URL, or a HAR HQ connection (har hq connect)');
+        throw new Error('--preset kerno needs --base-url <ingest base URL>, HAR_KERNO_INGEST_URL, or a Kerno connection (har kerno connect)');
       }
-      // Scoped per repository: it sends nothing until repositories are chosen (har hq repos add);
+      // Scoped per repository: it sends nothing until repositories are chosen (har kerno repos add);
       // replacing an entry keeps the repositories chosen for it.
       const previous = findDestination(argv.name, env);
       destination = {
@@ -182,6 +182,19 @@ function where(destination: HarDestination): string {
   return destination.preset === 'git-notes' ? 'refs/notes/factory in each repository' : '—';
 }
 
+/** `--preset kerno`: the name users type for the stored `hq` preset (HAR HQ is now Kerno). */
+const KERNO_PRESET = 'kerno';
+
+/** A stored preset as users name it: `hq` reads as `kerno`. */
+function presetLabel(preset: DestinationPreset): string {
+  return preset === 'hq' ? KERNO_PRESET : preset;
+}
+
+/** The stored preset a `--preset` value names: `kerno` (and the 2.x `hq`) store `hq`. */
+export function presetFromFlag(value: string): DestinationPreset {
+  return (value === KERNO_PRESET ? 'hq' : value) as DestinationPreset;
+}
+
 function capabilitiesLabel(destination: HarDestination): string {
   const kinds = (['records', 'proofs', 'evidence'] as const).filter((kind) => destination[kind]);
   return kinds.length > 0 ? kinds.join(', ') : 'none';
@@ -189,7 +202,7 @@ function capabilitiesLabel(destination: HarDestination): string {
 
 function describeDestination(destination: HarDestination): string[] {
   const lines = [
-    `${destination.name}${destination.enabled ? '' : ' (disabled)'} — ${destination.preset}`,
+    `${destination.name}${destination.enabled ? '' : ' (disabled)'} — ${presetLabel(destination.preset)}`,
     `  ${destination.preset === 'otlp' || destination.preset === 'langfuse' ? 'endpoint' : destination.preset === 'git-notes' ? 'notes' : 'base URL'}: ${where(destination)}`,
     `  signals:  ${destination.signals.length > 0 ? destination.signals.join(', ') : 'none'}`,
     `  records, proofs, evidence: ${capabilitiesLabel(destination)}`,
@@ -204,10 +217,10 @@ function describeDestination(destination: HarDestination): string[] {
   if (destination.preset === 'mission-control' && destination.signals.includes('metrics')) {
     lines.push('  metrics: Mission Control books Claude Code usage from Claude Code itself and drops its otel-hook metrics');
   }
-  if (destination.auth?.kind === 'hq-token') lines.push('  key: HAR_PORTAL_TOKEN or the HAR HQ connection (never stored here)');
+  if (destination.auth?.kind === 'hq-token') lines.push('  key: HAR_PORTAL_TOKEN or the Kerno connection (never stored here)');
   if (isScopedDestination(destination)) {
     const repositories = destination.repositories ?? [];
-    if (repositories.length === 0) lines.push('  repositories: none chosen — nothing is sent (har hq repos add <repo> --scope usage)');
+    if (repositories.length === 0) lines.push('  repositories: none chosen — nothing is sent (har kerno repos add <repo> --scope usage)');
     else for (const entry of repositories) lines.push(`  repository: ${describeRepositoryEntry(entry)}`);
   }
   const headers = Object.entries(destination.headers);
@@ -219,7 +232,7 @@ function handleAdd(argv: DestinationAddArgs): void {
   header('har telemetry destination add');
   const destination = destinationFromAddArgs(argv);
   const result = addDestination(destination, { replace: argv.overwrite });
-  success(`${result.replaced ? 'Replaced' : 'Added'} destination "${destination.name}" (${destination.preset}) → ${where(destination)}`);
+  success(`${result.replaced ? 'Replaced' : 'Added'} destination "${destination.name}" (${presetLabel(destination.preset)}) → ${where(destination)}`);
   for (const line of describeDestination(maskDestination(destination)).slice(2)) info(line.trim());
   if (destination.signals.includes('logs')) warn(DESTINATION_LOGS_WARNING);
   info(`Config:  ${result.path} (mode 0600)`);
@@ -243,7 +256,7 @@ function handleList(argv: { json: boolean }): void {
   if (agentTelemetry.length > 0) info(`Agent telemetry: → ${agentTelemetry.join(', ')}`);
   if (masked.length === 0) {
     info('No destinations — nothing leaves this machine.');
-    info('Add one: har telemetry destination add <name> --preset mission-control|hq|git-notes|otlp|langfuse …');
+    info('Add one: har telemetry destination add <name> --preset mission-control|kerno|git-notes|otlp|langfuse …');
     return;
   }
   for (const destination of masked) {
@@ -324,7 +337,7 @@ async function handleTest(argv: { name: string; json: boolean }): Promise<void> 
  * `har telemetry flush` (and `destination flush`): send everything queued for
  * every destination now — records, proofs and evidence, and verification
  * traces. Non-interactive; exit 1 while something is still queued, except line
- * records held until HAR HQ takes them.
+ * records held until Kerno takes them.
  */
 export async function handleTelemetryFlush(argv: { json: boolean; budgetMs?: number }): Promise<void> {
   const before = summarizeIngestQueues();
@@ -351,7 +364,7 @@ export async function handleTelemetryFlush(argv: { json: boolean; budgetMs?: num
     `${ingest.retried} to retry`,
     `${ingest.dead} rejected, withdrawn or expired`,
     ...(ingest.skipped > 0 ? [`${ingest.skipped} not taken by the receiver`] : []),
-    ...(held > 0 ? [`${held} held for HAR HQ`] : []),
+    ...(held > 0 ? [`${held} held for Kerno`] : []),
     `${ingest.pending} left`,
   ];
   info(`Records, proofs, evidence: ${parts.join(', ')}`);
@@ -363,7 +376,7 @@ export async function handleTelemetryFlush(argv: { json: boolean; budgetMs?: num
     }
     if (waiting > 0) {
       info(
-        `  ${queue.destination}: ${waiting} held until HAR HQ takes line records (sent once it does, kept 14 days)`,
+        `  ${queue.destination}: ${waiting} held until Kerno takes line records (sent once it does, kept 14 days)`,
       );
     }
   }
@@ -392,30 +405,35 @@ function run(fn: () => void | Promise<void>): void {
 
 export const telemetryDestinationCommand = {
   command: 'destination <subcommand>',
-  describe: 'The one destination list: Mission Control, HAR HQ, git notes, any OTLP backend (Langfuse, a Collector, …)',
+  describe: 'The one destination list: Mission Control, Kerno, git notes, any OTLP backend (Langfuse, a Collector, …)',
   builder: (yargs: Argv) =>
     yargs
       .command(
         'add <name>',
-        'Add a destination (--preset mission-control | hq | git-notes | otlp | langfuse)',
+        'Add a destination (--preset mission-control | kerno | git-notes | otlp | langfuse)',
         (y: Argv) =>
           y
             .positional('name', { type: 'string', demandOption: true })
-            .option('preset', { type: 'string', choices: DESTINATION_PRESETS, default: 'otlp' })
+            .option('preset', {
+              type: 'string',
+              // `hq`: the 2.x name of `kerno`, still accepted and still the stored value.
+              choices: [...DESTINATION_PRESETS.map(presetLabel), 'hq'],
+              default: 'otlp',
+            })
             .option('endpoint', { type: 'string', describe: 'otlp: base OTLP/HTTP URL (signals go to <endpoint>/v1/<signal>)' })
             .option('base-url', {
               type: 'string',
-              describe: 'hq / mission-control: ingest base URL (hq default: HAR_HQ_INGEST_URL or the HAR HQ connection; Mission Control: HAR_CONTROL_API_URL + /api)',
+              describe: 'kerno / mission-control: ingest base URL (kerno default: HAR_KERNO_INGEST_URL or the Kerno connection; Mission Control: HAR_CONTROL_API_URL + /api)',
             })
             .option('header', { type: 'string', array: true, describe: 'otlp: Name=value request header (repeatable; stored 0600)' })
             .option('signals', {
               type: 'string',
               array: true,
-              describe: `Comma list of ${OTLP_SIGNALS.join(', ')} (otlp default: ${OTLP_PRESET_DEFAULT_SIGNALS.join(', ')}; mission-control: ${DESTINATION_PRESET_DEFAULTS['mission-control'].signals.join(', ')}; hq: the same, per repository as chosen with har hq repos; langfuse: traces)`,
+              describe: `Comma list of ${OTLP_SIGNALS.join(', ')} (otlp default: ${OTLP_PRESET_DEFAULT_SIGNALS.join(', ')}; mission-control: ${DESTINATION_PRESET_DEFAULTS['mission-control'].signals.join(', ')}; kerno: the same, per repository as chosen with har kerno repos; langfuse: traces)`,
             })
-            .option('records', { type: 'boolean', describe: 'mission-control / hq: send ingest v2 records (default on)' })
-            .option('proofs', { type: 'boolean', describe: 'mission-control / hq: send proofs (default on)' })
-            .option('evidence', { type: 'boolean', describe: 'mission-control / hq: send stage logs and artifacts (default on)' })
+            .option('records', { type: 'boolean', describe: 'mission-control / kerno: send ingest v2 records (default on)' })
+            .option('proofs', { type: 'boolean', describe: 'mission-control / kerno: send proofs (default on)' })
+            .option('evidence', { type: 'boolean', describe: 'mission-control / kerno: send stage logs and artifacts (default on)' })
             .option('protocol', { type: 'string', choices: OTLP_DESTINATION_PROTOCOLS })
             .option('host', { type: 'string', describe: `langfuse: host (default $LANGFUSE_BASE_URL, $LANGFUSE_HOST or ${DEFAULT_LANGFUSE_HOST})` })
             .option('public-key', { type: 'string', describe: 'langfuse: public key (default $LANGFUSE_PUBLIC_KEY)' })
@@ -441,7 +459,7 @@ export const telemetryDestinationCommand = {
           run(() =>
             handleAdd({
               name: argv.name as string,
-              preset: argv.preset as DestinationPreset,
+              preset: presetFromFlag(argv.preset as string),
               endpoint: argv.endpoint as string | undefined,
               baseUrl: argv['base-url'] as string | undefined,
               header: argv.header as string[] | undefined,

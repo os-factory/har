@@ -75,7 +75,7 @@ function fakeFetch(status: (url: string, method: string) => number = () => 200) 
   return { calls, fetchImpl };
 }
 
-describe('ingest queue: evidence a receiver cannot store, and HAR HQ consent at send time', () => {
+describe('ingest queue: evidence a receiver cannot store, and Kerno consent at send time', () => {
   const saved: Record<string, string | undefined> = {};
   let tmp: string;
   let evidenceFile: string;
@@ -188,7 +188,7 @@ describe('ingest queue: evidence a receiver cannot store, and HAR HQ consent at 
     });
   });
 
-  describe('finding 2: HAR HQ data is sent only with the consent it was queued under', () => {
+  describe('finding 2: Kerno data is sent only with the consent it was queued under', () => {
     const records = () => ({ records: ingestV2FixtureRecords().slice(0, 2) });
     const hqCalls = (calls: Call[]) => calls.filter((call) => call.url.startsWith(HQ));
     const queueForHq = async () => {
@@ -198,7 +198,7 @@ describe('ingest queue: evidence a receiver cannot store, and HAR HQ consent at 
       return result.queued;
     };
 
-    it('binds each HAR HQ entry to the login and repository, never the key', async () => {
+    it('binds each Kerno entry to the login and repository, never the key', async () => {
       expect(await queueForHq()).toEqual(['hq']);
       const dir = path.join(tmp, 'queue', 'hq');
       const [name] = fs.readdirSync(dir).filter((file) => file.endsWith('.json'));
@@ -207,7 +207,7 @@ describe('ingest queue: evidence a receiver cannot store, and HAR HQ consent at 
       expect(text).not.toContain('org-a-key');
     });
 
-    it('queues nothing for HAR HQ while logged out (Mission Control still gets it)', async () => {
+    it('queues nothing for Kerno while logged out (Mission Control still gets it)', async () => {
       delete process.env.HAR_PORTAL_TOKEN;
       const destinations = [buildMissionControlDestination(), hqFor(tmp)];
       writeDestinations({ version: 2, destinations });
@@ -290,7 +290,7 @@ describe('ingest queue: evidence a receiver cannot store, and HAR HQ consent at 
       });
     });
 
-    it('does not send an HAR HQ entry queued without a binding (older CLI)', async () => {
+    it('does not send a Kerno entry queued without a binding (older CLI)', async () => {
       writeDestinations({ version: 2, destinations: [hqFor(tmp)] });
       enqueueIngest('hq', 'records', records());
       const receiver = fakeFetch();
@@ -317,7 +317,7 @@ describe('ingest queue: evidence a receiver cannot store, and HAR HQ consent at 
       const spoolHqCopy = (consent?: { identity: string; repositoryUrl?: string }) =>
         spoolOtlpPayload({ kind: 'destination', name: 'hq' }, { resourceSpans: [] }, [], consent ? { consent } : {});
 
-      it('on disconnect: every HAR HQ queue entry and spool copy goes; Mission Control keeps its own', async () => {
+      it('on disconnect: every Kerno queue entry and spool copy goes; Mission Control keeps its own', async () => {
         await queueForHq();
         enqueueIngest('mission-control', 'records', records());
         spoolHqCopy({ identity: hqConnectionIdentity() as string, repositoryUrl: REPO_URL });
@@ -345,7 +345,7 @@ describe('ingest queue: evidence a receiver cannot store, and HAR HQ consent at 
         expect(summarizeIngestQueues().find((q) => q.destination === 'hq')?.depth).toBe(1);
       });
 
-      it('on har hq repos remove: that repository only', async () => {
+      it('on har kerno repos remove: that repository only', async () => {
         const other = fs.mkdtempSync(path.join(tmp, 'other-'));
         const destination: HarDestination = {
           ...hqFor(tmp),
@@ -378,7 +378,7 @@ describe('ingest queue: evidence a receiver cannot store, and HAR HQ consent at 
 
       beforeEach(() => writeDestinations({ version: 2, destinations: [hqFor(tmp)] }));
 
-      it('sends a HAR HQ copy for the login and repository it was spooled for', async () => {
+      it('sends a Kerno copy for the login and repository it was spooled for', async () => {
         spoolOtlpPayload({ kind: 'destination', name: 'hq' }, { resourceSpans: [] }, [], {
           consent: { identity: hqConnectionIdentity() as string, repositoryUrl: REPO_URL },
         });
@@ -387,7 +387,7 @@ describe('ingest queue: evidence a receiver cannot store, and HAR HQ consent at 
         expect(receiver.calls[0].url).toBe(`${HQ}/otel/v1/traces`);
       });
 
-      it('a verification trace HAR HQ did not take is spooled bound to the login and its repository', async () => {
+      it('a verification trace Kerno did not take is spooled bound to the login and its repository', async () => {
         writeTelemetryLevel('full');
         const down = (async () => {
           throw Object.assign(new Error('fetch failed'), { cause: { code: 'ECONNREFUSED' } });

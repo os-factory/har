@@ -143,7 +143,7 @@ function recordForDestination<T extends IngestV2Record | IngestV2ExtensionRecord
 export interface IngestPublishBatch {
   records?: readonly unknown[];
   /**
-   * Extension records: queued apart from the contract records, for HAR HQ only,
+   * Extension records: queued apart from the contract records, for Kerno only,
    * and sent once it lists their type in `capabilities.extensionRecordTypes`
    * (kept queued until then, up to the queue's maximum age).
    */
@@ -159,7 +159,7 @@ export interface PublishResult {
 }
 
 /**
- * The binding an entry for a login-keyed receiver (HAR HQ) is queued with:
+ * The binding an entry for a login-keyed receiver (Kerno) is queued with:
  * the current login and the repository. Null when the receiver is not
  * login-keyed (nothing to bind); undefined when HAR is not logged in, so
  * nothing is queued for it — data is never held for a login that may come later.
@@ -230,7 +230,7 @@ export function queueIngest(batch: IngestPublishBatch, options: PublishOptions =
       }
     }
     if (extensionRecords.length > 0) {
-      // HAR HQ only: Mission Control takes none. HQ keeps them queued until it lists their type.
+      // Kerno only: Mission Control takes none. Kerno keeps them queued until it lists their type.
       for (const destination of ingestReceiversFor('records', options).filter((entry) => entry.preset === 'hq')) {
         const enqueueOptions = enqueueOptionsFor(destination);
         if (!enqueueOptions) continue;
@@ -658,9 +658,9 @@ export function buildLineGateRunRecord(gate: LineGateRun, repositoryUrl: string 
 }
 
 /**
- * `har line create|add|promote`, `har hq connect`, `har hq repos add`: queue the
- * repository's full team line list for HAR HQ when it takes records for it
- * (sent once HQ lists `FactoryLines`, kept queued until then); the command's
+ * `har line create|add|promote`, `har kerno connect`, `har kerno repos add`: queue the
+ * repository's full team line list for Kerno when it takes records for it
+ * (sent once Kerno lists `FactoryLines`, kept queued until then); the command's
  * final drain sends it. Never throws.
  */
 export function queueFactoryLines(repoPath: string, options: PublishOptions = {}): string[] {

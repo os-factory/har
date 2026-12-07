@@ -9,7 +9,7 @@ import { writeTelemetryLevel } from '../src/core/telemetry-config';
 import { buildHqDestination, writeDestinations } from '../src/core/telemetry-destinations';
 import { getRouteEnvPath } from '../src/core/telemetry-route';
 
-/** Logging out of HAR HQ stops agent telemetry to it at once, not at the next launch. */
+/** Logging out of Kerno stops agent telemetry to it at once, not at the next launch. */
 
 const TOKEN = 'hq-key-that-must-not-linger';
 const ENV_KEYS = [
@@ -86,7 +86,7 @@ function routeEnv(): string {
   return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
 }
 
-describe('har hq disconnect re-routes agent telemetry', () => {
+describe('har kerno disconnect re-routes agent telemetry', () => {
   it('drops the hq destination from the hook config and its key from direct.env', () => {
     refreshAgentTelemetryRoute();
     expect(hookConfigNamesHq()).toBe(true);

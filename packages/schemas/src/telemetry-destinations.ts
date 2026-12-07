@@ -248,7 +248,7 @@ export const destinationRepositorySchema = z
     /** Canonical local path of the main checkout (matches records sent from it and its worktrees). */
     path: z.string().min(1).optional(),
     /**
-     * Other checkouts of the same remote that were added (`har hq repos add` in
+     * Other checkouts of the same remote that were added (`har kerno repos add` in
      * another clone). The entry is the remote: `scope` and `content` apply to
      * every checkout of it, listed or not.
      */
@@ -353,7 +353,7 @@ export const DESTINATION_PRESET_DEFAULTS: Readonly<Record<DestinationPreset, Des
 /**
  * How HAR authenticates to a receiver without storing the secret in the
  * destination file. `hq-token`: `Authorization: Bearer <token>`, the token from
- * `HAR_PORTAL_TOKEN` or the saved HAR HQ connection (`har hq connect`).
+ * `HAR_PORTAL_TOKEN` or the saved Kerno connection (`har kerno connect`).
  */
 export const DESTINATION_AUTH_KINDS = ['hq-token'] as const;
 export const destinationAuthSchema = z.object({ kind: z.enum(DESTINATION_AUTH_KINDS) });
@@ -394,7 +394,7 @@ export const harDestinationSchema = z
      * Per-repository opt-in. Present, the destination receives only these
      * repositories, each at its scope (records, proofs, evidence and agent
      * telemetry alike). An `hq` destination is always scoped: without this
-     * field it receives nothing (`har hq repos add`).
+     * field it receives nothing (`har kerno repos add`).
      */
     repositories: z.array(destinationRepositorySchema).optional(),
     createdAt: z.string().optional(),

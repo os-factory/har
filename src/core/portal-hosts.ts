@@ -13,7 +13,7 @@ export const KERNO_INGEST_PREFIX = '/api/har/ingest';
 
 /**
  * A Kerno portal API key, created on the portal's API key page. Unlike a
- * `har_ingest_` token from `har hq connect`, it has no refresh token: when it
+ * `har_ingest_` token from `har kerno connect`, it has no refresh token: when it
  * is rejected, only a new key helps.
  */
 export function isPortalApiKey(token: string): boolean {

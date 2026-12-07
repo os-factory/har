@@ -64,7 +64,7 @@ async function orgForApiKey(
     throw new Error(
       isPortalApiKey(apiKey)
         ? 'The API key was rejected — it was revoked, has expired, or belongs to another environment. Nothing was saved.'
-        : 'The ingest token was rejected — run `har hq connect` without --api-key to log in again. Nothing was saved.',
+        : 'The ingest token was rejected — run `har kerno connect` without --api-key to log in again. Nothing was saved.',
     );
   }
   if (response.status === 404) return null;
@@ -94,7 +94,7 @@ async function connectViaApiKey(portalUrl: string, apiKey: string): Promise<Conn
 /**
  * Log the CLI in to one org. This replaces any existing connection to a
  * different org — the CLI never holds keys for several orgs. Logging in sends
- * nothing: HAR HQ receives only the repositories chosen afterwards
+ * nothing: Kerno receives only the repositories chosen afterwards
  * (`hq-repositories.ts`).
  */
 export async function runPortalConnect(input: PortalConnectInput): Promise<PortalConnectResult> {
@@ -107,8 +107,8 @@ export async function runPortalConnect(input: PortalConnectInput): Promise<Porta
 }
 
 /**
- * `har hq disconnect`: remove the connection, then re-route agent telemetry so
- * the hook stops sending to HAR HQ at once — its config drops the `hq`
+ * `har kerno disconnect`: remove the connection, then re-route agent telemetry so
+ * the hook stops sending to Kerno at once — its config drops the `hq`
  * destination and `direct.env` drops the key. Returns the removed connection.
  */
 export function disconnectHq(): PortalTargetRecord | null {
@@ -140,7 +140,7 @@ function listRegisteredReposForConnect(repoPath?: string): string[] {
   return [...new Set([...(current ? [current] : []), ...listRegisteredRepos()])];
 }
 
-/** What HAR HQ receives from this machine, as `har hq status` reports it. */
+/** What Kerno receives from this machine, as `har kerno status` reports it. */
 export interface HqStatus {
   connection: PortalTargetRecord | null;
   /** `HAR_PORTAL_TOKEN` is set (CI): sends without a stored login. */
@@ -155,7 +155,7 @@ export interface HqStatus {
   destinationEnabled: boolean;
   /** The local level caps what any destination can get. */
   telemetryLevel: TelemetryLevel;
-  /** The installed otel-hook filters by repository; without it HAR HQ gets no agent telemetry. */
+  /** The installed otel-hook filters by repository; without it Kerno gets no agent telemetry. */
   agentTelemetryScoped: boolean | null;
   /** One informational line (logged out by the upgrade, nothing chosen). */
   hint?: string;

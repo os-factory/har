@@ -32,7 +32,7 @@ import {
 } from '../src/core/telemetry-destinations';
 import type { HarDestination } from '../src/harness/schema';
 
-/** HAR HQ is opt-in per repository: what each repository sends, on every channel. */
+/** Kerno is opt-in per repository: what each repository sends, on every channel. */
 
 let tmp: string;
 const savedEnv = { ...process.env };

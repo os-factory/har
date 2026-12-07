@@ -84,7 +84,7 @@ export interface BreakingChange {
 
 /**
  * The 2.0 breaking changes that apply to this repository (and this machine's
- * HAR HQ login). Read-only; call it before `maintainHarness` changes `.har/`.
+ * Kerno login). Read-only; call it before `maintainHarness` changes `.har/`.
  */
 export function detectBreakingChanges(repoPath: string, env: NodeJS.ProcessEnv = process.env): BreakingChange[] {
   const changes: BreakingChange[] = [];
@@ -133,12 +133,12 @@ export function detectBreakingChanges(repoPath: string, env: NodeJS.ProcessEnv =
   try {
     if (hqLoginDefaults() && !getActivePortalConnection()) {
       changes.push({
-        line: 'HAR HQ: 2.0 sends only the repositories you choose, so the upgrade logged this machine out',
-        todo: 'Log in to HAR HQ again and pick repositories: har hq connect',
+        line: 'Kerno: 2.0 sends only the repositories you choose, so the upgrade logged this machine out',
+        todo: 'Log in to Kerno again and pick repositories: har kerno connect',
       });
     }
   } catch {
-    // no HQ state to read
+    // no Kerno state to read
   }
   changes.push({
     line: 'Proofs are opt-in: nothing is attested or written as a note unless you turn them on below',

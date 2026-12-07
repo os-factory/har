@@ -46,7 +46,7 @@ function makeRepo(tmp: string): string {
   return repoPath;
 }
 
-describe('choosing a repository for HAR HQ sends what it ran before (#594)', () => {
+describe('choosing a repository for Kerno sends what it ran before (#594)', () => {
   const saved: Record<string, string | undefined> = {};
   let tmp: string;
   let repoPath: string;

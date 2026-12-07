@@ -78,7 +78,7 @@ function scopeOptions(y: Argv, repoDescribe: string): Argv {
       type: 'string',
       choices: [...DESTINATION_REPOSITORY_SCOPES],
       describe:
-        'What HAR HQ receives for these repositories: off (nothing), usage (records, verification verdicts, tokens, cost; no stage logs or artifacts), outline (+ every step, stage logs and artifacts, no agent text), full (+ agent text, see --content)',
+        'What Kerno receives for these repositories: off (nothing), usage (records, verification verdicts, tokens, cost; no stage logs or artifacts), outline (+ every step, stage logs and artifacts, no agent text), full (+ agent text, see --content)',
     })
     .option('content', {
       type: 'string',
@@ -87,78 +87,100 @@ function scopeOptions(y: Argv, repoDescribe: string): Argv {
     });
 }
 
-export const hqCommand = {
-  command: 'hq <subcommand>',
-  describe: 'HAR HQ hosted portal: log in, and choose which repositories it receives',
-  builder: (yargs: Argv) =>
-    yargs
-      .command(
-        'connect',
-        'Log in to a HAR HQ org (browser SSO), then choose which repositories it receives and at what scope',
-        (y: Argv) =>
-          scopeOptions(
-            y
-              .option('portal', {
-                type: 'string',
-                describe: `Portal base URL (or HAR_PORTAL_URL; default ${DEFAULT_PORTAL_URL})`,
-              })
-              .option('api-key', {
-                type: 'string',
-                describe: 'Log in with a portal API key (or an ingest token) instead of browser login; the key decides the org',
-              })
-              .option('trajectory', {
-                type: 'boolean',
-                hidden: true,
-                describe: 'Removed in 2.0: use --scope full --content raw',
-              })
-              .option('json', { type: 'boolean', default: false })
-              .option('yes', {
-                alias: 'y',
-                type: 'boolean',
-                default: false,
-                describe: 'Never prompt: log in, and choose repositories only from --repo/--scope',
-              }),
-            'Repository to send (local path or repository URL; repeatable). Default with --scope: the current repository',
-          ),
-        (argv) => handleHqConnect(argv as unknown as HqConnectArgs),
-      )
-      .command(
-        'repos [action] [repos..]',
-        'List, add or remove the repositories HAR HQ receives',
-        (y: Argv) =>
-          scopeOptions(
-            y
-              .positional('action', {
-                type: 'string',
-                choices: ['list', 'add', 'remove'],
-                default: 'list',
-              })
-              .positional('repos', {
-                type: 'string',
-                array: true,
-                describe: 'Local paths or repository URLs (default: the current repository)',
-              })
-              .option('json', { type: 'boolean', default: false })
-              .option('yes', { alias: 'y', type: 'boolean', default: false, describe: 'Never prompt' }),
-            'Repository (local path or repository URL; repeatable), in addition to the positional ones',
-          ),
-        (argv) => handleHqRepos(argv as unknown as HqReposArgs),
-      )
-      .command(
-        ['status', 'list'],
-        'Show the HAR HQ login and which repositories it receives, at which scope',
-        (y: Argv) => y.option('json', { type: 'boolean', default: false }),
-        (argv) => handleHqStatus(argv as { json: boolean }),
-      )
-      .command(
-        'disconnect',
-        'Log out of HAR HQ (nothing is sent there until you connect again)',
-        (y: Argv) => y.option('json', { type: 'boolean', default: false }),
-        (argv) => handleHqDisconnect(argv as { json: boolean }),
-      )
-      .demandCommand(1, 'Please specify a subcommand: connect, repos, status, disconnect'),
-  handler: () => {},
-};
+/** Printed (stderr) when the 2.x `har hq` name is used: it still works, for now. */
+export const HQ_ALIAS_DEPRECATION = 'har hq is deprecated — HAR HQ is now Kerno: use har kerno';
+
+/**
+ * `har kerno`, and `har hq` as a hidden deprecated alias: the same subcommands,
+ * flags and handlers; the alias warns on stderr first (never on stdout, so
+ * `--json` output stays parseable).
+ */
+function kernoCommandModule(name: 'kerno' | 'hq') {
+  const deprecated = name === 'hq';
+  const run =
+    <A>(handler: (argv: A) => Promise<void>) =>
+    (argv: A): Promise<void> => {
+      if (deprecated) warn(HQ_ALIAS_DEPRECATION);
+      return handler(argv);
+    };
+  return {
+    command: `${name} <subcommand>`,
+    describe: deprecated ? (false as const) : 'Kerno hosted portal: log in, and choose which repositories it receives',
+    builder: (yargs: Argv) =>
+      yargs
+        .command(
+          'connect',
+          'Log in to a Kerno org (browser SSO), then choose which repositories it receives and at what scope',
+          (y: Argv) =>
+            scopeOptions(
+              y
+                .option('portal', {
+                  type: 'string',
+                  describe: `Portal base URL (or HAR_PORTAL_URL; default ${DEFAULT_PORTAL_URL})`,
+                })
+                .option('api-key', {
+                  type: 'string',
+                  describe: 'Log in with a portal API key (or an ingest token) instead of browser login; the key decides the org',
+                })
+                .option('trajectory', {
+                  type: 'boolean',
+                  hidden: true,
+                  describe: 'Removed in 2.0: use --scope full --content raw',
+                })
+                .option('json', { type: 'boolean', default: false })
+                .option('yes', {
+                  alias: 'y',
+                  type: 'boolean',
+                  default: false,
+                  describe: 'Never prompt: log in, and choose repositories only from --repo/--scope',
+                }),
+              'Repository to send (local path or repository URL; repeatable). Default with --scope: the current repository',
+            ),
+          (argv) => run(handleHqConnect)(argv as unknown as HqConnectArgs),
+        )
+        .command(
+          'repos [action] [repos..]',
+          'List, add or remove the repositories Kerno receives',
+          (y: Argv) =>
+            scopeOptions(
+              y
+                .positional('action', {
+                  type: 'string',
+                  choices: ['list', 'add', 'remove'],
+                  default: 'list',
+                })
+                .positional('repos', {
+                  type: 'string',
+                  array: true,
+                  describe: 'Local paths or repository URLs (default: the current repository)',
+                })
+                .option('json', { type: 'boolean', default: false })
+                .option('yes', { alias: 'y', type: 'boolean', default: false, describe: 'Never prompt' }),
+              'Repository (local path or repository URL; repeatable), in addition to the positional ones',
+            ),
+          (argv) => run(handleHqRepos)(argv as unknown as HqReposArgs),
+        )
+        .command(
+          ['status', 'list'],
+          'Show the Kerno login and which repositories it receives, at which scope',
+          (y: Argv) => y.option('json', { type: 'boolean', default: false }),
+          (argv) => run(handleHqStatus)(argv as { json: boolean }),
+        )
+        .command(
+          'disconnect',
+          'Log out of Kerno (nothing is sent there until you connect again)',
+          (y: Argv) => y.option('json', { type: 'boolean', default: false }),
+          (argv) => run(handleHqDisconnect)(argv as { json: boolean }),
+        )
+        .demandCommand(1, 'Please specify a subcommand: connect, repos, status, disconnect'),
+    handler: () => {},
+  };
+}
+
+export const kernoCommand = kernoCommandModule('kerno');
+
+/** Deprecated 2.x name of `har kerno`; hidden from help. */
+export const hqAliasCommand = kernoCommandModule('hq');
 
 function isInteractive(): boolean {
   return Boolean(process.stdin.isTTY && process.stderr.isTTY);
@@ -226,7 +248,7 @@ function parseScopeFlags(flags: ScopeFlags): { scope?: DestinationRepositoryScop
 /** The exact command that chooses repositories later. */
 function chooseCommand(repos: readonly string[], scope = 'usage'): string {
   const targets = repos.length > 0 ? repos : ['.'];
-  return `har hq repos add ${targets.map(shellWord).join(' ')} --scope ${scope}`;
+  return `har kerno repos add ${targets.map(shellWord).join(' ')} --scope ${scope}`;
 }
 
 function shellWord(value: string): string {
@@ -279,7 +301,7 @@ async function promptScope(
   const chosen = scope as DestinationRepositoryScope;
   if (chosen !== 'full') return { scope: chosen, content: 'none' };
   const content = await promptContent(
-    'Prompts, agent replies and tool output: how should HAR HQ receive the text?',
+    'Prompts, agent replies and tool output: how should Kerno receive the text?',
     current.content,
   );
   return { scope: chosen, content };
@@ -300,7 +322,7 @@ async function promptRepositoryChoices(orgLabel: string, currentRepo: string | n
   const defaults = hqLoginDefaults();
   const candidates = hqRepositoryCandidates(currentRepo, { attachedIn1x: defaults?.repositories ?? [] });
   if (candidates.length === 0) {
-    info('No repository registered on this machine yet: run har hq repos add <path> --scope usage from one later.');
+    info('No repository registered on this machine yet: run har kerno repos add <path> --scope usage from one later.');
     return [];
   }
   const { selected } = await inquirer.prompt<{ selected: string[] }>([
@@ -355,7 +377,7 @@ function levelCapNote(entries: readonly DestinationRepository[]): string | undef
     'off',
   );
   if (highest === 'off' || highest === 'usage' || levelIncludes(level, highest)) return undefined;
-  return `This machine records agent activity at the ${describeTelemetryLevel(level).label} level, so HAR HQ gets at most that: har telemetry on --level ${highest}`;
+  return `This machine records agent activity at the ${describeTelemetryLevel(level).label} level, so Kerno gets at most that: har telemetry on --level ${highest}`;
 }
 
 function scopeDetail(entry: Pick<DestinationRepository, 'scope' | 'content'>): string {
@@ -397,7 +419,7 @@ function plural(count: number, one: string): string {
 function printBackfill(backfill: HqBackfillResult | undefined, entries: readonly DestinationRepository[]): void {
   if (!entries.some((entry) => entry.scope !== 'off')) return;
   if (!backfill) {
-    info(`Earlier runs are not sent (--no-backfill): HAR HQ gets what runs from now on. Send the last ${HQ_BACKFILL_DAYS} days: run this again without --no-backfill.`);
+    info(`Earlier runs are not sent (--no-backfill): Kerno gets what runs from now on. Send the last ${HQ_BACKFILL_DAYS} days: run this again without --no-backfill.`);
     return;
   }
   if (backfill.queued.length === 0) return;
@@ -421,7 +443,7 @@ interface HqConnectArgs extends ScopeFlags {
 
 export async function handleHqConnect(argv: HqConnectArgs): Promise<void> {
   if (argv.deprecated) {
-    warn('har control login is deprecated — use har hq connect');
+    warn('har control login is deprecated — use har kerno connect');
   }
   let flags: ReturnType<typeof parseScopeFlags>;
   try {
@@ -431,12 +453,12 @@ export async function handleHqConnect(argv: HqConnectArgs): Promise<void> {
     return finishCommand(1);
   }
   if (argv.trajectory !== undefined && !argv.json) {
-    warn('--trajectory no longer applies: HAR HQ receives each repository at the scope you choose (--scope full --content raw).');
+    warn('--trajectory no longer applies: Kerno receives each repository at the scope you choose (--scope full --content raw).');
   }
 
   const { url: portalUrl, source } = await resolveConnectPortalUrl(argv.portal, argv.yes || argv.json);
   if (!argv.json) {
-    header('har hq connect');
+    header('har kerno connect');
     info(`Portal: ${portalUrl} (${PORTAL_SOURCE_LABEL[source]})`);
   }
 
@@ -505,12 +527,12 @@ export async function handleHqConnect(argv: HqConnectArgs): Promise<void> {
         for (const entry of kept) info(`  ${describeRepositoryEntry(entry)}`);
         printBackfill(backfilled, kept);
       } else {
-        info('No repository chosen: nothing is sent to HAR HQ yet. Choose with:');
+        info('No repository chosen: nothing is sent to Kerno yet. Choose with:');
         info(`  ${chooseCommand(repoFlags)}`);
         info('  (scopes: off, usage, outline, full; with full, --content none|redacted|masked|raw)');
       }
     } else {
-      info('No repository chosen: nothing is sent to HAR HQ. Choose later with: har hq repos add <repo> --scope usage');
+      info('No repository chosen: nothing is sent to Kerno. Choose later with: har kerno repos add <repo> --scope usage');
     }
     printAgentTelemetryNote(describeHqStatus());
   } catch (err) {
@@ -519,15 +541,15 @@ export async function handleHqConnect(argv: HqConnectArgs): Promise<void> {
 }
 
 /**
- * The sign-in half of `har hq connect`, for onboarding: the browser login and
- * the HQ destination aligned with the org, without choosing repositories
+ * The sign-in half of `har kerno connect`, for onboarding: the browser login and
+ * the Kerno destination aligned with the org, without choosing repositories
  * (onboarding adds this repository later, with the rest of its writes). The
  * portal is the saved or default one; nothing is asked. Returns the org's
  * label, or null when the sign-in did not complete (said, with the retry).
  */
 export async function signInToHq(options: { repoPath: string }): Promise<{ label: string } | null> {
   const { url: portalUrl, source } = await resolveConnectPortalUrl(undefined, true);
-  info(`Signing in to HAR HQ: ${portalUrl} (${PORTAL_SOURCE_LABEL[source]})`);
+  info(`Signing in to Kerno: ${portalUrl} (${PORTAL_SOURCE_LABEL[source]})`);
   try {
     const { record, replaced } = await runPortalConnect({ portalUrl, repoPath: options.repoPath });
     alignHqDestinationAfterLogin({ switchedOrg: replaced !== null });
@@ -536,7 +558,7 @@ export async function signInToHq(options: { repoPath: string }): Promise<{ label
     success(`Logged in to ${label}${record.email ? ` (${record.email})` : ''}`);
     return { label };
   } catch (err) {
-    warn(`HAR HQ sign-in did not complete: ${err instanceof Error ? err.message : String(err)}. Later: har hq connect`);
+    warn(`Kerno sign-in did not complete: ${err instanceof Error ? err.message : String(err)}. Later: har kerno connect`);
     return null;
   }
 }
@@ -544,7 +566,7 @@ export async function signInToHq(options: { repoPath: string }): Promise<{ label
 function printAgentTelemetryNote(status: HqStatus): void {
   if (status.agentTelemetryScoped === false && status.repositories.some((entry) => entry.scope !== 'off')) {
     info(
-      'The installed otel-hook cannot filter by repository, so HAR HQ gets records and verification only (no agent telemetry) until it is upgraded: har telemetry on',
+      'The installed otel-hook cannot filter by repository, so Kerno gets records and verification only (no agent telemetry) until it is upgraded: har telemetry on',
     );
   }
 }
@@ -588,8 +610,8 @@ async function handleHqRepos(argv: HqReposArgs): Promise<void> {
         );
         return;
       }
-      if (removed === 0) info('None of these repositories was sent to HAR HQ.');
-      else success(`HAR HQ no longer receives ${removed === 1 ? 'this repository' : `these ${removed} repositories`}.`);
+      if (removed === 0) info('None of these repositories was sent to Kerno.');
+      else success(`Kerno no longer receives ${removed === 1 ? 'this repository' : `these ${removed} repositories`}.`);
       removedEntries.forEach((entry, index) => {
         const named = new Set(references.flatMap((reference) => (reference.path ? [reference.path] : [])));
         const others = checkouts[index].filter((checkout) => !named.has(checkout));
@@ -607,7 +629,7 @@ async function handleHqRepos(argv: HqReposArgs): Promise<void> {
         error(`Choose a scope: ${chooseCommand(named)}   (off, usage, outline, full; with full, --content none|redacted|masked|raw)`);
         return finishCommand(1);
       }
-      const answer = await promptScope('What should HAR HQ receive from it?', defaultHqScope(hqLoginDefaults()), false);
+      const answer = await promptScope('What should Kerno receive from it?', defaultHqScope(hqLoginDefaults()), false);
       if (answer === 'per-repository') return;
       scope = answer.scope;
       content = answer.content;
@@ -627,12 +649,12 @@ async function handleHqRepos(argv: HqReposArgs): Promise<void> {
       );
       return;
     }
-    printChosen(written, 'HAR HQ');
+    printChosen(written, 'Kerno');
     if (!describeHqStatus().connection && !process.env.HAR_PORTAL_TOKEN) {
       info(
         argv.backfill === false
-          ? 'Not logged in: nothing is sent until you log in with har hq connect.'
-          : `Not logged in: nothing is sent until you log in with har hq connect, which also sends the last ${HQ_BACKFILL_DAYS} days of runs.`,
+          ? 'Not logged in: nothing is sent until you log in with har kerno connect.'
+          : `Not logged in: nothing is sent until you log in with har kerno connect, which also sends the last ${HQ_BACKFILL_DAYS} days of runs.`,
       );
     } else {
       printBackfill(written.backfill, written.entries);
@@ -669,7 +691,7 @@ async function handleHqStatus(argv: { json: boolean }): Promise<void> {
     return;
   }
 
-  header('har hq status');
+  header('har kerno status');
   if (connection) {
     info(displayPortalTargetLabel(connection));
     info(`  portal: ${connection.portalUrl}`);
@@ -677,10 +699,10 @@ async function handleHqStatus(argv: { json: boolean }): Promise<void> {
   } else if (status.envToken) {
     info('Using HAR_PORTAL_TOKEN (no stored login).');
   } else {
-    info('Not logged in to HAR HQ: nothing is sent there.');
+    info('Not logged in to Kerno: nothing is sent there.');
   }
   if (status.repositories.length === 0) {
-    info('  repositories: none chosen — nothing is sent (har hq repos add <repo> --scope usage)');
+    info('  repositories: none chosen — nothing is sent (har kerno repos add <repo> --scope usage)');
   } else {
     info('  repositories:');
     for (const entry of status.repositories) info(`    ${describeRepositoryEntry(entry, entry.checkouts)}`);
@@ -696,7 +718,7 @@ async function handleHqDisconnect(argv: { json: boolean }): Promise<void> {
   // Nothing queued for this login is sent after it ends.
   purgeHqOutbox();
   if (!removed) {
-    error('Not connected to a HAR HQ org.');
+    error('Not connected to a Kerno org.');
     return finishCommand(1);
   }
 
@@ -704,6 +726,6 @@ async function handleHqDisconnect(argv: { json: boolean }): Promise<void> {
     process.stdout.write(JSON.stringify({ removed: redactPortalTargetRecord(removed) }, null, 2) + '\n');
     return;
   }
-  header('har hq disconnect');
+  header('har kerno disconnect');
   success(`Logged out of ${displayPortalTargetLabel(removed)}. The chosen repositories are kept for the next login.`);
 }

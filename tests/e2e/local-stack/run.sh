@@ -332,8 +332,8 @@ step "har hooks install" sandbox har hooks install
 log "destinations: Mission Control (implicit), hosted receiver, collector, git notes"
 if [ $HOSTED_ON = 1 ]; then
   step "destination hq" sandbox har telemetry destination add hq --preset hq --base-url "$HOSTED_SEND" --overwrite
-  # HAR HQ is opt-in per repository; the full experience: this repository, with the raw text.
-  step "hq repository" sandbox har hq repos add . --scope full --content raw --yes
+  # Kerno is opt-in per repository; the full experience: this repository, with the raw text.
+  step "hq repository" sandbox har kerno repos add . --scope full --content raw --yes
 fi
 step "destination collector" sandbox har telemetry destination add collector --preset otlp \
   --endpoint "http://127.0.0.1:$COLLECTOR_PORT" --signals traces,logs,metrics

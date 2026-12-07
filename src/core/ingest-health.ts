@@ -131,7 +131,7 @@ export async function collectIngestHealth(options: CollectIngestHealthOptions = 
         queue.dead > 0;
       out.push({ ...base, status: warn ? 'warn' : 'pass', summary: describe(base, now) });
     }
-    // Informational only: logged out of HAR HQ by the 2.0 upgrade, or nothing chosen to send there.
+    // Informational only: logged out of Kerno by the 2.0 upgrade, or nothing chosen to send there.
     const hint = hqStatusHint(env);
     return {
       status: out.length === 0 ? 'skip' : out.some((entry) => entry.status === 'warn') ? 'warn' : 'pass',

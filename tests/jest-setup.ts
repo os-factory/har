@@ -11,7 +11,7 @@ const harHome = fs.mkdtempSync(path.join(os.tmpdir(), 'har-jest-home-'));
 process.env.HAR_CONTROL_REGISTRY_PATH = path.join(harHome, 'repos.json');
 // Nor read the developer's saved `har control sync` selection, which scopes syncs.
 process.env.HAR_CONTROL_SYNC_SELECTION_PATH = path.join(harHome, 'sync-selection.json');
-// Nor read (or write) the developer's real HAR HQ connection.
+// Nor read (or write) the developer's real Kerno connection.
 process.env.HAR_PORTAL_TARGETS_PATH = path.join(harHome, 'portal-targets.json');
 // ...nor migrate the developer's legacy ~/.har/credentials.json into it.
 process.env.HAR_CREDENTIALS_PATH = path.join(harHome, 'credentials.json');

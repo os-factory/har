@@ -58,7 +58,7 @@ export type IngestV2RecordType = (typeof INGEST_V2_RECORD_TYPES)[number];
  * `capabilities.extensionRecordTypes` (never in `recordTypes`, which is the
  * contract's fixed list). The CLI sends one only to a receiver that lists it,
  * never in the same batch as contract records, so a receiver without them is
- * never sent a body it cannot parse. They are queued for HAR HQ only, and kept
+ * never sent a body it cannot parse. They are queued for Kerno only, and kept
  * queued until it lists them.
  */
 export const INGEST_V2_EXTENSION_RECORD_TYPES = ['FactoryLines', 'LineGateRun'] as const;

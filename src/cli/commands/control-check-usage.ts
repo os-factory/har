@@ -28,7 +28,7 @@ const MISSION_CONTROL_ID = /^[0-9a-f-]{36}$/i;
 
 /**
  * `har control check-usage` — read-only: Mission Control checks the usage
- * invariants over what it holds and would ship to HAR HQ. Exits 1 on any
+ * invariants over what it holds and would ship to Kerno. Exits 1 on any
  * violation, 2 when the check cannot run.
  */
 export async function handleCheckUsage(argv: {

@@ -1,6 +1,6 @@
 # Usage integrity
 
-A factory line (FE-2058) over LLM usage: what `har control sync` ships to HAR HQ
+A factory line (FE-2058) over LLM usage: what `har control sync` ships to Kerno
 is counted exactly once, in the place it happened.
 
 ## The invariants
