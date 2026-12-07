@@ -247,6 +247,7 @@ Intentional holes (human-only, no MCP tool):
 - Stack-specific stages or MCP tools in core (Playwright, Cypress, migrations, etc.)
 - Implementing line apply by calling `applyPlugin` / `patchStageRegistry` — those exist to widen `verificationStages`; a line must never
 - Adding a line's gate stages to `verificationStages` (that is a verification plugin, not a line)
+- A plugin that does or asks for more than producing evidence: a stage that pushes, comments, edits a PR or ticket, or calls a model, or `nextSteps`/`sessionNotes`/stage output that ask the agent to open or paste into a PR, push or complete. PR and handoff rules belong in each team's AGENTS.md. See [Writing a plugin](docs/src/content/docs/docs/guides/plugins.md#writing-a-plugin); `tests/plugin-contract.test.ts` checks bundled plugins
 - `harness/` importing from `core/` — keeps the contract layer independent
 - Domain types or HAR concepts in `utils/`
 - Deep barrel re-exports inside `src/` — prefer explicit imports; public surface is `run-service.ts` / `run.ts`

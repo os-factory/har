@@ -20,6 +20,21 @@ A plugin is an installable bundle under `src/templates/plugins/<id>/` applied by
 *plugins install stages; agents only talk to the stage registry.* Never add
 stack-specific MCP tools or core stages.
 
+**A plugin only produces evidence.** Full rules: [Writing a plugin](../../../docs/src/content/docs/docs/guides/plugins.md#writing-a-plugin).
+In short:
+
+- Stages read (repo, git, slot env, tracker or `gh` to get inputs), run local
+  tools, and write under `.har/artifacts/<stage-id>/`. Nothing more.
+- A stage never commits, pushes, opens, edits or comments on a PR or ticket,
+  calls a model, or sends data outside HAR's evidence pipeline.
+- `nextSteps` (shown once, after install) is one-time setup. `sessionNotes`
+  (shown at every launch) and the stage's printed actions may only ask for
+  what the stage needs to produce its evidence.
+- None of them asks for a handoff or publishing step: open a PR, paste into a
+  PR or ticket, comment, push, commit, complete. That belongs in each team's
+  own `AGENTS.md`. Your stage docs may show an example line a team can copy.
+- `tests/plugin-contract.test.ts` checks this for every bundled plugin.
+
 Reference implementations: `src/templates/plugins/playwright/` (web e2e, package.json
 merge, CI workflow) and `src/templates/plugins/rocketsim/` (external-tool flows,
 no package merge). Pick whichever is closer to `<framework>` as your baseline.
@@ -113,6 +128,7 @@ Model it on `playwright/.har/stages/browser-e2e.sh`. Hard conventions (unit-test
 |---|---|
 | `src/templates/plugins/<id>/` | Bundle with valid `template.manifest.json` — **discovered automatically** after `npm run build` (no `PLUGIN_IDS` edit) |
 | `tests/plugins.test.ts` | Add an `applies <id> plugin to a scaffolded harness` case (mirror the rocketsim one: files exist, executable bit, stage registered, verificationStages, `.har/plugins.json` ledger) |
+| `tests/plugin-contract.test.ts` | Nothing to add: it picks up the new plugin from disk. It must pass (no publishing or handoff wording in `nextSteps`/`sessionNotes`/stage scripts) |
 | `tests/onboarding.test.ts` | Extend the `ids` expectation to contain `<id>` |
 | `tests/verify-shell-timing.test.ts` | Add the stage script path to `verifyPaths` (and a `mapfile` check if it does list processing) |
 | `docs/src/content/docs/docs/guides/plugins.md` | New section: install command, what it adds, adaptation notes |

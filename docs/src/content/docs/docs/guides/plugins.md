@@ -256,6 +256,56 @@ For compliance evidence (e.g. Vanta's native Semgrep integration), set the
 `SEMGREP_APP_TOKEN` secret so the CI workflow publishes to the Semgrep AppSec
 Platform. Local runs are invisible to compliance platforms by design.
 
+## Writing a plugin
+
+A plugin produces evidence, and nothing else. Its stages check the change and
+write what they found under `.har/artifacts/<stage>/`. What happens to that
+evidence, in a PR, a ticket or a chat, is up to each team. HAR will put
+evidence on PRs itself, once, for every plugin.
+
+**A stage may:**
+
+- read the repo, the slot's work dir, git and the slot's env;
+- run local tools and the app in the slot (test runners, scanners, a local agent such as Kerno's);
+- read a tracker or code host to get its inputs (`gh issue view`, `gh pr view`, a ticket URL);
+- write under `.har/artifacts/<stage>/` and print its JSON result.
+
+**A stage never:**
+
+- commits, pushes or merges;
+- opens, edits or comments on a PR, issue or ticket, or posts to a chat;
+- calls a language model;
+- sends data anywhere but HAR's own evidence pipeline (run records, verification
+  traces). If a tool it runs talks to its vendor (rule downloads, metrics, as
+  Semgrep's `auto` config does), say so in the stage docs and offer a
+  `harness.env` setting that avoids it.
+
+Optional CI workflows (`--with-ci`) are the team's own CI, not a stage, and may
+report to the vendor when the team sets that up.
+
+**What a plugin may tell the agent.** Three things reach the agent:
+
+| Where | Shown | Use it for |
+|---|---|---|
+| `nextSteps` | once, after `add-plugin` | one-time setup: install the tool, the first run, where the report lands |
+| `sessionNotes` | at every launch | what the agent must do in each session so the stage can produce its evidence |
+| stage output (actions, warnings) | each run | what is still missing from the evidence |
+
+All three may only ask for what the stage needs to produce its evidence. For
+example, ticket-review needs the agent to write the criteria and its assessment.
+None of them may ask for a handoff or publishing step: open a PR, paste into a PR
+or ticket, comment, push, commit, complete or tear down.
+
+**Where the rest goes.** Rules about PRs and handoff belong in the team's own
+`AGENTS.md`. A plugin's docs may show a line a team can copy, for example:
+
+```markdown
+When you open a PR, include .har/artifacts/ticket-review/report.md in its description.
+```
+
+HAR's tests check every bundled plugin's `nextSteps`, `sessionNotes` and stage
+scripts for publishing wording and commands (`tests/plugin-contract.test.ts`).
+
 ## Your own checks
 
 Two paths — pick based on whether the check is project-private or reusable.

@@ -12,6 +12,15 @@ overwrites it on upgrade.
 | `stages/__PLUGIN_ID__.sh` | The stage script (HAR stage contract — see `.har/STAGES.md`) |
 | `README.md` | This file — document what the stage checks and why |
 
+## Rules
+
+A plugin only produces evidence. The stage checks the change and writes what it
+found under `.har/artifacts/__PLUGIN_ID__/`. It never commits, pushes, comments on
+or edits a PR or ticket, calls a model, or sends data outside HAR. Next steps and
+stage output ask the agent only for what the stage needs, never to open or paste
+into a PR. PR rules belong in your team's `AGENTS.md`. See "Writing a plugin" in
+the HAR plugins guide.
+
 ## Develop
 
 1. Implement the `TODO` block in `stages/__PLUGIN_ID__.sh`.
