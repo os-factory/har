@@ -44,6 +44,7 @@ import {
   isHarnessAwaitingAdaptation,
   resolveCheckoutHarnessRoot,
   resolveHarnessRoot,
+  rebaselineFileChecksums,
 } from '../../harness/manifest';
 import { adoptHarness, ejectHarness } from '../../harness/eject';
 import { formatDoctorReport, runDoctor, summarizeDoctorReport } from '../../harness/doctor';
@@ -838,6 +839,11 @@ export async function handleMaintain(argv: {
         `Removed .har/${result.removedStaleRunner}: a stale stage-runner copy from an older HAR (HAR runs its packaged runner).`,
       );
     }
+    // Never suppressed (not by --yes either): slots keep the old version's files.
+    if (result.upgradeSlots) {
+      divider();
+      for (const line of result.upgradeSlots.lines) warn(line);
+    }
     if (result.migration) {
       printMigrationSummary(result.migration);
     } else if (argv.migrate) {
@@ -883,6 +889,12 @@ export async function handleMaintain(argv: {
     } else {
       success('Harness updated!');
     }
+    // Last, so it is not lost above the report: maintain changed tracked files.
+    if (result.mergedFiles.length > 0) {
+      warn(`${result.mergedFiles.length} file(s) in .har/ were modified (upstream template changes merged in):`);
+      for (const file of result.mergedFiles) warn(`  .har/${file}`);
+      warn('Review with `git diff .har/`, then commit them.');
+    }
     // Finalize records the adaptation (AGENTS.md included, in maintainHarness);
     // the Cursor rule and skills are refreshed by a plain maintain only (#588).
     if (!argv.finalize) {
@@ -897,6 +909,9 @@ export async function handleMaintain(argv: {
 
     // The answers, recorded now that the harness is up to date.
     const repoFeatures = applyRepoFeatureAnswers(featureOptions, featureAnswers);
+    // Recorded answers live in harness.env / stages.json: part of what this
+    // finalize records, not user edits for the next maintain to report.
+    if (argv.finalize) rebaselineFileChecksums(repoPath);
     // The agents not chosen in "Your agents" join the ones left out on this machine.
     const skipAgents = agentStep
       ? [
@@ -2090,6 +2105,14 @@ function printDrift(drift: HarnessDriftResult): void {
   if (drift.upstreamUpdated.length > 0) {
     warn(`  Upstream template updates: ${drift.upstreamUpdated.join(', ')}`);
   }
+  if (drift.merged.length > 0) {
+    info(`  Upstream changes merge cleanly (maintain applies them): ${drift.merged.join(', ')}`);
+  }
+  if (drift.noMergeBase.length > 0) {
+    info(
+      `  No stored template base (finalized by an older HAR) — two-way diffs for: ${drift.noMergeBase.join(', ')}; --finalize records it`,
+    );
+  }
   if (drift.userAdapted.length > 0) {
     info(
       `  Adapted locally (current with upstream — finalize to bless): ${drift.userAdapted.join(', ')}`,
@@ -2122,6 +2145,7 @@ function printDrift(drift: HarnessDriftResult): void {
   if (
     drift.conflict.length === 0 &&
     drift.upstreamUpdated.length === 0 &&
+    drift.merged.length === 0 &&
     drift.missing.length === 0 &&
     extras.stale.length === 0 &&
     drift.missingPortVars.length === 0 &&

@@ -4,7 +4,7 @@ import { copyDirRecursive } from '../utils/file-ops';
 import { info, success } from '../utils/logging';
 import { ensureRootGitignorePatterns } from '../core/gitignore';
 import { HARNESS_GITIGNORE_TEMPLATE, writeHarnessGitignore } from './gitignore-template';
-import { computeTemplateChecksums } from './drift';
+import { recordTemplateBaseline } from './drift';
 import {
   createManifest,
   writeManifest,
@@ -122,7 +122,7 @@ export function scaffoldHarnessBoilerplate(
         : `Boilerplate copied — ${SCAFFOLD_ADAPTATION_NOTE}`,
     undefined,
     profile,
-    computeTemplateChecksums(repoPath, profile),
+    recordTemplateBaseline(repoPath, profile),
   );
   writeManifest(repoPath, manifest);
 
@@ -154,7 +154,7 @@ export function finalizeHarness(
 ): void {
   const existing = readManifest(repoPath);
   const profile = existing?.profile ?? 'default';
-  const templateChecksums = computeTemplateChecksums(repoPath, profile);
+  const templateChecksums = recordTemplateBaseline(repoPath, profile);
   if (!existing) {
     writeManifest(
       repoPath,

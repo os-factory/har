@@ -117,7 +117,7 @@ export const HAR_MCP_TOOLS: Tool[] = [
   {
     name: 'har_maintain',
     description:
-      'Validate .har/ against the bundled templates: returns validation issues, drift, and a maintenance bundle report. Pass finalize=true (optionally with summary) to record a completed manual adaptation in .har/manifest.json.',
+      'Validate .har/ against the bundled templates: returns validation issues, drift, and a maintenance bundle report. Upstream template changes that merge cleanly are written into .har/ and listed in mergedFiles; upgradeSlots is set when slots outlived a CLI upgrade. Pass finalize=true (optionally with summary) to record a completed manual adaptation in .har/manifest.json.',
     inputSchema: objectJsonSchema({
       repo: repoJsonProperty,
       finalize: {
@@ -664,6 +664,9 @@ export async function handleMcpToolCall(
         bundleReport: result.bundle?.report,
         finalized: input.finalize,
         removedStaleRunner: result.removedStaleRunner,
+        // Files this call rewrote in .har/ (clean three-way merges) — also on finalize, which has no bundle report.
+        mergedFiles: result.mergedFiles,
+        upgradeSlots: result.upgradeSlots,
       });
     }
 

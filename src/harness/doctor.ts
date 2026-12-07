@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { getHarPackageVersion } from '../core/package-version';
 import { listSlotRegistryEntries } from '../core/slot-registry';
+import { upgradeSlotWarning } from '../core/upgrade-slots';
 import { compareSemver } from '../utils/semver';
 import { EJECTED_RUNTIME_BUNDLE, EJECTED_RUNTIME_DIR } from './eject';
 import { readValidatedHarnessEnv } from './env';
@@ -276,6 +277,21 @@ export function runDoctor(repoPath: string, options: DoctorOptions = {}): Doctor
       ),
       findings: [finding],
     };
+  }
+
+  // 0b. Newer CLI than the harness writer with slots still running: they keep
+  // the old version's launch-time files until relaunched (warning, never fatal).
+  const upgradeSlots = upgradeSlotWarning(repoPath, writerVersion, runningVersion);
+  if (upgradeSlots) {
+    const { lines, slots } = upgradeSlots;
+    findings.push({
+      check: 'cli-version',
+      severity: 'warning',
+      file: 'manifest.json',
+      // lines: headline, one per slot, then the guidance.
+      message: lines.slice(0, 1 + slots.length).map((line) => line.trim()).join(' '),
+      remedy: lines.slice(1 + slots.length).join(' '),
+    });
   }
 
   // 1. harness.env against HarnessEnvSchema

@@ -66,13 +66,37 @@ export function isHarnessAwaitingAdaptation(repoPath: string): boolean {
   }
 }
 
+function sortedRecord(record: Record<string, string> | undefined): Record<string, string> | undefined {
+  return record && Object.fromEntries(Object.entries(record).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+}
+
+/**
+ * Every manifest write goes through here: schema key order and sorted
+ * checksum maps, so rewriting an unchanged manifest leaves no diff.
+ */
 export function writeManifest(repoPath: string, manifest: HarnessManifest): void {
-  const stamped: HarnessManifest = {
-    ...manifest,
-    cliVersion: getHarPackageVersion(),
-  };
+  const raw: HarnessManifest = { ...manifest, cliVersion: getHarPackageVersion() };
+  const parsed = HarnessManifestSchema.safeParse(raw);
+  const stamped = parsed.success ? parsed.data : raw;
+  stamped.fileChecksums = sortedRecord(stamped.fileChecksums);
+  stamped.templateChecksums = sortedRecord(stamped.templateChecksums);
   const manifestPath = getManifestPath(repoPath);
   writeFileSafe(manifestPath, JSON.stringify(stamped, null, 2) + '\n');
+}
+
+/**
+ * Re-record `fileChecksums` after HAR itself wrote `.har/` files (recorded
+ * answers into harness.env / stages.json) so they do not read as user edits.
+ * Writes nothing when the checksums already match.
+ */
+export function rebaselineFileChecksums(repoPath: string): void {
+  const existing = readManifest(repoPath);
+  if (!existing) return;
+  const fileChecksums = computeHarnessChecksums(getHarnessDir(repoPath));
+  if (JSON.stringify(sortedRecord(fileChecksums)) === JSON.stringify(sortedRecord(existing.fileChecksums))) {
+    return;
+  }
+  writeManifest(repoPath, { ...existing, fileChecksums });
 }
 
 /** Record the running CLI as the harness writer without other manifest edits. */
