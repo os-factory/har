@@ -7,6 +7,7 @@ const chalk = {
   yellow: passthrough,
   bold: passthrough,
   dim: passthrough,
+  hex: () => passthrough,
 };
 
 export default chalk;

@@ -6,7 +6,9 @@ import { detectInstalledAgents, tildePath, type AgentSettingsAgent } from '../co
 import { detectDockerStatus, isDockerUsable, describeDockerStatus, type DockerStatus } from '../core/docker-status';
 import { findRepositoryEntry, resolveRepositoryReference } from '../core/destination-scopes';
 import { hqDestination } from '../core/hq-repositories';
+import { readHeadCommit } from '../core/git-head';
 import { HAR_DOCS_URL, ONBOARDING_WELCOME_LINES } from '../core/onboarding';
+import { getHarPackageVersion } from '../core/package-version';
 import { displayPortalTargetLabel, getActivePortalConnection } from '../core/portal-targets';
 import {
   DEFAULT_TELEMETRY_LEVEL,
@@ -25,8 +27,8 @@ import { readManifest } from '../harness/manifest';
 import { detectPlugins, type DetectedPlugin } from '../harness/plugin-detect';
 import { PluginId } from '../harness/plugins';
 import type { AgentSkillTarget } from '../harness/schema';
-import { HAR_AGENT_SLOT_MIN, HAR_AGENT_SLOT_ONBOARD_MAX } from '../harness/stages';
-import { divider, warn } from '../utils/logging';
+import { HAR_AGENT_SLOT_MIN, HAR_AGENT_SLOT_ONBOARD_MAX, getVerificationStageIds } from '../harness/stages';
+import { divider, setLinePrefix, warn } from '../utils/logging';
 import { signInToHq } from './commands/hq';
 import {
   askRepoFeatureQuestions,
@@ -41,6 +43,18 @@ import {
   type RepoFeatureAnswers,
   type RepoFeatureOptions,
 } from './feature-questions';
+import {
+  closeNode,
+  proofPreviewLines,
+  showProofRoute,
+  railColor,
+  railGutter,
+  railHeader,
+  showSlotFork,
+  showTelemetryLevelPreview,
+  showTelemetryRoute,
+  type RouteDestination,
+} from './onboarding-rail';
 import { telemetryLevelChoices } from './telemetry-prompts';
 
 /**
@@ -66,16 +80,27 @@ export type OnboardingStep = keyof typeof ONBOARDING_STEP_TITLES;
 export const ONBOARDING_DEFAULT_TELEMETRY_LEVEL: TelemetryLevel = DEFAULT_TELEMETRY_LEVEL;
 
 /**
- * Step headers: a blank line and a rule, then `Step n of N — <title>`.
- * Without a terminal (`--yes`, CI) steps are not numbered: nothing is asked.
+ * Step headers. Plain: a blank line and a rule, then `Step n of N — <title>`.
+ * On the rail (`har onboard` at a terminal): the step opens a node, its lines
+ * run behind a `│` margin, and `end` closes it into a commit with a summary of
+ * the answers. Without a terminal (`--yes`, CI) steps are not numbered:
+ * nothing is asked.
  */
 export class StepScreen {
   private shown = 0;
+  private open: OnboardingStep | undefined;
+  private opened = 0;
+  readonly rail: boolean;
+  readonly motion: boolean;
 
   constructor(
     private readonly steps: readonly OnboardingStep[],
     private readonly numbered: boolean,
-  ) {}
+    options: { rail?: boolean; motion?: boolean } = {},
+  ) {
+    this.rail = Boolean(options.rail && numbered);
+    this.motion = this.rail && Boolean(options.motion);
+  }
 
   get total(): number {
     return this.steps.length;
@@ -89,10 +114,38 @@ export class StepScreen {
     const index = this.steps.indexOf(step);
     this.shown = index >= 0 ? index + 1 : this.shown + 1;
     const title = ONBOARDING_STEP_TITLES[step];
+    const label = this.numbered ? `Step ${this.shown} of ${this.total} — ${title}` : title;
+    this.open = step;
+    if (this.rail) {
+      setLinePrefix('');
+      console.error(this.opened++ === 0 ? '' : `  ${railColor.moss('│')}`);
+      console.error(railHeader(label, { index: this.shown - 1, total: this.total }));
+      setLinePrefix(railGutter());
+      say('');
+      say(why);
+      return;
+    }
     console.error('');
     divider();
-    console.error(chalk.bold(this.numbered ? `Step ${this.shown} of ${this.total} — ${title}` : title));
+    console.error(chalk.bold(label));
     say(why);
+  }
+
+  /** Close the open step into a commit: its node fills, then `summary`. No-op unless `step` is open. */
+  async end(step: OnboardingStep, summary: string): Promise<void> {
+    if (!this.rail || this.open !== step) return;
+    this.open = undefined;
+    say('');
+    setLinePrefix('');
+    await closeNode(summary, this.motion);
+    // Lines between steps stay on the rail.
+    setLinePrefix(railGutter());
+  }
+
+  /** Leave the rail: later lines get no margin. Safe to call more than once. */
+  finish(): void {
+    this.open = undefined;
+    if (this.rail) setLinePrefix('');
   }
 }
 
@@ -225,6 +278,7 @@ export async function stepRepository(
           ? true
           : `Enter an integer from ${HAR_AGENT_SLOT_MIN} to ${HAR_AGENT_SLOT_ONBOARD_MAX}`,
     );
+    if (screen.rail) await showSlotFork(agentSlotsMax, screen.motion);
   }
 
   const plugins = resolveOnboardingPlugins(options.repoPath, {
@@ -577,6 +631,10 @@ export async function stepTelemetry(
       offered,
     );
     record = { consent: 'granted', level, origin: 'onboard' };
+    if (screen.rail) {
+      say('');
+      await showTelemetryLevelPreview(level, screen.motion);
+    }
   }
   if (level === 'off' || !options.interactive) {
     return {
@@ -594,6 +652,15 @@ export async function stepTelemetry(
     ...(flags.control !== undefined ? { control: flags.control } : {}),
   });
   const { startControl, hqScope } = where;
+  if (screen.rail) {
+    say('');
+    await showTelemetryRoute(
+      options.hookAgents.map((agent) => AGENT_LABELS[agent]),
+      telemetryRouteDestinations({ startControl, ...(hqScope ? { hqScope } : {}) }),
+      screen.motion,
+    );
+    say('');
+  }
   say(`More: ${TELEMETRY_DOCS_URL}`);
   return {
     ...base,
@@ -602,6 +669,23 @@ export async function stepTelemetry(
     startControl,
     ...(hqScope ? { hqScope } : {}),
   };
+}
+
+/** The destinations the "where" answers send agent sessions to, for the route drawn under them. */
+export function telemetryRouteDestinations(where: { startControl: boolean; hqScope?: HqScope }): RouteDestination[] {
+  const destinations: RouteDestination[] = [];
+  if (where.startControl) destinations.push({ name: 'Mission Control', detail: 'a dashboard on this machine' });
+  if (where.hqScope) {
+    const connection = getActivePortalConnection();
+    destinations.push({
+      name: 'HAR HQ',
+      detail: `${connection ? `${displayPortalTargetLabel(connection)} · ` : ''}scope ${where.hqScope}`,
+    });
+  }
+  if (destinations.length === 0 && telemetryHasDestination()) {
+    destinations.push({ name: 'Destinations set up earlier', detail: 'har telemetry destination list' });
+  }
+  return destinations;
 }
 
 /**
@@ -770,5 +854,25 @@ export async function stepGateAndProofs(
       'Catch unverified commits before they land, and let anyone check later that a commit passed.',
     ]);
   }
-  return askRepoFeatureQuestions(options);
+  return askRepoFeatureQuestions({
+    ...options,
+    ...(options.show && screen.rail
+      ? {
+          proofPreview: proofPreviewFor(options.repoPath),
+          proofRoute: (destinations: RouteDestination[]) => showProofRoute(destinations, screen.motion),
+        }
+      : {}),
+  });
+}
+
+/** The proof preview for this repository: its last commit and its own verify stages, when it has a harness. */
+export function proofPreviewFor(repoPath: string): string[] {
+  let stages: string[] = [];
+  try {
+    if (fs.existsSync(path.join(repoPath, '.har', 'stages.json'))) stages = getVerificationStageIds(repoPath);
+  } catch {
+    stages = [];
+  }
+  const commit = readHeadCommit(repoPath);
+  return proofPreviewLines({ ...(commit ? { commit } : {}), stages, harVersion: getHarPackageVersion() });
 }

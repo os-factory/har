@@ -1,3 +1,9 @@
+## [2.2.0](https://github.com/os-factory/har/compare/v2.1.0...v2.2.0) (2026-12-06)
+
+### Features
+
+* draw har onboard as a git graph, with telemetry and proof previews ([#664](https://github.com/os-factory/har/issues/664)) ([d065486](https://github.com/os-factory/har/commit/d06548603091a0f0de944c94c805eef318c9938f))
+
 ## [2.1.0](https://github.com/os-factory/har/compare/v2.0.1...v2.1.0) (2026-12-04)
 
 ### Features

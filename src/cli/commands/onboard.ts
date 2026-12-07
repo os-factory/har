@@ -39,7 +39,10 @@ import {
   parseTelemetryLevel,
   readTelemetryPreference,
 } from '../../core/telemetry-config';
-import { info, success, warn } from '../../utils/logging';
+import chalk from 'chalk';
+import { emit, info, success, warn } from '../../utils/logging';
+import { motionAllowed, railArrow, railColor, showBanner } from '../onboarding-rail';
+import type { AgentSkillTarget } from '../../harness/schema';
 import { harnessSetupNotes } from '../../core/worktree-untracked';
 import {
   applyRepoFeatureAnswers,
@@ -237,11 +240,19 @@ function parseOnboardCommitGate(flag: CommitGateFlag | undefined): 'prompt' | 'a
  */
 export async function handleOnboard(argv: OnboardArgs): Promise<void> {
   const repoPath = path.resolve(argv.repo);
-  console.error('');
-  console.error(`har onboard — ${repoPath}`);
+  const interactive = !argv.yes && prompter.interactive();
+  // At a terminal the steps are drawn as a git graph (onboarding-rail.ts); otherwise plain lines.
+  const motion = interactive && motionAllowed();
+  if (interactive) {
+    await showBanner(motion);
+    console.error(`  ${railColor.muted(`har onboard — ${repoPath}`)}`);
+  } else {
+    console.error('');
+    console.error(`har onboard — ${repoPath}`);
+  }
+  let screen: StepScreen | undefined;
 
   try {
-    const interactive = !argv.yes && prompter.interactive();
     if (
       !argv.yes &&
       !interactive &&
@@ -270,13 +281,16 @@ export async function handleOnboard(argv: OnboardArgs): Promise<void> {
       'apply',
       ...(crashAsked ? (['crashReports'] as const) : []),
     ];
-    const screen = new StepScreen(steps, interactive);
+    screen = new StepScreen(steps, interactive, { rail: true, motion });
 
     const docker = detectDockerStatus();
     warnIfDockerUnavailable(docker);
 
     // 1. Welcome
-    if (!argv.skipGuide) await stepWelcome(screen, { interactive });
+    if (!argv.skipGuide) {
+      await stepWelcome(screen, { interactive });
+      await screen.end('welcome', 'slots · verify · commit gate · proofs · Mission Control');
+    }
 
     // 2. This repository
     const flaggedPlugins = parsePluginsFlag(argv.plugins);
@@ -299,9 +313,14 @@ export async function handleOnboard(argv: OnboardArgs): Promise<void> {
           ...(!argv.skipInit && flaggedSlots !== undefined ? { agentSlotsMax: flaggedSlots } : {}),
           ...resolveOnboardingPlugins(repoPath, { flagged: flaggedPlugins, willHaveHarness }),
         };
+    await screen.end('repository', summarizeRepository(repository));
 
     // 3. Your agents
     const agents = await stepAgents(screen, { ask: agentsAsked, flags: onboarding.agentSkills });
+    await screen.end(
+      'agents',
+      agents.enabled === false || !agents.agents ? 'no agents set up' : agents.agents.split(',').map((agent) => agentLabel(agent as AgentSkillTarget)).join(', '),
+    );
 
     // 4. Telemetry
     const telemetry = await stepTelemetry(screen, {
@@ -312,6 +331,7 @@ export async function handleOnboard(argv: OnboardArgs): Promise<void> {
       flags: { yes: argv.yes, telemetry: argv.telemetry, control: argv.control, hqTrajectory: argv.hqTrajectory },
       defaultStartControl,
     });
+    await screen.end('telemetry', summarizeTelemetry(telemetry));
 
     // 5. Commit gate and proofs
     const featureOptions = {
@@ -327,6 +347,21 @@ export async function handleOnboard(argv: OnboardArgs): Promise<void> {
     const features = willHaveHarness
       ? await stepGateAndProofs(screen, { ...featureOptions, show: interactive })
       : undefined;
+    if (features) {
+      await screen.end(
+        'gate',
+        [
+          features.gate ? `gate ${features.gate}` : 'gate as chosen earlier',
+          features.proofs ? `proofs ${features.proofs}` : 'proofs as chosen earlier',
+        ]
+          .join(' · ')
+          .concat(
+            features.proofsPush || features.proofsHq
+              ? ` → ${['notes', ...(features.proofsPush ? ['origin'] : []), ...(features.proofsHq ? ['HAR HQ'] : [])].join(', ')}`
+              : '',
+          ),
+      );
+    }
 
     // 6. Apply: every write, in dependency order.
     screen.begin('apply', interactive ? ['Writing your answers. Nothing was changed before this step.'] : []);
@@ -394,19 +429,29 @@ export async function handleOnboard(argv: OnboardArgs): Promise<void> {
       },
     });
     for (const warning of result.pluginWarnings) warn(warning);
+    await screen.end(
+      'apply',
+      [
+        result.harnessInitialized ? `.har/ scaffolded (${result.profile})` : result.harnessAlreadyPresent ? '.har/ kept' : 'no harness',
+        ...(result.pluginsApplied.length > 0 ? [`plugins: ${result.pluginsApplied.join(', ')}`] : []),
+        ...(result.controlStarted ? ['Mission Control running'] : []),
+      ].join(' · '),
+    );
 
     // 7. Help us improve HAR — last, and apart from telemetry.
-    await resolveErrorReportingChoice(argv, {
+    const stepScreen = screen;
+    const crashReports = await resolveErrorReportingChoice(argv, {
       interactive,
       ask: async (current) => {
-        screen.begin('crashReports', ERROR_REPORTING_EXPLANATION);
+        stepScreen.begin('crashReports', ERROR_REPORTING_EXPLANATION);
         say(`More: ${ERROR_REPORTING_DOCS_URL}`);
         return prompter.confirm('errorReporting', 'Send crash reports to the HAR maintainers?', current);
       },
     });
+    await screen.end('crashReports', crashReports ? 'crash reports on' : 'crash reports off');
 
     // Hand-off: the prompt goes to a file (one line here), then the choices and the next steps.
-    console.error('');
+    emit('');
     if (harnessExists(repoPath)) {
       const finalized = await finalizeOnboardingAdaptation({
         repoPath,
@@ -426,10 +471,35 @@ export async function handleOnboard(argv: OnboardArgs): Promise<void> {
       agents: agents.hookAgents,
       skippedHookAgents: agents.skipHookAgents,
       consent: readAgentHookConsent(),
+      screen,
     });
   } catch (err: unknown) {
     return finishWithError(err);
+  } finally {
+    screen?.finish();
   }
+}
+
+/** Step 2's answers in one line, for the commit the step closes into. */
+function summarizeRepository(repository: {
+  profile: HarnessProfile;
+  agentSlotsMax?: number;
+  plugins: PluginId[];
+  detectedPlugins: ReadonlyArray<{ id: string }>;
+}): string {
+  const plugins = repository.plugins.length > 0 ? repository.plugins : repository.detectedPlugins.map((plugin) => plugin.id);
+  return [
+    `profile ${repository.profile}`,
+    ...(repository.agentSlotsMax !== undefined ? [`${repository.agentSlotsMax} slot${repository.agentSlotsMax === 1 ? '' : 's'}`] : []),
+    `plugins: ${plugins.length > 0 ? plugins.join(', ') : 'none'}`,
+  ].join(' · ');
+}
+
+/** Step 4's answers in one line: how much is recorded, and where it goes. */
+function summarizeTelemetry(telemetry: { level: TelemetryChoice; startControl: boolean; hqScope?: string }): string {
+  if (telemetry.level === 'off') return 'not recorded';
+  const where = [...(telemetry.startControl ? ['Mission Control'] : []), ...(telemetry.hqScope ? ['HAR HQ'] : [])];
+  return `${describeTelemetryLevel(telemetry.level).label} → ${where.length > 0 ? where.join(' + ') : 'nowhere yet'}`;
 }
 
 function describeIntegrations(integrations: Awaited<ReturnType<typeof applyAgentIntegrations>>): void {
@@ -453,9 +523,10 @@ function printHandOff(input: {
   agents: readonly string[];
   skippedHookAgents: readonly string[];
   consent: AgentHookConsent;
+  screen?: StepScreen;
 }): void {
   const { result } = input;
-  console.error('');
+  emit('');
   success('Onboarding complete. Your choices, and the command that changes each:');
   say(
     `  ${pad('Harness')}${
@@ -511,10 +582,13 @@ function printHandOff(input: {
   say(`  ${describeErrorReportingSummaryLine()}`);
   if (!isDockerUsable(result.docker)) say(`  ${pad('Docker')}${describeDockerStatus(result.docker)}`);
 
-  console.error('');
-  console.error('Next:');
+  // On the rail, the graph ends in an arrow pointing at the next steps.
+  const rail = Boolean(input.screen?.rail);
+  input.screen?.finish();
+  console.error(rail ? `  ${railColor.moss('│')}` : '');
+  console.error(rail ? `${railArrow()} ${chalk.bold('Next:')}` : 'Next:');
   let n = 0;
-  const next = (line: string) => console.error(`  ${++n}. ${line}`);
+  const next = (line: string) => console.error(`${rail ? '       ' : '  '}${++n}. ${line}`);
   if (!isDockerUsable(result.docker)) next('Install or start Docker: Mission Control and the harness services need it');
   const notes = harnessSetupNotes(result.repoPath);
   const commitNote = notes.find((note) => note.startsWith('Commit .har/'));

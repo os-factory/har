@@ -307,7 +307,7 @@ describe('har env maintain on a repository last maintained by 1.x', () => {
     expect(output).toContain('See what your agents did, step by step, and what it cost.');
     expect(output).toContain('Step 2 of 4 — Commit gate and proofs');
     expect(output).toContain('The commit gate checks that the exact change being committed passed a full verify.');
-    expect(output).toContain('A proof lets a reviewer or CI check that this exact commit passed a full verify');
+    expect(output).toContain('A proof records that this exact commit passed your full verify, bound to its work unit.');
     expect(output).toContain('Local git notes (refs/notes/factory) are always written.');
     expect(output).toContain('Step 3 of 4 — Apply');
     expect(output).toContain('Step 4 of 4 — Help us improve HAR');

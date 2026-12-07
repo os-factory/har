@@ -3,7 +3,7 @@ import * as path from 'path';
 import * as readline from 'readline';
 import { clipboardAvailable, copyTextToClipboard } from '../utils/clipboard';
 import { writeFileSafe } from '../utils/file-ops';
-import { info, success, warn } from '../utils/logging';
+import { getLinePrefix, info, success, warn } from '../utils/logging';
 import { resolveTemplateFile } from '../utils/paths';
 import { getHarnessDir } from './manifest';
 import type { HarnessProfile } from './generator';
@@ -83,7 +83,7 @@ export function printAdaptationPrompt(content: string): void {
 function askYesNo(question: string): Promise<boolean> {
   const rl = readline.createInterface({ input: process.stdin, output: process.stderr });
   return new Promise((resolve) => {
-    process.stderr.write(`${question} `);
+    process.stderr.write(`${getLinePrefix()}${question} `);
     rl.once('line', (answer) => {
       rl.close();
       const trimmed = answer.trim();
