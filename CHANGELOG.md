@@ -1,3 +1,9 @@
+## [2.2.2](https://github.com/os-factory/har/compare/v2.2.1...v2.2.2) (2026-12-07)
+
+### Bug Fixes
+
+* make har env maintain keep init choices, record only on --finalize, and leave no diff on a plain run ([#665](https://github.com/os-factory/har/issues/665)) ([dec08b6](https://github.com/os-factory/har/commit/dec08b600e9ec36064d93dfde2f8bd126f84b619)), closes [#588](https://github.com/os-factory/har/issues/588) [640/#651](https://github.com/640/har/issues/651) [#560](https://github.com/os-factory/har/issues/560) [#588](https://github.com/os-factory/har/issues/588)
+
 ## [2.2.1](https://github.com/os-factory/har/compare/v2.2.0...v2.2.1) (2026-12-07)
 
 ### Bug Fixes
