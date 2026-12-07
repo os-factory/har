@@ -8,14 +8,19 @@ test.describe('Frontend smoke', () => {
       'Build AI coding workflows you can trust and verify.',
     );
     await expect(page.getByRole('link', { name: /Read the docs/i })).toBeVisible();
-    await expect(page.locator('iframe.github-star')).toHaveAttribute(
-      'src',
-      /ghbtns\.com\/github-btn\.html\?user=os-factory&repo=har/,
+    await expect(page.getByRole('link', { name: /Star HAR on GitHub/ })).toHaveAttribute(
+      'href',
+      'https://github.com/os-factory/har',
     );
-    const banner = page.getByRole('link', { name: /v2\.0\.0 is here/i });
-    await expect(banner).toBeVisible();
-    await expect(banner).toHaveAttribute('href', '/blog/har-2-0-0/');
-    await expect(banner).toContainText('Factory Commits proofs');
+    await expect(page.getByRole('link', { name: /What's new in 2\.0/i })).toHaveAttribute(
+      'href',
+      '/blog/har-2-0-0/',
+    );
+    await expect(page.getByRole('button', { name: 'Copy command' })).toHaveAttribute(
+      'data-copy',
+      'npm install -g @osfactory/har@latest',
+    );
+    await expect(page.locator('.site-foot')).toContainText('Maintained by Kerno');
     await expect(page.locator('meta[name="description"]')).toHaveAttribute(
       'content',
       /agent harness/i,

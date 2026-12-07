@@ -11,7 +11,7 @@ test.describe('Blog', () => {
   test('index lists the 1.0.0 announcement then the factory-line post', async ({ page }) => {
     await page.goto('/blog/');
     await expect(page.locator('h1')).toContainText('Notes from the line.');
-    await expect(page.getByRole('navigation', { name: 'Primary navigation' }).getByRole('link', { name: 'Blog' })).toHaveAttribute(
+    await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Blog' })).toHaveAttribute(
       'aria-current',
       'page',
     );
@@ -29,7 +29,6 @@ test.describe('Blog', () => {
       els.map((el) => el.getAttribute('href')),
     );
     expect(hrefs.indexOf('/blog/har-1-0-0/')).toBeLessThan(hrefs.indexOf('/blog/the-factory-line/'));
-    await expect(page.locator('.site-footer').getByRole('link', { name: 'Blog' })).toBeVisible();
   });
 
   test('index lists the 2.0.0 announcement first', async ({ page }) => {

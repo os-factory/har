@@ -2,8 +2,8 @@
 import '@fontsource-variable/geist';
 import '@fontsource-variable/geist-mono';
 import '../styles/global.css';
+import '../styles/kit.css';
 import PostHog from '../components/posthog.astro';
-import DashboardImageModal from '../components/DashboardImageModal.astro';
 
 interface Props {
   title: string;
@@ -42,8 +42,7 @@ const jsonLd = {
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content={description} />
-    <meta name="theme-color" content="#f6f4ee" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#0e1116" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="HAR" />
     <meta property="og:title" content={title} />
@@ -61,16 +60,14 @@ const jsonLd = {
     <PostHog />
     <script is:inline>
       (() => {
-        const stored = localStorage.getItem('har-theme');
-        const theme = stored === 'light' || stored === 'dark' ? stored : 'dark';
-        document.documentElement.dataset.theme = theme;
-        document.documentElement.style.colorScheme = theme;
+        // The site pages follow kerno.io and are dark-only; the docs keep their own theme toggle.
+        document.documentElement.dataset.theme = 'dark';
+        document.documentElement.style.colorScheme = 'dark';
       })();
     </script>
   </head>
   <body class={bodyClass}>
     <slot />
-    <DashboardImageModal />
     <script>
       import '../scripts/site';
     </script>

@@ -25,10 +25,9 @@ test.describe('Visual proof screenshots', () => {
     await expect(page.locator('h1')).toContainText(
       'Build AI coding workflows you can trust and verify.',
     );
-    await expect(page.getByRole('link', { name: /v2\.0\.0 is here/i })).toBeVisible();
-    await page.locator('.hero').waitFor({ state: 'visible' });
-    // Let reveal animations settle so shots are stable.
-    await page.waitForTimeout(800);
+    await page.locator('.intro').waitFor({ state: 'visible' });
+    // Let the load animation (about 5s) finish so shots are stable.
+    await page.waitForTimeout(5500);
     const file = await capturePageScreenshot(page, testInfo, 'landing');
     expect(file).toBeTruthy();
   });

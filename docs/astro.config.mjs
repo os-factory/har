@@ -2,7 +2,6 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'astro/config';
-import react from '@astrojs/react';
 import starlight from '@astrojs/starlight';
 import { socialLinks } from './src/components/docs/social-links.ts';
 
@@ -47,7 +46,6 @@ export default defineConfig({
 	devToolbar: { enabled: false },
 	redirects,
 	integrations: [
-		react(),
 		starlight({
 			title: 'HAR',
 			description:
@@ -144,17 +142,6 @@ export default defineConfig({
 				'@assets': path.join(repoRoot, 'assets'),
 				'@saas-har-results': path.join(repoRoot, 'benchmarks/saas-har/paper/results-public.json'),
 			},
-		},
-		optimizeDeps: {
-			include: [
-				'react',
-				'react/jsx-runtime',
-				'react/jsx-dev-runtime',
-				'react-dom',
-				'react-dom/client',
-				'@xyflow/react',
-				'lucide-react',
-			],
 		},
 	},
 });
