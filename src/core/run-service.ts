@@ -509,6 +509,7 @@ export class RunService {
     const lineStation = resolveVerifyLineStation(definitionRoot, {
       line: options.line,
       station: options.station,
+      agentId: options.agentId,
     });
     // Opportunistic retry of traces an earlier verify could not deliver; bounded, fail-open.
     await flushVerificationTraceSpool();

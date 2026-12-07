@@ -28,6 +28,8 @@ import { publishLineGateRun, queueFactoryLines } from './ingest-publish';
 import { recordLineGateRun } from './line-gates';
 import { listSlotRegistryEntries, readSlotRegistry, resolveStageDefinitionRoot } from './slot-registry';
 import { listRuns } from './runs';
+import { HarUsageError } from './expected-errors';
+import { multipleLinesError } from './line-programs';
 import { runStage } from './run-service';
 import { markDirty } from './sync-context';
 import type { StageResult } from '../harness/schema';
@@ -104,7 +106,7 @@ export function listLineScopeClashes(repoPath: string): string[] {
 export function cumulativeGateStages(program: LineProgram, stationId: string): LineGateStage[] {
   const stationIndex = program.stations.findIndex((s) => s.id === stationId);
   if (stationIndex < 0) {
-    throw new Error(
+    throw new HarUsageError(
       `Unknown station "${stationId}". Stations: ${program.stations.map((s) => s.id).join(', ')}`,
     );
   }
@@ -129,7 +131,7 @@ export function getLineStatus(repoPath: string, lineId: string): LineStatus {
   const scope = locateInstalledLine(resolved, lineId);
   const program = scope ? readInstalledLineProgram(resolved, lineId, scope) : null;
   if (!scope || !program) {
-    throw new Error(
+    throw new HarUsageError(
       `Line not installed: ${lineId}. Install one with "har line add <spec>" or scaffold with "har line create <id>".`,
     );
   }
@@ -266,14 +268,15 @@ function failureReason(result: StageResult): string | undefined {
   return text.trim().split('\n').slice(-REASON_TAIL_LINES).join('\n');
 }
 
-function resolveLineId(repoPath: string, lineId?: string): string {
+function resolveLineId(repoPath: string, station: string, agentId?: number, lineId?: string): string {
   if (lineId) return lineId;
   const ids = listInstalledLineIds(repoPath);
   if (ids.length === 0) {
-    throw new Error('No factory line installed. Run "har line create <id>" or "har line add <spec>".');
+    throw new HarUsageError('No factory line installed. Run "har line create <id>" or "har line add <spec>".');
   }
   if (ids.length > 1) {
-    throw new Error(`Multiple lines installed (${ids.join(', ')}). Pass --line <id>.`);
+    const agent = agentId === undefined ? '' : ` --agent ${agentId}`;
+    throw multipleLinesError(repoPath, ids, station, (id) => `har line gate ${station} --line ${id}${agent}`);
   }
   return ids[0];
 }
@@ -291,11 +294,11 @@ export async function runLineGate(options: RunLineGateOptions): Promise<RunLineG
   // work dir's own harness when it has one (#611), as for verify; the gate
   // record and run records still land in the main checkout.
   const definitionRoot = resolveStageDefinitionRoot(repoPath, options.agentId);
-  const lineId = resolveLineId(definitionRoot, options.lineId);
+  const lineId = resolveLineId(definitionRoot, options.station, options.agentId, options.lineId);
   const scope = locateInstalledLine(definitionRoot, lineId);
   const program = scope ? readInstalledLineProgram(definitionRoot, lineId, scope) : null;
   if (!scope || !program) {
-    throw new Error(`Line not installed: ${lineId}`);
+    throw new HarUsageError(`Line not installed: ${lineId}`);
   }
 
   const required = cumulativeGateStages(program, options.station);
@@ -358,7 +361,7 @@ export async function runLineGate(options: RunLineGateOptions): Promise<RunLineG
       .filter((stage) => registry.stages.find((s) => s.id === stage.id)?.requiresAgentId)
       .map((stage) => stage.id);
     if (needSlot.length > 0) {
-      throw new Error(
+      throw new HarUsageError(
         `Gate stage(s) ${needSlot.join(', ')} run in an agent slot — pass --agent <id> ` +
           `(har line gate ${options.station} --line ${lineId} --agent 1).`,
       );
