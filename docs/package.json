@@ -24,23 +24,23 @@
   },
   "dependencies": {
     "@astrojs/react": "^7.1.9",
-    "@astrojs/starlight": "^0.43.1",
+    "@astrojs/starlight": "^0.43.2",
     "@fontsource-variable/geist": "^5.3.0",
     "@fontsource-variable/geist-mono": "^5.3.0",
     "@fontsource/instrument-serif": "^5.3.0",
     "@xyflow/react": "^12.11.1",
-    "astro": "^7.4.13",
+    "astro": "^7.4.14",
     "lucide-react": "^0.511.0",
-    "mermaid": "^12.3.0",
-    "posthog-js": "^1.453.2",
+    "mermaid": "^12.4.0",
+    "posthog-js": "^1.456.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "sharp": "^0.35.5"
+    "sharp": "^0.35.6"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
-    "@playwright/test": "^1.65.1",
-    "@types/react": "^19.3.0",
+    "@playwright/test": "^1.65.2",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "axe-core": "^4.14.1",
     "typescript": "^6.0.3"
