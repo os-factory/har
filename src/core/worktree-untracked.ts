@@ -1,4 +1,5 @@
 import { execSync } from 'child_process';
+import * as fs from 'fs';
 import * as path from 'path';
 import { DEFAULT_HAR_DIR, getManifestPath, resolveHarnessRoot } from '../harness/manifest';
 import { findLaunchingCheckout } from '../harness/slot-owner';
@@ -26,7 +27,17 @@ export function isHarnessInHead(repoPath: string): boolean | undefined {
   const manifest = getManifestPath(harnessRoot);
   const toplevel = resolveCheckoutRoot(harnessRoot);
   if (!toplevel || !manifest.startsWith(path.resolve(harnessRoot))) return undefined;
-  const rel = path.relative(toplevel, manifest).split(path.sep).join('/');
+  // git prints the top level with symlinks resolved (macOS: /var → /private/var),
+  // so compare real paths or the manifest looks outside the checkout.
+  const realPath = (p: string) => {
+    try {
+      return fs.realpathSync(p);
+    } catch {
+      return path.resolve(p);
+    }
+  };
+  const manifestReal = path.join(realPath(harnessRoot), path.relative(path.resolve(harnessRoot), manifest));
+  const rel = path.relative(realPath(toplevel), manifestReal).split(path.sep).join('/');
   if (rel.startsWith('..')) return undefined;
   if (!gitOk(toplevel, 'git rev-parse --verify -q HEAD')) return false;
   return gitOk(toplevel, `git cat-file -e ${JSON.stringify(`HEAD:${rel}`)}`);
