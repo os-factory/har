@@ -191,8 +191,6 @@ export const CommitGateConfigSchema = z.object({
   mode: z.enum(['block', 'warn']).default('block'),
   /** 'worktrees' enforces mode only in har agent worktrees and warns elsewhere. */
   scope: z.enum(['worktrees', 'all']).default('worktrees'),
-  /** Future: stages required to validate a batch. Ignored in v1 (full verify required). */
-  requiredStages: z.array(z.string()).optional(),
   /**
    * Who recorded the user's answer to the commit-gate question (off / warn /
    * block). Present once someone chose: `har env maintain` then never changes

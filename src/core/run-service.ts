@@ -17,6 +17,7 @@ import {
   type StageEvidence,
 } from './stage-evidence';
 import { resolveVerifyLineStation, type LineHint } from './line-programs';
+import { checkRequiredLines, describeUnmetRequiredLines } from './line-results';
 import {
   listSlotRegistryEntries,
   readSlotRegistry,
@@ -880,6 +881,11 @@ export class RunService {
     let verification: VerificationResult | null | undefined;
     let validation: import('../harness/schema').ValidationRecord | undefined;
     let reusedValidation = false;
+    const checkoutDir = resolveValidationCheckoutDir({
+      worktreePath: session.worktreePath,
+      workDir: session.workDir,
+      harnessRoot,
+    });
 
     if (runVerify) {
       const verify = await this.runVerification({
@@ -899,12 +905,24 @@ export class RunService {
             '\nVerification failed — session NOT completed. Fix the failures and rerun `complete --verify`, or use teardown to free the slot without claiming completion.',
         };
       }
+      // Run the required lines on the verified tree too (lazy: lines imports this module).
+      const { runLineGates } = await import('./lines');
+      const gates = await runLineGates({ repoPath: harnessRoot, agentId: options.agentId });
+      if (!gates.pass) {
+        const failures = [
+          ...gates.errors.map((e) => `${e.lineId}@${e.station}: ${e.error}`),
+          ...gates.lines.filter((l) => l.skipped || !l.pass).map((l) => `${l.lineId}@${l.station}: ${l.skipped ? 'skipped' : 'FAILED'}`),
+        ];
+        return {
+          code: 1,
+          stdout: verify.stdout,
+          stderr:
+            `Required lines did not pass — session NOT completed.\n${failures.map((f) => `  ${f}\n`).join('')}` +
+            'Fix the failures and rerun `complete --verify`, or use teardown to free the slot without claiming completion.',
+          verification,
+        };
+      }
     } else {
-      const checkoutDir = resolveValidationCheckoutDir({
-        worktreePath: session.worktreePath,
-        workDir: session.workDir,
-        harnessRoot,
-      });
       validation = findPassingFullValidation({ checkoutDir, harnessRoot });
       if (!validation) {
         return {
@@ -918,6 +936,27 @@ export class RunService {
         };
       }
       reusedValidation = true;
+    }
+
+    // Required lines (`har line require`) must have passed on the completed tree.
+    if (validation) {
+      const lines = checkRequiredLines(
+        resolveSlotDefinitionRoot(session.workDir, harnessRoot),
+        checkoutDir,
+        validation.treeHash,
+      );
+      if (!lines.satisfied) {
+        return {
+          code: 1,
+          stdout: '',
+          stderr:
+            `Required lines have not passed on tree ${validation.treeHash.slice(0, 8)} — session NOT completed.\n` +
+            describeUnmetRequiredLines(lines).map((line) => `  ${line}\n`).join('') +
+            `Run them with: har line gate --agent ${options.agentId}   (or: har env complete ${options.agentId} --verify)\n` +
+            `Or free the slot without claiming completion: har env teardown ${options.agentId}`,
+          verification,
+        };
+      }
     }
 
     if (session.workUnitId && session.attemptId && runVerify && !validation) {

@@ -589,7 +589,10 @@ is no demote, because teammates and CI may already rely on a team line.
 station `S` (default: its last station); `har line unrequire <id>` drops it.
 The policy is a `required` block on the line's entry in the committed
 `.har/lines.json` — not in the line program, which is a shared bundle — and
-`har line add --force` keeps it. `har line list` and `describe` show it. Only
+`har line add --force` keeps it. `har line list` and `describe` show it. The
+commit gate and `har env complete` refuse a tree on which a required line has
+not passed, at its required station or a later one; `har line gate` with no
+line runs every required line. Only
 team lines can be required: `har env doctor` fails on a required personal
 line, on a required station the program does not have, and on a gate stage up
 to the required station that is not registered in the committed
