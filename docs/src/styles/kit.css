@@ -63,3 +63,19 @@ body.kit > main { flex: 1; }
 .kit .blog-prose th { background: var(--k-bg-deep); color: var(--k-text-3); }
 .kit .migration-callout { border-color: var(--k-line-2); border-radius: 0; background: var(--k-bg-deep); }
 .kit .blog-prose :is(h2, h3) { scroll-margin-top: 84px; }
+
+/* Motion between and into pages: one soft crossfade between pages (browsers without
+   cross-document view transitions just navigate), then the page head settles in a beat apart. */
+@view-transition { navigation: auto; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .4s; animation-timing-function: cubic-bezier(.16, 1, .3, 1); }
+@media (prefers-reduced-motion: no-preference) {
+  .k-enter > * { animation: k-enter .9s cubic-bezier(.16, 1, .3, 1) backwards; }
+  .k-enter > :nth-child(2) { animation-delay: 70ms; }
+  .k-enter > :nth-child(3) { animation-delay: 140ms; }
+  .k-enter > :nth-child(4) { animation-delay: 210ms; }
+  .k-enter > :nth-child(n + 5) { animation-delay: 280ms; }
+  .k-enter-late { animation: k-fade 1s ease-out .3s backwards; }
+}
+@media (prefers-reduced-motion: reduce) { @view-transition { navigation: none; } }
+@keyframes k-enter { from { opacity: 0; transform: translateY(10px); filter: blur(4px); } }
+@keyframes k-fade { from { opacity: 0; } }

@@ -352,7 +352,6 @@ code, pre { font-family: var(--mono); }
 }
 
 html { background: var(--paper); }
-body { transition: background-color .25s ease, color .25s ease; }
 ::selection { background: rgba(68, 84, 69, .28); }
 :focus-visible { outline: 3px solid rgba(68, 84, 69, .55); outline-offset: 3px; }
 

@@ -26,14 +26,14 @@ const toc = headings.filter((h) => h.depth === 2);
   canonicalPath={`/blog/${post.id}/`}
   ogImagePath={post.data.shareImage}
 >
-  <header class="blog-article-head">
+  <header class="blog-article-head k-enter">
     <a class="back" href="/blog/"><span aria-hidden="true">←</span> All posts</a>
     <p class="post-kicker">{post.data.kicker ?? 'Journal'}</p>
     <h1>{post.data.title}</h1>
     <p class="standfirst">{post.data.description}</p>
     <p class="byline"><time datetime={post.data.date.toISOString()}>{fmtDate(post.data.date)}</time></p>
   </header>
-  <div class="post-layout">
+  <div class="post-layout k-enter-late">
     {toc.length > 1 && (
       <aside class="toc" aria-labelledby="toc-title">
         <p id="toc-title" class="toc-title">On this page</p>
