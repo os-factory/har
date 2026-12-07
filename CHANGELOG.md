@@ -1,3 +1,9 @@
+## [2.4.1](https://github.com/os-factory/har/compare/v2.4.0...v2.4.1) (2026-12-07)
+
+### Bug Fixes
+
+* install the commit gate hooks when the gate is recorded but this clone has none ([#680](https://github.com/os-factory/har/issues/680)) ([7b64330](https://github.com/os-factory/har/commit/7b64330057aba21f6a5f434a20bf5c20f8f92067)), closes [#656](https://github.com/os-factory/har/issues/656) [#541](https://github.com/os-factory/har/issues/541) [#656](https://github.com/os-factory/har/issues/656) [#588](https://github.com/os-factory/har/issues/588) [#541](https://github.com/os-factory/har/issues/541) [#651](https://github.com/os-factory/har/issues/651) [#541](https://github.com/os-factory/har/issues/541)
+
 ## [2.4.0](https://github.com/os-factory/har/compare/v2.3.0...v2.4.0) (2026-12-07)
 
 ### Features
