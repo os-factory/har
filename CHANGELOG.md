@@ -1,3 +1,9 @@
+## [2.3.0](https://github.com/os-factory/har/compare/v2.2.2...v2.3.0) (2026-12-07)
+
+### Features
+
+* low-noise har env maintain upgrades (three-way template merge), running-slot upgrade warning, har upgrade ([#668](https://github.com/os-factory/har/issues/668)) ([b782521](https://github.com/os-factory/har/commit/b782521374459b389cd1609b81e5e95af68cd4c7))
+
 ## [2.2.2](https://github.com/os-factory/har/compare/v2.2.1...v2.2.2) (2026-12-07)
 
 ### Bug Fixes
