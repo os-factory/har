@@ -16,12 +16,12 @@ test.describe('Blog', () => {
       'page',
     );
     const announcement = page.locator('a.blog-post-card', {
-      has: page.locator('h2', { hasText: 'HAR 1.0.0' }),
+      has: page.locator('h3', { hasText: 'HAR 1.0.0' }),
     });
     await expect(announcement).toBeVisible();
     await expect(announcement).toHaveAttribute('href', '/blog/har-1-0-0/');
     const factory = page.locator('a.blog-post-card', {
-      has: page.locator('h2', { hasText: 'The factory line' }),
+      has: page.locator('h3', { hasText: 'The factory line' }),
     });
     await expect(factory).toBeVisible();
     await expect(factory).toHaveAttribute('href', '/blog/the-factory-line/');
@@ -33,11 +33,12 @@ test.describe('Blog', () => {
 
   test('index lists the 2.0.0 announcement first', async ({ page }) => {
     await page.goto('/blog/');
+    await expect(page.locator('.blog-latest a.blog-post-card')).toHaveAttribute('href', '/blog/har-2-0-0/');
     const hrefs = await page.locator('.blog-index-list a.blog-post-card').evaluateAll((els) =>
       els.map((el) => el.getAttribute('href')),
     );
-    expect(hrefs[0]).toBe('/blog/har-2-0-0/');
-    expect(hrefs.indexOf('/blog/har-2-0-0/')).toBeLessThan(hrefs.indexOf('/blog/har-1-0-0/'));
+    expect(hrefs).not.toContain('/blog/har-2-0-0/');
+    expect(hrefs.indexOf('/blog/every-pull-request-left-a-proof/')).toBeLessThan(hrefs.indexOf('/blog/har-1-0-0/'));
   });
 
   test('2.0.0 announcement covers the standards and points at the upgrade guide', async ({ page }) => {

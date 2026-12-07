@@ -1,9 +1,10 @@
 ---
 import BlogLayout from '../../layouts/BlogLayout.astro';
 import PostCard from '../../components/blog/PostCard.astro';
+import { fmtDate } from '../../lib/dates';
 import { getCollection } from 'astro:content';
 
-const posts = (await getCollection('blog')).sort(
+const [latest, ...rest] = (await getCollection('blog')).sort(
   (a, b) => b.data.date.getTime() - a.data.date.getTime(),
 );
 ---
@@ -14,15 +15,29 @@ const posts = (await getCollection('blog')).sort(
 >
   <section class="k-dots">
     <div class="k-wrap head">
-      <p class="k-lab">Journal</p>
-      <h1>Notes from the line.</h1>
-      <p class="sub">Releases, stations, gates, and the questions the line actually caught.</p>
+      <div class="intro">
+        <p class="k-lab">Journal</p>
+        <h1>Notes from the line.</h1>
+        <p class="sub">Releases, stations, gates, and the questions the line actually caught.</p>
+      </div>
+      {latest && <div class="blog-latest"><PostCard post={latest} wide /></div>}
     </div>
   </section>
-  <section class="k-wrap list-wrap">
+  <section class="k-wrap archive" aria-labelledby="all-posts">
+    <h2 id="all-posts" class="k-lab">All posts</h2>
     <ul class="blog-index-list">
-      {posts.map((post, i) => (
-        <li class:list={{ first: i === 0 }}><PostCard post={post} wide={i === 0} /></li>
+      {rest.map((post) => (
+        <li>
+          <a class="blog-post-card row" href={`/blog/${post.id}/`}>
+            <time datetime={post.data.date.toISOString()}>{fmtDate(post.data.date)}</time>
+            <span class="main">
+              <h3>{post.data.title}</h3>
+              <span class="desc">{post.data.description}</span>
+            </span>
+            <span class="kick">{post.data.kicker ?? 'Journal'}</span>
+            <span class="arrow" aria-hidden="true">→</span>
+          </a>
+        </li>
       ))}
     </ul>
   </section>
@@ -30,14 +45,33 @@ const posts = (await getCollection('blog')).sort(
 
 <style>
   .k-dots { border-bottom: 1px solid var(--k-line); }
-  .head { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; padding-block: 72px 64px; }
+  .head { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 48px 64px; align-items: center; padding-block: 80px; }
+  .intro { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; }
   h1 { margin: 0; font-size: var(--k-h1); font-weight: 600; line-height: 1.04; letter-spacing: -.035em; text-wrap: balance; }
-  .sub { margin: 0; max-width: 58ch; font-size: var(--k-sub); line-height: 1.5; color: var(--k-text-badge); }
-  .list-wrap { padding-block: 48px 96px; }
-  .blog-index-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
-  .first { grid-column: 1 / -1; }
+  .sub { margin: 0; max-width: 46ch; font-size: var(--k-sub); line-height: 1.5; color: var(--k-text-badge); }
+
+  .archive { padding-block: 64px 96px; }
+  .archive > h2 { margin-bottom: 20px; }
+  .blog-index-list { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--k-line); }
+  .blog-index-list li { border-bottom: 1px solid var(--k-line); }
+  .row { display: grid; grid-template-columns: 180px minmax(0, 1fr) 120px 24px; gap: 8px 32px; align-items: baseline; padding: 28px 0; color: inherit; }
+  time, .kick { font: 400 11px/1.4 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--k-text-3); }
+  .kick { text-align: right; }
+  .main { display: flex; flex-direction: column; gap: 8px; }
+  h3 { margin: 0; font-size: 20px; font-weight: 600; line-height: 1.25; letter-spacing: -.015em; color: var(--k-text); transition: color .15s; }
+  .desc { max-width: 68ch; font-size: 15px; line-height: 1.55; color: var(--k-text-2); }
+  .arrow { color: var(--k-text-4); transition: color .15s, transform .15s; }
+  .row:hover h3 { color: var(--k-har-hover); }
+  .row:hover .arrow { color: var(--k-har); transform: translateX(3px); }
+
+  @media (max-width: 900px) {
+    .head { grid-template-columns: minmax(0, 1fr); padding-block: 56px; }
+  }
   @media (max-width: 760px) {
-    .head { padding-block: 48px 40px; }
-    .blog-index-list { grid-template-columns: minmax(0, 1fr); }
+    .row { grid-template-columns: auto minmax(0, 1fr); padding: 22px 0; }
+    .row time { grid-column: 1; grid-row: 1; }
+    .kick { grid-column: 2; grid-row: 1; }
+    .main { grid-column: 1 / -1; }
+    .arrow { display: none; }
   }
 </style>
