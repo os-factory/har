@@ -4,6 +4,7 @@ import * as path from 'path';
 import { run } from '../utils/shell';
 import { CommitGateConfig, CommitGateConfigSchema } from '../harness/schema';
 import { readStageRegistry } from '../harness/stages';
+import { resolveRecordCheckout } from '../harness/manifest';
 import {
   computeStagedTree,
   getCurrentBranch,
@@ -676,11 +677,14 @@ export function checkCommitGate(cwd: string): GateCheckResult {
   const checkout = resolveCheckoutRoot(cwd);
   if (!checkout) return { exitCode: 0, messages: [] };
 
-  if (!fs.existsSync(path.join(checkout, '.har', 'stages.json'))) {
+  // A slot of an uncommitted harness has no `.har/`: gate it with the
+  // launching checkout's config and records instead of letting it through.
+  const harnessCheckout = resolveRecordCheckout(checkout);
+  if (!fs.existsSync(path.join(harnessCheckout, '.har', 'stages.json'))) {
     return { exitCode: 0, messages: [] };
   }
 
-  const gate = getCommitGateConfig(checkout);
+  const gate = getCommitGateConfig(harnessCheckout);
   const mode = resolveEffectiveMode(checkout, gate);
   if (mode === 'off') return { exitCode: 0, messages: [] };
 
