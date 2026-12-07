@@ -15,7 +15,7 @@ const nav = [
 ---
 <header class="kit site-head">
   <div class="k-wrap bar">
-    <a class="logo" href="/" aria-label="HAR home"><img src="/assets/har-logo.png" alt="" width="24" height="24" />HAR<span class="ver">v{version}</span></a>
+    <div class="brand"><a class="logo" href="/" aria-label="HAR home"><img src="/assets/har-logo.png" alt="" width="24" height="24" />HAR</a><span class="ver">v{version}</span></div>
     <nav class="nav" aria-label="Main">
       {nav.map((l) => (
         <a class="nl" href={l.href} aria-current={l.id === active ? 'page' : undefined}>{l.label}</a>
@@ -35,7 +35,8 @@ const nav = [
 <style>
   .site-head { position: sticky; top: 0; z-index: 50; border-bottom: 1px solid var(--k-line); background: color-mix(in srgb, var(--k-bg) 92%, transparent); backdrop-filter: blur(10px); }
   .bar { display: flex; align-items: center; gap: 24px; min-height: 60px; }
-  .logo { display: flex; align-items: center; gap: 10px; flex: 1 1 0; color: var(--k-text); font-weight: 600; font-size: 16px; letter-spacing: -.01em; }
+  .brand { display: flex; align-items: center; gap: 10px; flex: 1 1 0; }
+  .logo { display: flex; align-items: center; gap: 10px; color: var(--k-text); font-weight: 600; font-size: 16px; letter-spacing: -.01em; }
   .logo img { width: 24px; height: 24px; border-radius: 5px; }
   .ver { padding: 2px 6px; border: 1px solid var(--k-line-2); border-radius: var(--k-r-xs); font: 400 10px/1.2 var(--mono); letter-spacing: .08em; color: var(--k-text-3); }
   .nav { display: flex; align-items: center; gap: 2px; font-size: 14px; }
@@ -46,7 +47,7 @@ const nav = [
   .stars { display: inline-flex; align-items: center; gap: 5px; margin-left: 2px; padding-left: 10px; border-left: 1px solid var(--k-line-4); color: var(--k-text-2); font-variant-numeric: tabular-nums; }
   .stars svg { width: 12px; height: 12px; color: var(--k-har); }
   @media (max-width: 900px) {
-    .logo, .acts { flex: none; }
+    .brand, .acts { flex: none; }
     .bar { flex-wrap: wrap; gap: 0 16px; padding-block: 8px; }
     .acts { margin-left: auto; }
     .nav { order: 3; flex-basis: 100%; margin-left: -12px; overflow-x: auto; scrollbar-width: none; }

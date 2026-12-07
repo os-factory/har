@@ -18,7 +18,7 @@
 }
 
 * { box-sizing: border-box; }
-html { scroll-behavior: smooth; background: #0e1116; }
+html { scroll-behavior: smooth; scrollbar-gutter: stable; background: #0e1116; }
 body { margin: 0; font-family: var(--sans); color: var(--text); -webkit-font-smoothing: antialiased; }
 a { color: inherit; text-decoration: none; }
 button, input { font: inherit; }

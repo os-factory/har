@@ -146,7 +146,7 @@ header.header {
 
 /* logo mark — subtle rounded lockup like the marketing brand mark */
 .site-title img {
-	border-radius: var(--har-radius);
+	border-radius: 5px;
 }
 
 /* ---------------------------------------------------------------------------
