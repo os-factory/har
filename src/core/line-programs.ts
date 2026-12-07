@@ -2,15 +2,33 @@ import { listInstalledLineIds, readInstalledLineProgram } from '../harness/lines
 import { HarUsageError } from './expected-errors';
 
 /**
+ * How to name a line on the surface the caller used: the CLI repeats the caller's own command
+ * with `--line` added, an MCP tool asks for its `line` argument.
+ */
+export type LineHint = (lineId: string) => string;
+
+export const toolArgumentLineHint: LineHint = (lineId) => `Pass one as the "line" argument, e.g. line: "${lineId}".`;
+
+/** A CLI hint: `command(lineId)` is the caller's command again, every flag kept, with `--line`. */
+export function cliLineHint(command: (lineId: string) => string): LineHint {
+  return (lineId) => `Pass one with --line, e.g. ${command(lineId)}`;
+}
+
+/** A CLI argument as typed in a shell: quoted when it holds a space or quote. */
+export function shellArg(value: string): string {
+  return /^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replace(/'/g, `'\\''`)}'`;
+}
+
+/**
  * `--line` was left out and more than one line is installed. Written for an agent as much as a
- * person: it names every line and shows the command again with `--line`, so the next call works.
- * The example names a line that has the station, so pasting it doesn't fail on "Unknown station".
+ * person: it names every line and how to name one, so the next call works. The example names a
+ * line that has the station, so following it doesn't fail on "Unknown station".
  */
 export function multipleLinesError(
   repoPath: string,
   ids: readonly string[],
   station: string,
-  example: (lineId: string) => string,
+  hint: LineHint,
 ): HarUsageError {
   const withStation = ids.filter((id) => {
     try {
@@ -23,7 +41,7 @@ export function multipleLinesError(
     return new HarUsageError(`No installed factory line has station "${station}" (installed: ${ids.join(', ')}).`);
   }
   return new HarUsageError(
-    `Multiple factory lines are installed (${ids.join(', ')}). Pass one with --line, e.g. ${example(withStation[0])}`,
+    `Multiple factory lines are installed (${ids.join(', ')}). ${hint(withStation[0])}`,
   );
 }
 
@@ -34,7 +52,7 @@ export function multipleLinesError(
  */
 export function resolveVerifyLineStation(
   repoPath: string,
-  input: { line?: string; station?: string; agentId?: number },
+  input: { line?: string; station?: string; lineHint?: LineHint },
 ): { factoryLine: string | null; station: string | null } {
   if (!input.line && !input.station) return { factoryLine: null, station: null };
   if (!input.station) throw new HarUsageError('--line needs --station <id>: a factory run is verified at one station.');
@@ -45,13 +63,7 @@ export function resolveVerifyLineStation(
       throw new HarUsageError('No factory line installed; --station needs one (har line add <spec>).');
     }
     if (ids.length > 1) {
-      const station = input.station;
-      throw multipleLinesError(
-        repoPath,
-        ids,
-        station,
-        (id) => `har env verify ${input.agentId ?? '<slot>'} --line ${id} --station ${station}`,
-      );
+      throw multipleLinesError(repoPath, ids, input.station, input.lineHint ?? toolArgumentLineHint);
     }
     lineId = ids[0];
   }

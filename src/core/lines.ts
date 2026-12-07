@@ -29,7 +29,7 @@ import { recordLineGateRun } from './line-gates';
 import { listSlotRegistryEntries, readSlotRegistry, resolveStageDefinitionRoot } from './slot-registry';
 import { listRuns } from './runs';
 import { HarUsageError } from './expected-errors';
-import { multipleLinesError } from './line-programs';
+import { multipleLinesError, toolArgumentLineHint, type LineHint } from './line-programs';
 import { runStage } from './run-service';
 import { markDirty } from './sync-context';
 import type { StageResult } from '../harness/schema';
@@ -221,6 +221,8 @@ export interface RunLineGateOptions {
   agentId?: number;
   /** Run even when the program declares an opt-in env var that is not set. */
   force?: boolean;
+  /** How to tell the caller to name a line when several are installed (default: the MCP argument). */
+  lineHint?: LineHint;
 }
 
 export interface LineGateStageResult {
@@ -268,15 +270,14 @@ function failureReason(result: StageResult): string | undefined {
   return text.trim().split('\n').slice(-REASON_TAIL_LINES).join('\n');
 }
 
-function resolveLineId(repoPath: string, station: string, agentId?: number, lineId?: string): string {
+function resolveLineId(repoPath: string, station: string, lineHint: LineHint, lineId?: string): string {
   if (lineId) return lineId;
   const ids = listInstalledLineIds(repoPath);
   if (ids.length === 0) {
     throw new HarUsageError('No factory line installed. Run "har line create <id>" or "har line add <spec>".');
   }
   if (ids.length > 1) {
-    const agent = agentId === undefined ? '' : ` --agent ${agentId}`;
-    throw multipleLinesError(repoPath, ids, station, (id) => `har line gate ${station} --line ${id}${agent}`);
+    throw multipleLinesError(repoPath, ids, station, lineHint);
   }
   return ids[0];
 }
@@ -294,7 +295,7 @@ export async function runLineGate(options: RunLineGateOptions): Promise<RunLineG
   // work dir's own harness when it has one (#611), as for verify; the gate
   // record and run records still land in the main checkout.
   const definitionRoot = resolveStageDefinitionRoot(repoPath, options.agentId);
-  const lineId = resolveLineId(definitionRoot, options.station, options.agentId, options.lineId);
+  const lineId = resolveLineId(definitionRoot, options.station, options.lineHint ?? toolArgumentLineHint, options.lineId);
   const scope = locateInstalledLine(definitionRoot, lineId);
   const program = scope ? readInstalledLineProgram(definitionRoot, lineId, scope) : null;
   if (!scope || !program) {

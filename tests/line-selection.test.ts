@@ -5,7 +5,7 @@ import { scaffoldHarnessBoilerplate } from '../src/harness/generator';
 import { applyLine } from '../src/harness/lines';
 import { createLine } from '../src/harness/line-create';
 import { runLineGate } from '../src/core/lines';
-import { resolveVerifyLineStation } from '../src/core/line-programs';
+import { cliLineHint, resolveVerifyLineStation, shellArg } from '../src/core/line-programs';
 import { HarUsageError, isReportableError } from '../src/core/expected-errors';
 
 // Leaving out --line is a usage mistake, by a person or an agent: it gets a message that names
@@ -42,25 +42,26 @@ describe('choosing a factory line', () => {
   afterEach(() => silence.forEach((spy) => spy.mockRestore()));
 
   describe('har line gate', () => {
-    it('names every line and the command to run again when several are installed', async () => {
+    it('names every line and the line argument when several are installed (MCP)', async () => {
       const err = await gateError({ repoPath: makeRepo(2), station: 'S1' });
 
       expect(err).toBeInstanceOf(HarUsageError);
       expect((err as Error).message).toBe(
         'Multiple factory lines are installed (alpha-line, example-line). ' +
-          'Pass one with --line, e.g. har line gate S1 --line alpha-line',
+          'Pass one as the "line" argument, e.g. line: "alpha-line".',
       );
       expect(isReportableError(err)).toBe(false);
     });
 
-    it('keeps --agent in the suggested command', async () => {
-      const err = await gateError({ repoPath: makeRepo(2), station: 'S2', agentId: 3 });
-      expect((err as Error).message).toMatch(/e\.g\. har line gate S2 --line alpha-line --agent 3$/);
+    it("repeats the caller's command with --line on the CLI", async () => {
+      const lineHint = cliLineHint((id) => `har line gate S2 --line ${id} --agent 3 --repo /x`);
+      const err = await gateError({ repoPath: makeRepo(2), station: 'S2', agentId: 3, lineHint });
+      expect((err as Error).message).toMatch(/Pass one with --line, e\.g\. har line gate S2 --line alpha-line --agent 3 --repo \/x$/);
     });
 
     it('suggests a line that has the station', async () => {
       const err = await gateError({ repoPath: makeRepo(2), station: 'S3' });
-      expect((err as Error).message).toMatch(/e\.g\. har line gate S3 --line example-line$/);
+      expect((err as Error).message).toMatch(/e\.g\. line: "example-line"\.$/);
     });
 
     it('says so when no installed line has the station', async () => {
@@ -93,12 +94,16 @@ describe('choosing a factory line', () => {
   });
 
   describe('har env verify --station', () => {
-    it('names every line and the verify command to run again when several are installed', () => {
-      expect(() => resolveVerifyLineStation(makeRepo(2), { station: 'S1', agentId: 4 })).toThrow(
+    it('names every line and how to pass one when several are installed', () => {
+      expect(() => resolveVerifyLineStation(makeRepo(2), { station: 'S1' })).toThrow(
         new HarUsageError(
           'Multiple factory lines are installed (alpha-line, example-line). ' +
-            'Pass one with --line, e.g. har env verify 4 --line alpha-line --station S1',
+            'Pass one as the "line" argument, e.g. line: "alpha-line".',
         ),
+      );
+      const lineHint = cliLineHint((id) => `har env verify 4 --line ${id} --station S1 --full`);
+      expect(() => resolveVerifyLineStation(makeRepo(2), { station: 'S1', lineHint })).toThrow(
+        /Pass one with --line, e\.g\. har env verify 4 --line alpha-line --station S1 --full$/,
       );
     });
 
@@ -124,5 +129,11 @@ describe('choosing a factory line', () => {
       expect(thrown).toBeInstanceOf(HarUsageError);
       expect((thrown as Error).message).toMatch(message);
     });
+  });
+
+  it('quotes shell arguments only when needed', () => {
+    expect(shellArg('/repos/app')).toBe('/repos/app');
+    expect(shellArg('/my repos/app')).toBe("'/my repos/app'");
+    expect(shellArg("it's")).toBe("'it'\\''s'");
   });
 });

@@ -16,6 +16,7 @@ import {
 import { divider, error, header, info, success, warn } from '../../utils/logging';
 import { LINE_SCOPES, lineScopeAudience, type LineScope } from '../../harness/line-scope';
 import { noteSessionWorktreeRedirect } from '../session-worktree-note';
+import { cliLineHint, shellArg } from '../../core/line-programs';
 
 function handleLineCreate(argv: {
   id?: string;
@@ -162,6 +163,17 @@ async function handleLineGate(argv: {
       station: argv.station,
       agentId: argv.agent,
       force: argv.force,
+      lineHint: cliLineHint((id) =>
+        [
+          `har line gate ${shellArg(argv.station as string)} --line ${id}`,
+          argv.agent !== undefined ? `--agent ${argv.agent}` : '',
+          argv.repo !== '.' ? `--repo ${shellArg(argv.repo)}` : '',
+          argv.force ? '--force' : '',
+          argv.json ? '--json' : '',
+        ]
+          .filter(Boolean)
+          .join(' '),
+      ),
     });
 
     if (argv.json) {

@@ -16,7 +16,7 @@ import {
   prepareStageLogStaging,
   type StageEvidence,
 } from './stage-evidence';
-import { resolveVerifyLineStation } from './line-programs';
+import { resolveVerifyLineStation, type LineHint } from './line-programs';
 import {
   listSlotRegistryEntries,
   readSlotRegistry,
@@ -497,6 +497,8 @@ export class RunService {
     line?: string;
     /** Station of the line (ADR 0005 §3: `FactoryRun` factory line and station). */
     station?: string;
+    /** How to tell the caller to name a line when several are installed (default: the MCP argument). */
+    lineHint?: LineHint;
   }): Promise<VerificationRunResult> {
     const slotBefore = resolveSlotRegistryContext(options.repoPath, options.agentId);
     const stateRoot = slotBefore?.harnessRoot ?? resolveHarnessRoot(options.repoPath);
@@ -509,7 +511,7 @@ export class RunService {
     const lineStation = resolveVerifyLineStation(definitionRoot, {
       line: options.line,
       station: options.station,
-      agentId: options.agentId,
+      lineHint: options.lineHint,
     });
     // Opportunistic retry of traces an earlier verify could not deliver; bounded, fail-open.
     await flushVerificationTraceSpool();
