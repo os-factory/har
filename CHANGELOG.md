@@ -1,3 +1,9 @@
+## [2.4.0](https://github.com/os-factory/har/compare/v2.3.0...v2.4.0) (2026-12-07)
+
+### Features
+
+* **plugins:** ticket-review plugin, check a change against its ticket's acceptance criteria ([#574](https://github.com/os-factory/har/issues/574)) ([fa62adf](https://github.com/os-factory/har/commit/fa62adf704d8efcf17f71e8092ecd779b3c86e9a))
+
 ## [2.3.0](https://github.com/os-factory/har/compare/v2.2.2...v2.3.0) (2026-12-07)
 
 ### Features
