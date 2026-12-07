@@ -103,6 +103,19 @@ describe('instruction-files', () => {
     expect(fs.readFileSync(path.join(repoPath, CLAUDE_MD), 'utf8')).toBe(own);
   });
 
+  // Maintain refreshes a Cursor rule that is there and creates none: the plan says so (#588).
+  it('maintain plans the Cursor rule only when one exists', async () => {
+    const repoPath = makeTempRepo('har-maintain-cursor-plan');
+    fs.mkdirSync(path.join(repoPath, '.cursor'));
+    const without = await handleInstructionFiles({ repoPath, mode: 'maintain', autoYes: true });
+    expect(without.plan.cursorRule).toBe(false);
+
+    fs.mkdirSync(path.join(repoPath, '.cursor', 'rules'));
+    fs.writeFileSync(path.join(repoPath, '.cursor', 'rules', 'har-workflow.mdc'), 'rule\n');
+    const withRule = await handleInstructionFiles({ repoPath, mode: 'maintain', autoYes: true });
+    expect(withRule.plan.cursorRule).toBe(true);
+  });
+
   it('never creates CLAUDE.md when it is absent', async () => {
     const repoPath = makeTempRepo('har-claude-absent');
     fs.mkdirSync(path.join(repoPath, '.claude'));

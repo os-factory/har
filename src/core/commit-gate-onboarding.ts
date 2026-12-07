@@ -61,6 +61,12 @@ export async function handleCommitGateOnboarding(
     return false;
   }
 
+  // Installing it is the answer: recorded, so `har env maintain` keeps it and never asks again (#588).
+  const current = readCommittedStageRegistry(options.repoPath);
+  writeStageRegistry(options.repoPath, {
+    ...current,
+    commitGate: { enabled: true, mode: options.mode, scope: options.scope, recordedBy: 'onboard' },
+  });
   return installCommitHooksAndReport(options.repoPath);
 }
 

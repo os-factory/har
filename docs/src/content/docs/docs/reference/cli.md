@@ -232,6 +232,13 @@ feature with its state and how to change it. `maintain` creates
 `.cursor/rules/har-workflow.mdc` only on `--cursor-rule`; it refreshes one that
 exists.
 
+`--finalize` only records the adaptation: new checksums in `.har/manifest.json`
+and the HAR section of `AGENTS.md`. It asks nothing, refreshes no hook, Cursor rule
+or skill, and keeps every feature as it is; explicit flags still apply. Without
+`--summary` it keeps the recorded adaptation summary and `createdAt`. A plain
+`maintain` writes `.har/manifest.json` only when this HAR is newer than the one that
+last wrote it, so a drift check leaves no diff.
+
 ### Plugins and stages
 
 ```bash

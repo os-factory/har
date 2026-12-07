@@ -793,20 +793,24 @@ export async function handleMaintain(argv: {
 
     // The onboarding steps still open for this repository, asked before any
     // write and before the long prompts (#588, #640); answered ones are skipped.
+    // --finalize only records the adaptation: it asks nothing, installs no
+    // integration and refreshes no hook; a flag still applies (#588).
+    const quiet = argv.yes || argv.finalize;
     const featureOptions = {
       repoPath,
       flow: 'maintain' as const,
-      yes: argv.yes,
+      yes: quiet,
       flags: argv,
       preferredMode: onboarding.commitGate.mode,
       preferredScope: onboarding.commitGate.scope,
+      refreshHooks: !argv.finalize,
     };
-    const ask = !argv.yes && prompter.interactive();
+    const ask = !quiet && prompter.interactive();
     // "Your agents": only for an agent never answered here (a 1.x repository, an agent installed since).
     const agentsAsked = ask && argv.agents === undefined && unansweredAgents(repoPath).length > 0;
-    const telemetryAsked = maintainTelemetryPending({ yes: argv.yes, flag: argv.telemetry });
+    const telemetryAsked = maintainTelemetryPending({ yes: quiet, flag: argv.telemetry });
     const gateAsked = ask && pendingGateQuestions(repoPath, argv).length > 0;
-    const crashAsked = errorReportingQuestionOpen({ yes: argv.yes, flag: argv.errorReporting, onlyIfUnset: true });
+    const crashAsked = errorReportingQuestionOpen({ yes: quiet, flag: argv.errorReporting, onlyIfUnset: true });
     const questions: OnboardingStep[] = [
       ...(agentsAsked ? (['agents'] as const) : []),
       ...(telemetryAsked ? (['telemetry'] as const) : []),
@@ -816,7 +820,7 @@ export async function handleMaintain(argv: {
       questions.length > 0 || crashAsked ? [...questions, 'apply', ...(crashAsked ? (['crashReports'] as const) : [])] : [];
     const screen = new StepScreen(steps, steps.length > 0);
     const agentStep = await stepMaintainAgents(screen, { repoPath, show: agentsAsked });
-    const telemetryStep = await stepMaintainTelemetry(screen, { repoPath, yes: argv.yes, flag: argv.telemetry });
+    const telemetryStep = await stepMaintainTelemetry(screen, { repoPath, yes: quiet, flag: argv.telemetry });
     const telemetryRecord = telemetryStep.record;
     const featureAnswers = await stepGateAndProofs(screen, { ...featureOptions, show: gateAsked });
     if (steps.length > 0) screen.begin('apply');
@@ -879,15 +883,17 @@ export async function handleMaintain(argv: {
     } else {
       success('Harness updated!');
     }
-    await applyAgentIntegrations({
-      repoPath,
-      mode: 'maintain',
-      autoYes: argv.yes,
-      cursorRule: onboarding.cursorRule,
-      writeAgentsMd: !argv.finalize,
-      finalize: argv.finalize,
-      ...onboarding.agentSkills,
-    });
+    // Finalize records the adaptation (AGENTS.md included, in maintainHarness);
+    // the Cursor rule and skills are refreshed by a plain maintain only (#588).
+    if (!argv.finalize) {
+      await applyAgentIntegrations({
+        repoPath,
+        mode: 'maintain',
+        autoYes: argv.yes,
+        cursorRule: onboarding.cursorRule,
+        ...onboarding.agentSkills,
+      });
+    }
 
     // The answers, recorded now that the harness is up to date.
     const repoFeatures = applyRepoFeatureAnswers(featureOptions, featureAnswers);
@@ -931,7 +937,7 @@ export async function handleMaintain(argv: {
 
     // Crash reports: last, apart from telemetry.
     await resolveErrorReportingQuestion({
-      yes: argv.yes,
+      yes: quiet,
       flag: argv.errorReporting,
       onlyIfUnset: true,
       onAsk: () => screen.begin('crashReports'),
@@ -957,13 +963,17 @@ export async function handleMaintain(argv: {
     if (nowhere) warn(nowhere);
     info(describeErrorReportingSummaryLine());
     if (
-      argv.yes &&
+      quiet &&
       (!repoFeatures.gate.recorded ||
         !repoFeatures.proofs.recorded ||
         telemetryConsentPending(telemetry.consent) ||
         unansweredAgents(repoPath).length > 0)
     ) {
-      info('--yes kept every feature as it was and turned on nothing new; run har env maintain without --yes to choose.');
+      info(
+        argv.finalize
+          ? '--finalize only records the adaptation and kept every feature as it was; run har env maintain to choose.'
+          : '--yes kept every feature as it was and turned on nothing new; run har env maintain without --yes to choose.',
+      );
     }
 
     // The long prompts come after every question.
@@ -2117,12 +2127,17 @@ function printDrift(drift: HarnessDriftResult): void {
     drift.missingPortVars.length === 0 &&
     !drift.agentSlotMismatch
   ) {
+    // After a finalize every adaptation is the baseline (`unchanged`), so say
+    // how many files are adapted rather than claim the stock templates (#588).
+    const adapted = drift.files.filter((f) => f.differsFromTemplate).length;
     success(
       drift.userAdapted.length > 0
         ? '  No actionable drift (local adaptations are current with upstream)'
-        : extras.projectOwned.length > 0
-          ? '  No actionable drift (project-owned files are not stale)'
-          : '  Harness matches bundled templates',
+        : adapted > 0
+          ? `  No actionable drift (${adapted} file${adapted === 1 ? '' : 's'} adapted locally, recorded at finalize)`
+          : extras.projectOwned.length > 0
+            ? '  No actionable drift (project-owned files are not stale)'
+            : '  Harness matches bundled templates',
     );
   }
 }

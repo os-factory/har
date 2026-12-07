@@ -245,6 +245,12 @@ export interface RepoFeatureOptions {
    * (its runs and proofs included): the HQ storage choice is on and fixed.
    */
   hqChosen?: boolean;
+  /**
+   * Refresh HAR's commit hooks when they are already installed (default true).
+   * `maintain --finalize` only records the adaptation: it installs hooks only
+   * for an answer given now (#588).
+   */
+  refreshHooks?: boolean;
   /** Lines shown before the proofs question (onboarding's preview of a proof on this repository). */
   proofPreview?: readonly string[];
   /** Draws where each proof goes once storage is chosen (onboarding's rail). */
@@ -528,7 +534,8 @@ export function applyRepoFeatureAnswers(
   const needed = gateChoice !== 'off' || proofMode !== 'off';
   const answeredNow = answers.gate !== undefined || answers.proofs !== undefined;
   const alreadyInstalled = gateBefore.hooksInstalled || gateBefore.postCommitInstalled;
-  if (!answers.gateNever && needed && (answeredNow || alreadyInstalled)) {
+  const refresh = alreadyInstalled && options.refreshHooks !== false;
+  if (!answers.gateNever && needed && (answeredNow || refresh)) {
     if (proofMode !== 'off' && process.env.NODE_ENV !== 'test') {
       const factoryProof = ensureFactoryProof(path.resolve(repoPath));
       (factoryProof.status === 'failed' ? warn : info)(describeEnsureFactoryProof(factoryProof));

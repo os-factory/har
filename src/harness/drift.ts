@@ -40,6 +40,11 @@ export interface DriftFileEntry {
    * upstream updates cannot be detected until the next `maintain --finalize`.
    */
   upstreamUpdated: boolean | null;
+  /**
+   * The installed file is not the bundled template, whatever the baselines say:
+   * a finalized adaptation is `unchanged` yet still differs (#588).
+   */
+  differsFromTemplate: boolean;
 }
 
 export interface HarnessDriftResult {
@@ -255,7 +260,13 @@ export function compareHarnessToTemplate(repoPath: string): HarnessDriftResult {
             ? 'upstream-updated'
             : 'unchanged';
 
-    files.push({ file: harnessFile, status, userEdited, upstreamUpdated: upstream });
+    files.push({
+      file: harnessFile,
+      status,
+      userEdited,
+      upstreamUpdated: upstream,
+      differsFromTemplate: installedChecksum !== templateChecksum,
+    });
     if (status === 'unchanged') unchanged.push(harnessFile);
     else if (status === 'user-adapted') userAdapted.push(harnessFile);
     else if (status === 'upstream-updated') upstreamUpdated.push(harnessFile);

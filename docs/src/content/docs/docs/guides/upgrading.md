@@ -33,7 +33,9 @@ har env maintain
 It writes a maintenance bundle and adaptation prompt where changes need review.
 Apply the prompt with your coding agent.
 
-After a manual adaptation, record the new checksums:
+After a manual adaptation, record the new checksums. `--finalize` changes nothing
+else: no hooks, Cursor rule or skills are reinstalled, and without `--summary` the
+recorded summary is kept.
 
 ```bash
 har env maintain --finalize --summary "Adopt updated launch and verification scripts"
