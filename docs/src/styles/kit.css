@@ -62,3 +62,4 @@ body.kit > main { flex: 1; }
 .kit .blog-prose :is(th, td) { border-color: var(--k-line-2); }
 .kit .blog-prose th { background: var(--k-bg-deep); color: var(--k-text-3); }
 .kit .migration-callout { border-color: var(--k-line-2); border-radius: 0; background: var(--k-bg-deep); }
+.kit .blog-prose :is(h2, h3) { scroll-margin-top: 84px; }

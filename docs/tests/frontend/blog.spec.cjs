@@ -41,6 +41,15 @@ test.describe('Blog', () => {
     expect(hrefs.indexOf('/blog/every-pull-request-left-a-proof/')).toBeLessThan(hrefs.indexOf('/blog/har-1-0-0/'));
   });
 
+  test('posts carry a table of contents that links each section', async ({ page }) => {
+    await page.goto('/blog/har-2-0-0/');
+    const toc = page.getByRole('complementary', { name: 'On this page' });
+    await expect(toc.getByRole('link')).toHaveCount(4);
+    await toc.getByRole('link', { name: 'Upgrade' }).click();
+    await expect(page).toHaveURL(/#upgrade$/);
+    await expect(toc.getByRole('link', { name: 'Upgrade' })).toHaveClass(/is-active/);
+  });
+
   test('2.0.0 announcement covers the standards and points at the upgrade guide', async ({ page }) => {
     await page.goto('/blog/har-2-0-0/');
     await expect(page.locator('h1')).toContainText('HAR 2.0.0');
@@ -52,7 +61,7 @@ test.describe('Blog', () => {
       'href',
       '/docs/guides/upgrading-to-2-0/',
     );
-    await expect(page.getByRole('link', { name: 'Factory Commits' }).first()).toHaveAttribute(
+    await expect(page.locator('.blog-prose').getByRole('link', { name: 'Factory Commits' }).first()).toHaveAttribute(
       'href',
       'https://github.com/os-factory/factory-commits',
     );
