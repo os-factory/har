@@ -7,6 +7,7 @@ import {
   ValidationRecord,
   ValidationRecordSchema,
 } from '../harness/schema';
+import { resolveRecordCheckout } from '../harness/manifest';
 import { computeWorktreeSnapshot, isCheckoutRoot } from './change-batch';
 import { recordCommitBinding } from './commit-bindings';
 import { mergeSessionRefs } from './session-context';
@@ -31,8 +32,14 @@ export function resolveValidationCheckoutDir(input: {
   return candidates.find(isCheckoutRoot) ?? candidates[0] ?? input.harnessRoot;
 }
 
+/** Records live in the checkout's own `.har/` — or, for a slot of an uncommitted harness, the launching checkout's. */
 function getValidationsDir(checkoutDir: string): string {
-  return path.join(checkoutDir, '.har', VALIDATIONS_DIR);
+  return path.join(resolveRecordCheckout(checkoutDir), '.har', VALIDATIONS_DIR);
+}
+
+/** Whether `harnessRoot` needs its own copy of a record kept for `checkoutDir`. */
+function needsMirror(harnessRoot: string, checkoutDir: string): boolean {
+  return path.resolve(harnessRoot) !== path.resolve(resolveRecordCheckout(checkoutDir));
 }
 
 function validationPath(checkoutDir: string, treeHash: string): string {
@@ -112,7 +119,7 @@ export function recordValidation(input: RecordValidationInput): ValidationRecord
   });
 
   writeRecord(input.checkoutDir, record);
-  if (path.resolve(input.harnessRoot) !== path.resolve(input.checkoutDir)) {
+  if (needsMirror(input.harnessRoot, input.checkoutDir)) {
     writeRecord(input.harnessRoot, record);
   }
   markDirty(input.checkoutDir);
@@ -137,7 +144,7 @@ export function setValidationAttestationDigest(
     updatedAt: new Date().toISOString(),
   });
   writeRecord(checkoutDir, updated);
-  if (path.resolve(harnessRoot) !== path.resolve(checkoutDir)) {
+  if (needsMirror(harnessRoot, checkoutDir)) {
     writeRecord(harnessRoot, updated);
   }
   return updated;
@@ -178,7 +185,7 @@ export function updateValidationFactoryRun(
     updatedAt: new Date().toISOString(),
   });
   writeRecord(checkoutDir, updated);
-  if (path.resolve(harnessRoot) !== path.resolve(checkoutDir)) {
+  if (needsMirror(harnessRoot, checkoutDir)) {
     writeRecord(harnessRoot, updated);
   }
   return updated;
@@ -243,13 +250,14 @@ export function attachCommit(
   };
 
   writeRecord(checkoutDir, updated);
+  const recordCheckout = resolveRecordCheckout(checkoutDir);
   const harnessRoot =
     record.harnessRoot &&
-    path.resolve(record.harnessRoot) !== path.resolve(checkoutDir) &&
+    needsMirror(record.harnessRoot, checkoutDir) &&
     fs.existsSync(path.join(record.harnessRoot, '.har'))
       ? record.harnessRoot
-      : checkoutDir;
-  if (path.resolve(harnessRoot) !== path.resolve(checkoutDir)) {
+      : recordCheckout;
+  if (needsMirror(harnessRoot, checkoutDir)) {
     writeRecord(harnessRoot, updated);
   }
 
@@ -262,8 +270,8 @@ export function attachCommit(
     message: meta?.message,
     runId: record.runId,
   };
-  recordCommitBinding({ harnessRoot: checkoutDir, ...bindingInput });
-  if (path.resolve(harnessRoot) !== path.resolve(checkoutDir)) {
+  recordCommitBinding({ harnessRoot: recordCheckout, ...bindingInput });
+  if (needsMirror(harnessRoot, checkoutDir)) {
     recordCommitBinding({ harnessRoot, ...bindingInput });
   }
   return updated;

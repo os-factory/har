@@ -276,3 +276,16 @@ export function findSessionWorktreeOwner(inputPath: string): SessionWorktreeOwne
   }
   return undefined;
 }
+
+/**
+ * The checkout whose `.har/` holds `checkoutDir`'s per-checkout records
+ * (validations, commit bindings) and commit-gate config: `checkoutDir` itself,
+ * unless it is a HAR slot with no `.har/` of its own — the harness is not
+ * committed, so git left it out of the worktree — and the checkout that
+ * launched it has one. Writing there keeps the slot free of a stray `.har/`
+ * that would change its tree hash and end up in a commit.
+ */
+export function resolveRecordCheckout(checkoutDir: string): string {
+  if (fs.existsSync(getHarnessDir(checkoutDir))) return checkoutDir;
+  return findSessionWorktreeOwner(checkoutDir)?.checkout ?? checkoutDir;
+}
