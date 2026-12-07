@@ -580,7 +580,7 @@ export const HAR_MCP_TOOLS: Tool[] = [
   {
     name: 'har_run_line_gate',
     description:
-      'Run factory line gates. A station\'s gate is its cumulative set: every gate stage tagged at that station or earlier. With no line, lines or all, runs every required team line up to its required station (what the commit gate checks); `lines` runs the named lines, `all` every team line, each to its last station. Every line runs even when one fails; the result lists each line plus an overall `pass`. With `station` and one `line`, runs that single gate and returns the single-gate result as before. Records each result against the working tree, writes run records; does not call verify and does not widen the verify plan.',
+      'Run factory line gates. A station\'s gate is its cumulative set: every gate stage tagged at that station or earlier. With no line, lines or all, runs every required team line up to its required station (what the commit gate checks); `lines` runs the named lines, `all` every team line, each to its last station. Every line runs even when one fails; the result lists each line plus an overall `pass`. With `station` and one `line`, runs that single gate and returns the single-gate result as before. Records each result against the working tree, writes run records; does not call verify and does not widen the verify plan. A line that already passed the station (or a later one) on this exact tree runs nothing and comes back with `reusedFrom` (the earlier gate run); a stage several lines share runs once per call, its result marked `reused` in the other lines. `rerun` runs everything.',
     inputSchema: objectJsonSchema(
       {
         repo: repoJsonProperty,
@@ -599,6 +599,11 @@ export const HAR_MCP_TOOLS: Tool[] = [
         force: {
           type: 'boolean',
           description: 'Run even when the program declares an opt-in env var that is not set',
+        },
+        rerun: {
+          type: 'boolean',
+          description:
+            'Run everything: do not reuse a pass already recorded on this tree, nor share a stage between lines',
         },
       },
       [],
@@ -1092,6 +1097,7 @@ export async function handleMcpToolCall(
             station: input.station,
             agentId,
             force: input.force,
+            rerun: input.rerun,
           }),
         );
       }
@@ -1103,6 +1109,7 @@ export async function handleMcpToolCall(
           station: input.station,
           agentId,
           force: input.force,
+          rerun: input.rerun,
         }),
       );
     }

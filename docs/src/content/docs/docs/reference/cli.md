@@ -496,7 +496,7 @@ har line require <id> [--station <station>] [--json]
 har line unrequire <id> [--json]
 har line list [--scope team|personal] [--json]
 har line describe [id] [--json]
-har line gate [station] [--line <id>]... [--all] [--agent <slot>] [--force] [--json]
+har line gate [station] [--line <id>]... [--all] [--agent <slot>] [--force] [--rerun] [--json]
 ```
 
 A **factory line** is a program: an ordered set of stations plus a cumulative
@@ -522,6 +522,16 @@ station. The command exits 1 unless every line that ran passed. A line whose
 opt-in env var is not set is skipped; a skipped **required** line counts as not
 passed. Personal lines run only when named. Each run is also recorded against
 the working tree it checked, in `.har/validations/lines/<tree>.json`.
+
+Gates do not repeat work. A line that already passed the station, or a later
+one, on this exact working tree runs nothing and reports "already passed on
+this tree"; its gate record points at the run that passed (`reusedFrom`). Any
+file change makes the tree new and runs it again. Within one call, a stage that
+several lines share runs once, and its result counts for each of them (shown as
+reused). Single stages are never reused across calls: a stage can depend on
+ignored output an earlier stage left, such as `dist/`, which the tree hash does
+not see. `--rerun` turns both off and runs everything (`--force` is unrelated:
+it runs a line whose opt-in env var is not set).
 
 `har line list` is the inventory: each installed line's title, first sentence
 of its description, stations, progress and the command that runs every

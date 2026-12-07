@@ -24,10 +24,16 @@ import { listBundledLineIds, listLocalLineIds } from '../harness/line-resolve';
 import type { LineScope } from '../harness/line-scope';
 import { readStageRegistry, stageRequiresAgentId } from '../harness/stages';
 import type { LineGateStage, LineProgram, LineRequired, LineStation } from '../harness/schema';
-import { getCheckoutTopLevel, getCurrentBranch, getHeadSha } from './change-batch';
+import {
+  computeWorktreeSnapshot,
+  getCheckoutTopLevel,
+  getCurrentBranch,
+  getHeadSha,
+  isCheckoutRoot,
+} from './change-batch';
 import { publishLineGateRun, queueFactoryLines } from './ingest-publish';
-import { recordLineGateRun } from './line-gates';
-import { recordLineTreeResult } from './line-results';
+import { listLineGateRuns, recordLineGateRun } from './line-gates';
+import { findLineTreeResults, getLineStationResult, recordLineTreeResult } from './line-results';
 import { getHarnessDir, resolveHarnessRoot } from '../harness/manifest';
 import { resolveValidationCheckoutDir } from './validations';
 import { listSlotRegistryEntries, readSlotRegistry, resolveStageDefinitionRoot } from './slot-registry';
@@ -227,6 +233,14 @@ export interface RunLineGateOptions {
   force?: boolean;
   /** How to tell the caller to name a line when several are installed (default: the MCP argument). */
   lineHint?: LineHint;
+  /** Run everything: no reuse of an earlier pass on the tree, or of a stage run earlier in the call. */
+  rerun?: boolean;
+  /**
+   * Stage results already produced in this `har line gate` call, by stage id
+   * (`runLineGates` shares one across its lines). A stage found here is not
+   * run again: its result counts for this line too, marked `reused`.
+   */
+  stageResults?: Map<string, LineGateStageResult>;
 }
 
 export interface LineGateStageResult {
@@ -237,6 +251,8 @@ export interface LineGateStageResult {
   runId?: string;
   durationMs?: number;
   reason?: string;
+  /** Produced by an earlier run (`runId` is that run), not by this gate run. */
+  reused?: boolean;
 }
 
 export interface RunLineGateResult {
@@ -252,6 +268,11 @@ export interface RunLineGateResult {
   skipped: boolean;
   skipReason?: string;
   /**
+   * Gate run reused instead of running anything: the line already passed this
+   * station, or a later one, on the same working tree.
+   */
+  reusedFrom?: string;
+  /**
    * Working-tree hash the result was recorded against
    * (`.har/validations/lines/<treeHash>.json`); absent outside a git checkout.
    */
@@ -259,6 +280,52 @@ export interface RunLineGateResult {
 }
 
 const REASON_TAIL_LINES = 5;
+
+/**
+ * The checkout whose tree a gate's stages run on: the slot's worktree root (as
+ * verify keys its validation record), else the root of the checkout the gate
+ * ran in (a nested harness like control/ sits below it; the commit gate keys
+ * there). A root without its own .har/ has no commit gate and nowhere ignored
+ * to keep a result, so `repoPath` is returned and nothing is keyed for it.
+ */
+function gateCheckoutDir(repoPath: string, slot: ReturnType<typeof readSlotRegistry> | null): string {
+  if (slot) {
+    return resolveValidationCheckoutDir({
+      worktreePath: slot.worktreePath,
+      workDir: slot.workDir,
+      harnessRoot: resolveHarnessRoot(repoPath),
+    });
+  }
+  const topLevel = getCheckoutTopLevel(repoPath);
+  return topLevel && fs.existsSync(getHarnessDir(topLevel)) ? topLevel : repoPath;
+}
+
+/**
+ * The gate run in which the line passed `station`, or a later one (stations
+ * are cumulative), on the checkout's current tree. Fail-open: any error means
+ * no reuse, and the gate runs.
+ */
+function findPassOnTree(
+  checkoutDir: string,
+  program: LineProgram,
+  lineId: string,
+  station: string,
+): string | undefined {
+  try {
+    if (!isCheckoutRoot(checkoutDir)) return undefined;
+    const stationIds = program.stations.map((s) => s.id);
+    const from = stationIds.indexOf(station);
+    if (from < 0) return undefined;
+    const results = findLineTreeResults(checkoutDir, computeWorktreeSnapshot(checkoutDir).treeHash);
+    for (const id of stationIds.slice(from)) {
+      const result = getLineStationResult(results, lineId, id);
+      if (result?.status === 'pass') return result.gateRunId;
+    }
+  } catch {
+    // fall through: run the gate
+  }
+  return undefined;
+}
 
 /**
  * Record a gate result against the tree of the checkout it ran in, so the
@@ -369,26 +436,13 @@ export async function runLineGate(options: RunLineGateOptions): Promise<RunLineG
       pass: result.pass,
       skipped: result.skipped,
       skipReason: result.skipReason,
+      reusedFrom: result.reusedFrom,
       startedAt,
       finishedAt,
     });
-    // The tree the stages ran on: the slot's worktree root (as verify keys
-    // its validation record), else the root of the checkout the gate ran in
-    // (a nested harness like control/ sits below it; the commit gate keys
-    // there). A root without its own .har/ has no commit gate and nowhere
-    // ignored to keep the record, so nothing is recorded for it.
-    const topLevel = getCheckoutTopLevel(repoPath);
     const treeHash = recordGateTreeResult({
       repoPath,
-      checkoutDir: slot
-        ? resolveValidationCheckoutDir({
-            worktreePath: slot.worktreePath,
-            workDir: slot.workDir,
-            harnessRoot: resolveHarnessRoot(repoPath),
-          })
-        : topLevel && fs.existsSync(getHarnessDir(topLevel))
-          ? topLevel
-          : repoPath,
+      checkoutDir: gateCheckoutDir(repoPath, slot),
       lineId,
       stationId: options.station,
       gate: { gateRunId, scope, pass: result.pass, skipped: result.skipped },
@@ -397,6 +451,33 @@ export async function runLineGate(options: RunLineGateOptions): Promise<RunLineG
     await publishLineGateRun(record);
     return { gateRunId, ...result, ...(treeHash ? { treeHash } : {}) };
   };
+
+  // Already passed here (or further) on this exact tree: run nothing. Only a
+  // whole line is reused across calls, never a single stage — a stage can
+  // depend on ignored output (dist/) an earlier stage left, which the tree
+  // hash does not see.
+  if (!options.rerun) {
+    const slot = options.agentId !== undefined ? readSlotRegistry(repoPath, options.agentId) : null;
+    const reusedFrom = findPassOnTree(gateCheckoutDir(repoPath, slot), program, lineId, options.station);
+    const earlier = reusedFrom
+      ? listLineGateRuns(repoPath, { lineId }).find((run) => run.gateRunId === reusedFrom)
+      : undefined;
+    // The earlier run must have passed every stage this gate needs now: a
+    // personal line's program (in ignored .har/local/) can gain a stage
+    // without changing the tree. No record of it: run.
+    const passedStages = new Set(earlier?.stages.filter((s) => s.status === 'pass').map((s) => s.stageId));
+    if (earlier && required.every((stage) => passedStages.has(stage.id))) {
+      return await persist({
+        lineId,
+        scope,
+        station: options.station,
+        stages: earlier.stages.map((stage) => ({ ...stage, reused: true })),
+        pass: true,
+        skipped: false,
+        reusedFrom,
+      });
+    }
+  }
 
   if (program.gate.optInEnv && !options.force && process.env[program.gate.optInEnv] !== '1') {
     return await persist({
@@ -447,6 +528,14 @@ export async function runLineGate(options: RunLineGateOptions): Promise<RunLineG
       continue;
     }
 
+    // Already run earlier in this call (a stage several lines share): count its result.
+    const earlier = options.stageResults?.get(stage.id);
+    if (earlier) {
+      results.push({ ...earlier, fromStation: stage.fromStation, reused: true });
+      if (earlier.status !== 'pass') pass = false;
+      continue;
+    }
+
     let result: StageResult;
     try {
       result = await runStage({
@@ -463,14 +552,16 @@ export async function runLineGate(options: RunLineGateOptions): Promise<RunLineG
       throw err;
     }
     const runId = (result.data as { runId?: unknown } | undefined)?.runId;
-    results.push({
+    const ran: LineGateStageResult = {
       stageId: stage.id,
       fromStation: stage.fromStation,
       status: result.status,
       ...(typeof runId === 'string' ? { runId } : {}),
       durationMs: result.durationMs,
       ...(result.status !== 'pass' ? { reason: failureReason(result) } : {}),
-    });
+    };
+    results.push(ran);
+    options.stageResults?.set(stage.id, ran);
     if (result.status !== 'pass') {
       pass = false;
     }
@@ -500,6 +591,8 @@ export interface RunLineGatesOptions {
   agentId?: number;
   /** Run lines whose opt-in env var is not set. */
   force?: boolean;
+  /** Run everything: no reuse of an earlier pass on the tree, or of a stage shared by several lines. */
+  rerun?: boolean;
 }
 
 /** A line that could not run at all (unknown line or station, a stage that needs --agent, …). */
@@ -612,6 +705,8 @@ export async function runLineGates(options: RunLineGatesOptions): Promise<RunLin
 
   const lines: RunLineGateResult[] = [];
   const errors: LineGateError[] = [];
+  // A stage several lines share runs once per call (unless --rerun).
+  const stageResults = options.rerun ? undefined : new Map<string, LineGateStageResult>();
   for (const target of targets) {
     try {
       lines.push(
@@ -621,6 +716,8 @@ export async function runLineGates(options: RunLineGatesOptions): Promise<RunLin
           station: target.station,
           agentId: options.agentId,
           force: options.force,
+          rerun: options.rerun,
+          stageResults,
         }),
       );
     } catch (err) {

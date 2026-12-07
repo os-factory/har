@@ -456,4 +456,8 @@ export const RunLineGateInputSchema = z.object({
     .boolean()
     .default(false)
     .describe('Run even when the program declares an opt-in env var that is not set'),
+  rerun: z
+    .boolean()
+    .default(false)
+    .describe('Run everything: do not reuse a pass already recorded on this tree, nor share a stage between lines'),
 });

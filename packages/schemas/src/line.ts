@@ -217,6 +217,12 @@ export const LineGateRunStageSchema = z.object({
   runId: z.guid().optional(),
   durationMs: z.number().nonnegative().optional(),
   reason: z.string().min(1).optional(),
+  /**
+   * The result was not produced by this gate run: an earlier line in the same
+   * `har line gate` call ran the stage (`runId` is that run), or the whole gate
+   * reuses an earlier pass on the same tree (see `reusedFrom`).
+   */
+  reused: z.boolean().optional(),
 });
 
 /**
@@ -244,6 +250,12 @@ export const LineGateRunSchema = z
     pass: z.boolean(),
     skipped: z.boolean(),
     skipReason: z.string().min(1).optional(),
+    /**
+     * The gate run this one reuses: the line already passed this station (or a
+     * later one) on the same working tree, so nothing ran. Its stages are that
+     * run's, marked `reused`.
+     */
+    reusedFrom: z.guid().optional(),
     startedAt: z.string(),
     finishedAt: z.string(),
     relativePath: z.string().optional(),
