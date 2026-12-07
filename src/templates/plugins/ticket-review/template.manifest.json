@@ -1,28 +1,33 @@
 {
   "id": "ticket-review",
-  "stageId": "ticket-review",
   "verificationStages": [
     "ticket-review"
   ],
-  "stage": {
-    "id": "ticket-review",
-    "kind": "custom",
-    "description": "Ticket review — has the agent copy the bound ticket's acceptance criteria (or draft them), checks the agent's per-criterion assessment against the session, and writes a short PR table",
-    "script": "stages/ticket-review.sh",
-    "requiresAgentId": true,
-    "artifacts": [
-      {
-        "path": ".har/artifacts/ticket-review",
-        "kind": "directory",
-        "description": "ticket.md, criteria.json, assessment.json, report.json and report.md (per slot, in the work dir)"
-      },
-      {
-        "path": ".har/artifacts/ticket-review/report.md",
-        "kind": "report"
-      }
-    ],
-    "tier": "full"
-  },
+  "stages": [
+    {
+      "id": "ticket-review",
+      "kind": "custom",
+      "description": "Ticket review — has the agent copy the bound ticket's acceptance criteria (or draft them), checks the agent's per-criterion assessment against the session, and writes a short PR table",
+      "script": "stages/ticket-review.sh",
+      "requiresAgentId": true,
+      "artifacts": [
+        {
+          "path": ".har/artifacts/ticket-review",
+          "kind": "directory",
+          "description": "ticket.md, criteria.json, assessment.json, report.json and report.md (per slot, in the work dir)"
+        },
+        {
+          "path": ".har/artifacts/ticket-review/report.md",
+          "kind": "report"
+        }
+      ],
+      "tier": "full",
+      "acceptsArgs": [
+        "--refresh",
+        "--confirm"
+      ]
+    }
+  ],
   "files": [
     {
       "src": ".har/stages/ticket-review.sh",

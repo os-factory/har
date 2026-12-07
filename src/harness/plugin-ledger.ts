@@ -3,6 +3,7 @@ import * as path from 'path';
 import { z } from 'zod';
 import { writeFileSafe } from '../utils/file-ops';
 import { DEFAULT_HAR_DIR } from './manifest';
+import { resolveTemplatesDir } from '../utils/paths';
 
 export const PluginLedgerEntrySchema = z.object({
   id: z.string().min(1),
@@ -104,7 +105,26 @@ export interface PluginSessionNotes {
 }
 
 /**
+ * sessionNotes from a bundled plugin's manifest in this HAR version, for ledger
+ * entries written before the plugin declared notes (or before HAR copied them).
+ * Read raw, not through PluginManifestSchema: plugins.ts imports this module.
+ */
+function bundledSessionNotes(pluginId: string): string[] {
+  try {
+    const manifestPath = path.join(resolveTemplatesDir(), 'plugins', pluginId, 'template.manifest.json');
+    const raw = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as { sessionNotes?: unknown };
+    return Array.isArray(raw.sessionNotes)
+      ? raw.sessionNotes.filter((note): note is string => typeof note === 'string' && note.length > 0)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
  * Session notes of every installed plugin that declares them, in install order.
+ * A bundled plugin installed without notes in its ledger entry falls back to the
+ * bundled manifest's, so existing installs need no reinstall.
  * With an agent id, `<slot>` in a note becomes that slot's id.
  */
 export function collectPluginSessionNotes(repoPath: string, agentId?: number): PluginSessionNotes[] {
@@ -112,6 +132,11 @@ export function collectPluginSessionNotes(repoPath: string, agentId?: number): P
   if (!ledger) return [];
   const fill = (note: string) => (agentId === undefined ? note : note.split('<slot>').join(String(agentId)));
   return ledger.plugins
-    .filter((entry) => entry.sessionNotes && entry.sessionNotes.length > 0)
-    .map((entry) => ({ pluginId: entry.id, notes: (entry.sessionNotes ?? []).map(fill) }));
+    .map((entry) => ({
+      pluginId: entry.id,
+      notes:
+        entry.sessionNotes ?? (entry.source === 'bundled' ? bundledSessionNotes(entry.id) : []),
+    }))
+    .filter((entry) => entry.notes.length > 0)
+    .map((entry) => ({ pluginId: entry.pluginId, notes: entry.notes.map(fill) }));
 }

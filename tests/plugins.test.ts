@@ -246,6 +246,7 @@ describe('plugins', () => {
       kind: 'custom',
       script: 'stages/ticket-review.sh',
       tier: 'full',
+      acceptsArgs: ['--refresh', '--confirm'],
     });
     expect(registry.verificationStages).toEqual(expect.arrayContaining(['ticket-review']));
     expect(findPhantomVerificationStageIds(registry)).toEqual([]);
@@ -258,6 +259,25 @@ describe('plugins', () => {
     expect(notes[0].notes.join('\n')).toMatch(/har env run-stage <slot> ticket-review/);
     expect(notes[0].notes.join('\n')).toMatch(/report\.md into the description/);
     expect(collectPluginSessionNotes(repoPath, 3)[0].notes.join('\n')).toMatch(/har env run-stage 3 ticket-review/);
+  });
+
+  it('a bundled install whose ledger entry predates sessionNotes reads them from the bundled manifest', () => {
+    const repoPath = makeTempRepo('har-old-notes');
+    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'cli' });
+    applyPlugin(repoPath, 'ticket-review');
+    const ledgerPath = path.join(repoPath, '.har', 'plugins.json');
+    const ledger = JSON.parse(fs.readFileSync(ledgerPath, 'utf8'));
+    const entry = ledger.plugins.find((p: { id: string }) => p.id === 'ticket-review');
+    const bundled = entry.sessionNotes;
+    delete entry.sessionNotes;
+    fs.writeFileSync(ledgerPath, JSON.stringify(ledger));
+
+    expect(collectPluginSessionNotes(repoPath)).toEqual([{ pluginId: 'ticket-review', notes: bundled }]);
+
+    // An explicit empty list in the ledger is kept as is.
+    entry.sessionNotes = [];
+    fs.writeFileSync(ledgerPath, JSON.stringify(ledger));
+    expect(collectPluginSessionNotes(repoPath)).toEqual([]);
   });
 
   it('plugins without sessionNotes add nothing to launch', () => {
