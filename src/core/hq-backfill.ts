@@ -142,7 +142,8 @@ export function queueHqBackfill(
           checkoutDir: existingDir(validation.workDir) ?? harnessRoot,
           validation,
           workDir: validationWorkDir(validation, harnessRoot, repoPath),
-          attemptId: attemptOf.get(validation.validationId),
+          // Recorded on the validation since it carries one; older records only through a binding.
+          attemptId: validation.attemptId ?? attemptOf.get(validation.validationId),
           evidence: validation.full,
           attestationDirs: [harnessRoot],
         });

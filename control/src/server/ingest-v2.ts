@@ -245,18 +245,48 @@ export function mergeSessionRefs(stored: unknown, incoming: SessionRef[]): Sessi
   return [...out.values()].sort((a, b) => Date.parse(a.from) - Date.parse(b.from));
 }
 
+/**
+ * Where a factory run belongs (ADR 0005): its attempt's repository when the
+ * attempt is known, else the run's own `repositoryUrl` (a verify outside a
+ * slot has no attempt), else what was stored before. A record without a
+ * repository never unscopes a run stored with one.
+ */
+async function factoryRunRepository(
+  db: Db,
+  record: IngestV2RecordOf<'FactoryRun'>,
+  attempt: Awaited<ReturnType<typeof attemptRepository>>,
+  existing: { repositoryKey: string; repositoryId: string | null } | null,
+): Promise<{ repositoryKey: string; repositoryId: string | null }> {
+  if (attempt) {
+    return {
+      repositoryKey: attempt.repositoryKey || existing?.repositoryKey || recordRepositoryKey(record.repositoryUrl),
+      repositoryId: existing?.repositoryId ?? attempt.repositoryId,
+    };
+  }
+  const recordKey = recordRepositoryKey(record.repositoryUrl);
+  return {
+    repositoryKey: recordKey || existing?.repositoryKey || '',
+    repositoryId:
+      existing?.repositoryId ??
+      (record.repositoryUrl ? await registeredRepositoryFor(db, record.repositoryUrl, { attemptId: record.attemptId }) : null),
+  };
+}
+
 async function writeFactoryRun(db: Db, record: IngestV2RecordOf<'FactoryRun'>): Promise<WriteStatus> {
-  const attempt = await attemptRepository(db, record.attemptId);
   const proof = await db.attestation.findFirst({
     where: { factoryRunId: record.factoryRunId, tree: record.tree },
     orderBy: { receivedAt: 'desc' },
     select: { statementDigest: true },
   });
   const existing = await db.factoryRun.findUnique({ where: { factoryRunId: record.factoryRunId } });
+  // A re-send without an attempt (a backfill that could not recover it) keeps the stored one.
+  const attemptId = record.attemptId ?? existing?.attemptId ?? null;
+  const attempt = await attemptRepository(db, attemptId);
+  const repository = await factoryRunRepository(db, record, attempt, existing);
   const data = {
-    attemptId: record.attemptId,
+    attemptId,
     workUnitId: attempt?.workUnitId ?? existing?.workUnitId ?? null,
-    repositoryKey: attempt?.repositoryKey ?? existing?.repositoryKey ?? '',
+    repositoryKey: repository.repositoryKey,
     tree: record.tree,
     verdict: record.verdict,
     status: record.verdict,
@@ -277,16 +307,16 @@ async function writeFactoryRun(db: Db, record: IngestV2RecordOf<'FactoryRun'>): 
     async () => existing,
     () =>
       db.factoryRun.create({
-        data: { ...data, factoryRunId: record.factoryRunId, repositoryId: attempt?.repositoryId ?? null },
+        data: { ...data, factoryRunId: record.factoryRunId, repositoryId: repository.repositoryId },
       }),
     (row) =>
       db.factoryRun.update({
         where: { id: row.id },
-        data: { ...data, repositoryId: row.repositoryId ?? attempt?.repositoryId ?? null },
+        data: { ...data, repositoryId: row.repositoryId ?? repository.repositoryId },
       }),
     data,
   );
-  await placeFactoryRunsOfAttemptSafely(record.attemptId, db);
+  await placeFactoryRunsOfAttemptSafely(attemptId, db);
   return status;
 }
 

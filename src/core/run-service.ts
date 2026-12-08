@@ -586,6 +586,7 @@ export class RunService {
           full: options.full ?? false,
           runId,
           agentId: options.agentId,
+          attemptId: session?.attemptId,
         });
         if (session?.workUnitId && session.attemptId) {
           bindValidationToAttempt(harnessRoot, {

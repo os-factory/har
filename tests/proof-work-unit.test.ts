@@ -100,6 +100,8 @@ function writeScript(harnessRoot: string, id: string, body: string): void {
 function makeSlot(options: {
   mode: string;
   workUnit?: { id: string; source: string };
+  /** A slot launched without a work unit still has an attempt. */
+  attemptOnly?: boolean;
 }): {
   main: string;
   slot: string;
@@ -172,6 +174,7 @@ function makeSlot(options: {
     ...(options.workUnit
       ? { workUnitId: options.workUnit.id, attemptId: ATTEMPT }
       : {}),
+    ...(options.attemptOnly ? { attemptId: ATTEMPT } : {}),
   });
   return { main, slot };
 }
@@ -312,6 +315,38 @@ describe("an unbound slot (#581)", () => {
       `Factory-Run: ${result.validation!.validationId}`,
     );
     expect(message).not.toContain("Work-Unit:");
+  });
+
+  it("the validation records the slot's attempt, so a backfill can send it without a work unit binding", async () => {
+    const { main, slot } = makeSlot({ mode: "off", attemptOnly: true });
+    fs.writeFileSync(path.join(slot, "change.txt"), "changed\n");
+    const publish = jest.requireMock("../src/core/ingest-publish")
+      .publishFactoryRun as jest.Mock;
+    publish.mockClear();
+
+    const result = await runVerification({
+      repoPath: main,
+      agentId: 1,
+      full: true,
+      capture: true,
+    });
+
+    expect(result.validation?.attemptId).toBe(ATTEMPT);
+    const stored = JSON.parse(
+      fs.readFileSync(
+        path.join(
+          slot,
+          ".har",
+          "validations",
+          `${result.validation!.treeHash}.json`,
+        ),
+        "utf8",
+      ),
+    );
+    expect(stored.attemptId).toBe(ATTEMPT);
+    expect(publish).toHaveBeenCalledWith(
+      expect.objectContaining({ attemptId: ATTEMPT }),
+    );
   });
 
   it("says nothing when no proof was written (HAR_FACTORY_PROOF=off) or on a quick verify", async () => {
