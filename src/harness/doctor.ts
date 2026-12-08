@@ -475,6 +475,17 @@ export function runDoctor(repoPath: string, options: DoctorOptions = {}): Doctor
         remedy: `Register a stage with id \`${id}\` (har plugin create ${id}, or a command stage in .har/stages.json) or remove it from verificationStages`,
       });
     }
+
+    // HAR 2.1 runs verify from the `verify` line (BE-3859): maintain moves the list there.
+    if (contract === '1.0' && Array.isArray(registry.verificationStages)) {
+      findings.push({
+        check: 'verification-ids',
+        severity: 'warning',
+        file: 'stages.json',
+        message: 'stages.json still lists verificationStages; HAR 2.1 runs verify from the verify line',
+        remedy: 'Run `har env maintain` to move the list to the required verify line (.har/lines/verify/), then commit .har/',
+      });
+    }
   }
 
   // 6. Port lanes are coherent
