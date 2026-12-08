@@ -81,7 +81,7 @@ contract's; a receiver may name its tables differently.
 
 | Record | Key | Holds | Replaces in MC |
 |---|---|---|---|
-| `WorkUnit` | `workUnitId` | source, url, title, related links | same |
+| `WorkUnit` | `workUnitId` | source, url, title, related links, outcome (completed or abandoned, `null` while open) | same |
 | `Attempt` | `attemptId` | work unit, slot, branch, base commit | `WorkAttempt` |
 | `SessionSegment` | session + `from` | agent tool, session id, attempt, `from`, `to` (ADR 0004 section 2) | `SessionSlotBinding` |
 | `FactoryRun` | validation id | attempt, tree, verdict, policy, factory line and station, trace id, start and end, session refs, stages | `ChangeBatch` + `VerificationRun` + `ValidationBinding` |

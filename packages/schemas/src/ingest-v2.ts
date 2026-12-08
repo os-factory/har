@@ -116,6 +116,22 @@ export const IngestV2WorkUnitLinkSchema = z.object({
   label: OptionalText(256),
 });
 
+export const INGEST_V2_WORK_UNIT_DECISIONS = ['completed', 'abandoned'] as const;
+
+/**
+ * A work unit's business outcome, the fields of `WorkUnitOutcomeSchema`: set by
+ * `complete` (completed, with the attempt and the exact-tree validation) or by
+ * `teardown` (abandoned). A relaunch of the unit clears it.
+ */
+export const IngestV2WorkUnitOutcomeSchema = z.object({
+  decision: z.enum(INGEST_V2_WORK_UNIT_DECISIONS),
+  decidedAt: IngestV2TimestampSchema,
+  attemptId: IngestV2IdSchema.nullable().optional(),
+  validationId: IngestV2IdSchema.nullable().optional(),
+  treeHash: z.string().regex(/^[0-9a-f]{40,64}$/).nullable().optional(),
+  reason: OptionalText(2000),
+});
+
 /** Key: (`repositoryUrl`, `workUnitId`). A work unit id is scoped to its repository. */
 export const IngestV2WorkUnitRecordSchema = z.object({
   type: z.literal('WorkUnit'),
@@ -126,6 +142,11 @@ export const IngestV2WorkUnitRecordSchema = z.object({
   title: OptionalText(512),
   parentWorkUnitId: IngestV2IdSchema.nullable().optional(),
   links: z.array(IngestV2WorkUnitLinkSchema).default([]),
+  /**
+   * The current outcome. The record replaces the stored one: `null` (or an
+   * older producer that omits it) means the unit is open, so a relaunch reopens it.
+   */
+  outcome: IngestV2WorkUnitOutcomeSchema.nullable().optional(),
 });
 
 /** Key: `attemptId`. */

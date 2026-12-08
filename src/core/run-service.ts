@@ -803,6 +803,27 @@ export class RunService {
     });
     const envResult = toEnvironmentRunResult(result);
 
+    // Teardown is the only exit besides `complete`; close the open attempt so
+    // work units don't linger as in-flight forever. `complete` records its
+    // 'completed' outcome before tearing down, so an existing outcome wins.
+    // Decided before the slot records are published below, so receivers get
+    // the outcome in the same WorkUnit record.
+    if (envResult.code === 0 && session?.workUnitId) {
+      try {
+        const workUnit = findWorkUnit(harnessRoot, session.workUnitId);
+        if (workUnit && !workUnit.outcome) {
+          decideWorkUnitOutcome(harnessRoot, session.workUnitId, {
+            decision: 'abandoned',
+            decidedAt: new Date().toISOString(),
+            attemptId: session.attemptId,
+            reason: 'Session torn down without completion.',
+          });
+        }
+      } catch {
+        // Outcome bookkeeping must not fail an otherwise successful teardown.
+      }
+    }
+
     if (envResult.code === 0 && session) {
       try {
         // ADR 0004 §2: close every open segment of this attempt, in every session
@@ -827,24 +848,6 @@ export class RunService {
       await publishSlotRecords({ harnessRoot, session });
     }
 
-    // Teardown is the only exit besides `complete`; close the open attempt so
-    // work units don't linger as in-flight forever. `complete` records its
-    // 'completed' outcome before tearing down, so an existing outcome wins.
-    if (envResult.code === 0 && session?.workUnitId) {
-      try {
-        const workUnit = findWorkUnit(harnessRoot, session.workUnitId);
-        if (workUnit && !workUnit.outcome) {
-          decideWorkUnitOutcome(harnessRoot, session.workUnitId, {
-            decision: 'abandoned',
-            decidedAt: new Date().toISOString(),
-            attemptId: session.attemptId,
-            reason: 'Session torn down without completion.',
-          });
-        }
-      } catch {
-        // Outcome bookkeeping must not fail an otherwise successful teardown.
-      }
-    }
     return envResult;
   }
 

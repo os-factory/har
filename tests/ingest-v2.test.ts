@@ -61,6 +61,18 @@ describe('ingest v2 schemas (ADR 0005)', () => {
     expect(IngestV2RecordSchema.safeParse({ ...workUnit, repositoryUrl: '/home/me/repo' }).success).toBe(false);
     expect(IngestV2RecordSchema.safeParse({ ...workUnit, repositoryUrl: null }).success).toBe(true);
     expect(IngestV2RecordSchema.safeParse({ ...workUnit, workUnitId: 'has space' }).success).toBe(false);
+    const completed = {
+      decision: 'completed',
+      decidedAt: '2026-11-25T11:00:00.000Z',
+      attemptId: 'attempt-1',
+      validationId: '00000000-0000-4000-8000-000000000001',
+      treeHash: 'a'.repeat(40),
+    };
+    expect(IngestV2RecordSchema.parse({ ...workUnit, outcome: completed })).toMatchObject({ outcome: completed });
+    expect(IngestV2RecordSchema.safeParse({ ...workUnit, outcome: null }).success).toBe(true);
+    expect(IngestV2RecordSchema.safeParse({ ...workUnit, outcome: { ...completed, decision: 'merged' } }).success).toBe(false);
+    expect(IngestV2RecordSchema.safeParse({ ...workUnit, outcome: { ...completed, decidedAt: 'yesterday' } }).success).toBe(false);
+    expect(IngestV2RecordSchema.safeParse({ ...workUnit, outcome: { ...completed, treeHash: 'xyz' } }).success).toBe(false);
 
     const stage = find('StageResult');
     stage.artifacts = [{ name: '/abs/report.json', sha256: 'a'.repeat(64), size: 1, mediaType: 'application/json' }];

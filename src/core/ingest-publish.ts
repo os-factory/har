@@ -308,6 +308,17 @@ export function buildWorkUnitRecord(harnessRoot: string, workUnitId: string, rep
       url: link.url,
       label: nullable((link as { label?: string }).label),
     })),
+    // Always sent: `null` tells the receiver the unit is open again (a relaunch clears it).
+    outcome: unit.outcome
+      ? {
+          decision: unit.outcome.decision,
+          decidedAt: unit.outcome.decidedAt,
+          ...(unit.outcome.attemptId ? { attemptId: unit.outcome.attemptId } : {}),
+          ...(unit.outcome.validationId ? { validationId: unit.outcome.validationId } : {}),
+          ...(unit.outcome.treeHash ? { treeHash: unit.outcome.treeHash } : {}),
+          ...(nullable(unit.outcome.reason) ? { reason: nullable(unit.outcome.reason) } : {}),
+        }
+      : null,
   };
 }
 
