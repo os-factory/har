@@ -68,12 +68,17 @@ Primary app, ports, `HARNESS_INFRA_SERVICES`, migrate/seed commands, health chec
 PM2 processes for the primary application only, matching how it runs in dev. Skip entirely for the CLI profile.
 
 ### Verification stages (`.har/stages.json`)
-Verification is data: `.har/stages.json` lists the pipeline in
-`verificationStages` (execution order), and every id resolves to a registered
-stage with `"tier": "quick" | "full"`. Adapt verification by editing the stage
-entries — commands, tiers, order — or adding stage scripts (see
-`.har/STAGES.md`). Do not add lifecycle wrappers — `har env verify` runs the
-registry. The scaffolded defaults (`typecheck`, `unit-tests`, `lint`,
+Verification is data. `.har/stages.json` defines each stage (command or
+script, `"tier": "quick" | "full"`), and the `verify` factory line
+(`.har/lines/verify/line.json`) lists which stages verify runs, in execution
+order: `gate.stages[]`, each with `fromStation: "quick"` (what `har env verify`
+runs) or `"full"` (added by `--full`). Every gate id must resolve to a
+registered stage. The line is required up to `full`, so the commit gate needs
+it green on the exact change. Adapt verification by editing the stage entries
+(commands, tiers) and the line's gate (which stages, their order and station),
+or by adding stage scripts (see `.har/STAGES.md`). Do not add lifecycle
+wrappers: `har env verify` runs the line. (A harness that still has a
+`verificationStages` list in `.har/stages.json` runs that list instead.) The scaffolded defaults (`typecheck`, `unit-tests`, `lint`,
 `readiness`, plus `api-health` on web profiles) are derived from
 `HARNESS_ECOSYSTEM` — a starting point, not the repo's final contract. Replace
 conventions that do not match this project. Use toolchain variables from
@@ -95,7 +100,7 @@ such as `--prefix` — use a subshell like `(cd docs && ${NPM_BIN:-npm} run buil
 - **Quick** must stay fast and minimal (syntax, compile, import smoke) — not the full test suite.
 - **Full** holds unit tests, lint, and heavier checks; optional Playwright runs on `--full` when installed.
 - Reuse real commands from `package.json`, `Makefile`, CI, `pyproject.toml`, etc.
-- Remove stock stage commands that do not apply; keep every listed id resolvable.
+- Remove stock stage commands that do not apply (and their gate entries); keep every gate id resolvable.
 - Replace all TODO placeholders in both tiers.
 
 ### Readiness vs liveness (required)

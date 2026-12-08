@@ -400,10 +400,21 @@ describe('har onboard: seven steps', () => {
     expect(output).toContain('Verification tools found in this repository; their stages join the verify pipeline:');
     expect(output).toMatch(/gitleaks\s+→ secrets-scan\s+\(found: \.gitleaks\.toml\)/);
     expect(output).toMatch(/playwright\s+→ browser-e2e\s+\(found: playwright\.config\.ts, @playwright\/test in package\.json\)/);
+    // BE-3857: no verificationStages list — the plugins' stages join the required `verify` line.
     const registry = JSON.parse(fs.readFileSync(path.join(repo, '.har', 'stages.json'), 'utf8')) as {
-      verificationStages: string[];
+      verificationStages?: string[];
     };
-    expect(registry.verificationStages).toEqual(expect.arrayContaining(['browser-e2e', 'secrets-scan']));
+    expect(registry.verificationStages).toBeUndefined();
+    const verifyLine = JSON.parse(fs.readFileSync(path.join(repo, '.har', 'lines', 'verify', 'line.json'), 'utf8')) as {
+      gate: { stages: Array<{ id: string; fromStation: string }> };
+    };
+    expect(verifyLine.gate.stages.map((stage) => `${stage.id}@${stage.fromStation}`)).toEqual(
+      expect.arrayContaining(['typecheck@quick', 'unit-tests@full', 'browser-e2e@full', 'secrets-scan@full']),
+    );
+    const ledger = JSON.parse(fs.readFileSync(path.join(repo, '.har', 'lines.json'), 'utf8')) as {
+      lines: Array<{ id: string; required?: { station: string } }>;
+    };
+    expect(ledger.lines.find((line) => line.id === 'verify')?.required).toEqual({ station: 'full' });
     expect(fs.existsSync(path.join(repo, '.har', 'stages', 'browser-e2e.sh'))).toBe(true);
     // The repository's own setup is kept: no sample tests, config or package.json edits.
     expect(fs.readFileSync(path.join(repo, 'playwright.config.ts'), 'utf8')).toBe(config);

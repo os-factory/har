@@ -1,6 +1,16 @@
-import { cumulativeGateStages, listInstalledLineIds, readInstalledLineProgram } from './lines';
+import * as fs from 'fs';
+import * as path from 'path';
+import { cumulativeGateStages, lineProgramPathRel, listInstalledLineIds, readInstalledLineProgram } from './lines';
+import { readLineLedger, writeLineLedger } from './line-ledger';
 import { getVerificationStageIds, readCommittedStageRegistry } from './stages';
-import type { HarnessStageRegistry, LineProgram } from './schema';
+import {
+  LINE_BUNDLE_KIND,
+  LINE_CONTRACT_VERSION,
+  LineManifestSchema,
+  LineProgramSchema,
+  type HarnessStageRegistry,
+  type LineProgram,
+} from './schema';
 
 /**
  * The `verify` line (BE-3857, BE-3858): in a repo without `verificationStages`,
@@ -91,4 +101,109 @@ export function listImplicitLineIds(repoPath: string): string[] {
   const ids = listInstalledLineIds(repoPath);
   const own = ids.filter((id) => id !== VERIFY_LINE_ID);
   return own.length > 0 ? own : ids;
+}
+
+type VerifyGateStage = LineProgram['gate']['stages'][number];
+
+const VERIFY_LINE_README = `# verify
+
+The checks \`har env verify\` runs. This repository has this line instead of a
+\`verificationStages\` list in \`.har/stages.json\`.
+
+- \`quick\`: what \`har env verify <id>\` runs.
+- \`full\`: everything in \`quick\` plus the rest. \`har env verify <id> --full\`
+  runs it, then every other required line.
+
+The line is required up to \`full\`, so the commit gate refuses a change until
+it has passed on exactly that change.
+
+The stages themselves (commands, scripts) are defined in \`.har/stages.json\`.
+\`line.json\` lists which ones run and from which station:
+\`gate.stages[].fromStation\`. To add a check, register the stage in
+\`.har/stages.json\`, then add \`{ "id": "<stage>", "fromStation": "full" }\`
+to \`gate.stages\`. \`har env add-plugin\` does that for you.
+`;
+
+/**
+ * Write the team \`verify\` line (\`.har/lines/verify/\`) with the given gate,
+ * record it in \`.har/lines.json\` and require it up to \`full\`. Overwrites the
+ * line's files: callers check that it does not exist yet.
+ */
+export function writeVerifyLine(repoPath: string, gate: VerifyGateStage[]): void {
+  const program = LineProgramSchema.parse({
+    contractVersion: LINE_CONTRACT_VERSION,
+    id: VERIFY_LINE_ID,
+    title: 'Verify',
+    description: 'The checks har env verify runs: quick by default, full with --full. Required up to full.',
+    stations: [
+      { id: VERIFY_QUICK_STATION, title: 'Quick checks', description: 'What har env verify runs.' },
+      {
+        id: VERIFY_FULL_STATION,
+        title: 'Full verification',
+        description: 'Everything in quick plus the rest: what har env verify --full and the commit gate need.',
+      },
+    ],
+    gate: { cumulative: true, optInEnv: null, stages: gate },
+    handoff: { autonomousShip: false, waitFor: 'human review before merge or release' },
+  });
+  const manifest = LineManifestSchema.parse({
+    kind: LINE_BUNDLE_KIND,
+    id: VERIFY_LINE_ID,
+    title: program.title,
+    program: 'line.json',
+    docsPath: `.har/lines/${VERIFY_LINE_ID}/README.md`,
+  });
+  const programPathRel = lineProgramPathRel(VERIFY_LINE_ID, 'team');
+  const lineDir = path.dirname(path.join(repoPath, programPathRel));
+  fs.mkdirSync(lineDir, { recursive: true });
+  fs.writeFileSync(path.join(lineDir, 'line.manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+  fs.writeFileSync(path.join(lineDir, 'line.json'), `${JSON.stringify(program, null, 2)}\n`);
+  fs.writeFileSync(path.join(lineDir, 'README.md'), VERIFY_LINE_README);
+
+  const ledger = readLineLedger(repoPath, 'team') ?? { version: '1' as const, lines: [] };
+  const entry = {
+    id: VERIFY_LINE_ID,
+    source: 'local' as const,
+    spec: VERIFY_LINE_ID,
+    stageIds: [],
+    programPath: programPathRel,
+    installedAt: new Date().toISOString(),
+    required: { station: VERIFY_FULL_STATION },
+  };
+  writeLineLedger(
+    repoPath,
+    { ...ledger, lines: [...ledger.lines.filter((line) => line.id !== VERIFY_LINE_ID), entry] },
+    'team',
+  );
+}
+
+/**
+ * Add stages to the \`verify\` line's gate (\`har env add-plugin\` in a repo with
+ * the line): tier \`quick\` from \`quick\`, the rest from \`full\`, after the
+ * stages already there. Ids already in the gate are kept as they are. Returns
+ * false when the repo has no \`verify\` line.
+ */
+export function addVerifyLineStages(
+  repoPath: string,
+  stages: Array<{ id: string; tier?: 'quick' | 'full' }>,
+): boolean {
+  const programPath = path.join(repoPath, lineProgramPathRel(VERIFY_LINE_ID, 'team'));
+  const program = readVerifyLineProgram(repoPath);
+  if (!program || !fs.existsSync(programPath)) return false;
+  // Edit the file as written, so fields this HAR does not know survive.
+  const raw = JSON.parse(fs.readFileSync(programPath, 'utf8'));
+  const gate: VerifyGateStage[] = Array.isArray(raw.gate?.stages) ? raw.gate.stages : [];
+  let changed = false;
+  for (const stage of stages) {
+    if (gate.some((existing) => existing.id === stage.id)) continue;
+    const tier = stage.tier === 'quick' ? 'quick' : 'full';
+    gate.push({ id: stage.id, fromStation: verifyLineStation(program, tier === 'full'), tier });
+    changed = true;
+  }
+  if (!changed) return true;
+  raw.gate = { ...raw.gate, stages: gate };
+  // Fails loudly rather than writing a program the line reader would reject.
+  LineProgramSchema.parse(raw);
+  fs.writeFileSync(programPath, `${JSON.stringify(raw, null, 2)}\n`);
+  return true;
 }

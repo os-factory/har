@@ -283,6 +283,10 @@ describe('versioned harness migrations (#241)', () => {
   });
 
   it('plain maintain detects, writes plan + MIGRATE prompt, changes nothing (compat window)', async () => {
+    // Without a verificationStages list either, a 2.1 maintain would otherwise create the `verify` line.
+    const registry = JSON.parse(fs.readFileSync(har('stages.json'), 'utf8'));
+    delete registry.verificationStages;
+    fs.writeFileSync(har('stages.json'), JSON.stringify(registry, null, 2));
     const vendoredLaunch = fs.readFileSync(har('launch.sh'), 'utf8');
     const result = await maintainHarness({ repoPath: proj() });
 
@@ -293,6 +297,8 @@ describe('versioned harness migrations (#241)', () => {
     // Nothing touched: the vendored runtime keeps working until --migrate.
     expect(fs.readFileSync(har('launch.sh'), 'utf8')).toBe(vendoredLaunch);
     expect(fs.existsSync(har('agent-slot.sh'))).toBe(true);
+    // BE-3857: no `verify` line is created while the migration waits.
+    expect(fs.existsSync(har('lines', 'verify'))).toBe(false);
     expect(result.migration!.prompt).toContain('har env maintain --migrate');
     expect(result.migration!.prompt).toContain('HARNESS_TEMPLATE_SQLITE');
   });

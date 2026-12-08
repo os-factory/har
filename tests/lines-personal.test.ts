@@ -132,7 +132,7 @@ describe('personal factory lines', () => {
     // Stage points at the gitignored copy; verify plan untouched.
     const registry = readStageRegistry(repoPath);
     expect(registry.stages.find((s) => s.id === 'example-gate')?.script).toBe('local/stages/example-gate.sh');
-    expect(registry.verificationStages).toEqual(verificationBefore);
+    expect(registry.verificationStages ?? []).toEqual(verificationBefore);
 
     expect(readLineLedger(repoPath, 'team')).toBeNull();
     expect(readLineLedger(repoPath, 'personal')?.lines[0]).toMatchObject({

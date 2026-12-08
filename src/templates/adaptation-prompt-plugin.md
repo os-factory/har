@@ -37,4 +37,4 @@ har env verify 1 --full         # must pass INCLUDING {{STAGE_IDS}}
 
 Iterate on the scaffolded files until full verify passes. Artifacts land under
 `.har/artifacts/` if the stage declares them. Do not remove the stage from
-`verificationStages` to get green — adapt it.
+the `verify` line's gate (or `verificationStages`) to get green — adapt it.

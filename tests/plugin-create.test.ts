@@ -1,3 +1,4 @@
+import { readVerifyLineProgram } from '../src/harness/verify-line';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -116,7 +117,8 @@ describe('har plugin create (local plugins)', () => {
       id: 'db-integrity',
       script: 'stages/db-integrity.sh',
     });
-    expect(registry.verificationStages).toEqual(expect.arrayContaining(['db-integrity']));
+    // BE-3857: the stage joins the `verify` line (no verificationStages list).
+    expect(readVerifyLineProgram(repoPath)?.gate.stages.map((stage) => stage.id)).toContain('db-integrity');
 
     const ledger = readPluginLedger(repoPath);
     const entry = ledger?.plugins.find((p) => p.id === 'db-integrity');

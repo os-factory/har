@@ -2,7 +2,7 @@
 
 The `sast` stage scans the agent's session worktree with [Semgrep](https://semgrep.dev)
 and fails verification when blocking findings exist. Full verify (`verify --full`)
-runs it automatically once it is listed in `verificationStages`.
+runs it automatically once it is listed in the verify plan (the `verify` line, or `verificationStages`).
 
 ## Running
 
@@ -84,7 +84,7 @@ platform and there is no Vanta evidence).
 
 - Pin `HARNESS_SEMGREP_CONFIG` to the ruleset your team standardizes on.
 - Add `.semgrepignore` entries for paths that produce noise.
-- If findings should not block agents yet, keep `sast` out of `verificationStages`
+- If findings should not block agents yet, keep `sast` out of the verify plan (the `verify` line, or `verificationStages`)
   in `.har/stages.json` and run it manually while you triage the baseline.
 - The stage summarizes reports with `node`; it assumes a Node.js toolchain is
   available (true for HAR-provisioned slots on node ecosystems — on other stacks,

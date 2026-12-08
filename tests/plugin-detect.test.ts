@@ -1,3 +1,4 @@
+import { readVerifyLineProgram } from '../src/harness/verify-line';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -12,7 +13,6 @@ import {
   PluginDetectSchema,
   readPluginManifest,
 } from '../src/harness/plugins';
-import { readStageRegistry } from '../src/harness/stages';
 
 let repo: string;
 
@@ -98,7 +98,8 @@ describe('applyPlugin existingTool (#661)', () => {
     expect(fs.existsSync(path.join(repo, 'playwright.config.js'))).toBe(false);
     expect(fs.existsSync(path.join(repo, 'tests'))).toBe(false);
     expect(fs.existsSync(path.join(repo, '.github', 'workflows', 'playwright.yml'))).toBe(false);
-    expect(readStageRegistry(repo).verificationStages).toContain('browser-e2e');
+    // BE-3857: the stage joins the `verify` line (no verificationStages list).
+    expect(readVerifyLineProgram(repo)?.gate.stages.map((stage) => stage.id)).toContain('browser-e2e');
   });
 
   it('records the mode, so drift never asks for the tool files it left out', () => {

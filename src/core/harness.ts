@@ -13,8 +13,9 @@ import {
 } from '../harness/maintain-bundle';
 import { readManifest, getHarnessDir, stampManifestWriter } from '../harness/manifest';
 import { getVerifyStageIds } from '../harness/verify-line';
-import { getAgentSlotRange, listStages, syncAgentSlotsToHarnessEnv } from '../harness/stages';
-import { ensureEcosystemVerificationStages } from '../harness/verification';
+import { getAgentSlotRange, listStages, readCommittedStageRegistry, syncAgentSlotsToHarnessEnv } from '../harness/stages';
+import { ensureEcosystemVerificationStages, ensureVerifyLine } from '../harness/verification';
+import { hasVerificationStagesList } from '../harness/verify-line';
 import { removeStaleRunnerCopy } from '../harness/stage-runner';
 import { DoctorReport, runDoctor } from '../harness/doctor';
 import {
@@ -129,6 +130,12 @@ export function describeProject(repoPath: string): ProjectDescription {
   };
 }
 
+/** The ecosystem defaults on the list a repo still has, else the `verify` line. */
+function ensureVerificationPlan(repoPath: string): void {
+  if (hasVerificationStagesList(readCommittedStageRegistry(repoPath))) ensureEcosystemVerificationStages(repoPath);
+  else ensureVerifyLine(repoPath);
+}
+
 export async function initHarness(options: InitHarnessOptions): Promise<InitHarnessResult> {
   const repoPath = path.resolve(options.repoPath);
 
@@ -141,7 +148,9 @@ export async function initHarness(options: InitHarnessOptions): Promise<InitHarn
     profile: options.profile,
   });
   syncAgentSlotsToHarnessEnv(repoPath);
-  ensureEcosystemVerificationStages(repoPath);
+  // New repos get the `verify` line (BE-3857); a scaffold that still lists
+  // verificationStages gets the ecosystem defaults on that list.
+  ensureVerificationPlan(repoPath);
 
   const validation = validateHarness(repoPath);
   let smoke: ValidationResult | undefined;
@@ -209,8 +218,11 @@ export async function maintainHarness(options: MaintainHarnessOptions): Promise<
 
   // The verification plan is the project's: plain maintain never adds stages
   // to it. Only an explicitly applied shape migration registers the ecosystem
-  // defaults the old verify.sh used to run inline.
-  if (migration?.applied) ensureEcosystemVerificationStages(repoPath);
+  // defaults the old verify.sh used to run inline — and a repo with neither a
+  // verificationStages list nor the `verify` line (so verify has nothing to
+  // run) gets the line. A pre-1.0 harness waiting for --migrate is left as is.
+  if (migration?.applied) ensureVerificationPlan(repoPath);
+  else if (pending.length === 0) ensureVerifyLine(repoPath);
   // HAR runs its packaged stage runner; a stock copy an older HAR scaffolded
   // into .har/lib/ no longer runs and only goes stale (an edited one stays:
   // doctor reports it).

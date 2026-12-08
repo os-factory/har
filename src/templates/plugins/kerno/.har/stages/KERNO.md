@@ -6,7 +6,7 @@ loop. It turns the slot's isolated running app plus its per-slot database into a
 backend-validation target, then leaves a pass/fail exit code and an evidence trail.
 
 Full verify (`verify --full`) runs this stage when `backend-validation` is listed in
-`verificationStages` (the plugin adds it for you).
+the `verify` line (or `verificationStages`, in a harness that still has it). The plugin adds it for you.
 
 ## How it works
 
