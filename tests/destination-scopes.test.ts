@@ -19,6 +19,8 @@ import {
   hqRepositoryCheckouts,
   listHqRepositories,
   removeHqRepositories,
+  replaceHqRepositories,
+  resolveHqRepositorySelection,
 } from '../src/core/hq-repositories';
 import { ingestReceiversFor } from '../src/core/ingest-publish';
 import { buildOtelHooksConfig, type OtelHookFeatures } from '../src/core/otel-hooks';
@@ -259,6 +261,60 @@ describe('choosing repositories', () => {
       ['plain', false, false],
       ['attached', true, true],
       ['chosen-off', false, true],
+    ]);
+  });
+
+  it('an unselected preselected repository is removed by the interactive exact replacement', () => {
+    const current = gitRepo('current', 'https://example.test/acme/current.git');
+    const attached = gitRepo('attached', 'https://example.test/acme/attached.git');
+    chooseHqRepositories([
+      { reference: resolveRepositoryReference(current), scope: 'outline' },
+      { reference: resolveRepositoryReference(attached), scope: 'full', content: 'redacted' },
+    ]);
+
+    const candidates = hqRepositoryCandidates(current, {
+      registered: [attached],
+      attachedIn1x: [attached],
+    });
+    const selection = resolveHqRepositorySelection(
+      candidates,
+      [current],
+    );
+
+    expect(selection.picked.map((candidate) => candidate.path)).toEqual([current]);
+    expect(selection.unselected.map((candidate) => candidate.path)).toEqual([attached]);
+
+    replaceHqRepositories(
+      [{ reference: resolveRepositoryReference(current), scope: 'outline' }],
+    );
+
+    expect(listHqRepositories()).toEqual([
+      { path: current, url: 'https://example.test/acme/current.git', scope: 'outline' },
+    ]);
+    expect(listHqRepositories().some((entry) => entry.path === attached)).toBe(false);
+  });
+
+  it('org-switch replacement keeps only the repositories selected after login', () => {
+    const current = gitRepo('current', 'https://example.test/acme/current.git');
+    const attached = gitRepo('attached', 'https://example.test/acme/attached.git');
+    expect(alignHqDestinationAfterLogin({ switchedOrg: true })).toEqual([]);
+
+    const candidates = hqRepositoryCandidates(current, {
+      registered: [attached],
+      attachedIn1x: [attached],
+    });
+    expect(candidates.every((candidate) => candidate.preselected)).toBe(true);
+
+    const selection = resolveHqRepositorySelection(candidates, [attached]);
+    expect(selection.picked.map((candidate) => candidate.path)).toEqual([attached]);
+    expect(selection.unselected.map((candidate) => candidate.path)).toEqual([current]);
+
+    replaceHqRepositories([
+      { reference: resolveRepositoryReference(attached), scope: 'usage' },
+    ]);
+
+    expect(listHqRepositories()).toEqual([
+      { path: attached, url: 'https://example.test/acme/attached.git', scope: 'usage' },
     ]);
   });
 

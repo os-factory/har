@@ -26,6 +26,8 @@ import {
   hqRepositoryCheckouts,
   listHqRepositories,
   removeHqRepositories,
+  replaceHqRepositories,
+  resolveHqRepositorySelection,
   type HqRepositoryCandidate,
   type HqRepositoryChoice,
   type HqRepositoriesWrite,
@@ -315,10 +317,9 @@ async function promptRepositoryChoices(orgLabel: string, currentRepo: string | n
       })),
     },
   ]);
-  const unselected = candidates.filter((candidate) => candidate.chosen && candidate.chosen.scope !== 'off' && !selected.includes(candidate.path));
-  const picked = candidates.filter((candidate) => selected.includes(candidate.path));
-  const offs: HqRepositoryChoice[] = unselected.map((candidate) => ({ reference: referenceOf(candidate), scope: 'off' }));
-  if (picked.length === 0) return offs;
+  const selection = resolveHqRepositorySelection(candidates, selected);
+  const picked = selection.picked;
+  if (picked.length === 0) return [];
 
   const preset = picked.find((candidate) => candidate.chosen && candidate.chosen.scope !== 'off')?.chosen;
   const current = preset
@@ -330,9 +331,9 @@ async function promptRepositoryChoices(orgLabel: string, currentRepo: string | n
     picked.length > 1,
   );
   if (answer !== 'per-repository') {
-    return [...offs, ...picked.map((candidate) => ({ reference: referenceOf(candidate), ...answer }))];
+    return picked.map((candidate) => ({ reference: referenceOf(candidate), ...answer }));
   }
-  const choices: HqRepositoryChoice[] = [...offs];
+  const choices: HqRepositoryChoice[] = [];
   for (const candidate of picked) {
     const own = candidate.chosen && candidate.chosen.scope !== 'off'
       ? { scope: candidate.chosen.scope, content: candidate.chosen.content ?? 'none' }
@@ -471,7 +472,11 @@ export async function handleHqConnect(argv: HqConnectArgs): Promise<void> {
 
     if (ask) choices = await promptRepositoryChoices(label, current?.path ?? null);
     const backfill = argv.backfill !== false;
-    const written = choices && choices.length > 0 ? chooseHqRepositories(choices, process.env, { backfill }) : undefined;
+    const written = choices
+      ? (ask
+        ? replaceHqRepositories(choices, process.env, { backfill })
+        : chooseHqRepositories(choices, process.env, { backfill }))
+      : undefined;
     // Repositories chosen before this login: nothing was queued for them while logged out.
     const kept = written ? [] : listHqRepositories().filter((entry) => entry.scope !== 'off');
     const backfilled = written ? written.backfill : backfill && kept.length > 0 ? backfillHqRepositories(kept) : undefined;

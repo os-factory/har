@@ -126,6 +126,40 @@ export function chooseHqRepositories(
 }
 
 /**
+ * Replace the repository set after an interactive picker. Unlike
+ * chooseHqRepositories(), which merges one choice at a time, this exact
+ * replacement prevents a repository deselected in the checkbox from remaining
+ * in the destination or being restored from an existing choice.
+ */
+export function replaceHqRepositories(
+  choices: readonly HqRepositoryChoice[],
+  env: NodeJS.ProcessEnv = process.env,
+  options: ChooseHqRepositoriesOptions = {},
+): HqRepositoriesWrite {
+  const existing = hqDestination(readDestinations(env).destinations);
+  let base = existing;
+  if (!base) {
+    const baseUrl = defaultHqIngestBaseUrl(env);
+    if (!baseUrl) {
+      throw new Error('HAR HQ ingest URL unknown: log in first (har hq connect), or set HAR_HQ_INGEST_URL');
+    }
+    base = { ...buildHqDestination({ baseUrl }), repositories: [] };
+  }
+
+  const entries = choices.map(toEntry).filter((entry) => entry.scope !== 'off');
+  const previous = entries.map((entry) =>
+    findRepositoryEntry(base, { ...(entry.path ? { repoPath: entry.path } : {}), ...(entry.url ? { repositoryUrl: entry.url } : {}) }),
+  );
+  const destination = { ...base, repositories: entries, enabled: true };
+  writeHq(destination, env);
+  for (const entry of entries) {
+    if (entry.path) queueFactoryLines(entry.path, { env, destinations: [destination] });
+  }
+  const backfill = options.backfill === false ? undefined : backfillHqRepositories(entries, { env, destinations: [destination] });
+  return { destination, created: existing === undefined, entries, previous, ...(backfill ? { backfill } : {}) };
+}
+
+/**
  * The harnesses of a checkout: its own `.har/`, then the registered harnesses
  * in its subdirectories (`control/.har`) or linked worktrees.
  */
@@ -251,6 +285,23 @@ export interface HqRepositoryCandidate {
   attachedIn1x: boolean;
   /** Pre-selected: current, attached in 1.x, or already chosen above `off`. */
   preselected: boolean;
+}
+
+export interface HqRepositorySelection {
+  picked: HqRepositoryCandidate[];
+  unselected: HqRepositoryCandidate[];
+}
+
+/** Resolve the checkbox answer without trusting preselection state after a toggle. */
+export function resolveHqRepositorySelection(
+  candidates: readonly HqRepositoryCandidate[],
+  selected: readonly string[],
+): HqRepositorySelection {
+  const chosen = new Set(selected);
+  return {
+    picked: candidates.filter((candidate) => chosen.has(candidate.path)),
+    unselected: candidates.filter((candidate) => !chosen.has(candidate.path)),
+  };
 }
 
 /**
