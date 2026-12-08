@@ -110,6 +110,7 @@ import { EnvironmentStatusSchema, SlotReadinessSchema } from '../../harness/sche
 import { validateAgentId } from '../../utils/validation';
 import { slimVerificationResult } from '../../core/results';
 import { info, success, error, header, divider, warn, dim } from '../../utils/logging';
+import { describeVerifyLineMigration } from '../../harness/verify-line-migration';
 import { summarizeRequiredLines, verifyLinesNextStep, type VerifyNextStepLine } from '../../core/verify-lines';
 import type { RunLineGatesResult } from '../../core/lines';
 import { printGateStages } from './line';
@@ -866,6 +867,9 @@ export async function handleMaintain(argv: {
     if (result.upgradeSlots) {
       divider();
       for (const line of result.upgradeSlots.lines) warn(line);
+    }
+    for (const message of result.verifyLineMigration ? describeVerifyLineMigration(result.verifyLineMigration) : []) {
+      (message.level === 'warn' ? warn : info)(message.text);
     }
     if (result.migration) {
       printMigrationSummary(result.migration);
