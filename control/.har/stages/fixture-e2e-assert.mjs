@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Helper of fixture-e2e.sh (no dependencies; Node >= 20).
 //
-//   overlay   <stages.patch.json> <.har dir>        apply the fixture's verify stages
+//   overlay   <stages.patch.json> <.har dir>        put the fixture's stages on the verify line
 //   committed <url> <work-id> <repo-url> <session> <commit-sha> <message-file>
 //   completed <url> <work-id> <repo-url> <session>
 //
@@ -52,11 +52,16 @@ function overlay(patchFile, harnessDir) {
   const stagesFile = path.join(harnessDir, 'stages.json');
   const registry = JSON.parse(fs.readFileSync(stagesFile, 'utf8'));
   // The fixture's verify is exactly its own stages: the profile's npm stages have nothing to run.
-  const dropped = new Set(registry.verificationStages);
+  // init put the profile's stages on the required verify line; the fixture's replace them there.
+  const lineFile = path.join(harnessDir, 'lines', 'verify', 'line.json');
+  const line = JSON.parse(fs.readFileSync(lineFile, 'utf8'));
+  const dropped = new Set(line.gate.stages.map((stage) => stage.id));
   const ids = new Set(patch.stages.map((stage) => stage.id));
   registry.stages = registry.stages.filter((stage) => !dropped.has(stage.id) && !ids.has(stage.id)).concat(patch.stages);
-  registry.verificationStages = patch.verificationStages;
   fs.writeFileSync(stagesFile, `${JSON.stringify(registry, null, 2)}\n`);
+  const tierOf = (id) => patch.stages.find((stage) => stage.id === id)?.tier === 'quick' ? 'quick' : 'full';
+  line.gate.stages = patch.verifyStages.map((id) => ({ id, fromStation: tierOf(id), tier: tierOf(id) }));
+  fs.writeFileSync(lineFile, `${JSON.stringify(line, null, 2)}\n`);
   for (const stage of dropped) {
     const script = path.join(harnessDir, 'stages', `${stage}.sh`);
     if (!ids.has(stage)) fs.rmSync(script, { force: true });
