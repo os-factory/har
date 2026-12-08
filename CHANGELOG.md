@@ -1,3 +1,9 @@
+## [2.4.3](https://github.com/os-factory/har/compare/v2.4.2...v2.4.3) (2026-12-08)
+
+### Bug Fixes
+
+* send the work unit outcome in the ingest v2 WorkUnit record ([#685](https://github.com/os-factory/har/issues/685)) ([3036097](https://github.com/os-factory/har/commit/3036097e8c075ff2cbd8bd3b6208cbf85a361fcc)), closes [#352](https://github.com/os-factory/har/issues/352)
+
 ## [2.4.2](https://github.com/os-factory/har/compare/v2.4.1...v2.4.2) (2026-12-08)
 
 ### Bug Fixes
