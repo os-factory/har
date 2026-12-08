@@ -9,6 +9,8 @@ import {
 } from '../src/core/run-service';
 import { createWorkAttempt, findWorkUnit, upsertWorkUnit, decideWorkUnitOutcome } from '../src/core/work-units';
 import { getSlotRegistryPath } from '../src/core/slot-registry';
+import * as ingestPublish from '../src/core/ingest-publish';
+import { IngestV2RecordSchema } from '../packages/schemas/src/index';
 
 
 // #234: launch/teardown/setup/verify/agent ops run in the package runtime.
@@ -161,6 +163,52 @@ describe('teardown closes the open work attempt (#228)', () => {
     expect(workUnit?.outcome?.decision).toBe('abandoned');
     expect(workUnit?.outcome?.attemptId).toBe(attemptId);
   }, 20_000);
+
+  it('publishes the abandoned outcome in the WorkUnit record it sends on teardown', async () => {
+    const tempRepo = makeTempRepo();
+    upsertWorkUnit(tempRepo, { workUnitId: 'gh-228-sent', source: 'github' });
+    createWorkAttempt(tempRepo, { attemptId, workUnitId: 'gh-228-sent', agentId: 1 });
+    writeSlotRegistryEntry(tempRepo, 1, { workUnitId: 'gh-228-sent', attemptId });
+
+    // What would leave the machine, captured when teardown publishes.
+    const sent: unknown[] = [];
+    const publish = jest.spyOn(ingestPublish, 'publishSlotRecords').mockImplementation(async (input) => {
+      sent.push(...(ingestPublish.slotRecordsBatch(input).records ?? []));
+      return { queued: [] };
+    });
+    try {
+      const result = await teardownEnvironment({ repoPath: tempRepo, agentId: 1, capture: true });
+      expect(result.code).toBe(0);
+    } finally {
+      publish.mockRestore();
+    }
+
+    const workUnit = sent.find((record) => (record as { type?: string }).type === 'WorkUnit');
+    expect(workUnit).toMatchObject({
+      workUnitId: 'gh-228-sent',
+      outcome: { decision: 'abandoned', attemptId, reason: 'Session torn down without completion.' },
+    });
+  }, 20_000);
+
+  it('sends a completed outcome in the WorkUnit record, and null once a relaunch reopens the unit', () => {
+    const tempRepo = makeTempRepo();
+    upsertWorkUnit(tempRepo, { workUnitId: 'gh-228-wire', source: 'github' });
+    const outcome = {
+      decision: 'completed' as const,
+      decidedAt: '2026-12-08T10:00:00.000Z',
+      attemptId,
+      validationId: '00000000-0000-4000-8000-00000000beef',
+      treeHash: 'b'.repeat(40),
+    };
+    decideWorkUnitOutcome(tempRepo, 'gh-228-wire', outcome);
+
+    const completed = IngestV2RecordSchema.parse(ingestPublish.buildWorkUnitRecord(tempRepo, 'gh-228-wire', null));
+    expect(completed).toMatchObject({ type: 'WorkUnit', outcome });
+
+    upsertWorkUnit(tempRepo, { workUnitId: 'gh-228-wire' });
+    const reopened = IngestV2RecordSchema.parse(ingestPublish.buildWorkUnitRecord(tempRepo, 'gh-228-wire', null));
+    expect(reopened).toMatchObject({ type: 'WorkUnit', outcome: null });
+  });
 
   it('does not overwrite an already-completed outcome', async () => {
     const tempRepo = makeTempRepo();
