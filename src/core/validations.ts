@@ -71,6 +71,8 @@ export interface RecordValidationInput {
   full: boolean;
   runId?: string;
   agentId?: number;
+  /** The slot's attempt, when the verify ran in a slot that has one. */
+  attemptId?: string;
 }
 
 /**
@@ -105,6 +107,7 @@ export function recordValidation(input: RecordValidationInput): ValidationRecord
     workDir: path.resolve(input.checkoutDir),
     harnessRoot: path.resolve(input.harnessRoot),
     agentId: input.agentId,
+    attemptId: input.attemptId,
     status: input.status,
     full: input.full,
     runId: input.runId,

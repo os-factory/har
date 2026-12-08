@@ -98,7 +98,7 @@ describe('choosing a repository for HAR HQ sends what it ran before (#594)', () 
   const queuedTypes = (): string[] => queuedRecords().map((record) => record.type);
 
   /** A full verify of the repository made `ageMs` ago, with one stage artifact written to the checkout. */
-  function pastVerify(ageMs = 60_000, options: { commitSha?: string } = {}): ValidationRecord {
+  function pastVerify(ageMs = 60_000, options: { commitSha?: string; attemptId?: string } = {}): ValidationRecord {
     const at = new Date(Date.now() - ageMs).toISOString();
     const bytes = Buffer.from('stage log\n');
     const sha256 = crypto.createHash('sha256').update(bytes).digest('hex');
@@ -119,6 +119,7 @@ describe('choosing a repository for HAR HQ sends what it ran before (#594)', () 
       startedAt: at,
       finishedAt: at,
       ...(options.commitSha ? { commitSha: options.commitSha } : {}),
+      ...(options.attemptId ? { attemptId: options.attemptId } : {}),
       stageResults: [
         {
           stageId: 'unit',
@@ -192,10 +193,35 @@ describe('choosing a repository for HAR HQ sends what it ran before (#594)', () 
     expect(queuedRecords().find((record) => record.type === 'FactoryRun')).toMatchObject({
       factoryRunId: validation.validationId,
       attemptId,
+      repositoryUrl: REPO_URL,
       evidenceScope: 'usage',
     });
     // `usage` takes no stage logs or artifacts.
     expect(queuedEntries().some((entry) => entry.kind === 'evidence')).toBe(false);
+  });
+
+  it('a run from a slot launched without a work unit keeps the attempt its validation recorded', () => {
+    // No work unit, so no validation binding: only the validation names the attempt.
+    const attemptId = crypto.randomUUID();
+    const validation = pastVerify(60_000, { attemptId });
+
+    choose('usage');
+
+    expect(queuedRecords().find((record) => record.type === 'FactoryRun')).toMatchObject({
+      factoryRunId: validation.validationId,
+      attemptId,
+      repositoryUrl: REPO_URL,
+    });
+  });
+
+  it('a run verified outside a slot carries its repository and no attempt', () => {
+    const validation = pastVerify();
+    choose('usage');
+    expect(queuedRecords().find((record) => record.type === 'FactoryRun')).toMatchObject({
+      factoryRunId: validation.validationId,
+      attemptId: null,
+      repositoryUrl: REPO_URL,
+    });
   });
 
   it('at outline, the evidence still on disk is queued too', () => {

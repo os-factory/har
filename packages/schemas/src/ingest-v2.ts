@@ -100,8 +100,9 @@ const OptionalText = (max: number) => z.string().min(1).max(max).nullable().opti
 // ---------------------------------------------------------------------------
 
 /**
- * Repository a work unit or attempt belongs to: `vcs.repository.url.full`, with
- * credentials stripped. `null` when the checkout has no remote. Never a local path.
+ * Repository a work unit, attempt or factory run belongs to:
+ * `vcs.repository.url.full`, with credentials stripped. `null` when the
+ * checkout has no remote. Never a local path.
  */
 const RepositoryUrlSchema = z
   .string()
@@ -205,6 +206,15 @@ export const IngestV2FactoryRunRecordSchema = z.object({
   type: z.literal('FactoryRun'),
   factoryRunId: IngestV2IdSchema,
   attemptId: IngestV2IdSchema.nullable(),
+  /**
+   * The run's repository, as on `Attempt` (credential-free, `null` without a
+   * remote, never a local path). A verify outside a slot has no attempt: a
+   * receiver places such a run by this URL. When both are present and
+   * disagree, the attempt's repository wins. A receiver keeps a run's stored
+   * repository and attempt when a later record of the same run has none.
+   * Optional: older producers omit it.
+   */
+  repositoryUrl: RepositoryUrlSchema.optional(),
   /** The verified git tree (`factory.git.tree`, the statement subject's `gitTree`). */
   tree: GitObjectIdSchema,
   verdict: z.enum(INGEST_V2_VERDICTS),

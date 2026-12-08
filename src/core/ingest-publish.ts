@@ -40,7 +40,14 @@ import {
   readPolicyDigest,
   verificationTraceId,
 } from './proof';
-import { SEGMENT_ATTR, listSessionContexts, segmentBelongsTo, slotRepositoryUrl, type SegmentOccupancy } from './session-context';
+import {
+  SEGMENT_ATTR,
+  listSessionContexts,
+  repositoryUrlOf,
+  segmentBelongsTo,
+  slotRepositoryUrl,
+  type SegmentOccupancy,
+} from './session-context';
 import { slotArtifactsRoot } from './stage-evidence';
 import { enabledDestinations, hqConnectionIdentity } from './telemetry-destinations';
 import { isControlAvailable } from './telemetry-route';
@@ -366,13 +373,21 @@ export function buildFactoryRunRecords(validation: ValidationRecord, options: {
   /** Where the verified `.har/stages.json` lives (#611); defaults to `harnessRoot`. */
   definitionRoot?: string;
   attemptId?: string;
+  /**
+   * The run's repository (ADR 0005), as its attempt's: placed by it when the
+   * run has no attempt. Defaults to the harness root's `origin`.
+   */
+  repositoryUrl?: string | null;
 }): unknown[] {
   const stages = validation.stageResults ?? [];
   const digest = readPolicyDigest(options.definitionRoot ?? options.harnessRoot);
+  const repositoryUrl =
+    options.repositoryUrl !== undefined ? options.repositoryUrl : (repositoryUrlOf(options.harnessRoot) ?? null);
   const factoryRun = {
     type: 'FactoryRun',
     factoryRunId: validation.validationId,
     attemptId: options.attemptId ?? null,
+    repositoryUrl,
     tree: validation.treeHash,
     verdict: validation.status === 'pass' ? 'pass' : 'fail',
     policy: {
@@ -487,6 +502,8 @@ export function factoryRunBatch(input: FactoryRunBatchInput): IngestPublishBatch
     harnessRoot: input.harnessRoot,
     definitionRoot: input.definitionRoot,
     attemptId: input.attemptId,
+    // As the slot's Attempt record: its work dir's remote, else the harness root's.
+    repositoryUrl: slotRepositoryUrl(input.workDir, input.harnessRoot) ?? null,
   });
   const proofs: DsseEnvelope[] = [];
   if (input.validation.attestationDigest) {

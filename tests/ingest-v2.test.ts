@@ -82,6 +82,12 @@ describe('ingest v2 schemas (ADR 0005)', () => {
 
     const run = find('FactoryRun');
     expect(IngestV2RecordSchema.safeParse({ ...run, traceId: 'XYZ' }).success).toBe(false);
+    expect(IngestV2RecordSchema.safeParse({ ...run, repositoryUrl: '/home/me/repo' }).success).toBe(false);
+    expect(IngestV2RecordSchema.safeParse({ ...run, attemptId: null, repositoryUrl: null }).success).toBe(true);
+    // An older producer sends no repositoryUrl: still a valid run.
+    const olderRun: Record<string, unknown> = { ...run };
+    delete olderRun.repositoryUrl;
+    expect(IngestV2RecordSchema.parse(olderRun)).not.toHaveProperty('repositoryUrl');
 
     expect(IngestV2RecordsBodySchema.safeParse({ records: [] }).success).toBe(false);
   });
@@ -134,6 +140,7 @@ describe('ingest v2 canonical fixtures', () => {
     expect(runs.map((r) => r.verdict)).toEqual(['fail', 'pass']);
     for (const run of runs) {
       expect(run.attemptId).toBe(attempt.attemptId);
+      expect(run.repositoryUrl).toBe(attempt.repositoryUrl);
       const stages = of('StageResult').filter((s) => s.factoryRunId === run.factoryRunId);
       expect(stages.map((s) => s.stageId)).toEqual(run.stages);
     }

@@ -591,9 +591,9 @@ describe('FactoryRun.evidenceScope', () => {
     fs.rmSync(tmp, { recursive: true, force: true });
   });
 
-  function failedRun(): unknown[] {
+  function failedValidation(): ValidationRecord {
     const now = new Date().toISOString();
-    const validation: ValidationRecord = {
+    return {
       validationId: crypto.randomUUID(),
       treeHash: 'b'.repeat(40),
       workDir: repoPath,
@@ -607,7 +607,10 @@ describe('FactoryRun.evidenceScope', () => {
       finishedAt: now,
       stageResults: [],
     };
-    return buildFactoryRunRecords(validation, { harnessRoot: repoPath });
+  }
+
+  function failedRun(): unknown[] {
+    return buildFactoryRunRecords(failedValidation(), { harnessRoot: repoPath });
   }
 
   const factoryRunsSent = (receivers: ReturnType<typeof fakeReceivers>, host: string) =>
@@ -632,6 +635,24 @@ describe('FactoryRun.evidenceScope', () => {
       expect(factoryRunsSent(receivers, 'mc.test:3847')[0]).not.toHaveProperty('evidenceScope');
     },
   );
+  it("carries the checkout's credential-free repository, so a run without an attempt can be placed", async () => {
+    expect(failedRun()[0]).toMatchObject({ attemptId: null, repositoryUrl: REPO_URL });
+    const destinations = [buildMissionControlDestination(), hqFor(repoPath, 'usage')];
+    writeDestinations({ version: 2, destinations });
+    const receivers = fakeReceivers();
+
+    // A verify outside a slot: no attempt, no slot work dir.
+    await publishFactoryRun(
+      { harnessRoot: repoPath, checkoutDir: repoPath, validation: failedValidation(), evidence: false },
+      { destinations, fetchImpl: receivers.fetchImpl },
+    );
+
+    for (const host of ['hq.test', 'mc.test:3847']) {
+      expect(factoryRunsSent(receivers, host)).toEqual([expect.objectContaining({ attemptId: null, repositoryUrl: REPO_URL })]);
+    }
+    expect(JSON.stringify(receivers.posted('hq.test'))).not.toContain('s3cret');
+  });
+
   it.each([
     ['outline', 1],
     ['usage', 0],

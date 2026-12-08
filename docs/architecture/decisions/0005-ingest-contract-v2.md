@@ -84,7 +84,7 @@ contract's; a receiver may name its tables differently.
 | `WorkUnit` | `workUnitId` | source, url, title, related links, outcome (completed or abandoned, `null` while open) | same |
 | `Attempt` | `attemptId` | work unit, slot, branch, base commit | `WorkAttempt` |
 | `SessionSegment` | session + `from` | agent tool, session id, attempt, `from`, `to` (ADR 0004 section 2) | `SessionSlotBinding` |
-| `FactoryRun` | validation id | attempt, tree, verdict, policy, factory line and station, trace id, start and end, session refs, stages | `ChangeBatch` + `VerificationRun` + `ValidationBinding` |
+| `FactoryRun` | validation id | attempt, repository, tree, verdict, policy, factory line and station, trace id, start and end, session refs, stages | `ChangeBatch` + `VerificationRun` + `ValidationBinding` |
 | `StageResult` | factory run + stage id | status, added by, duration, log digest, artifact digests | `VerificationStage` |
 | `CommitBinding` | commit SHA | tree, factory run, proof digest, branch | `ValidationCommitBinding` |
 | `Attestation` | statement digest | the envelope as received, tree, verdict, trust, signer | new |
@@ -227,6 +227,11 @@ open. Where the ADR was silent, Mission Control's behavior decided.
 - Receivers join records by natural keys, with no foreign keys between them, so
   a batch may arrive in any order. A receiver keeps an attempt's repository when
   a later record of the same attempt has none.
+- `FactoryRun` carries `repositoryUrl` too (optional, same form), because a
+  verify outside a slot has no attempt (`attemptId: null`). A receiver places a
+  run by its attempt, else by `repositoryUrl`; when both are present and
+  disagree, the attempt's repository wins. A receiver keeps a run's stored
+  repository and attempt when a later record of the same run has none.
 - `FactoryRun.stages` is the ordered list of stage ids; status and evidence live
   in `StageResult`. `policy` is `{ id, digest?, required[] }`. A `FactoryRun`
   holds the latest verify of its tree; session refs accumulate across verifies.

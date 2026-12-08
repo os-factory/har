@@ -844,6 +844,11 @@ export const ValidationRecordSchema = z
     workDir: z.string(),
     harnessRoot: z.string(),
     agentId: z.number().int().optional(),
+    /**
+     * The slot's attempt when the verify ran in a slot that has one (with or
+     * without a work unit). Absent outside a slot and in older records.
+     */
+    attemptId: z.string().min(1).optional(),
     status: z.enum(['pass', 'fail']),
     full: z.boolean().default(false),
     runId: z.guid().optional(),

@@ -404,6 +404,72 @@ describe('work unit view', () => {
       ['attempt-ended-without-url', '2026-11-25T11:00:00.000Z'],
     ]);
   });
+
+  describe('factory run repository', () => {
+    const post = (records: unknown[]) =>
+      receiver(`${BASE}/v2/records`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ records }),
+      });
+    const run = (factoryRunId: string, fields: { attemptId: string | null; repositoryUrl?: string | null }) => ({
+      type: 'FactoryRun',
+      factoryRunId,
+      ...fields,
+      tree: 'b'.repeat(40),
+      verdict: 'pass',
+      policy: { id: 'har-verify-full', required: [] },
+      traceId: 'c'.repeat(32),
+      startedAt: '2026-11-25T12:00:00.000Z',
+      finishedAt: '2026-11-25T12:01:00.000Z',
+      sessions: [],
+      stages: [],
+    });
+    const stored = (factoryRunId: string) =>
+      prisma.factoryRun.findUniqueOrThrow({
+        where: { factoryRunId },
+        select: { attemptId: true, repositoryKey: true, repositoryId: true },
+      });
+
+    beforeAll(async () => {
+      await prisma.repository.create({
+        data: { id: 'repo-solo', path: '/home/dev/solo', gitRemote: 'https://github.com/acme/solo.git' },
+      });
+    });
+
+    it('places a run without an attempt by its repository URL', async () => {
+      expect((await post([run('run-outside-slot', { attemptId: null, repositoryUrl: 'https://github.com/acme/solo' })])).status).toBe(200);
+      expect(await stored('run-outside-slot')).toEqual({
+        attemptId: null,
+        repositoryKey: 'github.com/acme/solo',
+        repositoryId: 'repo-solo',
+      });
+    });
+
+    it("places a run by its attempt's repository when the two disagree", async () => {
+      await post([run('run-attempt-wins', { attemptId: 'attempt-ended-without-url', repositoryUrl: 'https://github.com/acme/solo' })]);
+      expect(await stored('run-attempt-wins')).toMatchObject({
+        attemptId: 'attempt-ended-without-url',
+        repositoryKey: 'github.com/acme/ended',
+        repositoryId: null,
+      });
+    });
+
+    it('keeps the stored attempt and repository when the same run is sent again without them', async () => {
+      await post([run('run-resent', { attemptId: 'attempt-ended-without-url', repositoryUrl: 'https://github.com/acme/ended' })]);
+      await post([run('run-resent', { attemptId: null, repositoryUrl: null })]);
+      expect(await stored('run-resent')).toMatchObject({
+        attemptId: 'attempt-ended-without-url',
+        repositoryKey: 'github.com/acme/ended',
+      });
+      await post([run('run-outside-slot', { attemptId: null })]);
+      expect(await stored('run-outside-slot')).toEqual({
+        attemptId: null,
+        repositoryKey: 'github.com/acme/solo',
+        repositoryId: 'repo-solo',
+      });
+    });
+  });
 });
 
 describe('OTLP metrics from otel-hook', () => {
