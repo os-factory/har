@@ -261,7 +261,8 @@ describe('plugins', () => {
       kind: 'test',
       script: 'stages/code-quality.sh',
     });
-    expect(registry.verificationStages).toEqual(expect.arrayContaining(['code-quality']));
+    expect(registry.verificationStages).toBeUndefined();
+    expect(verifyGate(repoPath)).toContain('code-quality@full');
 
     expect(findPhantomVerificationStageIds(registry)).toEqual([]);
   });
@@ -300,7 +301,8 @@ describe('plugins', () => {
       tier: 'full',
       acceptsArgs: ['--refresh', '--confirm'],
     });
-    expect(registry.verificationStages).toEqual(expect.arrayContaining(['ticket-review']));
+    expect(registry.verificationStages).toBeUndefined();
+    expect(verifyGate(repoPath)).toContain('ticket-review@full');
     expect(findPhantomVerificationStageIds(registry)).toEqual([]);
 
     // Session notes are copied into the ledger so launch can show them.

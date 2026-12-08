@@ -3,7 +3,7 @@
 The `code-quality` stage analyzes the agent's session worktree with
 [SonarQube Cloud](https://sonarcloud.io) (formerly SonarCloud) and fails
 verification when the project's **quality gate** fails. Full verify
-(`verify --full`) runs it once it is listed in `verificationStages`.
+(`verify --full`) runs it once it is listed in the verify plan (the `verify` line, or `verificationStages`).
 
 Unlike the other security plugins, this stage is not offline: the scanner
 **uploads the analyzed source code to SonarQube Cloud**, and the quality gate is
