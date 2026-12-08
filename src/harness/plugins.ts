@@ -1,5 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { addVerifyLineStages, hasVerificationStagesList } from './verify-line';
+import { ensureVerifyLine } from './verification';
 import { z } from 'zod';
 import { info, success, warn } from '../utils/logging';
 import { resolveTemplatesDir } from '../utils/paths';
@@ -308,6 +310,10 @@ function patchStageRegistry(
   verificationStageIds: string[],
   force: boolean,
 ): void {
+  // No verificationStages list: the plugin's stages go on the `verify` line
+  // (BE-3857), created first when the repo has neither.
+  const onVerifyLine = !hasVerificationStagesList(readCommittedStageRegistry(repoPath));
+  if (onVerifyLine) ensureVerifyLine(repoPath);
   const registry = readCommittedStageRegistry(repoPath);
   let nextStages = [...registry.stages];
 
@@ -321,6 +327,15 @@ function patchStageRegistry(
     nextStages = existing
       ? nextStages.map((s) => (s.id === stage.id ? stage : s))
       : [...nextStages, stage];
+  }
+
+  if (onVerifyLine) {
+    writeStageRegistry(repoPath, { ...registry, stages: nextStages });
+    addVerifyLineStages(
+      repoPath,
+      verificationStageIds.map((id) => ({ id, tier: nextStages.find((s) => s.id === id)?.tier })),
+    );
+    return;
   }
 
   const verificationStages = [...(registry.verificationStages ?? [])];

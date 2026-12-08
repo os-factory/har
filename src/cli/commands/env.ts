@@ -110,7 +110,9 @@ import { EnvironmentStatusSchema, SlotReadinessSchema } from '../../harness/sche
 import { validateAgentId } from '../../utils/validation';
 import { slimVerificationResult } from '../../core/results';
 import { info, success, error, header, divider, warn, dim } from '../../utils/logging';
-import { verifyLinesNextStep, type VerifyNextStepLine } from '../../core/verify-lines';
+import { summarizeRequiredLines, verifyLinesNextStep, type VerifyNextStepLine } from '../../core/verify-lines';
+import type { RunLineGatesResult } from '../../core/lines';
+import { printGateStages } from './line';
 import {
   HAR_ENV_EPILOG,
   LAUNCH_COMMAND_DESCRIBE,
@@ -1603,6 +1605,20 @@ export function renderLinesNextStep(lines: VerifyNextStepLine[]): string[] {
   ];
 }
 
+/** One section per required line a full verify ran (BE-3858). */
+function printRequiredLines(result: RunLineGatesResult): void {
+  if (result.lines.length === 0 && result.errors.length === 0) return;
+  console.error('');
+  console.error('Required lines:');
+  for (const line of result.lines) {
+    const verdict = line.skipped ? 'skipped' : line.pass ? 'passed' : 'FAILED';
+    console.error(`  ${line.lineId} up to ${line.station}: ${verdict}`);
+    printGateStages(line);
+  }
+  for (const failure of result.errors) error(`  ${failure.lineId} (${failure.station}): ${failure.error}`);
+  if (!result.pass) error('Required lines did not pass: the commit gate will refuse this change.');
+}
+
 export async function handleVerify(argv: {
   id?: number;
   repo: string;
@@ -1639,7 +1655,7 @@ export async function handleVerify(argv: {
     throw err;
   }
   const passed = result.code === 0 && result.verification?.status !== 'fail';
-  const lines = passed ? verifyLinesNextStep(repo, agentId) : [];
+  const lines = passed ? verifyLinesNextStep(repo, agentId, { optionalOnly: Boolean(result.verifyLine) }) : [];
 
   if (argv.json) {
     const payload = slimVerificationResult(result.verification) ?? {
@@ -1647,7 +1663,12 @@ export async function handleVerify(argv: {
       agent_id: agentId,
       stages: [],
     };
-    const output = lines.length > 0 ? { ...payload, lines } : payload;
+    const output = {
+      ...payload,
+      ...(result.verifyLine ? { line: `${result.verifyLine.lineId}@${result.verifyLine.station}` } : {}),
+      ...(result.requiredLines ? { requiredLines: summarizeRequiredLines(result.requiredLines) } : {}),
+      ...(lines.length > 0 ? { lines } : {}),
+    };
     process.stdout.write(JSON.stringify(output, null, 2) + '\n');
     return finishCommand(result.code);
   }
@@ -1662,6 +1683,8 @@ export async function handleVerify(argv: {
       success(`Verification ${result.verification.status}${elapsed}`);
     }
   }
+  if (result.verifyLine) dim(`  ran line ${result.verifyLine.lineId} up to ${result.verifyLine.station}`);
+  if (result.requiredLines) printRequiredLines(result.requiredLines);
   if (result.proof) {
     if (result.proof.status === 'attested') info(result.proof.message);
     else warn(result.proof.message);

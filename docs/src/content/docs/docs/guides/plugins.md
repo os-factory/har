@@ -9,7 +9,7 @@ description: Install framework-specific verification bundles that register stage
 |---|---|---|
 | **Profile** | Ordered runtime bundles composing a stack scaffold (`default`, `cli`, `ios`) | `har onboard --profile …` |
 | **Stage** | Runtime operation in `.har/stages.json` | `har_run_stage`, `har env verify` |
-| **Plugin** | Installable bundle that *registers* one or more stages **and adds them to `verificationStages`** | `har env add-plugin …` |
+| **Plugin** | Installable bundle that *registers* one or more stages **and adds them to verify** (the `verify` line, or `verificationStages`) | `har env add-plugin …` |
 | **Factory line** | Installable *program* — stations plus a cumulative gate. Registers stages but **never** joins `verificationStages` | `har line add …` |
 
 Profiles are defined in `templates/profiles/<id>/profile.manifest.json` as an ordered
@@ -117,7 +117,8 @@ This adds:
 - artifact directories, plus a CI workflow when `--with-ci` is passed (CI files are skipped by default).
 
 Adapt selectors and URLs after installation. Full verification runs the stage when
-it is listed in `verificationStages` (the plugin updates that list for you).
+it is on the `verify` line, or listed in `verificationStages` in a repository that still
+has that list (the plugin adds it for you).
 
 ## Cypress
 

@@ -15,7 +15,7 @@ har env add-plugin trivy            # --with-ci to include the GitHub workflow
 What it adds:
 
 - `.har/stages/vuln-scan.sh` — the stage, registered in `.har/stages.json` and
-  appended to `verificationStages` (runs on `verify --full`)
+  added to the `verify` line's `full` station, or to `verificationStages` in a harness that still has it (runs on `verify --full`)
 - `.har/stages/TRIVY.md` — adaptation guide (severity threshold, scanners,
   container-image scanning, monorepo scoping)
 - `.trivyignore` — suppression file scaffold

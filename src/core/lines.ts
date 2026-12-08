@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import {
   applyLine,
+  cumulativeGateStages as cumulativeGateStagesInProgram,
   installedLineScopes,
   lineProgramPathRel,
   listInstalledLineIds,
@@ -11,6 +12,9 @@ import {
   type ApplyLineOptions,
   type ApplyLineResult,
 } from '../harness/lines';
+
+import { listImplicitLineIds } from '../harness/verify-line';
+
 import { createLine, type CreateLineOptions, type CreateLineResult } from '../harness/line-create';
 import { readAllLineLedgerEntries, readLineLedger } from '../harness/line-ledger';
 import { promoteLine as promoteLineInRepo, type PromoteLineResult } from '../harness/line-promote';
@@ -23,7 +27,7 @@ import {
 import { listBundledLineIds, listLocalLineIds } from '../harness/line-resolve';
 import type { LineScope } from '../harness/line-scope';
 import { readStageRegistry, stageRequiresAgentId } from '../harness/stages';
-import type { LineGateStage, LineProgram, LineRequired, LineStation } from '../harness/schema';
+import type { LineProgram, LineRequired, LineStation } from '../harness/schema';
 import {
   computeWorktreeSnapshot,
   getCheckoutTopLevel,
@@ -42,7 +46,7 @@ import { HarUsageError } from './expected-errors';
 import { multipleLinesError, toolArgumentLineHint, type LineHint } from './line-programs';
 import { runStage } from './run-service';
 import { markDirty } from './sync-context';
-import type { StageResult } from '../harness/schema';
+import type { StageResult, VerificationResult } from '../harness/schema';
 
 /**
  * Factory-line orchestration (#304).
@@ -109,22 +113,16 @@ export function listLineScopeClashes(repoPath: string): string[] {
 }
 
 /**
- * The ratchet, as data: a stage tagged `fromStation: X` is required at X and
- * at every later station. Order comes from `stations[]`, so growing the line
- * can never drop an earlier station's stages.
+ * The ratchet, as data (see harness/lines): a stage tagged `fromStation: X`
+ * is required at X and every later station. An unknown station is a usage
+ * error here, not a bug to report.
  */
-export function cumulativeGateStages(program: LineProgram, stationId: string): LineGateStage[] {
-  const stationIndex = program.stations.findIndex((s) => s.id === stationId);
-  if (stationIndex < 0) {
-    throw new HarUsageError(
-      `Unknown station "${stationId}". Stations: ${program.stations.map((s) => s.id).join(', ')}`,
-    );
+export function cumulativeGateStages(program: LineProgram, stationId: string): LineProgram['gate']['stages'] {
+  try {
+    return cumulativeGateStagesInProgram(program, stationId);
+  } catch (err) {
+    throw new HarUsageError((err as Error).message);
   }
-  const indexOf = new Map(program.stations.map((s, i) => [s.id, i]));
-  return program.gate.stages.filter((stage) => {
-    const from = indexOf.get(stage.fromStation);
-    return from !== undefined && from <= stationIndex;
-  });
 }
 
 function latestRunStatusByStage(repoPath: string, stageIds: string[]): Map<string, string> {
@@ -358,6 +356,78 @@ function recordGateTreeResult(input: {
   }
 }
 
+export interface RecordVerifyLineRunInput {
+  /** The harness root (state: gate runs, slot registry). */
+  repoPath: string;
+  agentId: number;
+  /** Where the verified definition lives (the slot work dir's own `.har/`, when it has one). */
+  definitionRoot: string;
+  /** The checkout whose tree was verified (the validation record's). */
+  checkoutDir: string;
+  lineId: string;
+  station: string;
+  verification: VerificationResult;
+  /** The verify's run record: every stage of the gate points at it. */
+  runId?: string;
+  startedAt?: string;
+}
+
+/**
+ * In a repo with the `verify` line, a verify IS that line's gate at its station
+ * (BE-3858): record it like `har line gate` records a gate — a gate run under
+ * `.har/line-gates/` and the line's result for the tree — so the commit gate,
+ * `complete` and a later `har line gate` (which reuses the pass) see it.
+ * Returns the gate run id; never throws.
+ */
+export async function recordVerifyLineRun(input: RecordVerifyLineRunInput): Promise<string | undefined> {
+  try {
+    const program = readInstalledLineProgram(input.definitionRoot, input.lineId, 'team');
+    if (!program) return undefined;
+    const fromStation = new Map<string, string>();
+    for (const stage of program.gate.stages) if (!fromStation.has(stage.id)) fromStation.set(stage.id, stage.fromStation);
+    const slot = readSlotRegistry(input.repoPath, input.agentId);
+    const checkout = slot?.workDir ?? input.checkoutDir;
+    const gateRunId = crypto.randomUUID();
+    const pass = input.verification.status === 'pass';
+    const finishedAt = new Date().toISOString();
+    const record = recordLineGateRun({
+      gateRunId,
+      lineId: input.lineId,
+      stationId: input.station,
+      scope: 'team',
+      repoPath: input.repoPath,
+      agentId: input.agentId,
+      branch: slot?.branch ?? getCurrentBranch(checkout),
+      headSha: getHeadSha(checkout),
+      workUnitId: slot?.workUnitId,
+      attemptId: slot?.attemptId,
+      stages: input.verification.stages.map((step) => ({
+        stageId: step.name,
+        fromStation: fromStation.get(step.name) ?? input.station,
+        status: step.pass ? 'pass' : 'fail',
+        ...(input.runId ? { runId: input.runId } : {}),
+        ...(typeof step.ms === 'number' ? { durationMs: step.ms } : {}),
+      })),
+      pass,
+      skipped: false,
+      startedAt: input.startedAt ?? finishedAt,
+      finishedAt,
+    });
+    recordGateTreeResult({
+      repoPath: input.repoPath,
+      checkoutDir: input.checkoutDir,
+      lineId: input.lineId,
+      stationId: input.station,
+      gate: { gateRunId, scope: 'team', pass, skipped: false },
+      finishedAt,
+    });
+    await publishLineGateRun(record);
+    return gateRunId;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Why a gate stage failed, so a caller need not open the run record: the
  * `output` field of the stage's JSON result (the stage script contract), else
@@ -379,7 +449,7 @@ function failureReason(result: StageResult): string | undefined {
 
 function resolveLineId(repoPath: string, station: string, lineHint: LineHint, lineId?: string): string {
   if (lineId) return lineId;
-  const ids = listInstalledLineIds(repoPath);
+  const ids = listImplicitLineIds(repoPath);
   if (ids.length === 0) {
     throw new HarUsageError('No factory line installed. Run "har line create <id>" or "har line add <spec>".');
   }

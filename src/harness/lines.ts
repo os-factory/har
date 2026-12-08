@@ -546,6 +546,25 @@ function applyLineFromDir(
  * Ids of every line installed in this repo, team and personal (ledgers first,
  * then on-disk). An id in both scopes is listed once; resolving it reports the clash.
  */
+/**
+ * The ratchet, as data: a stage tagged `fromStation: X` is required at X and
+ * at every later station. Order comes from `stations[]`, so growing the line
+ * can never drop an earlier station's stages.
+ */
+export function cumulativeGateStages(program: LineProgram, stationId: string): LineProgram['gate']['stages'] {
+  const stationIndex = program.stations.findIndex((s) => s.id === stationId);
+  if (stationIndex < 0) {
+    throw new Error(
+      `Unknown station "${stationId}". Stations: ${program.stations.map((s) => s.id).join(', ')}`,
+    );
+  }
+  const indexOf = new Map(program.stations.map((s, i) => [s.id, i]));
+  return program.gate.stages.filter((stage) => {
+    const from = indexOf.get(stage.fromStation);
+    return from !== undefined && from <= stationIndex;
+  });
+}
+
 export function listInstalledLineIds(repoPath: string): string[] {
   const fromLedger = readAllLineLedgerEntries(repoPath).map((l) => l.id);
   const onDisk = LINE_SCOPES.flatMap((scope) =>

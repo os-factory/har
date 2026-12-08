@@ -14,4 +14,4 @@ In Cursor with HAR MCP configured: use `har_launch_environment`, `har_run_verifi
 CLI and MCP are the only entry points. `har env eject` vendors the runtime into
 `.har/runtime/` for offline ownership (`node .har/runtime/har.cjs env …`).
 
-Read **`stages.json`** and **`verificationStages`**. Optional: `har env add-plugin playwright`.
+Read **`stages.json`** (the stages) and **`lines/verify/line.json`** (the stages verify runs). Optional: `har env add-plugin playwright`.

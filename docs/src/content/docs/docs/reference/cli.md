@@ -387,8 +387,23 @@ earlier runs of the same tree) and, with `--line` and `--station` (MCP `line`,
 repository URL and branch; never paths). `teardown` and `complete` close the
 attempt's open segments in every session file, whoever runs them.
 
-**Factory lines after verify.** Verify never runs a [line](#har-line) and
-never asks about one. When lines are installed and verify passes, it lists
+**The `verify` line.** In a repository that has a team line called `verify`
+and no `verificationStages` list in `.har/stages.json`, verify runs that line
+instead of the list. `har env verify <id>` runs it up to its `quick` station.
+`--full` runs it up to `full`, then every other required line, like
+`har line gate --agent <id>`. A required line that fails makes the full verify
+fail, exactly as it makes the commit gate refuse the change. The text output adds
+a section for each line, and `--json` and MCP `har_run_verification` add `line`
+(e.g. `verify@full`) and `requiredLines` (`pass`, and for each line `lineId`,
+`station`, `pass`, `skipped`, `reusedFrom`, `failed`). Each run is also recorded
+as the `verify` line's gate run and its result for the tree, so a later
+`har line gate` reuses it. The validation record, factory run, proof and trace are
+the same as before. In a repository that still lists `verificationStages`,
+verify runs that list as it always has. When `--line` is left out, commands
+that pick "the only installed line" skip `verify` unless it is the only one.
+
+**Factory lines after verify.** Except for the `verify` line above, verify
+never runs a [line](#har-line) and never asks about one. When lines are installed and verify passes, it lists
 them as an optional next step, each with the command that runs every station
 against the slot it just verified:
 
@@ -404,8 +419,10 @@ What a line checks: har line describe <id>
 `--force` appears for lines that declare an opt-in env var. `--json` and MCP
 `har_run_verification` return the same data as `lines` (`lineId`, `title`,
 `stationIds`, `nextStationId`, `allGreen`, `runAll: { station, force, command }`).
-Use `har line describe <id>` (MCP: `har_line_describe`) to decide whether a
-line covers your change.
+With the `verify` line, the list shows only the optional lines that are not
+green yet, because full verify already ran the required ones. Use `har line
+describe <id>` (MCP: `har_line_describe`) to decide whether a line covers your
+change.
 
 ### Doctor
 

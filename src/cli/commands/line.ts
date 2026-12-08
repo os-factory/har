@@ -144,7 +144,7 @@ function handleLinePromote(argv: { id?: string; repo: string; json: boolean }): 
   }
 }
 
-function printGateStages(result: RunLineGateResult): void {
+export function printGateStages(result: RunLineGateResult): void {
   if (result.reusedFrom) {
     info(`Already passed on this tree (gate run ${result.reusedFrom.slice(0, 8)}): nothing ran. --rerun runs it again.`);
     return;

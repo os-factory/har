@@ -231,9 +231,29 @@ export const RunVerificationOutputSchema = ShellRunOutputSchema.extend({
   proofNote: FactoryProofOutcomeSchema.optional(),
   /** One line when the proof names no work unit: the slot is not bound to one (#581). */
   proofHint: z.string().optional(),
+  /** Set in a repo with the `verify` line: the line and station this verify ran (`verify@quick` / `verify@full`). */
+  line: z.string().optional(),
+  /** `full: true` with the `verify` line: the other required lines, run like `har line gate`. */
+  requiredLines: z
+    .object({
+      pass: z.boolean(),
+      lines: z.array(
+        z.object({
+          lineId: z.string(),
+          station: z.string(),
+          pass: z.boolean(),
+          skipped: z.boolean(),
+          reusedFrom: z.string().optional(),
+          failed: z.array(z.string()),
+        }),
+      ),
+      errors: z.array(z.object({ lineId: z.string(), station: z.string(), error: z.string() })),
+    })
+    .optional(),
   /**
-   * After a pass: installed factory lines (never run by verify) with how to run
-   * each one against this slot — an optional next step.
+   * After a pass: installed factory lines with how to run each one against
+   * this slot — an optional next step. With the `verify` line, only the
+   * optional lines that are not green yet.
    */
   lines: z
     .array(

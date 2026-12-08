@@ -27,7 +27,8 @@ import { readManifest } from '../harness/manifest';
 import { detectPlugins, type DetectedPlugin } from '../harness/plugin-detect';
 import { PluginId } from '../harness/plugins';
 import type { AgentSkillTarget } from '../harness/schema';
-import { HAR_AGENT_SLOT_MIN, HAR_AGENT_SLOT_ONBOARD_MAX, getVerificationStageIds } from '../harness/stages';
+import { HAR_AGENT_SLOT_MIN, HAR_AGENT_SLOT_ONBOARD_MAX } from '../harness/stages';
+import { getVerifyStageIds } from '../harness/verify-line';
 import { divider, setLinePrefix, warn } from '../utils/logging';
 import { signInToHq } from './commands/hq';
 import {
@@ -869,7 +870,7 @@ export async function stepGateAndProofs(
 export function proofPreviewFor(repoPath: string): string[] {
   let stages: string[] = [];
   try {
-    if (fs.existsSync(path.join(repoPath, '.har', 'stages.json'))) stages = getVerificationStageIds(repoPath);
+    if (fs.existsSync(path.join(repoPath, '.har', 'stages.json'))) stages = getVerifyStageIds(repoPath);
   } catch {
     stages = [];
   }

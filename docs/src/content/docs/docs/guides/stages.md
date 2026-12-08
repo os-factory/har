@@ -57,7 +57,8 @@ Kinds are `setup`, `launch`, `verify`, `test`, `inspect`, `reset`, `teardown`, a
 ## Add a custom stage
 
 For a simple command, register a command stage directly in `.har/stages.json`
-(and list its id in `verificationStages`):
+(and add its id to the `verify` line's gate, or to `verificationStages` in a
+repository that still has that list; see [Verification stages](#verification-stages)):
 
 ```json
 { "id": "unit-tests-fast", "kind": "test", "command": "npm test", "tier": "quick" }
@@ -101,7 +102,32 @@ Humans can run the project-owned script directly:
 
 ## Verification stages
 
-Repositories may declare the stage ids that constitute verification:
+A newly onboarded repository says which stages verify runs with the `verify`
+[factory line](/docs/guides/factory-lines/), in `.har/lines/verify/line.json`:
+
+```json
+{
+  "id": "verify",
+  "stations": [{ "id": "quick", "title": "Quick checks" }, { "id": "full", "title": "Full verification" }],
+  "gate": {
+    "cumulative": true,
+    "stages": [
+      { "id": "typecheck", "fromStation": "quick" },
+      { "id": "unit", "fromStation": "full" },
+      { "id": "browser-e2e", "fromStation": "full" }
+    ]
+  }
+}
+```
+
+`har env verify <id>` runs the gate up to `quick`. `--full` runs it up to
+`full` (which includes `quick`), then every other required line. Every gate id
+must resolve to a registered `test` or `custom` stage, and the gate order is
+the execution order. Onboarding requires the line up to `full`, so the commit
+gate needs it green on the exact change. `har env add-plugin` adds a plugin's
+stages to the line. The stages themselves stay in `stages.json`.
+
+Repositories onboarded before HAR 2.1 list the stages in `stages.json` instead:
 
 ```json
 {

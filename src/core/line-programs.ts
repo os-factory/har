@@ -1,4 +1,5 @@
-import { listInstalledLineIds, readInstalledLineProgram } from '../harness/lines';
+import { readInstalledLineProgram } from '../harness/lines';
+import { listImplicitLineIds } from '../harness/verify-line';
 import { HarUsageError } from './expected-errors';
 
 /**
@@ -48,7 +49,8 @@ export function multipleLinesError(
 /**
  * The factory line and station a verify runs under (`har env verify --line
  * <id> --station <id>`), checked against the installed program. Both null when
- * neither is given. `--line` may be omitted when exactly one line is installed.
+ * neither is given. `--line` may be omitted when exactly one line other
+ * than `verify` is installed.
  */
 export function resolveVerifyLineStation(
   repoPath: string,
@@ -58,7 +60,7 @@ export function resolveVerifyLineStation(
   if (!input.station) throw new HarUsageError('--line needs --station <id>: a factory run is verified at one station.');
   let lineId = input.line;
   if (!lineId) {
-    const ids = listInstalledLineIds(repoPath);
+    const ids = listImplicitLineIds(repoPath);
     if (ids.length === 0) {
       throw new HarUsageError('No factory line installed; --station needs one (har line add <spec>).');
     }

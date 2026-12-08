@@ -43,7 +43,7 @@ describe('factory lines', () => {
     const after = readStageRegistry(repoPath);
 
     // The hard invariant (#304): apply may register stages, never widen verify.
-    expect(after.verificationStages).toEqual(verificationBefore);
+    expect(after.verificationStages ?? []).toEqual(verificationBefore);
     expect(after.verificationStages ?? []).not.toContain('example-gate');
 
     // …and the stage really is registered.
@@ -84,12 +84,15 @@ describe('factory lines', () => {
   it('leaves the verify plan alone even next to an installed plugin', () => {
     const repoPath = makeTempRepo('har-line-with-plugin');
     applyPlugin(repoPath, 'playwright', { skipCi: true });
-    const verificationBefore = [...(readStageRegistry(repoPath).verificationStages ?? [])];
-    expect(verificationBefore).toContain('browser-e2e');
+    // The plugin joined the verify line (BE-3857); installing a line must not touch it.
+    const verifyLinePath = path.join(repoPath, '.har', 'lines', 'verify', 'line.json');
+    const verifyLineBefore = fs.readFileSync(verifyLinePath, 'utf8');
+    expect(verifyLineBefore).toContain('"browser-e2e"');
 
     applyLine(repoPath, 'example-line');
 
-    expect(readStageRegistry(repoPath).verificationStages).toEqual(verificationBefore);
+    expect(readStageRegistry(repoPath).verificationStages).toBeUndefined();
+    expect(fs.readFileSync(verifyLinePath, 'utf8')).toBe(verifyLineBefore);
   });
 
   it('refuses a line bundle from add-plugin', () => {
@@ -141,7 +144,7 @@ describe('factory lines', () => {
 
     expect(applied.source).toBe('local');
     expect(applied.stageIds).toEqual(['my-line-gate']);
-    expect(readStageRegistry(repoPath).verificationStages).toEqual(verificationBefore);
+    expect(readStageRegistry(repoPath).verificationStages ?? []).toEqual(verificationBefore);
     expect(readInstalledLineProgram(repoPath, 'my-line')?.stations.map((s) => s.id)).toEqual([
       'A',
       'B',

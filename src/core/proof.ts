@@ -13,6 +13,7 @@ import {
 } from '../harness/schema';
 import { findLaunchingCheckout } from '../harness/slot-owner';
 import { readStageRegistry } from '../harness/stages';
+import { withVerifyLinePlan } from '../harness/verify-line';
 import { resolveVerificationPlan } from '../harness/verification';
 import { canonicalizeControlRepoPath } from './control-repo-path';
 import { FACTORY_PROOF_PACKAGE, installManagedFactoryProof, managedFactoryProofBin } from './factory-proof-install';
@@ -786,7 +787,10 @@ export function produceValidationProof(input: ProduceValidationProofInput): Prod
     const predicate = buildFactoryRunPredicate({
       validation: input.validation,
       verification: input.verification,
-      registry: readStageRegistry(input.definitionRoot ?? input.harnessRoot),
+      registry: withVerifyLinePlan(
+        readStageRegistry(input.definitionRoot ?? input.harnessRoot),
+        input.definitionRoot ?? input.harnessRoot,
+      ),
       policyDigest: readPolicyDigest(input.definitionRoot ?? input.harnessRoot),
       run: input.run,
       workUnit: input.workUnit,

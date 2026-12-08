@@ -11,7 +11,7 @@ har env add-plugin gitleaks
 What it adds:
 
 - `.har/stages/secrets-scan.sh` — the stage script (registered in `.har/stages.json`
-  and appended to `verificationStages`)
+  and added to the `verify` line, or to `verificationStages` in a harness that still has it)
 - `.har/stages/GITLEAKS.md` — adaptation guide
 - `.gitleaks.toml` — default config extending the built-in ruleset with harness
   allowlists (skipped if the repo already has one)

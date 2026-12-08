@@ -5,6 +5,14 @@ import { readHarnessEnv, readValidatedHarnessEnv } from './env';
 import { detectEcosystem } from '../runtime/provision';
 import { getHarnessDir } from './manifest';
 import { writeStageRegistry, readCommittedStageRegistry } from './stages';
+import { readAllLineLedgerEntries } from './line-ledger';
+import {
+  hasVerificationStagesList,
+  readVerifyLineProgram,
+  VERIFY_FULL_STATION,
+  VERIFY_QUICK_STATION,
+  writeVerifyLine,
+} from './verify-line';
 
 /** Stage kinds that may appear in verificationStages. */
 export const RUNNABLE_VERIFICATION_KINDS = new Set(['test', 'custom']);
@@ -223,19 +231,21 @@ export function deriveEcosystemDefaultStages(
   }
 }
 
-/**
- * Register the ecosystem-default verification stages (derived from
- * HARNESS_ECOSYSTEM) in stages.json. Fills in missing stages and
- * verificationStages entries only — never overwrites stages a user or
- * adaptation already customized. Called at init and maintain.
- */
-export function ensureEcosystemVerificationStages(repoPath: string): boolean {
-  // Only 1.0-contract harnesses get synced: a pre-1.0 harness.env (functions,
-  // port triplets) means verify.sh still owns inline steps, and registering
-  // defaults there would double-run or break them. Migration is #241.
-  const validation = readValidatedHarnessEnv(repoPath);
-  if (!validation || !validation.ok) return false;
+interface EcosystemPlan {
+  /** The registry's stages with the missing ecosystem defaults appended. */
+  stages: HarnessStage[];
+  /** `list` with the missing default ids inserted ahead of existing extras. */
+  list: string[];
+  changed: boolean;
+}
 
+/**
+ * The ecosystem defaults (from HARNESS_ECOSYSTEM) merged into a stage list:
+ * missing default stages are registered and their ids inserted ahead of the
+ * list's extras (plugins append at the end), keeping the order already there.
+ * Stages a user or adaptation already customized are never overwritten.
+ */
+function mergeEcosystemDefaults(repoPath: string, registry: HarnessStageRegistry, list: string[]): EcosystemPlan {
   const env = readHarnessEnv(repoPath);
   // 'auto' resolves the same way the runtime does (detectEcosystem) — the raw
   // value has no stage table and would register a placeholder smoke instead of
@@ -244,7 +254,6 @@ export function ensureEcosystemVerificationStages(repoPath: string): boolean {
   const defaults = deriveEcosystemDefaultStages(ecosystem, repoPath);
   const harnessDir = getHarnessDir(repoPath);
 
-  const registry = readCommittedStageRegistry(repoPath);
   const stages = [...registry.stages];
   let changed = false;
   const skipped = new Set<string>();
@@ -259,23 +268,77 @@ export function ensureEcosystemVerificationStages(repoPath: string): boolean {
     changed = true;
   }
 
-  const verificationStages = [...(registry.verificationStages ?? [])];
-  // Insert missing defaults ahead of existing extras (plugins append at the
-  // end), preserving the relative order users already chose.
+  const next = [...list];
   let insertAt = 0;
   for (const id of defaults.order) {
     if (skipped.has(id) && !stages.some((s) => s.id === id)) continue;
-    const existing = verificationStages.indexOf(id);
+    const existing = next.indexOf(id);
     if (existing >= 0) {
       insertAt = existing + 1;
       continue;
     }
-    verificationStages.splice(insertAt, 0, id);
+    next.splice(insertAt, 0, id);
     insertAt += 1;
     changed = true;
   }
+  return { stages, list: next, changed };
+}
 
-  if (!changed) return false;
-  writeStageRegistry(repoPath, { ...registry, stages, verificationStages });
+/**
+ * Only 1.0-contract harnesses get the ecosystem defaults: a pre-1.0
+ * harness.env (functions, port triplets) means verify.sh still owns inline
+ * steps, and registering defaults there would double-run or break them.
+ * Migration is #241.
+ */
+function acceptsEcosystemDefaults(repoPath: string): boolean {
+  const validation = readValidatedHarnessEnv(repoPath);
+  return Boolean(validation && validation.ok);
+}
+
+/**
+ * Register the ecosystem-default verification stages (derived from
+ * HARNESS_ECOSYSTEM) in stages.json and fill in missing `verificationStages`
+ * entries — for repos that still list them. A repo without the list gets the
+ * `verify` line instead (`ensureVerifyLine`).
+ */
+export function ensureEcosystemVerificationStages(repoPath: string): boolean {
+  if (!acceptsEcosystemDefaults(repoPath)) return false;
+  const registry = readCommittedStageRegistry(repoPath);
+  const plan = mergeEcosystemDefaults(repoPath, registry, [...(registry.verificationStages ?? [])]);
+  if (!plan.changed) return false;
+  writeStageRegistry(repoPath, { ...registry, stages: plan.stages, verificationStages: plan.list });
+  return true;
+}
+
+/**
+ * Create the `verify` line (BE-3857) when the repo has neither it nor a
+ * `verificationStages` list: a required team line with stations `quick` and
+ * `full`. Its gate is the repo's runnable stages (not those another line
+ * registered) plus the missing ecosystem defaults, in the order the list would
+ * have had — tier `quick` stages from `quick`, the rest from `full`. The stage
+ * definitions stay in stages.json. Returns whether anything was written.
+ */
+export function ensureVerifyLine(repoPath: string): boolean {
+  const registry = readCommittedStageRegistry(repoPath);
+  if (hasVerificationStagesList(registry) || readVerifyLineProgram(repoPath)) return false;
+
+  const lineOwned = new Set(readAllLineLedgerEntries(repoPath).flatMap((entry) => entry.stageIds));
+  const runnable = registry.stages
+    .filter((stage) => RUNNABLE_VERIFICATION_KINDS.has(stage.kind) && !lineOwned.has(stage.id))
+    .map((stage) => stage.id);
+  const plan = acceptsEcosystemDefaults(repoPath)
+    ? mergeEcosystemDefaults(repoPath, registry, runnable)
+    : { stages: registry.stages, list: runnable, changed: false };
+  if (plan.changed) writeStageRegistry(repoPath, { ...registry, stages: plan.stages });
+
+  const tierOf = (id: string) => (plan.stages.find((stage) => stage.id === id)?.tier === 'quick' ? 'quick' : 'full');
+  writeVerifyLine(
+    repoPath,
+    plan.list.map((id) => ({
+      id,
+      fromStation: tierOf(id) === 'quick' ? VERIFY_QUICK_STATION : VERIFY_FULL_STATION,
+      tier: tierOf(id),
+    })),
+  );
   return true;
 }

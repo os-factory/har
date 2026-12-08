@@ -45,6 +45,7 @@ import { runDoctor, summarizeDoctorReport } from '../harness/doctor';
 import { ensureCommitGateHooks } from './commit-gate-onboarding';
 import { describeAgentTelemetryRoute } from './telemetry-route';
 import { getArtifactsDir, readStageRegistry, resolveStage } from '../harness/stages';
+import { resolveVerifyLinePlan, withVerifyLinePlan } from '../harness/verify-line';
 import { collectEnvironmentStatus, renderEnvironmentStatusText } from './slot-status';
 import { HarnessStage } from '../harness/schema';
 import { validateAgentId } from '../utils/validation';
@@ -517,11 +518,18 @@ export class RunService {
     // state (runs, validations, the slot registry) stays under stateRoot.
     const definitionRoot = resolveSlotDefinitionRoot(slotBefore?.session.workDir, stateRoot);
     // Validate line/station before running anything: a typo must not cost a full verify.
-    const lineStation = resolveVerifyLineStation(definitionRoot, {
+    const explicitLineStation = resolveVerifyLineStation(definitionRoot, {
       line: options.line,
       station: options.station,
       lineHint: options.lineHint,
     });
+    // A repo with the `verify` line runs it (BE-3858): the factory run is that
+    // line's, at the station verify ran up to, unless --line said otherwise.
+    const verifyLine = resolveVerifyLinePlan(definitionRoot, { full: options.full ?? false });
+    const lineStation =
+      verifyLine && explicitLineStation.factoryLine === null
+        ? { factoryLine: verifyLine.lineId, station: verifyLine.station }
+        : explicitLineStation;
     // Opportunistic retry of traces an earlier verify could not deliver; bounded, fail-open.
     await flushVerificationTraceSpool();
     const args = options.full ? ['--full'] : undefined;
@@ -570,6 +578,7 @@ export class RunService {
     let proof: VerificationRunResult['proof'];
     let proofNote: VerificationRunResult['proofNote'];
     let proofHint: VerificationRunResult['proofHint'];
+    let verifyLineOutcome: VerificationRunResult['verifyLine'];
     if (verification) {
       try {
         const registry = resolveSlotRegistryContext(options.repoPath, options.agentId);
@@ -597,6 +606,25 @@ export class RunService {
         }
         validation = recorded;
         const runRecord = runId ? getRun(harnessRoot, runId) : null;
+        if (verifyLine) {
+          const { recordVerifyLineRun } = await import('./lines');
+          const gateRunId = await recordVerifyLineRun({
+            repoPath: harnessRoot,
+            agentId: options.agentId,
+            definitionRoot,
+            checkoutDir,
+            lineId: verifyLine.lineId,
+            station: verifyLine.station,
+            verification,
+            runId,
+            startedAt: runRecord?.startedAt,
+          });
+          verifyLineOutcome = {
+            lineId: verifyLine.lineId,
+            station: verifyLine.station,
+            ...(gateRunId ? { gateRunId } : {}),
+          };
+        }
         validation =
           this.recordFactoryRun({
             harnessRoot,
@@ -671,7 +699,27 @@ export class RunService {
       ...(proof ? { proof } : {}),
       ...(proofNote ? { proofNote } : {}),
       ...(proofHint ? { proofHint } : {}),
+      ...(verifyLineOutcome ? { verifyLine: verifyLineOutcome } : {}),
     };
+
+    // --full with the `verify` line: then every other required line, like
+    // `har line gate` (the `verify` line's pass on this tree is reused).
+    if (options.full && verifyLine && verification?.status === 'pass') {
+      const { runLineGates } = await import('./lines');
+      try {
+        runResult.requiredLines = await runLineGates({ repoPath: stateRoot, agentId: options.agentId });
+      } catch (err) {
+        runResult.requiredLines = {
+          selection: 'required',
+          targets: [],
+          lines: [],
+          errors: [{ lineId: '(required)', station: '-', error: err instanceof Error ? err.message : String(err) }],
+          pass: false,
+        };
+      }
+      // A required line that did not pass fails the full verify, as it fails the commit gate.
+      if (!runResult.requiredLines.pass && runResult.code === 0) runResult.code = 1;
+    }
 
     // OTel CI/CD spans, after the result is final: fan-out at the producer,
     // one copy to Mission Control and one to each trace destination, each
@@ -745,7 +793,7 @@ export class RunService {
         ...(input.run?.startedAt ? { startedAt: input.run.startedAt } : {}),
         finishedAt,
         stageResults: buildFactoryRunStageResults(
-          readStageRegistry(input.definitionRoot),
+          withVerifyLinePlan(readStageRegistry(input.definitionRoot), input.definitionRoot),
           input.verification,
           evidence,
         ),
@@ -897,7 +945,10 @@ export class RunService {
       });
       verification = verify.verification;
       validation = verify.validation;
-      if (verify.code !== 0 || verification?.status !== 'pass') {
+      // With the `verify` line, verify --full already ran the required lines: a
+      // failure there is reported as theirs below, not as a failed verify.
+      const linesFailed = verify.requiredLines !== undefined && !verify.requiredLines.pass;
+      if ((verify.code !== 0 && !linesFailed) || verification?.status !== 'pass') {
         return {
           ...verify,
           stderr:
@@ -905,9 +956,11 @@ export class RunService {
             '\nVerification failed — session NOT completed. Fix the failures and rerun `complete --verify`, or use teardown to free the slot without claiming completion.',
         };
       }
-      // Run the required lines on the verified tree too (lazy: lines imports this module).
+      // Run the required lines on the verified tree too (lazy: lines imports this module),
+      // unless verify --full already did.
       const { runLineGates } = await import('./lines');
-      const gates = await runLineGates({ repoPath: harnessRoot, agentId: options.agentId });
+      const gates =
+        verify.requiredLines ?? (await runLineGates({ repoPath: harnessRoot, agentId: options.agentId }));
       if (!gates.pass) {
         const failures = [
           ...gates.errors.map((e) => `${e.lineId}@${e.station}: ${e.error}`),
