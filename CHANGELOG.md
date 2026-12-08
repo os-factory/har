@@ -1,3 +1,9 @@
+## [2.6.1](https://github.com/os-factory/har/compare/v2.6.0...v2.6.1) (2026-12-08)
+
+### Bug Fixes
+
+* agree onboarding on commit-before-launch and Mission Control ([#635](https://github.com/os-factory/har/issues/635)) ([1301560](https://github.com/os-factory/har/commit/13015601327f6659167791e6cfb35d22ee0a2044)), closes [#614](https://github.com/os-factory/har/issues/614) [#655](https://github.com/os-factory/har/issues/655) [#664](https://github.com/os-factory/har/issues/664) [#634](https://github.com/os-factory/har/issues/634)
+
 ## [2.6.0](https://github.com/os-factory/har/compare/v2.5.0...v2.6.0) (2026-12-08)
 
 ### Features
