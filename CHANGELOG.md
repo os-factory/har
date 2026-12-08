@@ -1,3 +1,13 @@
+## [2.6.0](https://github.com/os-factory/har/compare/v2.5.0...v2.6.0) (2026-12-08)
+
+### Features
+
+* rename har hq to har kerno ([#682](https://github.com/os-factory/har/issues/682)) ([1e49105](https://github.com/os-factory/har/commit/1e4910509a0b85a2bdc69a4007f7a886183cdbdc))
+
+### Bug Fixes
+
+* **ingest:** FactoryRun carries its repository, and backfill keeps a run's attempt ([#690](https://github.com/os-factory/har/issues/690)) ([47ab427](https://github.com/os-factory/har/commit/47ab42726df01c486bf5bff22e7789d6b39b8a74))
+
 ## [2.5.0](https://github.com/os-factory/har/compare/v2.4.3...v2.5.0) (2026-12-08)
 
 ### Features
