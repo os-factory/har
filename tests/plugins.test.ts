@@ -225,6 +225,46 @@ describe('plugins', () => {
     expect(findPhantomVerificationStageIds(registry)).toEqual([]);
   });
 
+  it('applies sonarcloud plugin to a scaffolded harness', () => {
+    const repoPath = makeTempRepo('har-sonarcloud');
+    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'cli' });
+
+    const result = applyPlugin(repoPath, 'sonarcloud', { skipCi: true });
+
+    expect(result.pluginId).toBe('sonarcloud');
+    expect(result.stageId).toBe('code-quality');
+    expect(result.docsPath).toBe('.har/stages/SONARCLOUD.md');
+    expect(result.nextSteps.length).toBeGreaterThan(0);
+    expect(fs.existsSync(path.join(repoPath, '.har', 'stages', 'code-quality.sh'))).toBe(true);
+    expect(fs.existsSync(path.join(repoPath, '.har', 'stages', 'SONARCLOUD.md'))).toBe(true);
+    expect(fs.existsSync(path.join(repoPath, 'sonar-project.properties'))).toBe(true);
+    expect(fs.existsSync(path.join(repoPath, '.github', 'workflows', 'sonarcloud.yml'))).toBe(false);
+
+    const stat = fs.statSync(path.join(repoPath, '.har', 'stages', 'code-quality.sh'));
+    expect(stat.mode & 0o111).not.toBe(0);
+
+    const registry = readStageRegistry(repoPath);
+    expect(registry.stages.find((s) => s.id === 'code-quality')).toMatchObject({
+      id: 'code-quality',
+      kind: 'test',
+      script: 'stages/code-quality.sh',
+    });
+    expect(registry.verificationStages).toEqual(expect.arrayContaining(['code-quality']));
+
+    expect(findPhantomVerificationStageIds(registry)).toEqual([]);
+  });
+
+  it('sonarcloud keeps an existing sonar-project.properties', () => {
+    const repoPath = makeTempRepo('har-sonarcloud-existing');
+    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'cli' });
+    const props = path.join(repoPath, 'sonar-project.properties');
+    fs.writeFileSync(props, 'sonar.organization=acme\nsonar.projectKey=acme_app\n');
+
+    applyPlugin(repoPath, 'sonarcloud', { skipCi: true });
+
+    expect(fs.readFileSync(props, 'utf8')).toBe('sonar.organization=acme\nsonar.projectKey=acme_app\n');
+  });
+
   it('applies ticket-review plugin to a scaffolded harness', () => {
     const repoPath = makeTempRepo('har-ticket-review');
     scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'cli' });
@@ -344,7 +384,7 @@ describe('plugins', () => {
   it('every shipped plugin manifest passes schema validation', () => {
     const ids = listPluginIds();
     expect(ids).toEqual(
-      expect.arrayContaining(['playwright', 'rocketsim', 'kerno', 'gitleaks', 'trivy', 'semgrep', 'cypress', 'ticket-review']),
+      expect.arrayContaining(['playwright', 'rocketsim', 'kerno', 'gitleaks', 'trivy', 'semgrep', 'sonarcloud', 'cypress', 'ticket-review']),
     );
 
     for (const id of ids) {

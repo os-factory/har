@@ -90,6 +90,14 @@ export const HarnessEnvSchema = z.object({
   HARNESS_SEMGREP_CONFIG: z.string().optional(),
   HARNESS_TRIVY_SCANNERS: z.string().optional(),
   HARNESS_TRIVY_SEVERITY: z.string().optional(),
+  // SonarQube Cloud plugin (SONAR_TOKEN stays in the environment, never here)
+  HARNESS_SONAR_ORGANIZATION: z.string().optional(),
+  HARNESS_SONAR_PROJECT_KEY: z.string().optional(),
+  HARNESS_SONAR_HOST_URL: z.string().optional(),
+  HARNESS_SONAR_REGION: z.string().optional(),
+  HARNESS_SONAR_BRANCH: z.string().optional(),
+  HARNESS_SONAR_QG_TIMEOUT: z.string().optional(),
+  HARNESS_SONAR_SCANNER: z.string().optional(),
   HARNESS_SCRUB_DIRS: z.string().optional(),
 
   // Xcode / iOS Simulator

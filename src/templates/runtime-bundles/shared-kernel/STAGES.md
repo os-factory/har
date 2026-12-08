@@ -1,7 +1,7 @@
 # HAR Stages — authoring guide
 
 Stages are the harness's single vocabulary for runnable checks and lifecycle
-actions. Everything — shipped plugins (`playwright`, `cypress`, `rocketsim`, `kerno`, `gitleaks`, `trivy`, `semgrep`, `ticket-review`), your
+actions. Everything — shipped plugins (`playwright`, `cypress`, `rocketsim`, `kerno`, `gitleaks`, `trivy`, `semgrep`, `sonarcloud`, `ticket-review`), your
 project's test/lint commands, bespoke validation scripts — registers in
 `.har/stages.json` with the same schema, and agents interact with stages only
 through that registry (CLI `har env verify`, MCP `har_run_stage` /
@@ -112,6 +112,7 @@ playwright` (web), `har env add-plugin rocketsim` (iOS), or `har env
 add-plugin kerno` (backend), `har env add-plugin gitleaks` (secrets scanning, any
 stack), or `har env add-plugin trivy` (dependency + IaC security scan, any stack),
 or `har env add-plugin semgrep` (SAST, any stack),
+or `har env add-plugin sonarcloud` (SonarQube Cloud quality gate, any stack),
 or `har env add-plugin cypress` (browser e2e),
 or `har env add-plugin ticket-review` (checks the change against its ticket's acceptance criteria, any stack)
 installs one. A
