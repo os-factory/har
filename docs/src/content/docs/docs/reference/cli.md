@@ -206,6 +206,11 @@ har env maintain [--yes] [--finalize] [--verify-line]
                  [--error-reporting on|off]
 ```
 
+On HAR 2.1, `maintain` also moves a `verificationStages` list to the required
+`verify` line, and prints what it did: a line already called `verify` is renamed
+to `verify-team`, and a list that names an unregistered stage is left as it is
+([Upgrading to 2.1](/docs/guides/upgrading/#upgrading-to-21-the-verify-line)).
+
 Besides validating `.har/`, `maintain` runs the steps of
 [`har onboard`](#har-onboard) whose answer is not recorded yet, in the same order and
 with the same screens, and skips the rest: your agents (only the installed agents this

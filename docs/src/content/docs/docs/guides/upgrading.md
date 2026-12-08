@@ -69,6 +69,37 @@ har env maintain --finalize --summary "Adopt updated launch and verification scr
 har env verify 1 --full
 ```
 
+## Upgrading to 2.1: the verify line
+
+From HAR 2.1, `har env verify` runs the `verify` line
+([Stages](/docs/guides/stages/)) instead of a `verificationStages` list.
+The first `har env maintain` on 2.1 moves a repository's list to that line:
+
+- the list becomes the gate of `.har/lines/verify/`, in the same order:
+  stages marked `tier: "quick"` from the `quick` station, the rest from `full`.
+  Exactly the listed stages: no default stage is added;
+- the line is required up to `full`, so the commit gate needs it, as it needed
+  a full verify before;
+- `verificationStages` is removed from `stages.json`. `commitGate` and the
+  installed hooks do not change.
+
+Commit the `.har/` changes. A change that passed `har env verify --full` before
+the upgrade still passes the commit gate and `har env complete`: nobody has to
+verify again. Running `maintain` again changes nothing.
+
+Two cases need you:
+
+- **A line already called `verify`.** Maintain renames it to `verify-team`
+  (or `verify-team-2`, …) and keeps it required if it was. It prints the
+  rename: scripts and CI that run `--line verify` for that line must use the
+  new id.
+- **The list names a stage that is not registered.** Maintain leaves the
+  repository on its list and prints the ids. Register or remove them in
+  `stages.json`, then run `har env maintain` again.
+
+Until you run `maintain`, the list keeps working and `har env doctor` warns
+that it is still there.
+
 ## Managed integrations
 
 Maintain can add or refresh agent workflows and the Cursor rule:

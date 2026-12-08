@@ -131,7 +131,7 @@ describe('maintain and add-plugin with the verify line (BE-3857)', () => {
     expect(gate(repo)).toEqual(['typecheck@quick', 'unit-tests@full', 'readiness@full']);
   });
 
-  it('maintain leaves a repo that lists verificationStages on its list', async () => {
+  it('maintain moves a repo that lists verificationStages to the line (BE-3859)', async () => {
     const repo = makeRepo();
     scaffoldHarnessBoilerplate(repo, { force: true, profile: 'cli' });
     const registryFile = path.join(repo, '.har', 'stages.json');
@@ -140,8 +140,9 @@ describe('maintain and add-plugin with the verify line (BE-3857)', () => {
     fs.writeFileSync(registryFile, JSON.stringify(registry, null, 2));
 
     await maintainHarness({ repoPath: repo, finalize: false });
-    expect(readCommittedStageRegistry(repo).verificationStages).toEqual(['typecheck', 'unit-tests']);
-    expect(readVerifyLineProgram(repo)).toBeNull();
+    expect(readCommittedStageRegistry(repo).verificationStages).toBeUndefined();
+    // Exactly the listed stages: maintain adds no default stage to a migrated line.
+    expect(gate(repo)).toEqual(['typecheck@quick', 'unit-tests@full']);
   });
 
   it("add-plugin puts the plugin's stages on the line's full station", async () => {

@@ -17,6 +17,7 @@ import { upgradeSlotWarning, type UpgradeSlotWarning } from './upgrade-slots';
 import { getVerifyStageIds, hasVerificationStagesList, readVerifyLineProgram } from '../harness/verify-line';
 import { getAgentSlotRange, listStages, readCommittedStageRegistry, syncAgentSlotsToHarnessEnv } from '../harness/stages';
 import { ensureEcosystemVerificationStages, ensureVerifyLine } from '../harness/verification';
+import { migrateVerificationStagesToVerifyLine, type VerifyLineMigration } from '../harness/verify-line-migration';
 import { removeStaleRunnerCopy } from '../harness/stage-runner';
 import { DoctorReport, runDoctor } from '../harness/doctor';
 import {
@@ -105,6 +106,8 @@ export interface MaintainHarnessResult {
   verifyLine?: 'created' | 'missing';
   /** Stages of an installed bundled plugin this run marked `"reuse": false` (they read outside the files). */
   stagesMarkedNoReuse?: string[];
+  /** Upgrade to 2.1 (BE-3859): verificationStages moved to the `verify` line, or why not. */
+  verifyLineMigration?: VerifyLineMigration;
 }
 
 export interface ProjectDescription {
@@ -245,18 +248,20 @@ export async function maintainHarness(options: MaintainHarnessOptions): Promise<
 
   // The verification plan is the project's: plain maintain never adds stages
   // to it. Only an explicitly applied shape migration registers the ecosystem
-  // defaults the old verify.sh used to run inline. A repo with neither a
-  // verificationStages list nor the `verify` line is told so; it gets the
-  // (required) line only when asked (verifyLine). A pre-1.0 harness waiting
-  // for --migrate is left as is.
+  // defaults the old verify.sh used to run inline. A repo that still lists
+  // verificationStages moves to the `verify` line (upgrade to 2.1, BE-3859):
+  // the line runs the same stages and is required at full, as a full verify
+  // already was. A repo with neither the list nor the line is told so; it
+  // gets the (required) line only when asked (verifyLine). A pre-1.0 harness
+  // waiting for --migrate is left as is.
   let verifyLine: MaintainHarnessResult['verifyLine'];
+  let verifyLineMigration: VerifyLineMigration | undefined;
   if (migration?.applied) ensureVerificationPlan(repoPath);
-  else if (
-    pending.length === 0 &&
-    !hasVerificationStagesList(readCommittedStageRegistry(repoPath)) &&
-    !readVerifyLineProgram(repoPath)
-  ) {
-    verifyLine = options.verifyLine && ensureVerifyLine(repoPath) ? 'created' : 'missing';
+  else if (pending.length === 0) {
+    verifyLineMigration = migrateVerificationStagesToVerifyLine(repoPath);
+    if (!hasVerificationStagesList(readCommittedStageRegistry(repoPath)) && !readVerifyLineProgram(repoPath)) {
+      verifyLine = options.verifyLine && ensureVerifyLine(repoPath) ? 'created' : 'missing';
+    }
   }
   // A plugin installed before its stage said `"reuse": false` gets the flag now.
   const marked = pending.length === 0 ? syncBundledPluginStageReuse(repoPath) : [];
@@ -303,6 +308,7 @@ export async function maintainHarness(options: MaintainHarnessOptions): Promise<
       upgradeSlots,
       verifyLine,
       stagesMarkedNoReuse,
+      verifyLineMigration,
     };
   }
 
@@ -319,6 +325,7 @@ export async function maintainHarness(options: MaintainHarnessOptions): Promise<
     upgradeSlots,
     verifyLine,
     stagesMarkedNoReuse,
+    verifyLineMigration,
   };
 }
 
