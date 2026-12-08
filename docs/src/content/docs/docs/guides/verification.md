@@ -165,6 +165,50 @@ The first harness commit is the exception: it lands in the main checkout before 
 slot exists, so it has no proof yet. See
 [Quick start](/docs/getting-started/quick-start/#2-adapt-then-commit-the-harness).
 
+## Run HAR in CI
+
+CI checks what the commit gate checks: the required lines, each up to its
+required station. On a repository with the `verify` line that is the `verify`
+line up to `full`, plus any line you marked with `har line require`. One step
+runs them all and fails when any of them fails:
+
+```yaml
+name: Verify
+on: pull_request
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm install -g @osfactory/har
+      # --no-worktree: run the stages in this checkout, where the dependencies are installed.
+      - run: har env launch 1 --no-worktree
+      - run: har line gate --agent 1
+```
+
+Run a line that is not required by name, up to a station:
+`har line gate S1 --line usage-integrity --agent 1`. Call `har line gate`
+rather than a station's script: HAR exports the slot environment the stages
+need, records the run, and applies the same rules as on a developer's machine.
+
+How CI checks lines is a setting in `.har/stages.json`:
+
+```json
+{
+  "ci": { "lines": "rerun" }
+}
+```
+
+`rerun`, the default and for now the only value, runs every line in CI and
+never takes a pass recorded earlier for the same tree. HAR knows it is in CI
+from the `CI` environment variable, which GitHub Actions and most CI services
+set. A value that checks the lines' [proofs](#factory-commits-proofs) instead
+of running them again is planned.
+
 ## Factory Commits proofs
 
 Setup, levels, pushing notes and squash merges are covered in

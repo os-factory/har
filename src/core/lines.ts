@@ -13,7 +13,7 @@ import {
   type ApplyLineResult,
 } from '../harness/lines';
 
-import { getVerifyStageIds, listImplicitLineIds, VERIFY_LINE_ID } from '../harness/verify-line';
+import { getVerifyStageIds, hasVerificationStagesList, listImplicitLineIds, VERIFY_LINE_ID } from '../harness/verify-line';
 
 import { createLine, type CreateLineOptions, type CreateLineResult } from '../harness/line-create';
 import { readAllLineLedgerEntries, readLineLedger } from '../harness/line-ledger';
@@ -27,7 +27,8 @@ import {
 import { listBundledLineIds, listLocalLineIds } from '../harness/line-resolve';
 import type { LineScope } from '../harness/line-scope';
 import { readStageRegistry, stageRequiresAgentId } from '../harness/stages';
-import type { LineProgram, LineRequired, LineStation } from '../harness/schema';
+import { CiConfigSchema, type CiConfig, type LineProgram, type LineRequired, type LineStation } from '../harness/schema';
+import { isCi } from '../utils/ci';
 import {
   computeWorktreeSnapshot,
   getCheckoutTopLevel,
@@ -221,6 +222,20 @@ export function getLineStatus(repoPath: string, lineId: string): LineStatus {
     handoffAutonomousShip: false,
     warnings: [...new Set(warnings)],
   };
+}
+
+/**
+ * How this run checks lines when it runs in CI (`ci.lines` in stages.json,
+ * BE-3860), or undefined outside CI. With `rerun`, a pass recorded earlier
+ * for the tree is never taken: CI runs the lines.
+ */
+export function resolveCiLineCheck(definitionRoot: string, env: NodeJS.ProcessEnv = process.env): CiConfig['lines'] | undefined {
+  if (!isCi(env)) return undefined;
+  try {
+    return CiConfigSchema.parse(readStageRegistry(definitionRoot).ci ?? {}).lines;
+  } catch {
+    return CiConfigSchema.parse({}).lines;
+  }
 }
 
 export interface RunLineGateOptions {
@@ -540,7 +555,7 @@ export async function runLineGate(options: RunLineGateOptions): Promise<RunLineG
   // whole line is reused across calls, never a single stage — a stage can
   // depend on ignored output (dist/) an earlier stage left, which the tree
   // hash does not see.
-  if (!options.rerun) {
+  if (!options.rerun && resolveCiLineCheck(definitionRoot) !== 'rerun') {
     const slot = options.agentId !== undefined ? readSlotRegistry(repoPath, options.agentId) : null;
     const reusedFrom = findPassOnTree(gateCheckoutDir(repoPath, slot), program, lineId, options.station);
     const earlier = reusedFrom
@@ -677,6 +692,13 @@ export interface RunLineGatesOptions {
   rerun?: boolean;
   /** See RunLineGateOptions.freshGateRunIds. */
   freshGateRunIds?: string[];
+  /**
+   * The `har line gate` command (CLI, MCP): in CI, checking the required lines
+   * when none is required fails instead of passing with nothing run. Internal
+   * callers (verify --full, complete) check required lines as an extra and
+   * leave it off.
+   */
+  requireLinesInCi?: boolean;
 }
 
 /** A line that could not run at all (unknown line or station, a stage that needs --agent, …). */
@@ -699,6 +721,8 @@ export interface RunLineGatesResult {
   pass: boolean;
   /** Set when there was nothing to run. */
   message?: string;
+  /** In CI: how lines are checked (`ci.lines`); `rerun` runs them all. */
+  ciLines?: CiConfig['lines'];
 }
 
 function lastStationId(program: LineProgram): string {
@@ -772,8 +796,26 @@ export async function runLineGates(options: RunLineGatesOptions): Promise<RunLin
   const repoPath = path.resolve(options.repoPath);
   const definitionRoot = resolveStageDefinitionRoot(repoPath, options.agentId);
   const { selection, targets } = resolveLineGateTargets(definitionRoot, options);
+  const ciLines = resolveCiLineCheck(definitionRoot);
 
   if (targets.length === 0) {
+    // CI checking the required lines must check something: a repo with none
+    // (still on verificationStages, or nothing required) would pass having run
+    // no stage at all.
+    if (options.requireLinesInCi && ciLines && selection === 'required') {
+      const onList = hasVerificationStagesList(readStageRegistry(definitionRoot));
+      return {
+        selection,
+        targets,
+        lines: [],
+        errors: [],
+        pass: false,
+        message: onList
+          ? 'CI: no required lines to check. This repository still lists verificationStages: run "har env maintain" to move them to the required verify line, and commit .har/.'
+          : 'CI: no required lines to check. Mark the lines CI must pass with "har line require <id>", or name them with --line <id>.',
+        ciLines,
+      };
+    }
     return {
       selection,
       targets,
@@ -784,6 +826,7 @@ export async function runLineGates(options: RunLineGatesOptions): Promise<RunLin
         selection === 'required'
           ? 'No required lines: nothing to run. Mark one with "har line require <id>", or run lines with --line <id> or --all.'
           : 'No team lines installed: nothing to run.',
+      ...(ciLines ? { ciLines } : {}),
     };
   }
 
@@ -814,7 +857,7 @@ export async function runLineGates(options: RunLineGatesOptions): Promise<RunLin
   const pass =
     errors.length === 0 &&
     lines.every((line) => (line.skipped ? !requiredIds.has(line.lineId) : line.pass));
-  return { selection, targets, lines, errors, pass };
+  return { selection, targets, lines, errors, pass, ...(ciLines ? { ciLines } : {}) };
 }
 
 /** Scaffold a project-owned line at `.har/lines/<id>/`. */

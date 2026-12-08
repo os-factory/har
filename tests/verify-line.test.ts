@@ -23,6 +23,17 @@ import { resolveVerifyLineStation } from '../src/core/line-programs';
 import { buildVerifyPlan } from '../src/runtime';
 import { getVerifyStageIds, listImplicitLineIds, resolveVerifyLinePlan } from '../src/harness/verify-line';
 
+// Reuse of an earlier pass is under test, which happens outside CI only
+// (ci.lines: rerun makes CI run every line): run as on a developer's machine.
+const savedCi = process.env.CI;
+beforeAll(() => {
+  delete process.env.CI;
+});
+afterAll(() => {
+  if (savedCi === undefined) delete process.env.CI;
+  else process.env.CI = savedCi;
+});
+
 // BE-3858: in a repo with the `verify` line and no verificationStages,
 // `har env verify` runs that line (quick, or full plus the other required lines).
 
