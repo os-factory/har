@@ -291,11 +291,13 @@ function runStep(cmd, options, timeoutMs) {
 
 const stageLogDir = process.env.HAR_STAGE_LOG_DIR ? resolve(process.env.HAR_STAGE_LOG_DIR) : undefined;
 // Stages never see these: a stage that runs another verify (or the runner
-// itself, as the test suites do) must not write into this one's logs or read
-// this one's stages.json.
+// itself, as the test suites do) must not write into this one's logs, read
+// this one's stages.json, or run this one's verify-line stages.
 const stageBaseEnv = { ...process.env };
 delete stageBaseEnv.HAR_STAGE_LOG_DIR;
 delete stageBaseEnv.HAR_DEFINITION_DIR;
+delete stageBaseEnv.HAR_VERIFY_STAGES;
+delete stageBaseEnv.HAR_VERIFY_LINE;
 const artifactsRoot = join(workDir, '.har', typeof registry.artifactsDir === 'string' && registry.artifactsDir ? registry.artifactsDir : 'artifacts');
 const UUID_DIR = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_ATTRIBUTED_FILES = 1000;

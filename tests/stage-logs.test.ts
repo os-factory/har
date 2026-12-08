@@ -176,6 +176,26 @@ describe('verify-runner stage logs', () => {
     }
   });
 
+  it("does not pass the verify line's HAR_VERIFY_STAGES or HAR_VERIFY_LINE to stages", () => {
+    // A stage whose tests run the runner again (this repo's unit tests) must
+    // get that runner's own plan, not the verify line's stages.
+    const saved = { stages: process.env.HAR_VERIFY_STAGES, line: process.env.HAR_VERIFY_LINE };
+    process.env.HAR_VERIFY_STAGES = JSON.stringify(['line-env']);
+    process.env.HAR_VERIFY_LINE = 'verify@full';
+    try {
+      const { res, logDir } = runStages([
+        { id: 'line-env', command: 'echo "${HAR_VERIFY_STAGES:-unset} ${HAR_VERIFY_LINE:-unset}"' },
+      ]);
+      expect(res.status).toBe(0);
+      expect(readLog(logDir!, 'line-env').toString('utf8')).toBe('unset unset\n');
+    } finally {
+      for (const [key, value] of [['HAR_VERIFY_STAGES', saved.stages], ['HAR_VERIFY_LINE', saved.line]] as const) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  });
+
   it('writes no logs without HAR_STAGE_LOG_DIR', () => {
     const { res } = runStages([{ id: 'quiet', command: 'echo hi' }], { logDir: null });
     expect(res.status).toBe(0);
