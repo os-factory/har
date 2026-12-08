@@ -11,6 +11,7 @@ jest.mock('../src/core/sentry-client', () => ({ captureException, flush, initHar
 import {
   getErrorReportingPreferencePath,
   getOrCreateInstallId,
+  getSentryEnvironment,
   maybeShowErrorReportingNotice,
   readErrorReportingPreference,
   resolveErrorReporting,
@@ -25,6 +26,7 @@ import {
   scrubPath,
 } from '../src/core/error-reporting';
 import { resolveErrorReportingChoice } from '../src/cli/commands/onboard';
+import { HarUsageError, isPromptCancel } from '../src/core/expected-errors';
 import type { ErrorEvent } from '@sentry/core';
 import { nodeStackLineParser } from '../src/core/sentry-client';
 
@@ -34,6 +36,7 @@ const ENV_KEYS = [
   'HAR_ERROR_REPORTING',
   'HAR_ERROR_REPORTING_CONFIG_PATH',
   'DO_NOT_TRACK',
+  'HAR_SENTRY_ENVIRONMENT',
 ] as const;
 
 describe('error reporting', () => {
@@ -47,6 +50,7 @@ describe('error reporting', () => {
     process.env.HAR_SENTRY_DSN = DSN;
     delete process.env.HAR_ERROR_REPORTING;
     delete process.env.DO_NOT_TRACK;
+    delete process.env.HAR_SENTRY_ENVIRONMENT;
     resetErrorReportingForTests();
     jest.clearAllMocks();
   });
@@ -152,11 +156,28 @@ describe('error reporting', () => {
       expect(initHarSentry.mock.calls[0][0]).toMatchObject({
         dsn: DSN,
         release: expect.stringMatching(/^har@\d+\.\d+\.\d+/),
+        // Jest runs from this source checkout, unbuilt.
+        environment: 'development',
         userId: getOrCreateInstallId(),
         tags: expect.objectContaining({ surface: 'cli', command: 'env verify' }),
       });
       expect(captureException).toHaveBeenCalledWith(err, { tags: { tool: 'har_run_verification' } });
       expect(flush).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not report a Ctrl+C at a prompt or a usage mistake, but reports anything else', async () => {
+      initErrorReporting({ surface: 'cli', command: 'onboard', crashHandler: false });
+      const cancel = Object.assign(new Error('User force closed the prompt with SIGINT'), {
+        name: 'ExitPromptError',
+      });
+
+      await reportError(cancel);
+      await reportError(new HarUsageError('Stage id "x" not found in .har/stages.json'));
+      expect(captureException).not.toHaveBeenCalled();
+
+      const bug = new TypeError('Cannot read properties of undefined');
+      await reportError(bug);
+      expect(captureException).toHaveBeenCalledWith(bug, { tags: {} });
     });
 
     it('never throws when the SDK does', async () => {
@@ -165,6 +186,50 @@ describe('error reporting', () => {
       });
       initErrorReporting({ surface: 'mcp', command: 'mcp', crashHandler: false });
       await expect(reportError(new Error('boom'))).resolves.toBeUndefined();
+    });
+  });
+
+  describe('expected errors', () => {
+    it('recognises inquirer\'s Ctrl+C by name only', () => {
+      expect(isPromptCancel(Object.assign(new Error('x'), { name: 'ExitPromptError' }))).toBe(true);
+      expect(isPromptCancel(new Error('ExitPromptError'))).toBe(false);
+      expect(isPromptCancel('ExitPromptError')).toBe(false);
+    });
+  });
+
+  describe('getSentryEnvironment', () => {
+    let root: string;
+    beforeEach(() => {
+      root = fs.mkdtempSync(path.join(os.tmpdir(), 'har-package-root-'));
+    });
+    afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
+
+    it('is production for an installed stable release', () => {
+      expect(getSentryEnvironment('1.43.0', { packageRoot: root, built: true })).toBe('production');
+    });
+
+    it('is the prerelease channel for an installed prerelease', () => {
+      expect(getSentryEnvironment('2.0.0-next.23', { packageRoot: root, built: true })).toBe('next');
+      expect(getSentryEnvironment('2.1.0-beta.1', { packageRoot: root, built: true })).toBe('beta');
+    });
+
+    it('is development for a build inside a HAR source checkout, or when unbuilt', () => {
+      fs.mkdirSync(path.join(root, '.git'));
+      expect(getSentryEnvironment('1.43.0', { packageRoot: root, built: true })).toBe('development');
+      fs.rmSync(path.join(root, '.git'), { recursive: true });
+      expect(getSentryEnvironment('1.43.0', { packageRoot: root, built: false })).toBe('development');
+    });
+
+    it('is development for a worktree, where .git is a file', () => {
+      fs.writeFileSync(path.join(root, '.git'), 'gitdir: /elsewhere\n');
+      expect(getSentryEnvironment('2.0.0-next.23', { packageRoot: root, built: true })).toBe('development');
+    });
+
+    it('lets HAR_SENTRY_ENVIRONMENT override everything', () => {
+      process.env.HAR_SENTRY_ENVIRONMENT = 'staging';
+      expect(getSentryEnvironment('1.43.0', { packageRoot: root, built: true })).toBe('staging');
+      process.env.HAR_SENTRY_ENVIRONMENT = '  ';
+      expect(getSentryEnvironment('1.43.0', { packageRoot: root, built: true })).toBe('production');
     });
   });
 

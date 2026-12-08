@@ -142,3 +142,31 @@ export function getOrCreateInstallId(): string {
   }
   return installId;
 }
+
+/**
+ * The Sentry environment for this process, so a laptop or a prerelease never shows as production:
+ * `HAR_SENTRY_ENVIRONMENT` if set; `development` when running unbuilt or from a HAR source checkout
+ * (the package root is a git checkout); the prerelease channel of `version` (`2.0.0-next.23` → `next`);
+ * otherwise `production`.
+ */
+export function getSentryEnvironment(
+  version: string,
+  options: { packageRoot?: string; built?: boolean } = {},
+): string {
+  const override = process.env.HAR_SENTRY_ENVIRONMENT?.trim();
+  if (override) return override;
+  const built = options.built ?? typeof __HAR_SENTRY_DSN__ === 'string';
+  const packageRoot = options.packageRoot ?? findPackageRoot();
+  if (!built || (packageRoot !== undefined && fs.existsSync(path.join(packageRoot, '.git')))) {
+    return 'development';
+  }
+  const channel = /^\d+\.\d+\.\d+-([A-Za-z][0-9A-Za-z-]*)/.exec(version)?.[1];
+  return channel ?? 'production';
+}
+
+/** The directory holding HAR's package.json: `dist/..` when bundled, `src/core/../..` from source. */
+function findPackageRoot(): string | undefined {
+  return [path.resolve(__dirname, '..'), path.resolve(__dirname, '..', '..')].find((dir) =>
+    fs.existsSync(path.join(dir, 'package.json')),
+  );
+}

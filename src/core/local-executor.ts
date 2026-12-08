@@ -39,6 +39,7 @@ import {
   buildVerifyPlan,
   VerifyPlanError,
 } from '../runtime';
+import { HarUsageError } from './expected-errors';
 
 /** Argv fragments forwarded to the launch pipeline for a launch stage. */
 export function buildLaunchFlagArgs(flags: LaunchFlags): string[] {
@@ -531,12 +532,12 @@ export class LocalScriptExecutor implements StageExecutor {
       kind: options.kind,
     });
     if (!stage) {
-      const hint = options.stageId
-        ? `Stage id "${options.stageId}" not found in .har/stages.json`
-        : options.kind
-          ? `No stage with kind "${options.kind}" found in .har/stages.json`
-          : 'Provide stageId or kind';
-      throw new Error(hint);
+      if (!options.stageId && !options.kind) throw new Error('Provide stageId or kind');
+      throw new HarUsageError(
+        options.stageId
+          ? `Stage id "${options.stageId}" not found in .har/stages.json`
+          : `No stage with kind "${options.kind}" found in .har/stages.json`,
+      );
     }
 
     if (stageRequiresAgentId(stage)) {

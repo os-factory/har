@@ -118,6 +118,8 @@ import {
   LAUNCH_RESUME_DESCRIBE,
 } from '../help-text';
 import { noteSessionWorktreeRedirect } from '../session-worktree-note';
+import { cliLineHint, shellArg } from '../../core/line-programs';
+import { HarUsageError } from '../../core/expected-errors';
 
 // Operation × surface matrix (CLI ↔ MCP) is documented in AGENTS.md — keep it
 // current when adding or removing a subcommand here or a tool in mcp/server.ts.
@@ -1611,14 +1613,31 @@ export async function handleVerify(argv: {
 }): Promise<void> {
   const repo = path.resolve(argv.repo);
   const agentId = validateAgentId(argv.id, repo);
-  const result = await runVerification({
-    repoPath: repo,
-    agentId,
-    full: argv.full,
-    capture: Boolean(argv.json),
-    line: argv.line,
-    station: argv.station,
-  });
+  let result: Awaited<ReturnType<typeof runVerification>>;
+  try {
+    result = await runVerification({
+      repoPath: repo,
+      agentId,
+      full: argv.full,
+      capture: Boolean(argv.json),
+      line: argv.line,
+      station: argv.station,
+      lineHint: cliLineHint((id) =>
+        [
+          `har env verify ${agentId} --line ${id} --station ${shellArg(argv.station ?? '')}`,
+          argv.repo !== '.' ? `--repo ${shellArg(argv.repo)}` : '',
+          argv.full ? '--full' : '',
+          argv.json ? '--json' : '',
+        ]
+          .filter(Boolean)
+          .join(' '),
+      ),
+    });
+  } catch (err) {
+    // A usage mistake (e.g. --line left out with several lines) is one line, not yargs' help and a stack.
+    if (err instanceof HarUsageError) return finishWithError(err);
+    throw err;
+  }
   const passed = result.code === 0 && result.verification?.status !== 'fail';
   const lines = passed ? verifyLinesNextStep(repo, agentId) : [];
 

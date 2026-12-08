@@ -74,6 +74,7 @@ describe('env CLI delegation', () => {
       agentId: 3,
       full: true,
       capture: false,
+      lineHint: expect.any(Function),
     });
   });
 
@@ -131,6 +132,7 @@ describe('env CLI delegation', () => {
       agentId: 3,
       full: true,
       capture: true,
+      lineHint: expect.any(Function),
     });
     const payload = JSON.parse(chunks.join(''));
     expect(payload).toEqual({

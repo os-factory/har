@@ -76,6 +76,7 @@ import {
 } from '../onboarding-steps';
 import type { CommitGateState, ProofState } from '../../core/feature-choices';
 import { applyAgentIntegrations, resolveOnboardingOptions } from './env';
+import { HarUsageError } from '../../core/expected-errors';
 
 interface OnboardArgs {
   repo: string;
@@ -262,7 +263,7 @@ export async function handleOnboard(argv: OnboardArgs): Promise<void> {
       argv.profile === undefined &&
       argv.agentSlots === undefined
     ) {
-      throw new Error(
+      throw new HarUsageError(
         'Interactive onboarding requires a TTY. Pass --yes or flags (--profile, --telemetry, --control/--no-control, --plugins, --agent-slots).',
       );
     }
