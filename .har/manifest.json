@@ -1,16 +1,16 @@
 {
   "version": "1",
-  "runtimeVersion": "1.0.0",
-  "cliVersion": "1.10.0",
   "outputDir": ".har",
   "createdAt": "2026-08-27T13:49:52.836Z",
-  "updatedAt": "2026-08-27T13:49:52.836Z",
+  "updatedAt": "2026-12-08T11:25:26.510Z",
   "stack": {
     "language": "typescript",
     "packageManager": "npm"
   },
   "adaptationSummary": "Instruction surface collapsed to AGENTS.md (#301): CLAUDE.agent.md lifted into this README, CLAUDE.md is @AGENTS.md",
   "profile": "cli",
+  "runtimeVersion": "1.0.0",
+  "cliVersion": "2.2.1",
   "fileChecksums": {
     ".gitignore": "3d63903a846622b1",
     "README.md": "f0ef647ffad917f7",
