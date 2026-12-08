@@ -1,0 +1,31 @@
+# SonarQube Cloud analysis — official recipe
+# (https://docs.sonarsource.com/sonarqube-cloud/advanced-setup/ci-based-analysis/github-actions-for-sonarcloud/)
+#
+# Needs a SONAR_TOKEN repository secret, sonar-project.properties at the repo
+# root, and Automatic Analysis turned off for the project in SonarQube Cloud.
+# PRs and branches are detected from the GitHub context; the PR is decorated
+# with the quality gate result.
+name: SonarQube Cloud
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+jobs:
+  sonarqube:
+    name: SonarQube Cloud
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Full history so new-code detection and blame work
+          fetch-depth: 0
+      - name: SonarQube Cloud scan
+        uses: SonarSource/sonarqube-scan-action@v8
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        with:
+          args: >
+            -Dsonar.qualitygate.wait=true

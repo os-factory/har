@@ -1,0 +1,71 @@
+{
+  "id": "sonarcloud",
+  "stageId": "code-quality",
+  "verificationStages": [
+    "code-quality"
+  ],
+  "stage": {
+    "id": "code-quality",
+    "kind": "test",
+    "description": "SonarQube Cloud (SonarCloud) analysis of the session worktree — fails when the quality gate fails",
+    "script": "stages/code-quality.sh",
+    "requiresAgentId": true,
+    "artifacts": [
+      {
+        "path": ".har/artifacts/code-quality",
+        "kind": "directory",
+        "description": "Scanner log, quality gate status and new-code issues"
+      },
+      {
+        "path": ".har/artifacts/code-quality/quality-gate.json",
+        "kind": "report"
+      },
+      {
+        "path": ".har/artifacts/code-quality/issues.json",
+        "kind": "report"
+      }
+    ],
+    "tier": "full"
+  },
+  "files": [
+    {
+      "src": ".har/stages/code-quality.sh",
+      "dest": ".har/stages/code-quality.sh",
+      "executable": true
+    },
+    {
+      "src": ".har/stages/SONARCLOUD.md",
+      "dest": ".har/stages/SONARCLOUD.md"
+    }
+  ],
+  "optionalFiles": [
+    {
+      "src": "sonar-project.properties",
+      "dest": "sonar-project.properties"
+    },
+    {
+      "src": ".github/workflows/sonarcloud.yml",
+      "dest": ".github/workflows/sonarcloud.yml",
+      "skipFlag": "skipCi"
+    }
+  ],
+  "nextSteps": [
+    "Set sonar.organization and sonar.projectKey in sonar-project.properties (SonarQube Cloud → your project → Information)",
+    "In SonarQube Cloud, turn off Automatic Analysis for the project (Administration → Analysis Method) — it conflicts with scanner runs",
+    "export SONAR_TOKEN=<token>   # in your shell, never in .har/harness.env",
+    "har env launch 1",
+    "./.har/stages/code-quality.sh 1",
+    "Open .har/artifacts/code-quality/ for the quality gate and new-code issues",
+    "Read .har/stages/SONARCLOUD.md for branch analysis, SonarQube Server and CI (SONAR_TOKEN secret)"
+  ],
+  "docsPath": ".har/stages/SONARCLOUD.md",
+  "detect": {
+    "paths": [
+      "sonar-project.properties"
+    ],
+    "packageDependencies": [
+      "@sonar/scan",
+      "sonarqube-scanner"
+    ]
+  }
+}
