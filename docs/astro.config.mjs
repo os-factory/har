@@ -74,10 +74,14 @@ export default defineConfig({
 				Head: './src/components/docs/Head.astro',
 				// Point the logo at the docs home instead of the marketing root.
 				SiteTitle: './src/components/docs/SiteTitle.astro',
-				// Add a "Website" link to the header right cluster.
+				// harproject.dev link + GitHub button on the header's right.
 				SocialIcons: './src/components/docs/SocialIcons.astro',
+				// Sidebar section name above the page title.
+				PageTitle: './src/components/docs/PageTitle.astro',
 			},
 			disable404Route: true,
+			// Shell snippets render as plain code panels, without an empty terminal title bar.
+			expressiveCode: { defaultProps: { frame: 'code' } },
 			social: socialLinks,
 			editLink: {
 				baseUrl: 'https://github.com/os-factory/har/edit/main/docs/',

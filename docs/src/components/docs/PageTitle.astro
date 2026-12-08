@@ -1,0 +1,18 @@
+---
+// The sidebar section the page sits in, then the title. Descriptions stay in the page's
+// metadata only: most of them repeat the first paragraph.
+const { entry, sidebar } = Astro.locals.starlightRoute;
+const { title } = entry.data;
+const section = sidebar.find((e) => e.type === 'group' && e.entries.some((c) => c.type === 'link' && c.isCurrent))?.label;
+---
+
+<header>
+	{section && <p class="eb">{section}</p>}
+	<h1 id="_top">{title}</h1>
+</header>
+
+<style>
+	.eb { margin: 1rem 0 10px; font-family: var(--mono); font-size: 11.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--har); }
+	h1 { margin: 0; font-size: var(--sl-text-h1); line-height: 1.1; letter-spacing: -0.025em; font-weight: 600; color: var(--white); }
+	h1:first-child { margin-top: 1rem; }
+</style>
