@@ -1172,6 +1172,7 @@ export async function handleMcpToolCall(
           agentId,
           force: input.force,
           rerun: input.rerun,
+          requireLinesInCi: true,
         }),
       );
     }

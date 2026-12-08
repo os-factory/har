@@ -16,6 +16,17 @@ import { runStage } from '../src/core/stage-run';
 
 const runStageMock = runStage as jest.Mock;
 
+// Reuse of an earlier pass is under test, which happens outside CI only
+// (ci.lines: rerun makes CI run every line): run as on a developer's machine.
+const savedCi = process.env.CI;
+beforeAll(() => {
+  delete process.env.CI;
+});
+afterAll(() => {
+  if (savedCi === undefined) delete process.env.CI;
+  else process.env.CI = savedCi;
+});
+
 function sh(cwd: string, command: string): void {
   execSync(command, { cwd, stdio: 'ignore' });
 }
