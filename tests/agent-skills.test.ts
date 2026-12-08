@@ -79,6 +79,8 @@ describe('agent-skills', () => {
     const files = renderSkillFiles(['claude']);
     const byId = (id: string) => files.find((f) => f.skill === id)!.content;
     expect(byId('setup-har')).toContain('disable-model-invocation: true');
+    expect(byId('setup-har')).toContain('Commit the harness before launch');
+    expect(byId('setup-har')).toContain('level `none`');
     expect(byId('har-maintain')).toContain('disable-model-invocation: true');
     expect(byId('har-wt')).not.toContain('disable-model-invocation');
     expect(byId('har-wt')).toContain('BEFORE making any code change');

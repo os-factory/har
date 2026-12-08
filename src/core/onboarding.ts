@@ -60,6 +60,21 @@ import { divider, info, success, warn } from '../utils/logging';
 /** The telemetry depth onboarding asks for — a {@link TelemetryLevel}. */
 export type TelemetryChoice = TelemetryLevel;
 
+/** How Mission Control stood at the end of onboarding, for the hand-off. */
+export type MissionControlPresence = 'started' | 'already-running' | 'not-started';
+
+/** Hand-off text for Mission Control. `--no-control` still reports a server that is already up. */
+export function describeMissionControlStatus(presence: MissionControlPresence, apiUrl: string): string {
+  switch (presence) {
+    case 'started':
+      return `running (${apiUrl})`;
+    case 'already-running':
+      return `already running (${apiUrl})`;
+    case 'not-started':
+      return 'not started';
+  }
+}
+
 export interface PluginChoice {
   id: PluginId;
   label: string;
@@ -143,6 +158,8 @@ export interface OnboardResult {
   /** The scope this repository is sent to Kerno at, when onboarding added it; null otherwise. */
   hqScope: 'usage' | 'outline' | 'full' | null;
   controlStarted: boolean;
+  /** Whether Mission Control is up, including when this run did not start it. */
+  controlPresence: MissionControlPresence;
   controlApiUrl: string;
   pluginsApplied: PluginId[];
   pluginWarnings: string[];
@@ -163,7 +180,7 @@ export interface OnboardingDeps {
     startControl: boolean;
     telemetry: TelemetryChoice;
     cwd: string;
-  }) => Promise<{ started: boolean; apiUrl: string; warning?: string }>;
+  }) => Promise<{ started: boolean; presence?: MissionControlPresence; apiUrl: string; warning?: string }>;
   initHarness?: typeof initHarness;
   addPlugin?: typeof addPlugin;
   offerClipboard?: typeof offerAdaptationPromptClipboard;
@@ -274,27 +291,32 @@ export async function defaultEnsureControl(options: {
   startControl: boolean;
   telemetry: TelemetryChoice;
   cwd: string;
-}): Promise<{ started: boolean; apiUrl: string; warning?: string }> {
+}): Promise<{ started: boolean; presence: MissionControlPresence; apiUrl: string; warning?: string }> {
   const apiUrl = getControlApiUrl();
 
   if (!options.startControl) {
     if (options.telemetry !== 'off') {
       // Keep hooks/preference wired, but do not auto-start Mission Control.
       await ensureTelemetryInfrastructure({ startIfNeeded: false });
-      const reachable = await isControlApiReachable(apiUrl);
-      if (!reachable) {
-        return {
-          started: false,
-          apiUrl,
-          warning:
-            'Telemetry is on but Mission Control is not running. Start later with: har control up',
-        };
-      }
-      // MC is already reachable — register now so OTLP ingest from otel-hook
-      // doesn't drop events waiting for the next sync.
+    }
+    const reachable = await isControlApiReachable(apiUrl);
+    if (!reachable) {
+      return {
+        started: false,
+        presence: 'not-started',
+        apiUrl,
+        ...(options.telemetry !== 'off'
+          ? { warning: 'Telemetry is on but Mission Control is not running. Start later with: har control up' }
+          : {}),
+      };
+    }
+    // Already running (#614): say so in the hand-off. With telemetry on,
+    // register now so OTLP ingest from otel-hook doesn't drop events waiting
+    // for the next sync. `--no-control` never widens a saved sync selection.
+    if (options.telemetry !== 'off') {
       await ensureRepoRegisteredWithControl(options.cwd, apiUrl);
     }
-    return { started: false, apiUrl };
+    return { started: false, presence: 'already-running', apiUrl };
   }
 
   // Opting in names this repo. A saved selection would otherwise keep
@@ -310,8 +332,12 @@ export async function defaultEnsureControl(options: {
     if (ensured.reachable) {
       await ensureRepoRegisteredWithControl(options.cwd, ensured.apiUrl);
     }
+    let presence: MissionControlPresence = 'not-started';
+    if (ensured.started) presence = 'started';
+    else if (ensured.reachable) presence = 'already-running';
     return {
       started: ensured.started || ensured.reachable,
+      presence,
       apiUrl: ensured.apiUrl,
       warning: ensured.warning,
     };
@@ -321,12 +347,14 @@ export async function defaultEnsureControl(options: {
   if (result.code !== 0) {
     return {
       started: false,
+      presence: 'not-started',
       apiUrl: result.apiUrl,
       warning: 'Failed to start Mission Control (is Docker available?)',
     };
   }
   success(`Mission Control started at ${result.apiUrl}`);
-  return { started: true, apiUrl: result.apiUrl };
+  await ensureRepoRegisteredWithControl(options.cwd, result.apiUrl);
+  return { started: true, presence: 'started', apiUrl: result.apiUrl };
 }
 
 /**
@@ -459,6 +487,7 @@ export async function runOnboarding(
     hqTrajectory,
     hqScope,
     controlStarted: control.started,
+    controlPresence: control.presence ?? (control.started ? 'started' : 'not-started'),
     controlApiUrl: control.apiUrl,
     pluginsApplied,
     pluginWarnings,

@@ -28,6 +28,7 @@ import {
   finalizeOnboardingAdaptation,
   listPluginChoices,
   runOnboarding,
+  describeMissionControlStatus,
   TelemetryChoice,
   type OnboardResult,
 } from '../../core/onboarding';
@@ -448,7 +449,8 @@ export async function handleOnboard(argv: OnboardArgs): Promise<void> {
       [
         result.harnessInitialized ? `.har/ scaffolded (${result.profile})` : result.harnessAlreadyPresent ? '.har/ kept' : 'no harness',
         ...(result.pluginsApplied.length > 0 ? [`plugins: ${result.pluginsApplied.join(', ')}`] : []),
-        ...(result.controlStarted ? ['Mission Control running'] : []),
+        ...(result.controlPresence === 'started' ? ['Mission Control running'] : []),
+        ...(result.controlPresence === 'already-running' ? ['Mission Control already running'] : []),
       ].join(' · '),
     );
 
@@ -569,7 +571,7 @@ function printHandOff(input: {
     }
   }
   say(
-    `  ${pad('Mission Control')}${result.controlStarted ? `running (${result.controlApiUrl})` : 'not started'} (change: har control up | down)`,
+    `  ${pad('Mission Control')}${describeMissionControlStatus(result.controlPresence, result.controlApiUrl)} (change: har control up | down)`,
   );
   const connection = getActivePortalConnection();
   if (result.hqScope && connection) {
@@ -590,7 +592,7 @@ function printHandOff(input: {
   const nowhere = describeTelemetryNowhereLine({
     consent: input.consent,
     level: result.telemetry,
-    controlStarted: result.controlStarted,
+    controlStarted: result.controlPresence !== 'not-started',
     repoPath: result.repoPath,
   });
   if (nowhere) warn(nowhere);
@@ -609,7 +611,7 @@ function printHandOff(input: {
   if (!isDockerUsable(result.docker)) next('Install or start Docker: Mission Control and the harness services need it');
   const notes = harnessSetupNotes(result.repoPath);
   const commitNote = notes.find((note) => note.startsWith('Commit .har/'));
-  if (commitNote) next('Commit the harness: git add .har AGENTS.md .gitignore && git commit -m "Add HAR harness" (a slot starts from HEAD)');
+  if (commitNote) next('Commit the harness: git add .har AGENTS.md .gitignore && git commit -m "Add HAR harness" (a slot starts from HEAD; this setup commit has proof level none until a full verify of the same tree adds a note)');
   if (result.adaptationPromptPath) {
     next(
       `Adapt it to this repository with your coding agent: ${
@@ -622,7 +624,7 @@ function printHandOff(input: {
   const tracesTodo = describeTelemetryNowhereTodo({
     consent: input.consent,
     level: result.telemetry,
-    controlStarted: result.controlStarted,
+    controlStarted: result.controlPresence !== 'not-started',
     repoPath: result.repoPath,
   });
   if (tracesTodo) next(tracesTodo);

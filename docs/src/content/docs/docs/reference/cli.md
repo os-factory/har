@@ -135,6 +135,15 @@ clipboard works; `--yes` never copies), not printed.
 This is the first-run command for a new repository — do not substitute `har env
 init` in user-facing copy.
 
+Opting into Mission Control during onboarding adds the repository to a saved
+sync selection. `--no-control` does not start a server and does not add the
+repository; the summary still says `already running` when one is up, and
+`not started` when none is.
+Commit `.har/` in this checkout before the first `har env launch` — a worktree
+is cut from HEAD, and that setup commit has proof level `none` until a full
+verify of the same tree adds a note. See
+[Quick start](/docs/getting-started/quick-start/).
+
 `--agent-slots <n>` sets how many agents may run in parallel (`1`–`10`), written to
 `.har/stages.json` as `agentSlots.max`. Step 2 asks this when the flag is omitted
 (the practical limit depends on machine resources and stack cost). With `--yes` and

@@ -149,6 +149,10 @@ Stage everything that was verified. A partially staged tree is a different batch
 and should not pass the gate. Never bypass hooks to force an agent commit; run the
 required validation against the intended state.
 
+The first harness commit is the exception: it lands in the main checkout before a
+slot exists, so it has no proof yet. See
+[Quick start](/docs/getting-started/quick-start/#2-adapt-then-commit-the-harness).
+
 ## Factory Commits proofs
 
 Setup, levels, pushing notes and squash merges are covered in

@@ -21,6 +21,9 @@ describe('adaptation prompts', () => {
     expect(defaultPrompt).not.toContain('Cleanup checklist');
     expect(defaultPrompt).toContain('Port & shared services');
     expect(defaultPrompt).toContain('HARNESS_FE_BASE_PORT');
+    expect(defaultPrompt).toContain('Match the CI test environment');
+    expect(defaultPrompt).toContain('TZ');
+    expect(defaultPrompt).toContain('"env"');
 
     const cliPrompt = buildInitAdaptationPrompt('/tmp/app', 'cli');
     expect(cliPrompt).toContain('Profile: cli');
@@ -36,6 +39,8 @@ describe('adaptation prompts', () => {
     expect(maintainPrompt).toContain('already exists');
     expect(maintainPrompt).toContain('targeted edits');
     expect(maintainPrompt).toContain('.har/maintain/');
+    expect(maintainPrompt).toContain('TZ');
+    expect(maintainPrompt).toContain('locale');
   });
 
   it('writeAdaptationPrompt creates .har/ADAPT-PROMPT.md', () => {
