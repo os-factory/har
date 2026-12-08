@@ -187,6 +187,7 @@ async function handleLineGates(argv: {
     agentId: argv.agent,
     force: argv.force,
     rerun: argv.rerun,
+    requireLinesInCi: true,
   });
 
   if (argv.json) {
@@ -195,9 +196,13 @@ async function handleLineGates(argv: {
   }
 
   header(`har line gate (${result.selection === 'required' ? 'required lines' : result.selection === 'all' ? 'all team lines' : 'named lines'})`);
+  if (result.ciLines === 'rerun') {
+    info('CI (ci.lines: rerun): running every line, never taking a pass recorded earlier for this tree');
+  }
   if (result.message) {
-    info(result.message);
-    return finishCommand(0);
+    if (result.pass) info(result.message);
+    else error(result.message);
+    return finishCommand(result.pass ? 0 : 1);
   }
   for (const line of result.lines) {
     const required = result.targets.find((t) => t.lineId === line.lineId)?.required ? ', required' : '';

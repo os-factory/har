@@ -2,6 +2,7 @@ import { spawnSync } from 'child_process';
 import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
+import { isCi } from '../utils/ci';
 import { readHarnessEnv } from '../harness/env';
 import { getHarnessDir } from '../harness/manifest';
 import {
@@ -445,11 +446,6 @@ const TRACE_ID_RE = /^[0-9a-f]{32}$/;
 
 /** The verify-runner's marker for a registered stage that cannot run at all. */
 const UNRUNNABLE_STAGE_OUTPUT = 'stage has neither script nor command';
-
-function isCi(env: NodeJS.ProcessEnv): boolean {
-  const value = env.CI?.trim().toLowerCase();
-  return Boolean(value) && value !== 'false' && value !== '0';
-}
 
 function toRfc3339(value: string | undefined): string | undefined {
   if (!value) return undefined;
