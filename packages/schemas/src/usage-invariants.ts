@@ -2,13 +2,13 @@ import { dedupeProducers, priceObservation, type ObservationFact } from './usage
 
 /**
  * Usage invariants (FE-2058): pure checks over what Mission Control stores and
- * serves — the usage `har control sync` ships to HAR HQ. One definition, used
+ * serves — the usage `har control sync` ships to Kerno. One definition, used
  * by the tests, Mission Control (`GET /api/usage/invariants`),
  * `har control check-usage` and the sync gate. Each check guards a failure the
  * usage audit found, and reports the usage it miscounts (`tokens`, `costUsd`).
  *
  * The blocking ones count usage twice: `har control sync` leaves the sessions
- * (or legacy rows) that break them out of the HQ post.
+ * (or legacy rows) that break them out of the Kerno post.
  */
 export const USAGE_INVARIANTS = {
   I1: {
@@ -109,7 +109,7 @@ export interface UsageInvariantReport {
     costUsd: number;
   }>;
   violations: UsageViolation[];
-  /** Units breaking a blocking invariant: `har control sync` leaves them out of the HQ post. */
+  /** Units breaking a blocking invariant: `har control sync` leaves them out of the Kerno post. */
   blockedUnits: Array<UsageUnit & { invariants: UsageInvariantId[] }>;
 }
 

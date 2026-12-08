@@ -59,7 +59,7 @@ har telemetry destination remove vendor
 ```
 
 Destinations live in one list, `~/.har/destinations/destinations.json`, mode `0600`,
-because header values are secrets. The same list holds Mission Control, HAR HQ and
+because header values are secrets. The same list holds Mission Control, Kerno and
 `git-notes` (see the [CLI reference](/docs/reference/cli/#destinations-one-list-for-everything-har-sends));
 an `otlp` destination takes OTLP signals only, never records, proofs or evidence. A
 2.0 prerelease `telemetry.json` is migrated on first read. Destinations are

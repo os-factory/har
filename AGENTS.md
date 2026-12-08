@@ -221,7 +221,7 @@ First-run scaffold: humans use `har onboard`; agents use `har_init_harness`.
 | Factory Commits proofs | `har proof show\|verify\|carry` | `har_proof_show`, `har_proof_verify`, `har_proof_carry` |
 | factory lines | `har line create\|add\|promote\|require\|unrequire\|list\|describe\|gate` | `har_line_create`, `har_add_line`, `har_line_promote`, `har_line_require`, `har_line_unrequire`, `har_line_list`, `har_line_describe`, `har_run_line_gate` |
 | Mission Control | `har control up` | `har_control_up` |
-| HAR HQ status (read-only) | `har hq status` | `har_hq_status` |
+| Kerno status (read-only) | `har kerno status` | `har_kerno_status` |
 
 Intentional holes (human-only, no MCP tool):
 
@@ -234,9 +234,9 @@ Intentional holes (human-only, no MCP tool):
 - Hooks / commit-gate onboarding (`har hooks …`, init/maintain onboarding prompts) —
   installs git hooks and records user policy preferences; a policy decision for humans.
 - Onboarding/preferences, telemetry toggles, the personal worktree setting, portal
-  login and the repositories HAR HQ receives (`har onboard`, `har preferences`,
-  `har telemetry`, `har worktree`, `har hq connect|repos|disconnect`) — account- and
-  machine-level state. Only `har hq status` has an MCP twin (read-only).
+  login and the repositories Kerno receives (`har onboard`, `har preferences`,
+  `har telemetry`, `har worktree`, `har kerno connect|repos|disconnect`) — account- and
+  machine-level state. Only `har kerno status` has an MCP twin (read-only).
 - `har upgrade` — replaces the globally installed package (and with it a running MCP
   server); a machine-level step for humans.
 - OTLP destinations (`har telemetry destination add|list|remove|test`) — machine-level

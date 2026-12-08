@@ -435,7 +435,7 @@ export function addLine(
 ): ApplyLineResult {
   const result = applyLine(repoPath, spec, options);
   markDirty(repoPath);
-  // The team's full line list changed (installed, or reinstalled with --force): HAR HQ gets it.
+  // The team's full line list changed (installed, or reinstalled with --force): Kerno gets it.
   if (result.scope === 'team') queueFactoryLines(repoPath);
   return result;
 }

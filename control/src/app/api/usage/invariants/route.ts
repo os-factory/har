@@ -4,7 +4,7 @@ import { checkMissionControlUsage, UnknownRepositoryError } from '@/server/usage
 /**
  * Usage invariants (FE-2058): `GET /api/usage/invariants[?repo=<id|path>]`.
  * Read-only. `har control check-usage` prints it; `har control sync` leaves
- * its `blockedUnits` out of the HQ post.
+ * its `blockedUnits` out of the Kerno post.
  */
 export async function GET(request: Request) {
   const repo = new URL(request.url).searchParams.get('repo');

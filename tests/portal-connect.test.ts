@@ -67,7 +67,7 @@ function makeRepo(name: string): string {
 }
 
 describe('runPortalConnect', () => {
-  it('logs in with an api key and attaches nothing: HAR HQ gets only repositories chosen afterwards', async () => {
+  it('logs in with an api key and attaches nothing: Kerno gets only repositories chosen afterwards', async () => {
     const repoPath = makeRepo('app');
 
     const result = await runPortalConnect({

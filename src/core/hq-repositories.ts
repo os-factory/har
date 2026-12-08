@@ -29,12 +29,12 @@ import {
 } from './telemetry-destinations';
 
 /**
- * Which repositories HAR HQ receives, and how much of each: the `repositories`
- * of the `hq` destination (see `destination-scopes.ts`). `har hq connect`
- * asks, `har hq repos add|remove` edits. A repository that is not listed is
+ * Which repositories Kerno receives, and how much of each: the `repositories`
+ * of the `hq` destination (see `destination-scopes.ts`). `har kerno connect`
+ * asks, `har kerno repos add|remove` edits. A repository that is not listed is
  * not sent, including one registered after login.
  *
- * HAR HQ identifies a repository by its remote, and so does the choice: an
+ * Kerno identifies a repository by its remote, and so does the choice: an
  * entry with a `url` covers every checkout of that remote on this machine, at
  * one scope. Adding another checkout keeps the ones already listed and sets
  * the remote's scope for all of them; removing any checkout removes the remote.
@@ -47,7 +47,7 @@ export function hqDestination(list: readonly HarDestination[]): HarDestination |
   return hq.find((destination) => destination.enabled) ?? hq[0];
 }
 
-/** The repositories HAR HQ receives (every listed entry, `off` included). */
+/** The repositories Kerno receives (every listed entry, `off` included). */
 export function listHqRepositories(env: NodeJS.ProcessEnv = process.env): DestinationRepository[] {
   return hqDestination(readDestinations(env).destinations)?.repositories ?? [];
 }
@@ -95,7 +95,7 @@ function writeHq(destination: HarDestination, env: NodeJS.ProcessEnv): void {
 
 /**
  * Add or update repositories of the `hq` destination (added, enabled, when
- * missing). Throws when HAR HQ's ingest URL is unknown (not logged in).
+ * missing). Throws when Kerno's ingest URL is unknown (not logged in).
  */
 export function chooseHqRepositories(
   choices: readonly HqRepositoryChoice[],
@@ -107,7 +107,7 @@ export function chooseHqRepositories(
   if (!base) {
     const baseUrl = defaultHqIngestBaseUrl(env);
     if (!baseUrl) {
-      throw new Error('HAR HQ ingest URL unknown: log in first (har hq connect), or set HAR_HQ_INGEST_URL');
+      throw new Error('Kerno ingest URL unknown: log in first (har kerno connect), or set HAR_KERNO_INGEST_URL');
     }
     base = { ...buildHqDestination({ baseUrl }), repositories: [] };
   }
@@ -117,7 +117,7 @@ export function chooseHqRepositories(
   );
   const destination = { ...upsertRepositories(base, entries), enabled: true };
   writeHq(destination, env);
-  // A repository HAR HQ now receives gets its factory lines (connect, repos add), not only after the next line change.
+  // A repository Kerno now receives gets its factory lines (connect, repos add), not only after the next line change.
   for (const entry of entries) {
     if (entry.path && entry.scope !== 'off') queueFactoryLines(entry.path, { env, destinations: [destination] });
   }
@@ -143,7 +143,7 @@ function checkoutHarnessRoots(checkout: string, registered: readonly string[]): 
 }
 
 /**
- * Queue the recent local runs of repositories HAR HQ receives (`off` entries
+ * Queue the recent local runs of repositories Kerno receives (`off` entries
  * are skipped): what they did before they were chosen, or before this machine
  * logged in, was never queued for it. Never throws.
  */

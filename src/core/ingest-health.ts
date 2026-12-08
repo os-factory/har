@@ -10,7 +10,7 @@ import {
   type IngestQueueSummary,
 } from './ingest-queue';
 import { hqStatusHint } from './hq-upgrade';
-import { readDestinations } from './telemetry-destinations';
+import { LEGACY_HQ_INGEST_URL_DEPRECATION, readDestinations, usesLegacyHqIngestUrl } from './telemetry-destinations';
 import { formatAgo } from './telemetry-health';
 import { isControlAvailable } from './telemetry-route';
 
@@ -131,13 +131,15 @@ export async function collectIngestHealth(options: CollectIngestHealthOptions = 
         queue.dead > 0;
       out.push({ ...base, status: warn ? 'warn' : 'pass', summary: describe(base, now) });
     }
-    // Informational only: logged out of HAR HQ by the 2.0 upgrade, or nothing chosen to send there.
-    const hint = hqStatusHint(env);
+    // Informational only: logged out of Kerno by the 2.0 upgrade, or nothing chosen to send there.
+    const hints = [hqStatusHint(env), usesLegacyHqIngestUrl(env) ? LEGACY_HQ_INGEST_URL_DEPRECATION : undefined].filter(
+      (hint): hint is string => hint !== undefined,
+    );
     return {
       status: out.length === 0 ? 'skip' : out.some((entry) => entry.status === 'warn') ? 'warn' : 'pass',
       destinations: out,
       notes: root ? [] : ['no queue directory (test runner)'],
-      ...(hint ? { hints: [hint] } : {}),
+      ...(hints.length > 0 ? { hints } : {}),
     };
   } catch (err) {
     return { status: 'skip', destinations: [], notes: [`ingest health not read: ${err instanceof Error ? err.message : String(err)}`] };

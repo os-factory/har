@@ -9,7 +9,7 @@ import { markAllRegisteredDirty } from './sync-context';
 import { includeInSyncSelection } from './control-sync-selection';
 
 /**
- * The CLI holds ONE HAR HQ (portal) org connection at a time. Every sync, OTel
+ * The CLI holds ONE Kerno (portal) org connection at a time. Every sync, OTel
  * and trajectory upload goes to that org only. Connecting to another org
  * replaces the connection and clears the attached repositories, so nothing is
  * sent to the previous org and no repository syncs to more than one org.
@@ -356,14 +356,14 @@ export function disconnectPortal(): PortalTargetRecord | null {
 /** Attach a repo to the active connection. Throws when there is no connection. */
 export function attachRepoToPortal(repoPath: string): PortalTargetRecord {
   const state = readPortalConnectionState();
-  if (!state.connection) throw new Error('No HAR HQ connection — run har hq connect first.');
+  if (!state.connection) throw new Error('No Kerno connection — run har kerno connect first.');
   const canonical = canonicalizeControlRepoPath(repoPath);
   if (!state.attachedRepos.includes(canonical)) {
     writeState({ ...state, attachedRepos: [...state.attachedRepos, canonical] });
   }
   // An attached repo outside a saved sync selection would never reach the workspace.
   includeInSyncSelection(canonical);
-  // Attaching is the explicit ask to send this repo to HQ: a local-only
+  // Attaching is the explicit ask to send this repo to Kerno: a local-only
   // opt-out left from an earlier `register --no-portal` would otherwise keep
   // it attached yet silently unsynced.
   setRepoPortalSync(canonical, true);
@@ -441,7 +441,7 @@ export function isPortalTrajectoryEnabledForTarget(target?: PortalTargetResoluti
 /** Turn trajectory forwarding on/off for the active connection. Throws when disconnected. */
 export function writePortalConnectionTrajectoryPreference(enabled: boolean): PortalTargetRecord {
   const state = readPortalConnectionState();
-  if (!state.connection) throw new Error('No HAR HQ connection — run har hq connect first.');
+  if (!state.connection) throw new Error('No Kerno connection — run har kerno connect first.');
   const next: PortalTargetRecord = {
     ...state.connection,
     trajectoryForwarding: enabled,

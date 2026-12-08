@@ -29,7 +29,7 @@ import { PluginId } from '../harness/plugins';
 import type { AgentSkillTarget } from '../harness/schema';
 import { HAR_AGENT_SLOT_MIN, HAR_AGENT_SLOT_ONBOARD_MAX, getVerificationStageIds } from '../harness/stages';
 import { divider, setLinePrefix, warn } from '../utils/logging';
-import { signInToHq } from './commands/hq';
+import { signInToHq } from './commands/kerno';
 import {
   askRepoFeatureQuestions,
   describeHqWithoutRemote,
@@ -62,7 +62,7 @@ import { telemetryLevelChoices } from './telemetry-prompts';
  * (which skips the ones already answered). Each step explains itself in at
  * most three lines, shows the current state, asks, and links the docs. No
  * step writes anything: the answers are applied together in the Apply step,
- * except the HAR HQ browser sign-in, which happens when it is chosen.
+ * except the Kerno browser sign-in, which happens when it is chosen.
  */
 
 export const ONBOARDING_STEP_TITLES = {
@@ -486,9 +486,9 @@ export interface TelemetryAnswers {
   /** The level in effect after this run (off when declined). */
   level: TelemetryLevel;
   startControl: boolean;
-  /** Add this repository to HAR HQ at this scope in the Apply step. */
+  /** Add this repository to Kerno at this scope in the Apply step. */
   hqScope?: HqScope;
-  /** `--hq-trajectory`, passed through. */
+  /** `--kerno-trajectory` (2.x: `--hq-trajectory`), passed through. */
   hqTrajectory?: boolean;
   /** `--yes` granted consent nobody had given: say so, with the undo. */
   yesGrant: boolean;
@@ -517,7 +517,7 @@ function isRepositorySentToHq(repoPath: string): boolean {
 const TELEMETRY_WHY = [
   'See what your agents did, step by step, and what it cost.',
   'HAR’s hooks record the sessions of the agents you set up, in every repository on this machine.',
-  'Nothing leaves this machine unless you choose HAR HQ below.',
+  'Nothing leaves this machine unless you choose Kerno below.',
 ];
 
 function consentNow(): string {
@@ -531,10 +531,10 @@ function consentNow(): string {
 
 /**
  * `har onboard`'s telemetry step: record agent sessions, how much, and where
- * (Mission Control here, else the hosted HAR HQ). Flags answer their own
+ * (Mission Control here, else the hosted Kerno portal). Flags answer their own
  * questions; `--yes` grants on a machine nobody answered for (origin
  * `onboard-yes`) and keeps an earlier answer; without a terminal nothing is
- * recorded. The HQ sign-in, when chosen, is the one thing done right away.
+ * recorded. The Kerno sign-in, when chosen, is the one thing done right away.
  */
 export async function stepTelemetry(
   screen: StepScreen,
@@ -678,7 +678,7 @@ export function telemetryRouteDestinations(where: { startControl: boolean; hqSco
   if (where.hqScope) {
     const connection = getActivePortalConnection();
     destinations.push({
-      name: 'HAR HQ',
+      name: 'Kerno',
       detail: `${connection ? `${displayPortalTargetLabel(connection)} · ` : ''}scope ${where.hqScope}`,
     });
   }
@@ -690,7 +690,7 @@ export function telemetryRouteDestinations(where: { startControl: boolean; hqSco
 
 /**
  * Where agent sessions go, the same questions in onboarding and maintain:
- * Mission Control on this machine; if declined, the hosted HAR HQ portal
+ * Mission Control on this machine; if declined, the hosted Kerno portal
  * (signing in now, the repository added in the Apply step); if declined too,
  * the "Recorded nowhere yet" warning with its fixes, unless a destination
  * set up earlier already receives them. A `--control` flag answers the first.
@@ -718,8 +718,8 @@ async function askTelemetryWhere(options: {
     const useHq = await prompter.confirm(
       'hq',
       connection
-        ? `Use the hosted HAR HQ portal instead? (signed in: ${displayPortalTargetLabel(connection)})`
-        : 'Use the hosted HAR HQ portal instead? (signing in opens your browser)',
+        ? `Use the hosted Kerno portal instead? (signed in: ${displayPortalTargetLabel(connection)})`
+        : 'Use the hosted Kerno portal instead? (signing in opens your browser)',
       Boolean(connection && sent),
     );
     if (useHq) {
@@ -731,7 +731,7 @@ async function askTelemetryWhere(options: {
         say(
           `${signedIn.label} will receive this repository at scope ${hqScope}: ${
             hasUrlRemote(options.repoPath) ? 'its agent telemetry, runs and proofs' : 'its runs and proofs'
-          } (har hq repos add . --scope ${hqScope}, in the Apply step).`,
+          } (har kerno repos add . --scope ${hqScope}, in the Apply step).`,
         );
         if (!hasUrlRemote(options.repoPath)) warn(describeHqWithoutRemote({ scope: hqScope, repoPath: options.repoPath }));
       }
@@ -740,7 +740,7 @@ async function askTelemetryWhere(options: {
   } else if (connection) {
     const alsoHq = await prompter.confirm(
       'hq',
-      `Also send this repository to HAR HQ (${displayPortalTargetLabel(connection)})? ${
+      `Also send this repository to Kerno (${displayPortalTargetLabel(connection)})? ${
         hasUrlRemote(options.repoPath) ? 'Its agent telemetry, runs and proofs' : 'Its runs and proofs'
       }, at scope ${hqLevel}`,
       sent,
@@ -756,7 +756,7 @@ async function askTelemetryWhere(options: {
 /**
  * Telemetry is on (consent granted and confirmed, a level above off) and
  * nothing receives it: Mission Control is not set up here, and no
- * destination (HAR HQ included) is enabled.
+ * destination (Kerno included) is enabled.
  */
 export function telemetryRecordedNowhere(): boolean {
   const consent = readAgentHookConsent();
@@ -783,14 +783,14 @@ export interface MaintainTelemetryAnswers {
   record?: NonNullable<TelemetryAnswers['record']>;
   /** Start Mission Control in the Apply step. */
   startControl: boolean;
-  /** Add this repository to HAR HQ at this scope in the Apply step. */
+  /** Add this repository to Kerno at this scope in the Apply step. */
   hqScope?: HqScope;
 }
 
 /**
  * The rule: the step runs (with a terminal, without `--yes`) while the
  * consent is open, as before, or when telemetry is on but recorded nowhere
- * (no Mission Control set up here and no destination, HAR HQ included). An
+ * (no Mission Control set up here and no destination, Kerno included). An
  * open consent asks "record?", "how much" (only when no level was chosen),
  * then "where", like onboarding; recorded-nowhere asks only "where". A
  * `--telemetry` flag answers the first two, and "where" is still asked on a

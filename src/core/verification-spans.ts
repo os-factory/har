@@ -50,7 +50,7 @@ export { verificationTraceId };
  * sends the trace to Mission Control and to every `traces` destination itself,
  * one copy each, and queues each copy that was not taken in its own spool
  * entry (`telemetry-spool.ts`). Mission Control stores the run (and syncs it
- * to HQ); it forwards nothing.
+ * to Kerno); it forwards nothing.
  *
  * Spans carry ids, results and timings only: no command lines or log text. The
  * one local path, the Resource `factory.local.checkout_path` that lets Mission
@@ -390,7 +390,7 @@ async function sendToDestinations(
   destinations.forEach((destination, index) => {
     if (outcomes[index].ok) return;
     failed.push(destination.name);
-    // A HAR HQ copy is bound to the current login and the trace's repository; none without a login.
+    // A Kerno copy is bound to the current login and the trace's repository; none without a login.
     const identity = destination.preset === 'hq' ? hqConnectionIdentity(options.env) : undefined;
     if (destination.preset === 'hq' && !identity) return;
     if (

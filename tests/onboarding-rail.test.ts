@@ -89,13 +89,13 @@ describe('onboarding rail', () => {
         ['Claude Code', 'Codex'],
         [
           { name: 'Mission Control', detail: 'here' },
-          { name: 'HAR HQ', detail: 'scope outline' },
+          { name: 'Kerno', detail: 'scope outline' },
         ],
       ),
     ).toEqual([
       'Claude Code, Codex',
       '  ╰──┬──▶ Mission Control  here',
-      '     ╰──▶ HAR HQ           scope outline',
+      '     ╰──▶ Kerno            scope outline',
     ]);
   });
 
@@ -125,12 +125,12 @@ describe('onboarding rail', () => {
     expect(
       proofRouteLines([
         { name: 'refs/notes/factory', detail: 'this machine, always' },
-        { name: 'HAR HQ', detail: 'with its verify runs and agent telemetry' },
+        { name: 'Kerno', detail: 'with its verify runs and agent telemetry' },
       ]),
     ).toEqual([
       'each proof',
       '  ╰──┬──▶ refs/notes/factory  this machine, always',
-      '     ╰──▶ HAR HQ              with its verify runs and agent telemetry',
+      '     ╰──▶ Kerno               with its verify runs and agent telemetry',
     ]);
   });
 });

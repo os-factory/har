@@ -31,7 +31,7 @@ import { hqConnectionIdentity, readTelemetryDestinations } from './telemetry-des
  * denylist (`forwardDeniedAttributes`, `removeDeniedOtlpAttributes`), and
  * `factory.local.*` is always removed.
  *
- * A copy for HAR HQ is bound to the login and repository it was made for
+ * A copy for Kerno is bound to the login and repository it was made for
  * (`consent`); it is sent only while that login is current and the repository
  * is still sent at a scope with traces, and deleted otherwise.
  *
@@ -70,7 +70,7 @@ const CLAIM_MARK = '.claim-';
 
 export type SpoolTarget = { kind: 'destination'; name: string } | { kind: 'control' };
 
-/** Who a HAR HQ copy was spooled for: the connection identity (never a token) and the trace's repository. */
+/** Who a Kerno copy was spooled for: the connection identity (never a token) and the trace's repository. */
 export interface SpoolConsent {
   identity: string;
   repositoryUrl?: string;
@@ -168,7 +168,7 @@ export interface SpoolOptions {
   maxBytes?: number;
   /** Why the live attempt failed, kept for health reports. */
   lastError?: string;
-  /** For a HAR HQ copy: who and what it is for (required to ever send it). */
+  /** For a Kerno copy: who and what it is for (required to ever send it). */
   consent?: SpoolConsent;
 }
 
@@ -458,7 +458,7 @@ export async function flushTelemetrySpool(options: SpoolFlushOptions = {}): Prom
   return result;
 }
 
-/** A HAR HQ copy goes only to the login it was spooled for, for a repository still sent with traces. */
+/** A Kerno copy goes only to the login it was spooled for, for a repository still sent with traces. */
 function hqConsentHolds(entry: SpoolEntry, destination: TelemetryDestination, env?: NodeJS.ProcessEnv): boolean {
   const consent = entry.consent;
   if (!consent || consent.identity !== hqConnectionIdentity(env)) return false;

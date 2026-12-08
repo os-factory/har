@@ -185,7 +185,7 @@ describe("verify runs the work dir's harness definition (#611)", () => {
       expect(statement.predicate.policy.digest).toEqual({ sha256: sha256(path.join(slot, '.har', 'stages.json')) });
       expect(statement.predicate.policy.digest.sha256).not.toBe(sha256(path.join(main, '.har', 'stages.json')));
 
-      // HAR HQ gets the same policy digest; state stays in the main checkout.
+      // Kerno gets the same policy digest; state stays in the main checkout.
       const published = publishMock.mock.calls[0][0];
       expect(published.harnessRoot).toBe(main);
       expect(published.definitionRoot).toBe(slot);

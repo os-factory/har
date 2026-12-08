@@ -8,7 +8,7 @@ import { agentsCommand } from './commands/agents';
 import { envCommand } from './commands/env';
 import { controlCommand } from './commands/control';
 import { errorReportingCommand } from './commands/error-reporting';
-import { hqCommand } from './commands/hq';
+import { hqAliasCommand, kernoCommand } from './commands/kerno';
 import { hooksCommand } from './commands/hooks';
 import { mcpCommand } from './commands/mcp';
 import { onboardCommand } from './commands/onboard';
@@ -38,7 +38,8 @@ export async function runCli(): Promise<void> {
     .command(envCommand)
     .command(agentsCommand)
     .command(controlCommand)
-    .command(hqCommand)
+    .command(kernoCommand)
+    .command(hqAliasCommand)
     .command(hooksCommand)
     .command(mcpCommand)
     .command(pluginCommand)

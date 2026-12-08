@@ -13,8 +13,8 @@ export interface RemovedEnvVar {
 const group = (names: readonly string[], instead: string): RemovedEnvVar[] => names.map((name) => ({ name, instead }));
 
 export const REMOVED_ENV_VARS: readonly RemovedEnvVar[] = [
-  ...group(['HAR_CLOUD_API_URL', 'HAR_CLOUD_API_KEY'], 'har hq connect, or har telemetry destination add'),
-  ...group(['HAR_SYNC_ALLOW_USAGE_VIOLATIONS'], 'none: har control sync no longer relays to HAR HQ'),
+  ...group(['HAR_CLOUD_API_URL', 'HAR_CLOUD_API_KEY'], 'har kerno connect, or har telemetry destination add'),
+  ...group(['HAR_SYNC_ALLOW_USAGE_VIOLATIONS'], 'none: har control sync no longer relays to Kerno'),
   ...group(
     ['HAR_SYNC_MAX_BATCH_BYTES', 'HAR_SYNC_MAX_BATCH_ROWS', 'HAR_SYNC_OVERLAP_MS'],
     'none: har control sync no longer posts records',

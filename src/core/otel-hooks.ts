@@ -65,7 +65,7 @@ import {
  * turn's duration and the run it belongs to are right; 0.14.1 routes
  * events that carry no repository by their session's repository, so a scoped
  * destination keeps a session's start and first prompt; 0.14.0 has
- * per-destination repository `scopes` (HAR HQ opt-in per repository); 0.13.2
+ * per-destination repository `scopes` (Kerno opt-in per repository); 0.13.2
  * subagent usage, Codex rollout usage with a bounded export, and the Windows
  * spool claim; 0.12.0 brought the session context (`sessionContext.dir`, ADR
  * 0004 section 3), 0.11.0 per-destination metrics, 0.10.0 Claude Code

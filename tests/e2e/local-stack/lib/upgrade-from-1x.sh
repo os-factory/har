@@ -12,12 +12,12 @@
 # then runs the 2.0 CLI under test, non-interactively (stdin closed, no TTY).
 # Checks:
 #   - the first 2.0 command logs out (connection and tokens removed), prints one
-#     notice, adds no hq destination; `har hq status` says so; no prompt anywhere;
+#     notice, adds no hq destination; `har kerno status` says so; no prompt anywhere;
 #   - `har env maintain` removes the 1.x stage-runner copy in .har/lib/ and keeps
 #     the project's verificationStages; hook commands carry today's flags;
 #   - work in A before the next login (session, verify, commit) never reaches the
 #     hosted receiver;
-#   - `har hq connect --repo A --scope …` (non-interactive) chooses A only: the hq
+#   - `har kerno connect --repo A --scope …` (non-interactive) chooses A only: the hq
 #     destination lists A, otel-hook's hq entry is scoped to A's repository;
 #   - after it, A's records (run, stages, logs, proof) and usage reach the hosted
 #     receiver; its trajectory only at the `full` scope; B (attached in 1.x, not
@@ -155,7 +155,7 @@ upgrade_variant() { # <usage|full>: the scope chosen at the next login (1.x forw
   cd "$repo_a" || die "no $repo_a"
   step "[$UTAG] 1.x telemetry full" sandbox har telemetry on --level full
   for repo in "$repo_a" "$repo_b"; do
-    step "[$UTAG] 1.x hq connect" sandbox har hq connect --portal "$PORTAL_URL" --api-key "$HOSTED_KEY" --repo "$repo" --yes \
+    step "[$UTAG] 1.x hq connect" sandbox har kerno connect --portal "$PORTAL_URL" --api-key "$HOSTED_KEY" --repo "$repo" --yes \
       "$([ "$forward" = 1 ] && echo --trajectory || echo --no-trajectory)"
   done
   [ -s "$UV/home/.har/portal-targets.json" ] || die "[$UTAG] 1.x saved no connection"
@@ -167,7 +167,7 @@ upgrade_variant() { # <usage|full>: the scope chosen at the next login (1.x forw
   up sandbox har hooks install
   (cd "$repo_b" && up sandbox har hooks install) || die "[$UTAG] hooks install in B failed"
   up sandbox har telemetry install-hooks
-  sandbox har hq status --json >"$UV/status-logged-out.json" 2>>"$UOUT" || die "[$UTAG] har hq status --json failed"
+  sandbox har kerno status --json >"$UV/status-logged-out.json" 2>>"$UOUT" || die "[$UTAG] har kerno status --json failed"
   local logout_detail
   logout_detail="$(node -e '
     const fs = require("fs");
@@ -175,7 +175,7 @@ upgrade_variant() { # <usage|full>: the scope chosen at the next login (1.x forw
     const problems = [];
     const json = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
     const text = fs.readFileSync(out, "utf8");
-    const notices = (text.match(/HAR 2\.0 sends to HAR HQ only for repositories you choose\. Run `har hq connect` to log in again\./g) ?? []).length;
+    const notices = (text.match(/HAR 2\.0 sends to Kerno only for repositories you choose\. Run `har kerno connect` to log in again\./g) ?? []).length;
     if (notices !== 1) problems.push(`${notices} logout notices, want 1`);
     const targets = fs.existsSync(`${home}/.har/portal-targets.json`) ? json(`${home}/.har/portal-targets.json`) : { targets: [] };
     if ((targets.targets ?? []).length > 0) problems.push("the 1.x connection is still stored");
@@ -187,8 +187,8 @@ upgrade_variant() { # <usage|full>: the scope chosen at the next login (1.x forw
     if ((migration?.defaults?.repositories ?? []).length !== 2) problems.push("the 1.x attachments were not kept as defaults");
     if (migration?.defaults?.trajectoryForwarding !== (forward === "1")) problems.push("the 1.x trajectory choice was not kept");
     const status = json(statusFile);
-    if (status.connection !== null) problems.push("har hq status still shows a connection");
-    if (!/Logged out of HAR HQ by the upgrade/.test(status.hint ?? "")) problems.push(`har hq status hint ${JSON.stringify(status.hint)}`);
+    if (status.connection !== null) problems.push("har kerno status still shows a connection");
+    if (!/Logged out of Kerno by the upgrade/.test(status.hint ?? "")) problems.push(`har kerno status hint ${JSON.stringify(status.hint)}`);
     const config = json(`${home}/.har/otel-hooks/otel_config.json`);
     if ((config.exporter?.destinations ?? []).some((d) => d.name === "hq")) problems.push("otel-hook sends to hq");
     const commands = (file) => Object.values(json(file).hooks ?? {}).flat().flatMap((g) => (g.hooks ?? []).map((h) => h.command)).filter((c) => /run-otel-hook/.test(c ?? ""));
@@ -223,9 +223,9 @@ upgrade_variant() { # <usage|full>: the scope chosen at the next login (1.x forw
   local pre_sessions=("$CLAUDE_SESSION" "$CODEX_SESSION") pre_sha=$WORK_SHA
 
   # --- the next login, non-interactive: A only -----------------------------------------
-  log "[$UTAG] har hq connect --repo A --scope $scope ${content_flags[*]}"
+  log "[$UTAG] har kerno connect --repo A --scope $scope ${content_flags[*]}"
   cd "$repo_a" || die "no $repo_a"
-  up sandbox har hq connect --portal "$PORTAL_URL" --api-key "$HOSTED_KEY" --repo "$repo_a" --scope "$scope" "${content_flags[@]}" --yes
+  up sandbox har kerno connect --portal "$PORTAL_URL" --api-key "$HOSTED_KEY" --repo "$repo_a" --scope "$scope" "${content_flags[@]}" --yes
   cp "$UV/last.txt" "$UV/connect-output.txt"
   local connect_detail
   connect_detail="$(node -e '

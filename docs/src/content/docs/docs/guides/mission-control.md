@@ -96,9 +96,9 @@ commit, complete — so registered repositories stay current without a manual
 `har control sync` asks which repositories to sync the first time it runs in a
 terminal and saves the choice in `~/.har/sync-selection.json` (change it with
 `har control sync --select`). Once saved, every sync — manual, automatic, and the
-all-repos sync after `har control up` or `har hq connect` — touches only those
+all-repos sync after `har control up` or `har kerno connect` — touches only those
 repositories. `har control register`, opting into Mission Control during
-`har onboard`, and attaching a repository with `har hq connect` add it to a saved
+`har onboard`, and attaching a repository with `har kerno connect` add it to a saved
 selection. An automatic sync that skips a repository outside the selection says
 so once, on a `[har control] sync skipped` line, and only while Mission Control
 is running.
@@ -109,8 +109,8 @@ see the details. Every request has a 30-second timeout
 (`HAR_SYNC_REQUEST_TIMEOUT_MS`), and a sync that runs out of time stops sending
 instead of continuing in the background.
 
-`har control sync` sends to Mission Control only. HAR HQ does not read anything
-through Mission Control: when HQ is a destination (`har telemetry destination add
+`har control sync` sends to Mission Control only. Kerno does not read anything
+through Mission Control: when Kerno is a destination (`har telemetry destination add
 hq`), the CLI and the agent hook send to it directly, whether Mission Control runs
 or not.
 
@@ -427,30 +427,30 @@ Use this path for development, manual testing, and screenshots. Do not run it on
 same port as the packaged `har control up` instance. Harness preflight detects the
 conflict and can select another port in the slot lane.
 
-## HAR HQ
+## Kerno
 
-HAR HQ is opt-in per repository. `har hq connect` opens browser SSO (or stores
+Kerno is opt-in per repository. `har kerno connect` opens browser SSO (or stores
 `--api-key`), then asks which repositories the org receives and at which scope:
 `off`, `usage` (records, verification verdicts, tokens and cost; no stage logs or
 artifacts), `outline` (plus every step, stage logs and artifacts; no agent text) or
 `full` (plus the text: `none`, `redacted`, `masked` or `raw`). Nothing
 else is sent: a repository registered later waits until you add it with
-`har hq repos add <path|url> --scope …`. A repository is its remote: every
+`har kerno repos add <path|url> --scope …`. A repository is its remote: every
 clone of it on the machine is sent at the scope chosen last, and removing it from
 one clone stops them all. Without a terminal, pass `--repo`,
 `--scope` and `--content`; without them `connect` only logs in and prints the
 command to choose.
 With `--api-key <portal API key>` there is no browser: the key decides the org,
-which suits CI (see the [CLI reference](/docs/reference/cli/#har-hq)).
+which suits CI (see the [CLI reference](/docs/reference/cli/#har-kerno)).
 
 The CLI holds one org login at a time. Logging in to a different org forgets the
 repositories chosen for the previous one. The login lives in
 `~/.har/portal-targets.json`, the choice in the `hq` destination of
 `~/.har/destinations/destinations.json`; neither is committed into `.har/`.
-`har hq status` shows both, `har hq disconnect` logs out and keeps the choice for
-the next login. Anything queued for HAR HQ and not yet sent belongs to the login
+`har kerno status` shows both, `har kerno disconnect` logs out and keeps the choice for
+the next login. Anything queued for Kerno and not yet sent belongs to the login
 and repository it was queued for: logging out or switching org deletes it,
-`har hq repos remove` deletes that repository's, and nothing is queued while
+`har kerno repos remove` deletes that repository's, and nothing is queued while
 logged out. `har control login` still works as a deprecated alias. Mission
 Control is not affected by any of this: it receives what the local level records.
 
@@ -463,5 +463,5 @@ opens with them: it includes the session's main-checkout steps from the last pro
 before the launch, marked **Before launch · main checkout**. Records are never moved.
 
 `har control sync` talks to local Mission Control only. To send to a hosted receiver,
-use `har hq connect` or `har telemetry destination add`; the 1.x
+use `har kerno connect` or `har telemetry destination add`; the 1.x
 `har control sync --cloud` upload was removed in 2.0.

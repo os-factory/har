@@ -6,7 +6,7 @@ import yargs from 'yargs';
 
 // The seven onboarding steps (`har onboard`) and their reuse by
 // `har env maintain`, through yargs, in a sandbox HOME, with every terminal
-// question answered by a stubbed prompter and the HAR HQ sign-in stubbed at
+// question answered by a stubbed prompter and the Kerno sign-in stubbed at
 // its module seam.
 
 let mockHome = '';
@@ -65,7 +65,7 @@ jest.mock('../src/core/otel-hooks', () => {
     }),
   };
 });
-// The browser sign-in of `har hq connect`: stores a connection the way a completed login does.
+// The browser sign-in of `har kerno connect`: stores a connection the way a completed login does.
 const signIns: string[] = [];
 jest.mock('../src/core/portal-connect', () => {
   const actual = jest.requireActual('../src/core/portal-connect');
@@ -376,7 +376,7 @@ describe('har onboard: seven steps', () => {
     expect(output.indexOf('Each slot runs its own copy of your stack')).toBeGreaterThan(output.indexOf('Step 2 of 7'));
     // No registration attempt before the scaffold existed.
     expect(output).not.toContain('repo registration skipped');
-    // The welcome covers proofs, the gate and HAR HQ.
+    // The welcome covers proofs, the gate and Kerno.
     expect(output).toContain('Proofs      a git note on each verified commit, bound to its work unit');
   });
 
@@ -454,7 +454,7 @@ describe('har onboard: seven steps', () => {
     expect(output).toContain('instead of running the same stages again');
     // Where each proof goes, once storage is chosen; HQ is offered with what it also receives.
     expect(output).toMatch(/each proof\n.*╰──┬──▶ refs\/notes\/factory {2}this machine, always\n.*╰──▶ origin/);
-    expect(output).toContain('HAR HQ gets this repository’s proofs, verify runs, and agent telemetry');
+    expect(output).toContain('Kerno gets this repository’s proofs, verify runs, and agent telemetry');
     expect(output).toContain('Launch a slot: har env launch 1');
     expect(output).toContain('Verify it: har env verify 1 --full');
     // Hooks only for the chosen agents: Codex is installed but was left out.
@@ -472,7 +472,7 @@ describe('har onboard: seven steps', () => {
     expect(fs.readFileSync(path.join(repo, 'AGENTS.md'), 'utf8')).toContain('har:agent-environment:start');
   });
 
-  it('offers HAR HQ when Mission Control is declined, and says "recorded nowhere yet" when that is declined too', async () => {
+  it('offers Kerno when Mission Control is declined, and says "recorded nowhere yet" when that is declined too', async () => {
     const repo = gitRepo();
     const { asked } = answer({
       agentTargets: ['claude', 'codex'],
@@ -495,13 +495,13 @@ describe('har onboard: seven steps', () => {
     expect(signIns).toEqual([]);
     expect(output).toContain('Recorded nowhere yet — Mission Control is not running and no other destination is set.');
     expect(output).toContain('Fix: har control up');
-    expect(output).toContain('har hq connect');
+    expect(output).toContain('har kerno connect');
     expect(output).toContain('har telemetry destination add');
     // And the Next list says what to do about it.
-    expect(output).toMatch(/\d\. Send the agent sessions somewhere: har control up, or har hq connect/);
+    expect(output).toMatch(/\d\. Send the agent sessions somewhere: har control up, or har kerno connect/);
   });
 
-  it('signs in to HAR HQ when chosen, preselects HQ for proofs, and sends this repository at the chosen level', async () => {
+  it('signs in to Kerno when chosen, preselects HQ for proofs, and sends this repository at the chosen level', async () => {
     const repo = gitRepo();
     const homeBefore = snapshot(home);
     const { asked, choices } = answer({
@@ -514,7 +514,7 @@ describe('har onboard: seven steps', () => {
       proofs: () => {
         // The sign-in is the only write before the Apply step.
         const written = Object.keys(snapshot(home)).filter((file) => !(file in homeBefore));
-        // The login HAR HQ keeps (and the HQ destination it aligns): nothing else.
+        // The login Kerno keeps (and the HQ destination it aligns): nothing else.
         expect(written).toContain('.har/portal-targets.json');
         for (const file of written) {
           expect(['.har/portal-targets.json', '.har/credentials.json', '.har/destinations/destinations.json']).toContain(
@@ -534,7 +534,7 @@ describe('har onboard: seven steps', () => {
     expect(asked).toContain('hq');
     expect(signIns).toEqual(['https://hq.example.test']);
     expect(output).toContain('Logged in to');
-    // Step 5: HAR HQ already on, from step 4.
+    // Step 5: Kerno already on, from step 4.
     const hqChoice = choices.proofStorage.find((choice) => choice.value === 'hq');
     expect(hqChoice).toMatchObject({
       checked: true,
@@ -548,7 +548,7 @@ describe('har onboard: seven steps', () => {
     expect(output).not.toContain('Recorded nowhere yet');
   });
 
-  it('HAR HQ chosen for a repository with no URL remote: says at once that agent sessions cannot reach it, and how to fix it', async () => {
+  it('Kerno chosen for a repository with no URL remote: says at once that agent sessions cannot reach it, and how to fix it', async () => {
     const repo = gitRepo();
     git(repo, 'remote', 'remove', 'origin');
     answer({
@@ -565,17 +565,17 @@ describe('har onboard: seven steps', () => {
     const output = await onboard(repo, '--skip-guide', '--profile', 'cli', '--agent-slots', '2', '--no-plugins');
 
     const explanation =
-      'HAR HQ gets this repository’s runs and proofs, but not its agent sessions: sessions are matched to a repository by its remote URL, and this repository has no origin remote. Fix: git remote add origin <url>, then har hq repos add . --scope outline';
+      'Kerno gets this repository’s runs and proofs, but not its agent sessions: sessions are matched to a repository by its remote URL, and this repository has no origin remote. Fix: git remote add origin <url>, then har kerno repos add . --scope outline';
     // At the question, before Apply, and again in the hand-off instead of "nowhere yet".
     expect(output.indexOf(explanation)).toBeGreaterThan(-1);
     expect(output.indexOf(explanation)).toBeLessThan(output.indexOf('— Commit gate and proofs'));
     expect(output).toContain(`Traces go:     ${explanation}`);
     expect(output).not.toContain('Traces go:     nowhere yet');
-    expect(output).toContain('will receive this repository at scope outline: its runs and proofs (har hq repos add');
+    expect(output).toContain('will receive this repository at scope outline: its runs and proofs (har kerno repos add');
     expect(output).not.toContain('its agent telemetry, runs and proofs');
     expect(output).toContain('receives this repository at scope outline: runs and proofs (agent sessions need a URL origin)');
     expect(output).toContain('this repository at scope outline — runs and proofs (change:');
-    expect(output).toMatch(/\d\. Give this repository a URL origin so HAR HQ gets its agent sessions: git remote add origin <url>/);
+    expect(output).toMatch(/\d\. Give this repository a URL origin so Kerno gets its agent sessions: git remote add origin <url>/);
   });
 
   it('--yes never copies the adaptation prompt to the clipboard and prints its path', async () => {
@@ -792,7 +792,7 @@ describe('har env maintain reuses the steps and skips the answered ones', () => 
     expect(output).toContain('--yes kept every feature as it was');
   });
 
-  it('HAR HQ chosen for a repository without a URL remote: says sessions cannot reach it, and does not ask again', async () => {
+  it('Kerno chosen for a repository without a URL remote: says sessions cannot reach it, and does not ask again', async () => {
     const repo = await onboarded({ destination: false });
     git(repo, 'remote', 'set-url', 'origin', path.join(home, 'elsewhere.git'));
     const { asked } = answer({ missionControl: false, hq: true });
@@ -801,7 +801,7 @@ describe('har env maintain reuses the steps and skips the answered ones', () => 
 
     expect(asked).toEqual(['missionControl', 'hq']);
     const explanation =
-      'HAR HQ gets this repository’s runs and proofs, but not its agent sessions: sessions are matched to a repository by its remote URL, and this repository’s origin is a local path, not a URL. Fix: git remote set-url origin <url>, then har hq repos add . --scope outline';
+      'Kerno gets this repository’s runs and proofs, but not its agent sessions: sessions are matched to a repository by its remote URL, and this repository’s origin is a local path, not a URL. Fix: git remote set-url origin <url>, then har kerno repos add . --scope outline';
     expect(output).toContain(explanation);
     expect(output).toContain(`Traces go:     ${explanation}`);
     expect(output).not.toContain('Traces go:     nowhere yet');
@@ -811,14 +811,14 @@ describe('har env maintain reuses the steps and skips the answered ones', () => 
     const second = await maintain(repo);
     expect(again.asked).toEqual([]);
     expect(second).toContain(`Traces go:     ${explanation}`);
-    expect(output).toContain('will receive this repository at scope outline: its runs and proofs (har hq repos add');
+    expect(output).toContain('will receive this repository at scope outline: its runs and proofs (har kerno repos add');
     expect(output).not.toContain('its agent telemetry, runs and proofs');
     expect(second).toContain(
-      '[ ] Give this repository a URL origin so HAR HQ gets its agent sessions: git remote add origin <url> (or git remote set-url origin <url>), then har hq repos add . --scope outline',
+      '[ ] Give this repository a URL origin so Kerno gets its agent sessions: git remote add origin <url> (or git remote set-url origin <url>), then har kerno repos add . --scope outline',
     );
   });
 
-  it('telemetry on but recorded nowhere: asks only "where", offers HAR HQ, and sends this repository there', async () => {
+  it('telemetry on but recorded nowhere: asks only "where", offers Kerno, and sends this repository there', async () => {
     const repo = await onboarded({ destination: false });
     const consentBefore = telemetryJson().agentHooks;
     const { asked } = answer({ missionControl: false, hq: true });
@@ -850,9 +850,9 @@ describe('har env maintain reuses the steps and skips the answered ones', () => 
     expect(signIns).toEqual([]);
     expect(output).toContain('Recorded nowhere yet — Mission Control is not running and no other destination is set.');
     expect(output).toContain('Traces go:     nowhere yet');
-    expect(output).toContain('har hq connect');
+    expect(output).toContain('har kerno connect');
     expect(output).toContain('Checklist:');
-    expect(output).toContain('[ ] Send the agent sessions somewhere: har control up, or har hq connect');
+    expect(output).toContain('[ ] Send the agent sessions somewhere: har control up, or har kerno connect');
   });
 
   it('preselects the gate mode .har/stages.json records when its hooks are not installed, and off when nothing is', async () => {

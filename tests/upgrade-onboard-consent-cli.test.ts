@@ -335,7 +335,7 @@ describe('har env maintain on a repository last maintained by 1.x', () => {
     const beforeStep = output.slice(0, output.indexOf('Step 1 of 4')).trimEnd().split('\n');
     expect(beforeStep[beforeStep.length - 1]).toBe(rule);
     expect(beforeStep.slice(-3, -1).filter((line) => line === rule)).toEqual([]);
-    expect(output).toContain('[ ] Send the agent sessions somewhere: har control up, or har hq connect');
+    expect(output).toContain('[ ] Send the agent sessions somewhere: har control up, or har kerno connect');
     // The questions come before the long maintenance prompt.
     expect(output.indexOf('Step 2 of 4')).toBeLessThan(output.indexOf('Maintenance prompt for your coding agent'));
 
@@ -669,7 +669,7 @@ describe('har onboard', () => {
 
   it('a "yes" records consent (origin onboard) before the hooks are set up, then asks the level', async () => {
     const repo = gitRepo();
-    // --no-control declines Mission Control, so step 4 offers HAR HQ instead: no.
+    // --no-control declines Mission Control, so step 4 offers Kerno instead: no.
     answer({ telemetry: true, telemetryLevel: 'outline', hq: false, commitGate: 'off', proofs: 'off', errorReporting: true });
 
     await onboard(repo);

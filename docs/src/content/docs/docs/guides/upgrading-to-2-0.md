@@ -18,9 +18,9 @@ The major version marks these breaks:
   semantic-convention and `factory.*` names
   ([removed attributes](#removed-telemetry-attributes));
 - **one destination list, and records sent directly to every receiver** (ingest
-  v2): Mission Control and HAR HQ no longer relay for each other, and
-  `har control sync` no longer sends to HAR HQ
-  ([see below](#har-control-sync-no-longer-sends-to-har-hq));
+  v2): Mission Control and Kerno no longer relay for each other, and
+  `har control sync` no longer sends to Kerno
+  ([see below](#har-control-sync-no-longer-sends-to-kerno));
 - **Claude Code usage and trajectory come from otel-hook only**: HAR no longer
   turns on Claude Code's native telemetry
   ([see below](#claude-code-usage-and-trajectory-come-from-otel-hook-only));
@@ -67,7 +67,7 @@ the changes that apply to that repository: the verify changes (a 30-minute stage
 time limit, signal-killed stages fail, stdin closed), a `.har/lib/verify-runner.mjs`
 it deletes when it is the stock copy, every removed `HAR_*` variable still set in
 the environment or named in `.har/harness.env`, a CI workflow, `package.json` or a
-`Makefile`, `har control sync --full|--cloud` in those files, the HAR HQ logout, and
+`Makefile`, `har control sync --full|--cloud` in those files, the Kerno logout, and
 that proofs are opt-in. It lists the questions it will ask, then asks each one once,
 before it changes anything and before it prints the maintenance or migration prompt.
 The questions are the open steps of [`har onboard`](/docs/reference/cli/#har-onboard),
@@ -79,10 +79,10 @@ is skipped. Crash reports come last, after the harness is updated:
 | Your agents (only for an installed agent this repository never answered about: a 1.x repository, an agent installed since onboarding) | set it up (the workflow is in `AGENTS.md`; no skills question); or leave it out | `agentsAnswered` in `.har/manifest.json`; a left-out agent in `skipAgents` in `~/.har/telemetry.json` |
 | Telemetry consent | yes, no | `agentHooks` in `~/.har/telemetry.json` (origin `maintain`; `har onboard --yes` records `onboard-yes`) |
 | How much (only on a yes, and only when no level was chosen) | Full, **Outline** (default), Usage | `level` in `~/.har/telemetry.json` |
-| Where (on a yes, or when telemetry is on and recorded nowhere) | Mission Control on this machine; else the hosted HAR HQ portal; else nowhere yet | Mission Control is started; HAR HQ's repository list |
+| Where (on a yes, or when telemetry is on and recorded nowhere) | Mission Control on this machine; else the hosted Kerno portal; else nowhere yet | Mission Control is started; Kerno's repository list |
 | Commit gate | `off`, `warn`, `block` | `commitGate` in `.har/stages.json` (`recordedBy: maintain`) |
 | Proofs | `off` (default), `notes`, `notes+trailers` | `HAR_FACTORY_PROOF` in `.har/harness.env` |
-| Where proofs are stored (only when proofs are on) | local notes (always), pushed with the repository, HAR HQ | `HAR_FACTORY_PROOF_PUSH` (`on` or `off`) in `.har/harness.env`; HAR HQ's repository list |
+| Where proofs are stored (only when proofs are on) | local notes (always), pushed with the repository, Kerno | `HAR_FACTORY_PROOF_PUSH` (`on` or `off`) in `.har/harness.env`; Kerno's repository list |
 | Crash reports | on (default), off | `~/.har/error-reporting.json` |
 
 - **Your agents.** Onboarding's step 3, asked only about the agents installed on
@@ -103,9 +103,9 @@ is skipped. Crash reports come last, after the harness is updated:
   added for proofs; notes are kept.
 - **Where proofs are stored.** Local notes are always written. With notes pushed,
   `har env complete` runs `har proof sync` after each session (fetch, merge, push;
-  never forced, never deleting); a failed sync is a warning. HAR HQ adds this
-  repository to the hosted HAR HQ portal at scope `usage` when this machine is
-  connected; otherwise the checklist says to run `har hq connect`.
+  never forced, never deleting); a failed sync is a warning. Kerno adds this
+  repository to the hosted Kerno portal at scope `usage` when this machine is
+  connected; otherwise the checklist says to run `har kerno connect`.
 - **Telemetry consent.** "See what your agents did, step by step, and what it
   cost": the step shows the recorded consent, then asks. Yes records consent; the
   next `har env launch` (or `har telemetry enable`) installs the hooks. No sets the
@@ -113,22 +113,22 @@ is skipped. Crash reports come last, after the harness is updated:
   `har telemetry uninstall`. A machine whose 1.x hooks were kept without a question
   (origin `grandfathered`), or whose consent `har onboard --yes` recorded without
   asking (origin `onboard-yes`), is asked once. After a yes it asks where, as
-  onboarding does: Mission Control on this machine; if not, the hosted HAR HQ portal
+  onboarding does: Mission Control on this machine; if not, the hosted Kerno portal
   (signing in opens your browser, and this repository is added at the chosen level);
   if not, it says the sessions are recorded nowhere yet, with the fixes.
-  Choosing HAR HQ for a repository with no URL remote (no `origin`, or a local
-  path) says at once that HQ will get its runs and proofs but not its agent
+  Choosing Kerno for a repository with no URL remote (no `origin`, or a local
+  path) says at once that Kerno will get its runs and proofs but not its agent
   sessions, because otel-hook matches a session to a repository by its remote URL.
   The fix: `git remote add origin <url>` (or `git remote set-url origin <url>`),
-  then `har hq repos add . --scope <level>`.
+  then `har kerno repos add . --scope <level>`.
   The summary's "Traces go" line repeats it, and a later maintain prints it
   instead of asking "where" again.
 - **Where telemetry goes.** Asked on its own when the consent is already answered
   but telemetry is on and recorded nowhere: no Mission Control set up on this
-  machine and no destination (HAR HQ included). That is how an install from 1.x, or
-  one whose Mission Control never ran, gets the HAR HQ offer. Once anything receives
+  machine and no destination (Kerno included). That is how an install from 1.x, or
+  one whose Mission Control never ran, gets the Kerno offer. Once anything receives
   the sessions it is not asked again. Where telemetry goes and what you can add
-  (Langfuse, an OTLP backend, HAR HQ) is in `har telemetry status`.
+  (Langfuse, an OTLP backend, Kerno) is in `har telemetry status`.
 - **Crash reports.** The error, its stack trace, the command or tool name, the HAR
   version and the OS go to the HAR maintainers; never arguments, repository content,
   file contents or prompts. Only published builds ask, and `DO_NOT_TRACK` or `HAR_ERROR_REPORTING`
@@ -162,7 +162,7 @@ har env maintain --yes --commit-gate warn --proofs notes --proofs-push \
 
 Every run ends with one line per feature, its state and the command that changes
 it. An upgrade from 1.x adds a checklist: commit `.har/`, the files that still use
-removed variables or flags, `har hq connect` when needed, `har proof sync` for notes
+removed variables or flags, `har kerno connect` when needed, `har proof sync` for notes
 you already have when they are pushed, new agent sessions when telemetry changed,
 and one full verify on 2.0.
 
@@ -174,8 +174,8 @@ Depending on what you want:
 # Record prompts, replies and tool input/output (the full trajectory) locally
 har telemetry on --level full
 
-# Send chosen repositories to HAR HQ (the upgrade logs a 1.x login out; see below)
-har hq connect
+# Send chosen repositories to Kerno (the upgrade logs a 1.x login out; see below)
+har kerno connect
 
 # Write a proof of each full verify as a git note on the verified commit (opt-in):
 # sets HAR_FACTORY_PROOF=notes (or notes+trailers) in .har/harness.env
@@ -195,7 +195,7 @@ nothing else. "1.x" means 1.31.0, the last 1.x on npm, unless a row says otherwi
 | What changed | Who is affected | What to do |
 |---|---|---|
 | **`har control sync --full` is removed.** It exits 1 with `Unknown argument: full`. | Scripts and CI jobs that pass `--full`. | Drop the flag. Records no longer go through sync: the CLI sends them to Mission Control directly, and `har telemetry flush` sends what is queued now. See [`har control sync` sends only registration and slots](#har-control-sync-sends-only-registration-and-slots). |
-| **`har control sync --cloud` is removed.** It exits 1 and points at the replacement; `HAR_CLOUD_API_URL` and `HAR_CLOUD_API_KEY` are no longer read. | Anyone who uploaded to a hosted receiver with `--cloud`. | `har hq connect` for HAR HQ, or `har telemetry destination add` for another receiver. |
+| **`har control sync --cloud` is removed.** It exits 1 and points at the replacement; `HAR_CLOUD_API_URL` and `HAR_CLOUD_API_KEY` are no longer read. | Anyone who uploaded to a hosted receiver with `--cloud`. | `har kerno connect` for Kerno, or `har telemetry destination add` for another receiver. |
 | **14 `HAR_*` environment variables are gone**, and `.env.agent.<id>` no longer sets `HAR_SESSION_KEY`. A removed variable is ignored without a warning. | Anyone who sets one in a shell profile, `.har/harness.env`, CI or a script, or reads `HAR_SESSION_KEY`. | Remove them; the replacements are in [Removed environment variables](#removed-environment-variables). |
 | **`har line status` is now `har line describe`** (MCP: `har_line_status` is now `har_line_describe`). `har line status` exits 1. This changed in 1.32, which was never on npm. | 1.31 users, and agent prompts or scripts that call it. | Use `har line describe [id]`. |
 | **Every verify stage has a 30-minute time limit.** A stage that runs longer is stopped and fails with exit code 124 (reason `timeout`). 1.x waited forever. | Stages that legitimately run longer than 30 minutes. | Give the stage a `timeoutMs` in `.har/stages.json`, or set `HARNESS_STAGE_TIMEOUT_MS` in `.har/harness.env`. See [Verification behavior changes](#verification-behavior-changes). |
@@ -203,8 +203,8 @@ nothing else. "1.x" means 1.31.0, the last 1.x on npm, unless a row says otherwi
 | **Stages run with stdin closed**, in their own process group. | Stages that read from the terminal, for example a prompt. | Make the stage non-interactive (a flag, `CI=1`, a default answer). |
 | **`.har/lib/verify-runner.mjs` is no longer run.** Verify runs the stage runner in the package unless the harness is ejected. | Every repository set up by 1.x. A copy you edited loses its edits silently. | Run `har env maintain`: it deletes the stock copy (commit the deletion). `har env doctor` points at an edited copy: move the change into a stage or a hook, or run `har env eject` to own the runtime. |
 | **The `./.har/*.sh` lifecycle scripts stay retired.** Nothing new in 2.0: `agent-slot.sh`, `provision-toolchain.sh`, `simulator.sh`, `lib/infra.sh`, `lib/node-pm.sh` and the wrappers `launch.sh`, `verify.sh`, `teardown.sh`, `setup-infra.sh`, `preflight.sh`, `agent-cli.sh` and `attach.sh` were retired in 1.0, and 1.31 does not write them. | Harnesses set up before 1.0, and docs or agents that still call those scripts. | Call `har env launch`, `verify`, `teardown` and so on. `har env maintain` removes HAR's own leftover wrappers, and `har env maintain --migrate` the pre-1.0 scripts (backups in `.har/migrate/backup/`). |
-| **You are logged out of HAR HQ** on the first 2.0 command, once, with one `[har]` line. CI that sets only `HAR_PORTAL_TOKEN` sends nothing until repositories are chosen. | Machines and CI jobs that sent to HAR HQ with 1.x. | `har hq connect`, then choose repositories and a scope; in CI, `har hq connect --api-key "$HAR_PORTAL_TOKEN" --repo . --scope usage --yes`. See [HAR HQ is opt-in per repository](#har-hq-is-opt-in-per-repository-the-upgrade-logs-you-out). |
-| **`har hq connect --trajectory` no longer applies**: it is hidden and only warns. `har control trajectory` only points to `har hq repos`. | Anyone who forwarded the full trajectory to HAR HQ. | Choose the scope instead: `har hq connect --scope full --content raw` (or `redacted`, `masked`). |
+| **You are logged out of Kerno** on the first 2.0 command, once, with one `[har]` line. CI that sets only `HAR_PORTAL_TOKEN` sends nothing until repositories are chosen. | Machines and CI jobs that sent to Kerno with 1.x. | `har kerno connect`, then choose repositories and a scope; in CI, `har kerno connect --api-key "$HAR_PORTAL_TOKEN" --repo . --scope usage --yes`. See [Kerno is opt-in per repository](#kerno-is-opt-in-per-repository-the-upgrade-logs-you-out). |
+| **`har kerno connect --trajectory` no longer applies**: it is hidden and only warns. `har control trajectory` only points to `har kerno repos`. | Anyone who forwarded the full trajectory to Kerno. | Choose the scope instead: `har kerno connect --scope full --content raw` (or `redacted`, `masked`). |
 | **Proofs are opt-in.** Unset `HAR_FACTORY_PROOF` means off, and a `git-factory` found on the machine never turns proofs on or triggers an install. | No 1.x user (1.x had no proofs). Users of a 2.0 prerelease up to `2.0.0-next.19` with a `git-factory` installed, whose verifies wrote attestations. | Nothing, to keep proofs off. To turn them on: `har env maintain --proofs notes` (or `HAR_FACTORY_PROOF=notes` in `.har/harness.env`, then `har hooks install`). See [What changed by default](#what-changed-by-default). |
 | **HAR asks before it edits your agents' settings.** It writes `~/.claude/settings.json`, `~/.codex/hooks.json` and `~/.cursor/hooks.json` only with consent recorded in `~/.har/telemetry.json`. A machine where an earlier HAR registered its hooks counts as consent, and every change HAR makes to those files is printed. Without consent, launch writes nothing there and says how to enable. `har telemetry on` and `off` are now `enable` and `disable` (the old names still work). | Machines that never had HAR's agent hooks, for example with telemetry off in 1.x: they record no agent usage until you enable. | `har telemetry enable` to allow it. To stop: `har telemetry disable`; to remove HAR's hook entries and restore the files: `har telemetry uninstall`. |
 | **A running 1.x Mission Control is not upgraded by the CLI upgrade.** It cannot take 2.0 records, which wait in `~/.har/queue/`. `har env launch` warns and names the command, but never replaces the container itself. | Everyone who runs Mission Control. | `har control up`: it starts the 2.0 image, which migrates the database in place and keeps a backup. See [Rolling back](#rolling-back). |
@@ -215,8 +215,8 @@ nothing else. "1.x" means 1.31.0, the last 1.x on npm, unless a row says otherwi
 
 | Variable | Replacement |
 |---|---|
-| `HAR_CLOUD_API_URL`, `HAR_CLOUD_API_KEY` | `har hq connect`, or `har telemetry destination add` |
-| `HAR_SYNC_ALLOW_USAGE_VIOLATIONS` | None: `har control sync` no longer relays to HAR HQ |
+| `HAR_CLOUD_API_URL`, `HAR_CLOUD_API_KEY` | `har kerno connect`, or `har telemetry destination add` |
+| `HAR_SYNC_ALLOW_USAGE_VIOLATIONS` | None: `har control sync` no longer relays to Kerno |
 | `HAR_SYNC_MAX_BATCH_BYTES`, `HAR_SYNC_MAX_BATCH_ROWS` (1.32+), `HAR_SYNC_OVERLAP_MS` | None: `har control sync` no longer posts records |
 | `HAR_CONTROL_READ_PAGE_SIZE`, `HAR_CONTROL_READ_TIMEOUT_MS` | None: nothing reads records back from Mission Control |
 | `HAR_PORTAL_SYNC_STATE_PATH`, `HAR_OBSERVATION_LEDGER_PATH` | None. Records wait in per-destination queues instead: `~/.har/queue/`, moved with `HAR_INGEST_QUEUE_DIR` |
@@ -231,12 +231,12 @@ No `HARNESS_*` key was removed. New keys include `HARNESS_STAGE_TIMEOUT_MS` and
 You do not need to do anything for these; each happens once, on the first 2.0
 command that needs it.
 
-- **You are logged out of HAR HQ.** A machine logged in to HAR HQ with 1.x is
+- **You are logged out of Kerno.** A machine logged in to Kerno with 1.x is
   logged out on the first 2.0 command, with one notice line, and nothing is sent to
-  HAR HQ until you log in again with `har hq connect` and choose repositories and a
+  Kerno until you log in again with `har kerno connect` and choose repositories and a
   scope. Your 1.x repositories and trajectory choice are only pre-selected at that
   login. Details in
-  [HAR HQ is opt-in per repository](#har-hq-is-opt-in-per-repository-the-upgrade-logs-you-out).
+  [Kerno is opt-in per repository](#kerno-is-opt-in-per-repository-the-upgrade-logs-you-out).
 - **HAR's Claude Code native telemetry keys are removed.** The next time HAR
   configures the agent hooks (`har telemetry install-hooks`, `har telemetry enable`,
   or a slot launch on a machine whose hooks HAR may edit; see
@@ -310,12 +310,12 @@ here. The generated list of every change is in the
   read. See [otel-hook 0.15.1 installed, 0.12.0 required](#otel-hook-0151-installed-0120-required).
 - **Records go straight to every receiver.** The CLI sends work units, attempts,
   session segments, factory runs, stage results, commit bindings, proofs and stage
-  evidence to Mission Control and HAR HQ directly (ingest v2), each through its own
+  evidence to Mission Control and Kerno directly (ingest v2), each through its own
   retry queue in `~/.har/queue/<destination>/`. Every `har` command drains what is
   due; `har telemetry flush` sends everything now. Stage evidence (each stage's log
   and the files it wrote under `.har/artifacts/`) is sent after a full verify,
   passing or failing, where the repository's scope takes it (`outline`, `full`).
-  Factory lines and `har line gate` runs of team lines go to HAR HQ once it
+  Factory lines and `har line gate` runs of team lines go to Kerno once it
   lists them in its capabilities; until then they wait in the queue (up to 14
   days).
 - **Work identity from the session context.** HAR writes which work unit, attempt
@@ -323,7 +323,7 @@ here. The generated list of every change is in the
   and otel-hook stamps the segment in force on every span, log record and metric
   point. A session that joins or leaves a slot is attributed correctly from that
   moment, and telemetry outside any segment carries no work identity.
-- **Trajectory from otel-hook.** Every receiver, HAR HQ included, builds the agent
+- **Trajectory from otel-hook.** Every receiver, Kerno included, builds the agent
   trajectory (steps, tool calls, subagents) from otel-hook's log records, and books
   usage from its generation spans.
 - **Destination health.** `har env doctor` and `har telemetry status` report what
@@ -380,7 +380,7 @@ HAR_FACTORY_PROOF=notes            # in .har/harness.env; or notes+trailers
 then run `har hooks install`. With proofs on:
 
 - each full verify writes an attestation next to the validation record, and the CLI
-  sends it to every destination that takes proofs (Mission Control, HAR HQ);
+  sends it to every destination that takes proofs (Mission Control, Kerno);
 - the `post-commit` hook adds it to the new commit's note in `refs/notes/factory`.
   Notes stay local until you run `har proof sync`, which fetches the remote's notes,
   merges yours into them and pushes, without ever deleting or rewinding
@@ -466,43 +466,43 @@ These need no action, but a 1.x harness can see them on its first 2.0 verify.
   same tree shows both. The commit gate still checks the tree's latest verify, and
   the proof, the commit binding and the trailers name the run that passed.
 
-### `har control sync` no longer sends to HAR HQ
+### `har control sync` no longer sends to Kerno
 
-In 1.x, HAR HQ received a copy of what Mission Control held: `har control sync`
-read it back from Mission Control and posted it to the connected org, so HQ got
+In 1.x, Kerno received a copy of what Mission Control held: `har control sync`
+read it back from Mission Control and posted it to the connected org, so Kerno got
 nothing while Mission Control was down. In 2.0 `har control sync` sends to local
 Mission Control only. The CLI and the agent hook
-send records, proofs, evidence and telemetry to every destination directly, HAR HQ
+send records, proofs, evidence and telemetry to every destination directly, Kerno
 included (only for the repositories you chose); Mission Control forwards nothing.
 
-### HAR HQ is opt-in per repository: the upgrade logs you out
+### Kerno is opt-in per repository: the upgrade logs you out
 
-In 1.x a HAR HQ login sent every attached repository there. In 2.0 HAR HQ receives
+In 1.x a Kerno login sent every attached repository there. In 2.0 Kerno receives
 only the repositories you choose, each at the scope you choose. So the first 2.0
-command on a machine logged in to HAR HQ logs it out: the stored login and its tokens
-are removed, nothing is sent to HAR HQ, and one line says so:
+command on a machine logged in to Kerno logs it out: the stored login and its tokens
+are removed, nothing is sent to Kerno, and one line says so:
 
 ```text
-[har] HAR 2.0 sends to HAR HQ only for repositories you choose. Run `har hq connect` to log in again.
+[har] HAR 2.0 sends to Kerno only for repositories you choose. Run `har kerno connect` to log in again.
 ```
 
 This happens once; a later login is never logged out again. Mission Control and
-your other destinations are not affected. Until you log in, `har hq status` and
+your other destinations are not affected. Until you log in, `har kerno status` and
 `har env doctor` print one informational line about it (never a warning, and
 nothing ever prompts on agent paths).
 
 Log in again and choose:
 
 ```bash
-har hq connect
+har kerno connect
 ```
 
-On a terminal, after the login it asks **which repositories** HAR HQ receives (this
+On a terminal, after the login it asks **which repositories** Kerno receives (this
 repository and the ones attached in 1.x are pre-selected, the other registered
 repositories are listed) and **at which scope**, in onboarding's words — one scope
 for all of them, or one per repository:
 
-| Scope | HAR HQ receives |
+| Scope | Kerno receives |
 |-------|-----------------|
 | `off` | nothing |
 | `usage` | records, proofs (verification verdicts), tokens and cost (agent spans and metrics, no event records); no stage logs or artifacts |
@@ -513,31 +513,31 @@ The scope pre-selected is what 1.x sent: the outline, or the full trajectory wit
 text when you forwarded it. Without a terminal (CI, agents), pass the choice:
 
 ```bash
-har hq connect --api-key "$HAR_PORTAL_TOKEN" --repo . --scope usage --yes
-har hq connect --repo . --repo ../web --scope full --content redacted --yes
+har kerno connect --api-key "$HAR_PORTAL_TOKEN" --repo . --scope usage --yes
+har kerno connect --repo . --repo ../web --scope full --content redacted --yes
 ```
 
 Without `--scope`, a non-interactive `connect` only logs in, chooses nothing, and
 prints the command that does. Change the choice any time with
-`har hq repos add <path|url>… --scope …`, `har hq repos remove <path|url>…` and
-`har hq repos` (or `har hq status`). A repository you register later is not sent
+`har kerno repos add <path|url>… --scope …`, `har kerno repos remove <path|url>…` and
+`har kerno repos` (or `har kerno status`). A repository you register later is not sent
 until you add it. The local telemetry level still caps every destination: at
 `outline`, a repository at the `full` scope gets the outline. Stage logs and
-artifacts (evidence) go to HAR HQ only at `outline` and `full`: at `usage` it gets
+artifacts (evidence) go to Kerno only at `outline` and `full`: at `usage` it gets
 the verification verdict, not the output behind it.
 
-`har hq disconnect` stops agent telemetry to HAR HQ at once: HAR rewrites the hook
+`har kerno disconnect` stops agent telemetry to Kerno at once: HAR rewrites the hook
 config without the `hq` entry and removes its key from `~/.har/otel-hooks/direct.env`.
 Logging in again (or to another org) rewrites them with the new key.
 
 The `hq` destination carries the choice (its `repositories`); agent telemetry is
 filtered per record by otel-hook from the repository it names
 (`vcs.repository.url.full`), so a repository without an `origin` remote sends HAR
-HQ records and verification only. An otel-hook that cannot filter by repository
+Kerno records and verification only. An otel-hook that cannot filter by repository
 gets no `hq` entry at all. `HAR_PORTAL_TOKEN` alone is not logged out, but sends
 nothing either until repositories are chosen. `har control trajectory` only points
-to `har hq repos` now.
-`HAR_SYNC_ALLOW_USAGE_VIOLATIONS` is gone with the HQ leg.
+to `har kerno repos` now.
+`HAR_SYNC_ALLOW_USAGE_VIOLATIONS` is gone with the Kerno leg.
 
 ### `har control sync` sends only registration and slots
 
@@ -558,7 +558,7 @@ removes the keys earlier versions wrote to the `env` block of
 changed since is left alone), and registers the Claude Code hook with
 `--claude-transcript-usage --logs --metrics`, and the Codex hook with
 `--codex-rollout-usage` (each turn's tokens, read from the session rollout at
-`Stop`). `har telemetry status` lists a hook registered without them. Every receiver, HAR HQ included,
+`Stop`). `har telemetry status` lists a hook registered without them. Every receiver, Kerno included,
 gets the same Claude Code traces, logs and metrics from otel-hook: one
 generation per turn and one per subagent run, priced by the receiver, and the
 trajectory from its event records. Run `har telemetry install-hooks` (or launch
@@ -634,8 +634,8 @@ on the next `har env launch` or `har telemetry on`.
 #### otel-hook 0.15.1 installed, 0.12.0 required
 
 HAR 2.0 needs otel-hook 0.12.0 or later, and 0.14.0 or later to send agent telemetry
-to HAR HQ. It installs 0.15.1. 0.14.1 routes events that name no repository by
-their session's repository, so HAR HQ keeps a session's start and first prompt;
+to Kerno. It installs 0.15.1. 0.14.1 routes events that name no repository by
+their session's repository, so Kerno keeps a session's start and first prompt;
 0.14.2 starts a Claude Code turn's generation span at its prompt rather than at
 `Stop`, so the turn's duration is right and it counts toward the run it started in.
 0.15.0 exports Claude Code usage as one generation per model request, at the time
@@ -652,9 +652,9 @@ from counting the history it copied from its parent a second time.
 - **Metrics and Claude Code usage.** Each destination's `signals`, `metrics`
   included (0.11.0), go into its entry; `exporter.metrics.includeSessionId` is one
   setting for every unscoped destination (`--no-include-session-id` on any of them
-  turns it off); a scoped destination (HAR HQ) carries its own in its scopes.
+  turns it off); a scoped destination (Kerno) carries its own in its scopes.
 - **Repository scopes.** The `hq` destination is written with otel-hook's per-destination
-  `scopes` (repositories, signals, content mode per scope), so HAR HQ gets only the
+  `scopes` (repositories, signals, content mode per scope), so Kerno gets only the
   repositories chosen for it. Scopes arrived in otel-hook 0.14.0: with an older copy
   HAR leaves `hq` out of the hook config (records and verification still go there;
   agent telemetry does not). `providers.claudeCode.readTranscriptUsage: true` (0.10.0) gives Claude
@@ -725,20 +725,20 @@ relaunch the slot to get the new variable.
   Mission Control shows none for verifies recorded after the upgrade. Factory runs
   migrated from 1.x keep theirs, and the local validation record still has it.
 - **Relaying between receivers.** `har control sync` no longer posts records to
-  Mission Control or forwards anything to HAR HQ, and Mission Control 2.0 forwards
+  Mission Control or forwards anything to Kerno, and Mission Control 2.0 forwards
   nothing. `har control sync --full` and `HAR_SYNC_ALLOW_USAGE_VIOLATIONS` are gone.
 - **The 1.x cloud upload.** `har control sync --cloud`, which posted the 1.x sync
   payload (local paths included) to `HAR_CLOUD_API_URL` with `HAR_CLOUD_API_KEY`, is
-  removed, and those variables no longer configure a HAR HQ target. Passing
-  `--cloud` fails with a pointer: send to a hosted receiver with `har hq connect` or
+  removed, and those variables no longer configure a Kerno target. Passing
+  `--cloud` fails with a pointer: send to a hosted receiver with `har kerno connect` or
   `har telemetry destination add`.
 - **Factory proofs by default.** Proofs, and notes, are written only under an
   explicit `HAR_FACTORY_PROOF=notes…` (see
   [What changed by default](#what-changed-by-default)).
 
-## HAR HQ: 1.x endpoints and their sunset
+## Kerno: 1.x endpoints and their sunset
 
-HAR 2.0 speaks only the v2 ingest contract. HAR HQ runs the v2 endpoints next to
+HAR 2.0 speaks only the v2 ingest contract. Kerno runs the v2 endpoints next to
 the 1.x ones, so a 1.x CLI keeps working while you upgrade:
 
 1. **At 2.0.0** the v2 endpoints are live before the 2.0.0 CLI is released. The
@@ -782,7 +782,7 @@ commit or a launch.
 
 | Symptom | What to check | Fix |
 |---|---|---|
-| `har hq status` or doctor: "Logged out of HAR HQ by the upgrade to 2.0", or "repositories: none chosen" | 2.0 sends to HAR HQ only for repositories you choose | `har hq connect`, then `har hq repos add <repo> --scope usage` (scopes: off, usage, outline, full) |
+| `har kerno status` or doctor: "Logged out of Kerno by the upgrade to 2.0", or "repositories: none chosen" | 2.0 sends to Kerno only for repositories you choose | `har kerno connect`, then `har kerno repos add <repo> --scope usage` (scopes: off, usage, outline, full) |
 | Launch or doctor `ingest-destinations`: Mission Control runs a 1.x version, or the receiver does not support ingest v2 | Mission Control (or another receiver) still runs a 1.x version | `har control up`. Records stay queued until the receiver answers v2 |
 | doctor `ingest-destinations`: entries queued, or a last failure | The receiver is down or rejected the key. Unknown routes (404, 405, 501) and rejected keys (401, 403) are retried, so nothing is lost before a receiver is upgraded. Evidence a receiver cannot store (501 on the evidence endpoints) is set aside in `dead/` instead, so it never holds back the records queued after it | Fix the receiver or the key, then `har telemetry flush`. Every `har` command also drains what is due |
 | doctor `ingest-destinations`: entries in `dead/` | The receiver rejected a batch as invalid, or it was older than 14 days | Inspect `~/.har/queue/<destination>/dead/`; those entries are not retried |

@@ -1117,8 +1117,8 @@ function printUpgradeChecklist(
     if (item) todo.push(item);
   }
   if (state.tracesTodo) todo.push(state.tracesTodo);
-  if (state.hqConnectNeeded && !todo.some((item) => item.includes('har hq connect'))) {
-    todo.push('Connect HAR HQ and pick this repository: har hq connect');
+  if (state.hqConnectNeeded && !todo.some((item) => item.includes('har kerno connect'))) {
+    todo.push('Connect Kerno and pick this repository: har kerno connect');
   }
   const proofs = readProofState(repoPath);
   if (proofs.mode !== 'off' && proofs.push) todo.push('Push the notes you already have: har proof sync');

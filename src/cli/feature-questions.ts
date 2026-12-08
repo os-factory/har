@@ -192,10 +192,10 @@ export const PROOFS_EXPLANATION = [
 
 export const PROOF_STORAGE_EXPLANATION = [
   'Local git notes (refs/notes/factory) are always written. They can also be pushed with the repository',
-  '(har proof sync, run by har env complete; never forced), and sent to HAR HQ.',
+  '(har proof sync, run by har env complete; never forced), and sent to Kerno.',
 ] as const;
 
-/** What HAR HQ receives with a repository at scope usage: more than proofs, so say it where HQ is offered. */
+/** What Kerno receives with a repository at scope usage: more than proofs, so say it where Kerno is offered. */
 export function hqReceivesText(repoPath: string): string {
   return hasUrlRemote(repoPath)
     ? 'proofs, verify runs, and agent telemetry (tokens and cost; no prompts, code or logs)'
@@ -249,8 +249,8 @@ export interface RepoFeatureOptions {
   preferredMode?: 'block' | 'warn';
   preferredScope?: 'worktrees' | 'all';
   /**
-   * Onboarding's telemetry step already sends this repository to HAR HQ
-   * (its runs and proofs included): the HQ storage choice is on and fixed.
+   * Onboarding's telemetry step already sends this repository to Kerno
+   * (its runs and proofs included): the Kerno storage choice is on and fixed.
    */
   hqChosen?: boolean;
   /**
@@ -275,7 +275,7 @@ export interface RepoFeatureAnswers {
   proofs?: FactoryProofMode;
   /** A push answer to record. */
   proofsPush?: boolean;
-  /** HAR HQ chosen for proofs (here, or already by the telemetry step). */
+  /** Kerno chosen for proofs (here, or already by the telemetry step). */
   proofsHq?: boolean;
 }
 
@@ -284,7 +284,7 @@ export interface RepoFeatureResult {
   proofs: ProofState;
   /** What changed this run, one line each. */
   changed: string[];
-  /** HAR HQ was chosen for proofs but this machine is not connected. */
+  /** Kerno was chosen for proofs but this machine is not connected. */
   hqConnectNeeded?: boolean;
   /** The gate is on, but its hooks were not installed: why (refused, or the install failed). */
   gateHooksNotInstalled?: string;
@@ -341,8 +341,8 @@ async function askProofStorage(
   hqChosen: boolean,
 ): Promise<StorageChoice[]> {
   explain(PROOF_STORAGE_EXPLANATION);
-  if (hqChosen) say('HAR HQ: already on — step 4 sends this repository there: its telemetry, runs and proofs.');
-  else say(`HAR HQ gets this repository’s ${hqReceivesText(repoPath)}.`);
+  if (hqChosen) say('Kerno: already on — step 4 sends this repository there: its telemetry, runs and proofs.');
+  else say(`Kerno gets this repository’s ${hqReceivesText(repoPath)}.`);
   const picked = await prompter.checkbox<StorageChoice>(
     'proofStorage',
     'Besides local notes, where should proofs go? (space to toggle, enter to confirm)',
@@ -354,13 +354,13 @@ async function askProofStorage(
       },
       hqChosen
         ? {
-            name: 'HAR HQ',
+            name: 'Kerno',
             value: 'hq',
             checked: true,
             disabled: 'already on: step 4 sends this repository’s telemetry, runs and proofs',
           }
         : {
-            name: 'HAR HQ (proofs, plus this repository’s verify runs and agent telemetry)',
+            name: 'Kerno (proofs, plus this repository’s verify runs and agent telemetry)',
             value: 'hq',
             checked: isRepositorySentToHq(repoPath),
           },
@@ -384,7 +384,7 @@ function isRepositorySentToHq(repoPath: string): boolean {
   }
 }
 
-/** HAR HQ chosen for proofs: add this repository (scope usage) when connected, else say how. */
+/** Kerno chosen for proofs: add this repository (scope usage) when connected, else say how. */
 function sendRepositoryToHq(repoPath: string): {
   connected: boolean;
   line: string;
@@ -393,25 +393,25 @@ function sendRepositoryToHq(repoPath: string): {
   if (!connection) {
     return {
       connected: false,
-      line: 'HAR HQ: not connected — run har hq connect, then pick this repository',
+      line: 'Kerno: not connected — run har kerno connect, then pick this repository',
     };
   }
   if (isRepositorySentToHq(repoPath)) {
     return {
       connected: true,
-      line: `HAR HQ: ${displayPortalTargetLabel(connection)} already receives this repository`,
+      line: `Kerno: ${displayPortalTargetLabel(connection)} already receives this repository`,
     };
   }
   try {
     chooseHqRepositories([{ reference: resolveRepositoryReference(repoPath), scope: 'usage' }]);
     return {
       connected: true,
-      line: `HAR HQ: ${displayPortalTargetLabel(connection)} now receives this repository’s proofs, runs and agent telemetry, at scope usage (more: har hq repos add . --scope outline|full)`,
+      line: `Kerno: ${displayPortalTargetLabel(connection)} now receives this repository’s proofs, runs and agent telemetry, at scope usage (more: har kerno repos add . --scope outline|full)`,
     };
   } catch (err) {
     return {
       connected: true,
-      line: `HAR HQ: could not add this repository: ${err instanceof Error ? err.message : String(err)}`,
+      line: `Kerno: could not add this repository: ${err instanceof Error ? err.message : String(err)}`,
     };
   }
 }
@@ -505,7 +505,7 @@ export async function askRepoFeatureQuestions(options: RepoFeatureOptions): Prom
         await options.proofRoute([
           { name: 'refs/notes/factory', detail: 'this machine, always' },
           ...(answers.proofsPush ? [{ name: 'origin', detail: 'pushed with the repository by har env complete' }] : []),
-          ...(answers.proofsHq ? [{ name: 'HAR HQ', detail: 'with its verify runs and agent telemetry' }] : []),
+          ...(answers.proofsHq ? [{ name: 'Kerno', detail: 'with its verify runs and agent telemetry' }] : []),
         ]);
       }
     } else if (options.hqChosen) {
@@ -544,7 +544,7 @@ export function applyRepoFeatureAnswers(
       `Proof notes: ${answers.proofsPush ? 'pushed with the repository (har env complete runs har proof sync)' : 'local only'} (HAR_FACTORY_PROOF_PUSH)`,
     );
   }
-  // HQ from the telemetry step is added there, at its scope; here only when chosen for proofs alone.
+  // Kerno from the telemetry step is added there, at its scope; here only when chosen for proofs alone.
   if (proofMode !== 'off' && answers.proofsHq && !options.hqChosen) {
     const hq = sendRepositoryToHq(repoPath);
     changed.push(hq.line);
@@ -748,13 +748,13 @@ export function describeTelemetryLine(consent: AgentHookConsent): string {
 /**
  * The summary line for telemetry that is on but reaches nothing: Mission
  * Control not running (nor set up to start), no other destination and no HAR
- * HQ. Undefined when something receives the traces, or telemetry is off.
+ * Kerno. Undefined when something receives the traces, or telemetry is off.
  */
 export function describeTelemetryNowhereLine(options: {
   consent: AgentHookConsent;
   level: TelemetryLevel;
   controlStarted: boolean;
-  /** The repository the summary is about: explains a HAR HQ that cannot match its sessions. */
+  /** The repository the summary is about: explains a Kerno that cannot match its sessions. */
   repoPath?: string;
 }): string | undefined {
   if (options.consent.state !== 'granted' || options.level === 'off' || options.controlStarted) return undefined;
@@ -766,7 +766,7 @@ export function describeTelemetryNowhereLine(options: {
   }
   const blocked = options.repoPath ? hqSessionsBlockedByRemote(options.repoPath) : undefined;
   if (blocked) {
-    // Anything but HAR HQ receiving the sessions (Mission Control, another destination)?
+    // Anything but Kerno receiving the sessions (Mission Control, another destination)?
     const others =
       route.mode === 'fanout' &&
       (route.missionControl !== undefined || route.destinations.some((destination) => destination.preset !== 'hq'));
@@ -777,10 +777,10 @@ export function describeTelemetryNowhereLine(options: {
 }
 
 /**
- * This repository goes to HAR HQ, but HQ cannot get its agent sessions:
+ * This repository goes to Kerno, but Kerno cannot get its agent sessions:
  * otel-hook matches a session to a repository by its remote URL, and the
- * HQ entry has none (no `origin`, or one that is not a URL). Undefined when
- * HQ does not list this repository, or lists it with a URL.
+ * Kerno entry has none (no `origin`, or one that is not a URL). Undefined when
+ * Kerno does not list this repository, or lists it with a URL.
  */
 export function hqSessionsBlockedByRemote(repoPath: string): { scope: string; repoPath: string } | undefined {
   try {
@@ -806,12 +806,12 @@ export function describeTelemetryNowhereTodo(options: Parameters<typeof describe
   if (!describeTelemetryNowhereLine(options)) return undefined;
   const blocked = options.repoPath ? hqSessionsBlockedByRemote(options.repoPath) : undefined;
   if (blocked) {
-    return `Give this repository a URL origin so HAR HQ gets its agent sessions: git remote add origin <url> (or git remote set-url origin <url>), then har hq repos add . --scope ${blocked.scope}`;
+    return `Give this repository a URL origin so Kerno gets its agent sessions: git remote add origin <url> (or git remote set-url origin <url>), then har kerno repos add . --scope ${blocked.scope}`;
   }
-  return 'Send the agent sessions somewhere: har control up, or har hq connect';
+  return 'Send the agent sessions somewhere: har control up, or har kerno connect';
 }
 
-/** Whether `repoPath` has a URL remote (`origin`) HAR HQ can match its agent sessions by. */
+/** Whether `repoPath` has a URL remote (`origin`) Kerno can match its agent sessions by. */
 export function hasUrlRemote(repoPath: string): boolean {
   try {
     return Boolean(repositoryKey(resolveRepositoryReference(repoPath).url));
@@ -821,14 +821,14 @@ export function hasUrlRemote(repoPath: string): boolean {
 }
 
 /**
- * Why HAR HQ gets this repository's runs and proofs but not its agent
+ * Why Kerno gets this repository's runs and proofs but not its agent
  * sessions, and the fix: no `origin`, an `origin` that is a local path, or a
- * URL `origin` added after HAR HQ listed the repository.
+ * URL `origin` added after Kerno listed the repository.
  */
 export function describeHqWithoutRemote(options: { scope: string; repoPath: string }): string {
-  const why = 'HAR HQ gets this repository’s runs and proofs, but not its agent sessions: sessions are matched to a repository by its remote URL';
-  const readd = `har hq repos add . --scope ${options.scope}`;
-  if (hasUrlRemote(options.repoPath)) return `${why}, and HAR HQ lists this one without it. Fix: ${readd}`;
+  const why = 'Kerno gets this repository’s runs and proofs, but not its agent sessions: sessions are matched to a repository by its remote URL';
+  const readd = `har kerno repos add . --scope ${options.scope}`;
+  if (hasUrlRemote(options.repoPath)) return `${why}, and Kerno lists this one without it. Fix: ${readd}`;
   return readGitRemote(options.repoPath)
     ? `${why}, and this repository’s origin is a local path, not a URL. Fix: git remote set-url origin <url>, then ${readd}`
     : `${why}, and this repository has no origin remote. Fix: git remote add origin <url>, then ${readd}`;
@@ -837,7 +837,7 @@ export function describeHqWithoutRemote(options: { scope: string; repoPath: stri
 /** Agent sessions are recorded but nothing receives them, and the three ways out. */
 export const TELEMETRY_NOWHERE_TEXT =
   'nowhere yet — Mission Control is not running and no other destination is set. ' +
-  'Fix: har control up   •   or: har telemetry destination add <name> …   •   or: har hq connect';
+  'Fix: har control up   •   or: har telemetry destination add <name> …   •   or: har kerno connect';
 
 /**
  * The crash-report summary line of `har onboard` and `har env maintain`. They

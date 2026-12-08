@@ -120,7 +120,7 @@ describe('one org connection at a time', () => {
 
   it('attaches repos to the active connection only, once each', () => {
     const repo = makeRepo('app');
-    expect(() => attachRepoToPortal(repo)).toThrow(/har hq connect/);
+    expect(() => attachRepoToPortal(repo)).toThrow(/har kerno connect/);
 
     connectOrg('org_a');
     attachRepoToPortal(repo);
@@ -316,7 +316,7 @@ describe('trajectory preference', () => {
   });
 
   it('throws without a connection', () => {
-    expect(() => writePortalConnectionTrajectoryPreference(true)).toThrow(/har hq connect/);
+    expect(() => writePortalConnectionTrajectoryPreference(true)).toThrow(/har kerno connect/);
   });
 });
 

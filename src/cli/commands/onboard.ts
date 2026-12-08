@@ -83,7 +83,9 @@ interface OnboardArgs {
   yes: boolean;
   profile?: HarnessProfile;
   telemetry?: TelemetryChoice;
-  /** Forward the full trajectory to the connected HAR HQ org. */
+  /** Forward the full trajectory to the connected Kerno org. */
+  kernoTrajectory?: boolean;
+  /** Deprecated 2.x name of {@link kernoTrajectory}. */
   hqTrajectory?: boolean;
   control?: boolean;
   plugins?: string | false;
@@ -235,10 +237,19 @@ function parseOnboardCommitGate(flag: CommitGateFlag | undefined): 'prompt' | 'a
 /**
  * `har onboard`: seven steps, one screen each — welcome, this repository,
  * your agents, telemetry, commit gate and proofs, apply, crash reports — then
- * the hand-off. Steps 1–5 only ask: every write happens in step 6 (the HAR HQ
+ * the hand-off. Steps 1–5 only ask: every write happens in step 6 (the Kerno
  * browser sign-in, when chosen in step 4, is the one exception), and the
  * crash-report question comes last, on its own.
  */
+/** Said (stderr) when the 2.x `--hq-trajectory` is used: it still works, for now. */
+export const HQ_TRAJECTORY_DEPRECATION = '--hq-trajectory is deprecated — HAR HQ is now Kerno: use --kerno-trajectory';
+
+/** `--kerno-trajectory`, else the 2.x `--hq-trajectory` (with a deprecation warning). */
+export function kernoTrajectoryFlag(argv: Pick<OnboardArgs, 'kernoTrajectory' | 'hqTrajectory'>): boolean | undefined {
+  if (argv.hqTrajectory !== undefined) warn(HQ_TRAJECTORY_DEPRECATION);
+  return argv.kernoTrajectory ?? argv.hqTrajectory;
+}
+
 export async function handleOnboard(argv: OnboardArgs): Promise<void> {
   const repoPath = path.resolve(argv.repo);
   const interactive = !argv.yes && prompter.interactive();
@@ -329,7 +340,7 @@ export async function handleOnboard(argv: OnboardArgs): Promise<void> {
       interactive,
       docker,
       hookAgents: agents.hookAgents,
-      flags: { yes: argv.yes, telemetry: argv.telemetry, control: argv.control, hqTrajectory: argv.hqTrajectory },
+      flags: { yes: argv.yes, telemetry: argv.telemetry, control: argv.control, hqTrajectory: kernoTrajectoryFlag(argv) },
       defaultStartControl,
     });
     await screen.end('telemetry', summarizeTelemetry(telemetry));
@@ -358,7 +369,7 @@ export async function handleOnboard(argv: OnboardArgs): Promise<void> {
           .join(' · ')
           .concat(
             features.proofsPush || features.proofsHq
-              ? ` → ${['notes', ...(features.proofsPush ? ['origin'] : []), ...(features.proofsHq ? ['HAR HQ'] : [])].join(', ')}`
+              ? ` → ${['notes', ...(features.proofsPush ? ['origin'] : []), ...(features.proofsHq ? ['Kerno'] : [])].join(', ')}`
               : '',
           ),
       );
@@ -502,7 +513,7 @@ function summarizeRepository(repository: {
 /** Step 4's answers in one line: how much is recorded, and where it goes. */
 function summarizeTelemetry(telemetry: { level: TelemetryChoice; startControl: boolean; hqScope?: string }): string {
   if (telemetry.level === 'off') return 'not recorded';
-  const where = [...(telemetry.startControl ? ['Mission Control'] : []), ...(telemetry.hqScope ? ['HAR HQ'] : [])];
+  const where = [...(telemetry.startControl ? ['Mission Control'] : []), ...(telemetry.hqScope ? ['Kerno'] : [])];
   return `${describeTelemetryLevel(telemetry.level).label} → ${where.length > 0 ? where.join(' + ') : 'nowhere yet'}`;
 }
 
@@ -563,17 +574,17 @@ function printHandOff(input: {
   const connection = getActivePortalConnection();
   if (result.hqScope && connection) {
     say(
-      `  ${pad('HAR HQ')}${displayPortalTargetLabel(connection)}: this repository at scope ${result.hqScope} — ${
+      `  ${pad('Kerno')}${displayPortalTargetLabel(connection)}: this repository at scope ${result.hqScope} — ${
         hasUrlRemote(result.repoPath) ? 'agent telemetry, runs and proofs' : 'runs and proofs'
-      } (change: har hq repos add . --scope …; stop: har hq repos remove .)`,
+      } (change: har kerno repos add . --scope …; stop: har kerno repos remove .)`,
     );
   } else if (result.hqTrajectory !== null) {
     say(
-      `  ${pad('HAR HQ')}${
+      `  ${pad('Kerno')}${
         result.hqTrajectory && result.telemetry === 'full'
           ? 'this repository: full trajectory'
           : 'this repository: usage and step outline'
-      } (change: har hq repos add . --scope …)`,
+      } (change: har kerno repos add . --scope …)`,
     );
   }
   const nowhere = describeTelemetryNowhereLine({
@@ -645,8 +656,13 @@ export const onboardCommand = {
       })
       .option('hq-trajectory', {
         type: 'boolean',
+        hidden: true,
+        describe: 'Deprecated 2.x name of --kerno-trajectory',
+      })
+      .option('kerno-trajectory', {
+        type: 'boolean',
         describe:
-          'Send this repository to the connected HAR HQ org with its full trajectory (--no-hq-trajectory: usage and outline). Interactively, step 4 offers HAR HQ at the chosen level instead',
+          'Send this repository to the connected Kerno org with its full trajectory (--no-kerno-trajectory: usage and outline). Interactively, step 4 offers Kerno at the chosen level instead',
       })
       .option('control', {
         type: 'boolean',

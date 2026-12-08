@@ -9,7 +9,7 @@ import { writeTelemetryLevel } from '../src/core/telemetry-config';
 import { buildHqDestination, writeDestinations } from '../src/core/telemetry-destinations';
 import { getRouteEnvPath } from '../src/core/telemetry-route';
 
-/** Logging out of HAR HQ stops agent telemetry to it at once, not at the next launch. */
+/** Logging out of Kerno stops agent telemetry to it at once, not at the next launch. */
 
 const TOKEN = 'hq-key-that-must-not-linger';
 const ENV_KEYS = [
@@ -22,7 +22,7 @@ const ENV_KEYS = [
   'HAR_CREDENTIALS_PATH',
   'HAR_PORTAL_URL',
   'HAR_PORTAL_TOKEN',
-  'HAR_HQ_INGEST_URL',
+  'HAR_KERNO_INGEST_URL',
 ] as const;
 
 let tmp: string;
@@ -42,7 +42,7 @@ beforeEach(() => {
   process.env.HAR_DESTINATIONS_DIR = path.join(tmp, 'destinations');
   process.env.HAR_PORTAL_TARGETS_PATH = path.join(tmp, 'portal-targets.json');
   process.env.HAR_CREDENTIALS_PATH = path.join(tmp, 'credentials.json');
-  process.env.HAR_HQ_INGEST_URL = 'http://hq.test/ingest';
+  process.env.HAR_KERNO_INGEST_URL = 'http://hq.test/ingest';
   writeTelemetryLevel('full');
 
   // otel-hook installed in the hooks home (what `har telemetry on` leaves behind).
@@ -86,7 +86,7 @@ function routeEnv(): string {
   return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
 }
 
-describe('har hq disconnect re-routes agent telemetry', () => {
+describe('har kerno disconnect re-routes agent telemetry', () => {
   it('drops the hq destination from the hook config and its key from direct.env', () => {
     refreshAgentTelemetryRoute();
     expect(hookConfigNamesHq()).toBe(true);

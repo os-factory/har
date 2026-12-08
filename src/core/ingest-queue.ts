@@ -47,18 +47,18 @@ import {
  * are retried.
  *
  * Extension records (`FactoryLines`, `LineGateRun`) are queued in their own
- * `records` entries, for HAR HQ only, and sent only once its capabilities list
+ * `records` entries, for Kerno only, and sent only once its capabilities list
  * them (`extensionRecordTypes`, checked at most hourly and remembered in
  * `state.json`). Until then they stay queued, up to the maximum age, so what
- * was recorded before HAR HQ took them reaches it once it does; they never hold
+ * was recorded before Kerno took them reaches it once it does; they never hold
  * up what is queued after them. Any other receiver that does not list them has
  * them dropped unsent.
  *
- * Entries for a receiver keyed by the HAR HQ login carry a `consent` binding:
+ * Entries for a receiver keyed by the Kerno login carry a `consent` binding:
  * the connection identity and repository at enqueue time. They are sent only
  * while that login is still the current one and the repository is still
  * listed; otherwise they are deleted unsent (see `hq-outbox.ts` for the purge
- * on disconnect, org switch and `har hq repos remove`).
+ * on disconnect, org switch and `har kerno repos remove`).
  *
  * An entry is deleted once the receiver answered 2xx, so a drain sends it
  * exactly once more at most; receivers upsert by natural key, so a resend
@@ -101,7 +101,7 @@ export interface EvidenceQueueBody {
 export type IngestQueueBody = IngestV2RecordsBody | IngestV2ExtensionRecordsBody | IngestV2ProofsBody | EvidenceQueueBody;
 
 /**
- * Who an entry for a login-keyed receiver (HAR HQ) was queued for: the
+ * Who an entry for a login-keyed receiver (Kerno) was queued for: the
  * connection identity (`hqConnectionIdentity`, never a token) and the
  * repository it is about. Checked again before every send.
  */
@@ -260,7 +260,7 @@ export interface EnqueueOptions {
   /** For `evidence`: where each file's bytes are now. Copied into the queue. */
   sources?: ReadonlyMap<string, string>;
   maxBlobBytes?: number;
-  /** For a login-keyed receiver (HAR HQ): who and what the entry is for. */
+  /** For a login-keyed receiver (Kerno): who and what the entry is for. */
   consent?: IngestQueueConsent;
 }
 
@@ -356,7 +356,7 @@ export interface IngestReceiver {
   baseUrl: string;
   headers: Record<string, string>;
   /**
-   * Set for a login-keyed receiver (HAR HQ): only entries bound to the current
+   * Set for a login-keyed receiver (Kerno): only entries bound to the current
    * identity, about a repository it still accepts, are sent; others are deleted.
    */
   consent?: {
@@ -365,7 +365,7 @@ export interface IngestReceiver {
     accepts: (target: RepositoryTarget, kind: IngestQueueKind) => boolean;
   };
   /**
-   * HAR HQ: extension records it does not list yet are kept queued (up to the
+   * Kerno: extension records it does not list yet are kept queued (up to the
    * maximum age) until it does. Any other receiver has them dropped unsent.
    */
   holdsExtensionRecords?: boolean;
@@ -577,7 +577,7 @@ export interface DrainResult {
    */
   skipped: number;
   /**
-   * Extension records kept queued for HAR HQ until it lists their type, by
+   * Extension records kept queued for Kerno until it lists their type, by
    * destination. Still queued, but not counted in `pending`.
    */
   held: Record<string, number>;
@@ -620,7 +620,7 @@ export function resolveQueueReceiver(
   const baseUrl = destinationIngestBaseUrl(destination);
   if (!baseUrl) return 'withdrawn';
   const headers = resolveDestinationHeaders(destination, env);
-  if (!headers) return { error: 'no ingest key (set HAR_PORTAL_TOKEN or run har hq connect)' };
+  if (!headers) return { error: 'no ingest key (set HAR_PORTAL_TOKEN or run har kerno connect)' };
   const holds = destination.preset === 'hq' ? { holdsExtensionRecords: true } : {};
   if (destination.auth?.kind === 'hq-token') {
     return {
@@ -786,7 +786,7 @@ export async function drainIngestQueues(options: DrainOptions = {}): Promise<Dra
               if (takes === undefined) outcome = { result: 'retry', error: `capabilities: ${check.detail}` };
             }
             if (takes === false && receiver.holdsExtensionRecords) {
-              // HAR HQ before it takes them: kept for when it does (up to the maximum age), never in the way.
+              // Kerno before it takes them: kept for when it does (up to the maximum age), never in the way.
               result.held[name] = (result.held[name] ?? 0) + 1;
               continue;
             }

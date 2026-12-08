@@ -9,10 +9,10 @@ import { readTelemetryPreference } from './telemetry-config';
 import { getDestinationsDir, readDestinations, resolveHqToken } from './telemetry-destinations';
 
 /**
- * 1.x → 2.0 upgrade of a machine connected to HAR HQ.
+ * 1.x → 2.0 upgrade of a machine connected to Kerno.
  *
- * In 1.x a connection sent every attached repository to HAR HQ. In 2.0 HAR HQ
- * is opt-in per repository, at a scope the user picks (`har hq connect`), so
+ * In 1.x a connection sent every attached repository to Kerno. In 2.0 Kerno
+ * is opt-in per repository, at a scope the user picks (`har kerno connect`), so
  * the upgrade logs the user out: on the first 2.0 run that finds a 1.x
  * connection, HAR removes the stored connection and its tokens, adds no
  * destination, prints one notice, and records that it ran (a later login is
@@ -24,12 +24,12 @@ import { getDestinationsDir, readDestinations, resolveHqToken } from './telemetr
  */
 
 export const MIGRATIONS_FILE = 'migrations.json';
-/** Migration id: the 2.0 upgrade logged a 1.x HAR HQ connection out. */
+/** Migration id: the 2.0 upgrade logged a 1.x Kerno connection out. */
 export const HQ_LOGOUT_MIGRATION = 'hq-logout-2-0';
 
 /** The notice printed once, by the run that logs the user out. */
 export const HQ_LOGOUT_NOTICE =
-  'HAR 2.0 sends to HAR HQ only for repositories you choose. Run `har hq connect` to log in again.';
+  'HAR 2.0 sends to Kerno only for repositories you choose. Run `har kerno connect` to log in again.';
 
 /** What 1.x had chosen, kept to pre-select at the next login. */
 export interface HqLoginDefaults {
@@ -130,13 +130,13 @@ export function migrateHqLogout(env: NodeJS.ProcessEnv = process.env): HqUpgrade
     // Record first: a crash between the two never logs a later login out.
     recordMigration(HQ_LOGOUT_MIGRATION, { result: 'logged-out', defaults }, env);
     disconnectPortal();
-    // The hook config and direct.env still name HAR HQ with the old key.
+    // The hook config and direct.env still name Kerno with the old key.
     refreshAgentTelemetryRoute();
     return { status: 'logged-out', notice: HQ_LOGOUT_NOTICE, defaults };
   } catch (err) {
     return {
       status: 'error',
-      notice: `Could not log out of HAR HQ for the 2.0 upgrade: ${err instanceof Error ? err.message : String(err)}`,
+      notice: `Could not log out of Kerno for the 2.0 upgrade: ${err instanceof Error ? err.message : String(err)}`,
     };
   }
 }
@@ -153,7 +153,7 @@ export function runHqUpgradeMigration(
 
 /**
  * Doctor / status line (informational, never a warning) when nothing reaches
- * HAR HQ for a reason the user may not know about: logged out by the 2.0
+ * Kerno for a reason the user may not know about: logged out by the 2.0
  * upgrade, or logged in with no repository chosen. Undefined otherwise.
  */
 export function hqStatusHint(env: NodeJS.ProcessEnv = process.env): string | undefined {
@@ -161,13 +161,13 @@ export function hqStatusHint(env: NodeJS.ProcessEnv = process.env): string | und
     const token = resolveHqToken(env);
     if (!token) {
       return hqLoginDefaults(env)
-        ? 'Logged out of HAR HQ by the upgrade to 2.0: nothing is sent there. Log in again and choose repositories: har hq connect'
+        ? 'Logged out of Kerno by the upgrade to 2.0: nothing is sent there. Log in again and choose repositories: har kerno connect'
         : undefined;
     }
     const hq = hqDestination(readDestinations(env).destinations);
     const chosen = (hq?.enabled ? (hq.repositories ?? []) : []).filter((entry) => entry.scope !== 'off');
     if (chosen.length > 0) return undefined;
-    return 'Logged in to HAR HQ, but no repository is chosen: nothing is sent there. Choose: har hq repos add <repo> --scope usage';
+    return 'Logged in to Kerno, but no repository is chosen: nothing is sent there. Choose: har kerno repos add <repo> --scope usage';
   } catch {
     return undefined;
   }

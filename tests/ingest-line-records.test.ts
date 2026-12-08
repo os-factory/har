@@ -60,7 +60,7 @@ interface Call {
   body?: string;
 }
 
-/** Mission Control (`mc.test`, no extension types) and HAR HQ (`hq.test`, extension types unless `old`). */
+/** Mission Control (`mc.test`, no extension types) and Kerno (`hq.test`, extension types unless `old`). */
 function fakeReceivers(options: { hqExtensions?: string[] } = {}) {
   const calls: Call[] = [];
   const fetchImpl = (async (input: string | URL, init?: RequestInit) => {
@@ -128,7 +128,7 @@ const hqFor = (repoPath: string, scope: DestinationRepositoryScope): HarDestinat
   ],
 });
 
-describe('factory lines and line gate runs reach HAR HQ', () => {
+describe('factory lines and line gate runs reach Kerno', () => {
   const saved: Record<string, string | undefined> = {};
   let tmp: string;
   let repoPath: string;
@@ -355,7 +355,7 @@ describe('factory lines and line gate runs reach HAR HQ', () => {
   });
 
   describe('capability gating', () => {
-    it('HAR HQ before it lists them: kept queued, the contract records queued after them still go', async () => {
+    it('Kerno before it lists them: kept queued, the contract records queued after them still go', async () => {
       const destinations = [hqFor(repoPath, 'outline')];
       writeDestinations({ version: 2, destinations });
       addLine(repoPath, 'example-line');
@@ -376,7 +376,7 @@ describe('factory lines and line gate runs reach HAR HQ', () => {
       expect(receivers.calls.filter((call) => call.url.endsWith('/v2/capabilities'))).toHaveLength(1);
     });
 
-    it('HAR HQ: what was held is sent once it lists them', async () => {
+    it('Kerno: what was held is sent once it lists them', async () => {
       const destinations = [hqFor(repoPath, 'outline')];
       writeDestinations({ version: 2, destinations });
       addLine(repoPath, 'example-line');
@@ -397,7 +397,7 @@ describe('factory lines and line gate runs reach HAR HQ', () => {
       expect(summarizeIngestQueues().find((queue) => queue.destination === 'hq')).toMatchObject({ depth: 0 });
     });
 
-    it('HAR HQ: what is still held at the maximum age expires', async () => {
+    it('Kerno: what is still held at the maximum age expires', async () => {
       const destinations = [hqFor(repoPath, 'outline')];
       writeDestinations({ version: 2, destinations });
       addLine(repoPath, 'example-line');
@@ -466,8 +466,8 @@ describe('factory lines and line gate runs reach HAR HQ', () => {
         await handleTelemetryFlush({ json: false });
         const output = lines.join('\n');
         expect(output).toContain('0 rejected, withdrawn or expired');
-        expect(output).toContain('1 held for HAR HQ');
-        expect(output).toContain('hq: 1 held until HAR HQ takes line records');
+        expect(output).toContain('1 held for Kerno');
+        expect(output).toContain('hq: 1 held until Kerno takes line records');
         expect(output).not.toContain('still queued');
         expect(process.exitCode).toBe(exitCode);
       } finally {
@@ -550,7 +550,7 @@ describe('factory lines and line gate runs reach HAR HQ', () => {
       expect(summarizeIngestQueues().every((queue) => queue.depth === 0)).toBe(true);
     });
 
-    it('choosing the repository for HAR HQ (connect, repos add) queues its lines', () => {
+    it('choosing the repository for Kerno (connect, repos add) queues its lines', () => {
       addLine(repoPath, 'example-line');
       chooseHqRepositories([{ reference: { path: repoPath, url: REPO_URL }, scope: 'usage' }]);
       expect(summarizeIngestQueues().find((queue) => queue.destination === 'hq')).toMatchObject({
@@ -620,7 +620,7 @@ describe('FactoryRun.evidenceScope', () => {
       .filter((record) => record.type === 'FactoryRun');
 
   it.each(['usage', 'outline', 'full'] as const)(
-    'stamps the scope HAR HQ has for the repository: %s',
+    'stamps the scope Kerno has for the repository: %s',
     async (scope) => {
       const destinations = [buildMissionControlDestination(), hqFor(repoPath, scope)];
       writeDestinations({ version: 2, destinations });
