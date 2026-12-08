@@ -1,3 +1,9 @@
+## [2.5.0](https://github.com/os-factory/har/compare/v2.4.3...v2.5.0) (2026-12-08)
+
+### Features
+
+* add SonarQube Cloud plugin ([#687](https://github.com/os-factory/har/issues/687)) ([781a270](https://github.com/os-factory/har/commit/781a270eaa9b01ef94fd8aede23c575405bea9a0))
+
 ## [2.4.3](https://github.com/os-factory/har/compare/v2.4.2...v2.4.3) (2026-12-08)
 
 ### Bug Fixes
