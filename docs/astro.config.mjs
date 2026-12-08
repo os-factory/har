@@ -2,7 +2,6 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'astro/config';
-import react from '@astrojs/react';
 import starlight from '@astrojs/starlight';
 import { socialLinks } from './src/components/docs/social-links.ts';
 
@@ -38,6 +37,10 @@ const redirects = Object.fromEntries(
 // The docs landing was consolidated into the Introduction; send /docs there.
 redirects['/docs'] = '/docs/getting-started/introduction/';
 redirects['/enterprise'] = 'https://harhq.com/';
+// The plugin pages are off the site for now; send old links to the plugin docs.
+for (const slug of ['', 'playwright', 'cypress', 'rocketsim', 'kerno', 'gitleaks', 'trivy', 'semgrep']) {
+	redirects[`/plugins/${slug}`.replace(/\/$/, '')] = '/docs/guides/plugins/';
+}
 redirects['/docs/project/road-to-1-0'] = '/blog/har-1-0-0/';
 redirects['/docs/project/road-to-1-0/'] = '/blog/har-1-0-0/';
 
@@ -47,7 +50,6 @@ export default defineConfig({
 	devToolbar: { enabled: false },
 	redirects,
 	integrations: [
-		react(),
 		starlight({
 			title: 'HAR',
 			description:
@@ -72,10 +74,14 @@ export default defineConfig({
 				Head: './src/components/docs/Head.astro',
 				// Point the logo at the docs home instead of the marketing root.
 				SiteTitle: './src/components/docs/SiteTitle.astro',
-				// Add a "Website" link to the header right cluster.
+				// harproject.dev link + GitHub button on the header's right.
 				SocialIcons: './src/components/docs/SocialIcons.astro',
+				// Sidebar section name above the page title.
+				PageTitle: './src/components/docs/PageTitle.astro',
 			},
 			disable404Route: true,
+			// Shell snippets render as plain code panels, without an empty terminal title bar.
+			expressiveCode: { defaultProps: { frame: 'code' } },
 			social: socialLinks,
 			editLink: {
 				baseUrl: 'https://github.com/os-factory/har/edit/main/docs/',
@@ -144,17 +150,6 @@ export default defineConfig({
 				'@assets': path.join(repoRoot, 'assets'),
 				'@saas-har-results': path.join(repoRoot, 'benchmarks/saas-har/paper/results-public.json'),
 			},
-		},
-		optimizeDeps: {
-			include: [
-				'react',
-				'react/jsx-runtime',
-				'react/jsx-dev-runtime',
-				'react-dom',
-				'react-dom/client',
-				'@xyflow/react',
-				'lucide-react',
-			],
 		},
 	},
 });

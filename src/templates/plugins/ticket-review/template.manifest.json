@@ -1,0 +1,57 @@
+{
+  "id": "ticket-review",
+  "verificationStages": [
+    "ticket-review"
+  ],
+  "stages": [
+    {
+      "id": "ticket-review",
+      "kind": "custom",
+      "description": "Ticket review — has the agent copy the bound ticket's acceptance criteria (or draft them), checks the agent's per-criterion assessment against the session, and writes report.md and report.json as verify evidence",
+      "script": "stages/ticket-review.sh",
+      "requiresAgentId": true,
+      "artifacts": [
+        {
+          "path": ".har/artifacts/ticket-review",
+          "kind": "directory",
+          "description": "ticket.md, criteria.json, assessment.json, report.json and report.md (per slot, in the work dir)"
+        },
+        {
+          "path": ".har/artifacts/ticket-review/report.md",
+          "kind": "report"
+        }
+      ],
+      "tier": "full",
+      "acceptsArgs": [
+        "--refresh",
+        "--confirm"
+      ]
+    }
+  ],
+  "files": [
+    {
+      "src": ".har/stages/ticket-review.sh",
+      "dest": ".har/stages/ticket-review.sh",
+      "executable": true
+    },
+    {
+      "src": ".har/stages/ticket-review.cjs",
+      "dest": ".har/stages/ticket-review.cjs"
+    },
+    {
+      "src": ".har/stages/TICKET-REVIEW.md",
+      "dest": ".har/stages/TICKET-REVIEW.md"
+    }
+  ],
+  "nextSteps": [
+    "Bind a ticket when you launch: har env launch 1 --work-id <id> --work-url <ticket url>",
+    "GitHub issues are read with gh (gh auth login). For Linear, Jira and others the agent saves the ticket text itself.",
+    "Optional, in .har/harness.env: TICKET_REVIEW_CONFIRM=ask|none|required (default ask), TICKET_REVIEW_STRICT=1",
+    "Read .har/stages/TICKET-REVIEW.md for the workflow and file formats"
+  ],
+  "docsPath": ".har/stages/TICKET-REVIEW.md",
+  "sessionNotes": [
+    "ticket-review: right after launch, run `har env run-stage <slot> ticket-review` and do what it asks before you write code — copy the ticket's acceptance criteria word for word, or draft them if it has none.",
+    "Before you finish, record result, title and evidence for each criterion in .har/artifacts/ticket-review/assessment.json (in the work dir). `har env verify <slot> --full` checks it; a passing verify hides the stage's warnings, so read .har/artifacts/ticket-review/report.md afterwards. Details: .har/stages/TICKET-REVIEW.md"
+  ]
+}

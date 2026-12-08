@@ -1,0 +1,30 @@
+---
+// A blog post as a closed card, as on the kerno.io blog: kicker, title, standfirst, date.
+// `wide` is the latest post at the top of the blog index.
+import type { CollectionEntry } from 'astro:content';
+import { fmtDate } from '../../lib/dates';
+
+interface Props { post: CollectionEntry<'blog'>; wide?: boolean }
+const { post, wide = false } = Astro.props;
+---
+<a class:list={['blog-post-card', { wide }]} href={`/blog/${post.id}/`}>
+  <p class="kick"><span class="dot" aria-hidden="true"></span>{wide ? `Latest · ${post.data.kicker ?? 'Journal'}` : post.data.kicker ?? 'Journal'}</p>
+  <h2>{post.data.title}</h2>
+  <p class="desc">{post.data.description}</p>
+  <p class="meta"><time datetime={post.data.date.toISOString()}>{fmtDate(post.data.date)}</time></p>
+</a>
+
+<style>
+  .blog-post-card { display: flex; flex-direction: column; height: 100%; padding: 22px 24px; border: 1px solid var(--k-line); background: var(--k-bg); color: inherit; transition: border-color .2s ease; }
+  .blog-post-card:hover { border-color: var(--k-line-4); }
+  .kick { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; font: 400 11px/1.3 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--k-text-3); }
+  .dot { flex: none; width: 6px; height: 6px; background: var(--k-har); }
+  h2 { margin: 0; font-size: 18px; line-height: 1.3; letter-spacing: -.01em; font-weight: 600; color: var(--k-text); text-wrap: balance; }
+  .desc { margin: 10px 0 0; font-size: 15px; line-height: 1.55; color: var(--k-text-2); }
+  .meta { margin: 0; margin-top: auto; padding-top: 18px; font-size: 13px; color: var(--k-text-4); }
+  .wide { padding: 40px; }
+  .wide h2 { font-size: clamp(22px, 2.2vw, 30px); line-height: 1.15; letter-spacing: -.02em; }
+  .wide .desc { max-width: 62ch; font-size: 16px; }
+  .wide .meta { margin-top: 0; padding-top: 24px; }
+  @media (max-width: 620px) { .wide { padding: 24px; } }
+</style>

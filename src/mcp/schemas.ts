@@ -49,6 +49,8 @@ export const DescribeProjectOutputSchema = z.object({
       missing: z.array(z.string()),
       userAdapted: z.array(z.string()),
       upstreamUpdated: z.array(z.string()),
+      /** Upstream changes that merge cleanly (three-way); maintain applies them. */
+      merged: z.array(z.string()).optional(),
       conflict: z.array(z.string()),
       extra: z.array(z.string()),
       unchanged: z.array(z.string()),
@@ -141,6 +143,10 @@ export const LaunchEnvironmentOutputSchema = ShellRunOutputSchema.extend({
   branch: z.string().optional(),
   workUnitId: z.string().optional(),
   attemptId: z.guid().optional(),
+  sessionNotes: z
+    .array(z.object({ pluginId: z.string(), notes: z.array(z.string()) }))
+    .optional()
+    .describe('Instructions from installed plugins — follow them during this session'),
   blocked: z.boolean().optional(),
   occupiedSlot: z
     .object({

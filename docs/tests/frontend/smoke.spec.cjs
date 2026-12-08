@@ -8,14 +8,19 @@ test.describe('Frontend smoke', () => {
       'Build AI coding workflows you can trust and verify.',
     );
     await expect(page.getByRole('link', { name: /Read the docs/i })).toBeVisible();
-    await expect(page.locator('iframe.github-star')).toHaveAttribute(
-      'src',
-      /ghbtns\.com\/github-btn\.html\?user=os-factory&repo=har/,
+    await expect(page.getByRole('link', { name: /Star HAR on GitHub/ })).toHaveAttribute(
+      'href',
+      'https://github.com/os-factory/har',
     );
-    const banner = page.getByRole('link', { name: /v2\.0\.0 is here/i });
-    await expect(banner).toBeVisible();
-    await expect(banner).toHaveAttribute('href', '/blog/har-2-0-0/');
-    await expect(banner).toContainText('Factory Commits proofs');
+    await expect(page.getByRole('link', { name: /What's new in HAR 2\.0/i })).toHaveAttribute(
+      'href',
+      '/blog/har-2-0-0/',
+    );
+    await expect(page.getByRole('button', { name: 'Copy command' })).toHaveAttribute(
+      'data-copy',
+      'npm install -g @osfactory/har@latest',
+    );
+    await expect(page.locator('.site-foot')).toContainText('Maintained by Kerno');
     await expect(page.locator('meta[name="description"]')).toHaveAttribute(
       'content',
       /agent harness/i,
@@ -26,21 +31,12 @@ test.describe('Frontend smoke', () => {
     );
   });
 
-  test('plugin marketplace lists every plugin with a working detail page', async ({ page }) => {
-    await page.goto('/plugins/');
-    await expect(page.locator('h1')).toContainText('Verification stages your agents must pass');
-    for (const name of ['Playwright', 'RocketSim', 'Kerno', 'Gitleaks', 'Trivy', 'Semgrep']) {
-      await expect(page.locator('.plugin-card h2', { hasText: name })).toBeVisible();
+  test('plugin pages are off the site and redirect to the plugin docs', async ({ request }) => {
+    for (const path of ['/plugins/', '/plugins/semgrep/']) {
+      const response = await request.get(path, { maxRedirects: 0 });
+      expect(response.status()).toBe(301);
+      expect(response.headers().location).toBe('/docs/guides/plugins/');
     }
-    await expect(page.locator('a.plugin-card-custom')).toHaveAttribute(
-      'href',
-      '/docs/guides/plugins/#your-own-checks',
-    );
-    await expect(page.locator('.install-cmd')).toContainText('har env add-plugin');
-    await page.locator('a.plugin-card', { hasText: 'Gitleaks' }).click();
-    await expect(page).toHaveURL(/\/plugins\/gitleaks\/$/);
-    await expect(page.locator('h1')).toContainText('Gitleaks');
-    await expect(page.locator('.install-command')).toContainText('har env add-plugin gitleaks');
   });
 
   test('docs introduction is reachable', async ({ page }) => {

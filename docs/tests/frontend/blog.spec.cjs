@@ -11,17 +11,17 @@ test.describe('Blog', () => {
   test('index lists the 1.0.0 announcement then the factory-line post', async ({ page }) => {
     await page.goto('/blog/');
     await expect(page.locator('h1')).toContainText('Notes from the line.');
-    await expect(page.getByRole('navigation', { name: 'Primary navigation' }).getByRole('link', { name: 'Blog' })).toHaveAttribute(
+    await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Blog' })).toHaveAttribute(
       'aria-current',
       'page',
     );
     const announcement = page.locator('a.blog-post-card', {
-      has: page.locator('h2', { hasText: 'HAR 1.0.0' }),
+      has: page.locator('h3', { hasText: 'HAR 1.0.0' }),
     });
     await expect(announcement).toBeVisible();
     await expect(announcement).toHaveAttribute('href', '/blog/har-1-0-0/');
     const factory = page.locator('a.blog-post-card', {
-      has: page.locator('h2', { hasText: 'The factory line' }),
+      has: page.locator('h3', { hasText: 'The factory line' }),
     });
     await expect(factory).toBeVisible();
     await expect(factory).toHaveAttribute('href', '/blog/the-factory-line/');
@@ -29,22 +29,31 @@ test.describe('Blog', () => {
       els.map((el) => el.getAttribute('href')),
     );
     expect(hrefs.indexOf('/blog/har-1-0-0/')).toBeLessThan(hrefs.indexOf('/blog/the-factory-line/'));
-    await expect(page.locator('.site-footer').getByRole('link', { name: 'Blog' })).toBeVisible();
   });
 
   test('index lists the 2.0.0 announcement first', async ({ page }) => {
     await page.goto('/blog/');
+    await expect(page.locator('.blog-latest a.blog-post-card')).toHaveAttribute('href', '/blog/har-2-0-0/');
     const hrefs = await page.locator('.blog-index-list a.blog-post-card').evaluateAll((els) =>
       els.map((el) => el.getAttribute('href')),
     );
-    expect(hrefs[0]).toBe('/blog/har-2-0-0/');
-    expect(hrefs.indexOf('/blog/har-2-0-0/')).toBeLessThan(hrefs.indexOf('/blog/har-1-0-0/'));
+    expect(hrefs).not.toContain('/blog/har-2-0-0/');
+    expect(hrefs.indexOf('/blog/every-pull-request-left-a-proof/')).toBeLessThan(hrefs.indexOf('/blog/har-1-0-0/'));
+  });
+
+  test('posts carry a table of contents that links each section', async ({ page }) => {
+    await page.goto('/blog/har-2-0-0/');
+    const toc = page.getByRole('complementary', { name: 'On this page' });
+    await expect(toc.getByRole('link')).toHaveCount(4);
+    await toc.getByRole('link', { name: 'Upgrade' }).click();
+    await expect(page).toHaveURL(/#upgrade$/);
+    await expect(toc.getByRole('link', { name: 'Upgrade' })).toHaveClass(/is-active/);
   });
 
   test('2.0.0 announcement covers the standards and points at the upgrade guide', async ({ page }) => {
     await page.goto('/blog/har-2-0-0/');
     await expect(page.locator('h1')).toContainText('HAR 2.0.0');
-    await expect(page.locator('.blog-article-head .eyebrow')).toHaveText(/Release/i);
+    await expect(page.locator('.blog-article-head .post-kicker')).toHaveText(/Release/i);
     await expect(page.locator('.blog-prose')).toContainText('open standards instead of HAR-specific records');
     await expect(page.locator('h2', { hasText: 'Factory Commits' })).toBeVisible();
     await expect(page.locator('h2', { hasText: 'What changes for a 1.x user' })).toBeVisible();
@@ -52,7 +61,7 @@ test.describe('Blog', () => {
       'href',
       '/docs/guides/upgrading-to-2-0/',
     );
-    await expect(page.getByRole('link', { name: 'Factory Commits' }).first()).toHaveAttribute(
+    await expect(page.locator('.blog-prose').getByRole('link', { name: 'Factory Commits' }).first()).toHaveAttribute(
       'href',
       'https://github.com/os-factory/factory-commits',
     );
@@ -77,7 +86,7 @@ test.describe('Blog', () => {
   test('1.0.0 announcement covers the change and points at migration', async ({ page }) => {
     await page.goto('/blog/har-1-0-0/');
     await expect(page.locator('h1')).toContainText('HAR 1.0.0');
-    await expect(page.locator('.blog-article-head .eyebrow')).toHaveText(/Release/i);
+    await expect(page.locator('.blog-article-head .post-kicker')).toHaveText(/Release/i);
     await expect(page.locator('.blog-prose')).toContainText(
       'the runtime lives in the package, and .har/ is only what is yours',
     );
@@ -135,7 +144,7 @@ test.describe('Blog', () => {
     await expect(page.getByRole('button', { name: /Copy v1\.0\.0 migration prompt/i })).toHaveCount(0);
     await expect(page.locator('.blog-prose')).toHaveCSS('opacity', '1');
     await expect(page.getByRole('link', { name: '← Journal' })).toHaveCount(0);
-    await expect(page.locator('.blog-article-head .eyebrow')).toHaveText(/Method/i);
+    await expect(page.locator('.blog-article-head .post-kicker')).toHaveText(/Method/i);
   });
 
   test('legacy road-to-1.0 docs URL redirects to the announcement', async ({ page }) => {

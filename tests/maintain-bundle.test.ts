@@ -160,6 +160,46 @@ describe('maintain bundle', () => {
     expect(readManifest(repoPath)?.cliVersion).toBe(getHarPackageVersion());
   });
 
+  it('a plain maintain on a current harness does not rewrite manifest.json (#588)', async () => {
+    const repoPath = fs.mkdtempSync(path.join(os.tmpdir(), 'har-maintain-no-stamp-'));
+    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'cli' });
+    const manifestPath = path.join(repoPath, '.har', 'manifest.json');
+    const before = fs.readFileSync(manifestPath, 'utf8');
+
+    await maintainHarness({ repoPath, finalize: false });
+
+    expect(fs.readFileSync(manifestPath, 'utf8')).toBe(before);
+  });
+
+  it('finalize without a summary keeps the summary, createdAt and other fields (#560)', async () => {
+    const repoPath = fs.mkdtempSync(path.join(os.tmpdir(), 'har-maintain-keep-summary-'));
+    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'cli' });
+    await maintainHarness({ repoPath, finalize: true, summary: 'Adapted for this repo' });
+    const manifestPath = path.join(repoPath, '.har', 'manifest.json');
+    const raw = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as Record<string, unknown>;
+    raw.createdAt = '2026-01-01T00:00:00.000Z';
+    raw.stack = { language: 'typescript' };
+    fs.writeFileSync(manifestPath, JSON.stringify(raw, null, 2) + '\n');
+
+    await maintainHarness({ repoPath, finalize: true });
+
+    const manifest = readManifest(repoPath);
+    expect(manifest?.adaptationSummary).toBe('Adapted for this repo');
+    expect(manifest?.createdAt).toBe('2026-01-01T00:00:00.000Z');
+    expect(manifest?.stack).toEqual({ language: 'typescript' });
+  });
+
+  it('finalize without a summary replaces the scaffold summary, so the harness reads as adapted', async () => {
+    const repoPath = fs.mkdtempSync(path.join(os.tmpdir(), 'har-maintain-scaffold-summary-'));
+    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'cli' });
+
+    await maintainHarness({ repoPath, finalize: true });
+
+    expect(readManifest(repoPath)?.adaptationSummary).toBe(
+      'Manual adaptation finalized via har env maintain --finalize',
+    );
+  });
+
   it('finalize removes the maintenance bundle', async () => {
     const repoPath = fs.mkdtempSync(path.join(os.tmpdir(), 'har-maintain-finalize-'));
     scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'cli' });
@@ -215,6 +255,8 @@ describe('adaptation prompts with maintain bundle', () => {
         },
       ],
       adapted: [],
+      merged: [],
+      noMergeBase: [],
       pluginDrift: [],
       pluginActions: [],
       stale: [{ file: 'agent-cli.sh', hint: 'Leftover scaffold.' }],

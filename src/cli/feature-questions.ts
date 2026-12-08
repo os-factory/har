@@ -9,7 +9,14 @@ import {
   type AgentHookConsent,
 } from '../core/agent-hook-consent';
 import { tildePath, type AgentSettingsAgent } from '../core/agent-settings';
-import { installCommitHooksAndReport } from '../core/commit-gate-onboarding';
+import {
+  COMMIT_GATE_HOOKS_LINES,
+  commitGateHooksMissing,
+  installCommitHooks,
+  reportCommitHooksInstall,
+} from '../core/commit-gate-onboarding';
+import { getHooksStatus } from '../core/hooks';
+import { readOnboardingPreferences } from '../core/onboarding-preferences';
 import { findRepositoryEntry, repositoryKey, resolveRepositoryReference } from '../core/destination-scopes';
 import { readGitRemote } from '../core/git-remote';
 import {
@@ -162,6 +169,7 @@ export const COMMIT_GATE_EXPLANATION = [
   '  off    no check',
   '  warn   unverified commits go through, with a warning',
   '  block  unverified commits are refused in agent slots (the main checkout gets a warning)',
+  ...COMMIT_GATE_HOOKS_LINES,
   'Anyone can bypass it: HAR_SKIP_GATE=1 git commit …, or git commit --no-verify.',
 ] as const;
 
@@ -245,6 +253,12 @@ export interface RepoFeatureOptions {
    * (its runs and proofs included): the HQ storage choice is on and fixed.
    */
   hqChosen?: boolean;
+  /**
+   * Refresh HAR's commit hooks when they are already installed (default true).
+   * `maintain --finalize` only records the adaptation: it installs hooks only
+   * for an answer given now (#588).
+   */
+  refreshHooks?: boolean;
   /** Lines shown before the proofs question (onboarding's preview of a proof on this repository). */
   proofPreview?: readonly string[];
   /** Draws where each proof goes once storage is chosen (onboarding's rail). */
@@ -272,6 +286,29 @@ export interface RepoFeatureResult {
   changed: string[];
   /** HAR HQ was chosen for proofs but this machine is not connected. */
   hqConnectNeeded?: boolean;
+  /** The gate is on, but its hooks were not installed: why (refused, or the install failed). */
+  gateHooksNotInstalled?: string;
+}
+
+/**
+ * A gate chosen earlier (or committed by a teammate) whose hooks this clone
+ * lacks: git hooks are per clone and never committed, so install them now
+ * (#656). Not on `maintain --finalize` (#588), nor under the `never` preference.
+ */
+function recordedGateHooksToInstall(options: RepoFeatureOptions, gate: CommitGateState): boolean {
+  return (
+    options.refreshHooks !== false &&
+    commitGateHooksMissing(gate) &&
+    readOnboardingPreferences().commitGate.install !== 'never'
+  );
+}
+
+function configuredHooksPath(repoPath: string): string | undefined {
+  try {
+    return getHooksStatus(repoPath).configuredHooksPath;
+  } catch {
+    return undefined;
+  }
 }
 
 /** The commit-gate and proof questions a flow still has to ask for this repository. */
@@ -420,7 +457,11 @@ export async function askRepoFeatureQuestions(options: RepoFeatureOptions): Prom
       answers.gate = 'warn';
     }
   } else if (ask) {
-    say(`Commit gate: ${gateBefore.choice} (chosen earlier; change: har env maintain --commit-gate off|warn|block)`);
+    say(
+      recordedGateHooksToInstall(options, gateBefore) && !configuredHooksPath(repoPath)
+        ? `Commit gate: ${gateBefore.choice} (chosen earlier) — installing its hooks in this clone (change: har env maintain --commit-gate off|warn|block)`
+        : `Commit gate: ${gateBefore.choice} (chosen earlier; change: har env maintain --commit-gate off|warn|block)`,
+    );
   }
 
   // Proofs
@@ -523,17 +564,27 @@ export function applyRepoFeatureAnswers(
     recordCommitGateChoice(repoPath, gateBefore.choice, gateBefore.recordedBy ?? flow, flags.gateScope);
   }
 
-  // Hooks: installed when an answer given now needs them, refreshed when already there.
+  // Hooks: installed when an answer given now needs them, or when a gate chosen
+  // earlier has none in this clone (#656); refreshed when already there.
   const gateChoice = answers.gate ?? gateBefore.choice;
   const needed = gateChoice !== 'off' || proofMode !== 'off';
   const answeredNow = answers.gate !== undefined || answers.proofs !== undefined;
   const alreadyInstalled = gateBefore.hooksInstalled || gateBefore.postCommitInstalled;
-  if (!answers.gateNever && needed && (answeredNow || alreadyInstalled)) {
+  const refresh = alreadyInstalled && options.refreshHooks !== false;
+  const recordedMissing = answers.gate === undefined && recordedGateHooksToInstall(options, gateBefore);
+  let gateHooksNotInstalled: string | undefined;
+  if (!answers.gateNever && needed && (answeredNow || refresh || recordedMissing)) {
     if (proofMode !== 'off' && process.env.NODE_ENV !== 'test') {
       const factoryProof = ensureFactoryProof(path.resolve(repoPath));
       (factoryProof.status === 'failed' ? warn : info)(describeEnsureFactoryProof(factoryProof));
     }
-    installCommitHooksAndReport(repoPath);
+    const outcome = reportCommitHooksInstall(installCommitHooks(repoPath));
+    if (!outcome.installed && gateChoice !== 'off') gateHooksNotInstalled = outcome.reason;
+  } else if (gateChoice !== 'off' && !alreadyInstalled) {
+    if (answers.gateNever) gateHooksNotInstalled = '--commit-gate never';
+    else if (options.refreshHooks !== false && readOnboardingPreferences().commitGate.install === 'never') {
+      gateHooksNotInstalled = 'your preference commitGate.install is never (change: har preferences)';
+    }
   }
 
   if (!output.quiet) for (const line of changed) success(line);
@@ -542,6 +593,7 @@ export function applyRepoFeatureAnswers(
     proofs: readProofState(repoPath),
     changed,
     ...(hqConnectNeeded ? { hqConnectNeeded } : {}),
+    ...(gateHooksNotInstalled ? { gateHooksNotInstalled } : {}),
   };
 }
 
@@ -648,10 +700,13 @@ export function errorReportingPending(): boolean {
 // Summary
 // ---------------------------------------------------------------------------
 
-export function describeGateLine(gate: CommitGateState, changeCommand: string): string {
+export function describeGateLine(gate: CommitGateState, changeCommand: string, notInstalledReason?: string): string {
   const change = `${changeCommand} --commit-gate off|warn|block`;
   // A mode without its hooks checks nothing: never present it as enforced.
   if (gate.choice !== 'off' && !gate.hooksInstalled) {
+    if (notInstalledReason) {
+      return `Commit gate:   ${gate.choice}, hooks not installed (${notInstalledReason}), so nothing is checked (install: har hooks install; change: ${change})`;
+    }
     return gate.recorded
       ? `Commit gate:   ${gate.choice} chosen, but the gate hooks are not installed, so nothing is checked (install: har hooks install; change: ${change})`
       : `Commit gate:   not chosen yet — .har/stages.json says ${gate.choice}, but the gate hooks are not installed, so nothing is checked (choose: ${change})`;

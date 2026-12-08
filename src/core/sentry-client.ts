@@ -101,6 +101,7 @@ function makeFetchTransport(options: BaseTransportOptions) {
 export interface HarSentryInit {
   dsn: string;
   release: string;
+  environment: string;
   userId: string;
   tags: Record<string, string>;
   beforeSend: (event: ErrorEvent) => ErrorEvent | null;
@@ -110,7 +111,7 @@ export function initHarSentry(init: HarSentryInit): void {
   initAndBind(HarSentryClient, {
     dsn: init.dsn,
     release: init.release,
-    environment: 'production',
+    environment: init.environment,
     stackParser,
     transport: makeFetchTransport,
     integrations: [

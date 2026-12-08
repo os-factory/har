@@ -22,7 +22,7 @@ function initRepo(): string {
 }
 
 describe('commit gate onboarding', () => {
-  it('persists visible policy without installing hooks when preference is never', async () => {
+  it('records the gate off, and installs nothing, when the preference is never (#541)', async () => {
     const dir = initRepo();
     await handleCommitGateOnboarding({
       repoPath: dir,
@@ -31,12 +31,41 @@ describe('commit gate onboarding', () => {
       scope: 'all',
     });
 
+    // The committed config records the decision: never `enabled: true` without the hooks.
     expect(readStageRegistry(dir).commitGate).toEqual({
-      enabled: true,
+      enabled: false,
+      mode: 'warn',
+      scope: 'all',
+      recordedBy: 'onboard',
+    });
+    expect(getHooksStatus(dir).preCommitInstalled).toBe(false);
+  });
+
+  it('leaves the config unchosen when nobody answered (no terminal, no preference)', async () => {
+    const dir = initRepo();
+    await handleCommitGateOnboarding({ repoPath: dir, install: 'prompt', mode: 'block', scope: 'worktrees' });
+
+    expect(readStageRegistry(dir).commitGate).toBeUndefined();
+    expect(getHooksStatus(dir).preCommitInstalled).toBe(false);
+  });
+
+  it('keeps a gate chosen earlier and installs its hooks in this clone', async () => {
+    const dir = initRepo();
+    const gate = { enabled: true, mode: 'block', scope: 'worktrees', recordedBy: 'onboard' };
+    fs.writeFileSync(
+      path.join(dir, '.har', 'stages.json'),
+      `${JSON.stringify({ version: '1', stages: [], commitGate: gate }, null, 2)}\n`,
+    );
+    const installed = await handleCommitGateOnboarding({
+      repoPath: dir,
+      install: 'prompt',
       mode: 'warn',
       scope: 'all',
     });
-    expect(getHooksStatus(dir).preCommitInstalled).toBe(false);
+
+    expect(installed).toBe(true);
+    expect(readStageRegistry(dir).commitGate).toEqual(gate);
+    expect(getHooksStatus(dir)).toMatchObject({ preCommitInstalled: true, postCommitInstalled: true });
   });
 
   it('installs repository-wide hooks for always', async () => {
@@ -50,6 +79,13 @@ describe('commit gate onboarding', () => {
 
     expect(getHooksStatus(dir).preCommitInstalled).toBe(true);
     expect(getHooksStatus(dir).postCommitInstalled).toBe(true);
+    // Installing is the answer: recorded so maintain never asks or overrides it (#588).
+    expect(readStageRegistry(dir).commitGate).toEqual({
+      enabled: true,
+      mode: 'block',
+      scope: 'worktrees',
+      recordedBy: 'onboard',
+    });
   });
 
   it('reports a gate that core.hooksPath keeps from running as not installed, without failing', async () => {

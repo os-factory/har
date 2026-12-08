@@ -70,5 +70,7 @@ see the stage registry.
   [Doctor](/docs/reference/doctor/).
 - Drift is two-signal: files you edited are `user-adapted` (yours, never
   reverted), files whose bundled template moved are `upstream-updated` (apply
-  the update), both at once is a `conflict` (merge). `har env maintain`
-  drives this.
+  the update). When both happened, `har env maintain` merges the upstream change
+  onto your file: `merged` if it applies cleanly (written into `.har/`), a
+  `conflict` if it overlaps your edits (merge by hand). See
+  [Upgrade a harness](/docs/guides/upgrading/#template-changes-merge-onto-your-customizations).

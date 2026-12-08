@@ -1,3 +1,33 @@
+## [2.4.2](https://github.com/os-factory/har/compare/v2.4.1...v2.4.2) (2026-12-08)
+
+### Bug Fixes
+
+* **crash-report:** Quieter Sentry and clearer --line errors (FE-2194, FE-2195, BE-3880) ([#671](https://github.com/os-factory/har/issues/671)) ([25a09ce](https://github.com/os-factory/har/commit/25a09cecf41c6bdb0d73857b6e77929f659419f8))
+
+## [2.4.1](https://github.com/os-factory/har/compare/v2.4.0...v2.4.1) (2026-12-07)
+
+### Bug Fixes
+
+* install the commit gate hooks when the gate is recorded but this clone has none ([#680](https://github.com/os-factory/har/issues/680)) ([7b64330](https://github.com/os-factory/har/commit/7b64330057aba21f6a5f434a20bf5c20f8f92067)), closes [#656](https://github.com/os-factory/har/issues/656) [#541](https://github.com/os-factory/har/issues/541) [#656](https://github.com/os-factory/har/issues/656) [#588](https://github.com/os-factory/har/issues/588) [#541](https://github.com/os-factory/har/issues/541) [#651](https://github.com/os-factory/har/issues/651) [#541](https://github.com/os-factory/har/issues/541)
+
+## [2.4.0](https://github.com/os-factory/har/compare/v2.3.0...v2.4.0) (2026-12-07)
+
+### Features
+
+* **plugins:** ticket-review plugin, check a change against its ticket's acceptance criteria ([#574](https://github.com/os-factory/har/issues/574)) ([fa62adf](https://github.com/os-factory/har/commit/fa62adf704d8efcf17f71e8092ecd779b3c86e9a))
+
+## [2.3.0](https://github.com/os-factory/har/compare/v2.2.2...v2.3.0) (2026-12-07)
+
+### Features
+
+* low-noise har env maintain upgrades (three-way template merge), running-slot upgrade warning, har upgrade ([#668](https://github.com/os-factory/har/issues/668)) ([b782521](https://github.com/os-factory/har/commit/b782521374459b389cd1609b81e5e95af68cd4c7))
+
+## [2.2.2](https://github.com/os-factory/har/compare/v2.2.1...v2.2.2) (2026-12-07)
+
+### Bug Fixes
+
+* make har env maintain keep init choices, record only on --finalize, and leave no diff on a plain run ([#665](https://github.com/os-factory/har/issues/665)) ([dec08b6](https://github.com/os-factory/har/commit/dec08b600e9ec36064d93dfde2f8bd126f84b619)), closes [#588](https://github.com/os-factory/har/issues/588) [640/#651](https://github.com/640/har/issues/651) [#560](https://github.com/os-factory/har/issues/560) [#588](https://github.com/os-factory/har/issues/588)
+
 ## [2.2.1](https://github.com/os-factory/har/compare/v2.2.0...v2.2.1) (2026-12-07)
 
 ### Bug Fixes

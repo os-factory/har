@@ -11,6 +11,7 @@ describe('stage scripts use portable timing', () => {
     'src/templates/plugins/trivy/.har/stages/vuln-scan.sh',
     'src/templates/plugins/semgrep/.har/stages/sast.sh',
     'src/templates/plugins/cypress/.har/stages/cypress-e2e.sh',
+    'src/templates/plugins/ticket-review/.har/stages/ticket-review.sh',
     'control/.har/stages/browser-e2e.sh',
     'control/.har/stages/docker-build.sh',
     'docs/.har/stages/browser-e2e.sh',

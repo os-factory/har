@@ -4,13 +4,17 @@ import { copyDirRecursive } from '../utils/file-ops';
 import { info, success } from '../utils/logging';
 import { ensureRootGitignorePatterns } from '../core/gitignore';
 import { HARNESS_GITIGNORE_TEMPLATE, writeHarnessGitignore } from './gitignore-template';
-import { computeTemplateChecksums } from './drift';
+import { recordTemplateBaseline } from './drift';
 import {
   createManifest,
   writeManifest,
   DEFAULT_HAR_DIR,
   readManifest,
   SCAFFOLD_ADAPTATION_NOTE,
+  updateManifest,
+  computeHarnessChecksums,
+  getHarnessDir,
+  HARNESS_RUNTIME_VERSION,
 } from './manifest';
 import { ensurePluginLedgerScaffold } from './plugin-ledger';
 import {
@@ -118,7 +122,7 @@ export function scaffoldHarnessBoilerplate(
         : `Boilerplate copied — ${SCAFFOLD_ADAPTATION_NOTE}`,
     undefined,
     profile,
-    computeTemplateChecksums(repoPath, profile),
+    recordTemplateBaseline(repoPath, profile),
   );
   writeManifest(repoPath, manifest);
 
@@ -135,21 +139,42 @@ export function scaffoldHarnessBoilerplate(
   return { harnessDir, projectName, bundles: bundleIds };
 }
 
+/**
+ * Record a finished adaptation in the manifest: new file and template
+ * checksums (the drift baselines) and the current runtime version. Everything
+ * else the manifest holds is kept: `createdAt`, the stack, recorded answers,
+ * and the adaptation summary unless a new one is given (#560). A scaffold
+ * summary is replaced by `defaultSummary`, so the harness reads as adapted.
+ */
 export function finalizeHarness(
   repoPath: string,
-  adaptationSummary: string,
+  adaptationSummary?: string,
   stack?: { language?: string; packageManager?: string; database?: string },
+  defaultSummary = 'Manual adaptation finalized via har env maintain --finalize',
 ): void {
   const existing = readManifest(repoPath);
   const profile = existing?.profile ?? 'default';
-  const manifest = createManifest(
-    repoPath,
-    adaptationSummary,
-    stack,
-    existing?.profile,
-    computeTemplateChecksums(repoPath, profile),
-  );
-  // The agents question answered for this repository stays answered.
-  writeManifest(repoPath, existing?.agentsAnswered ? { ...manifest, agentsAnswered: existing.agentsAnswered } : manifest);
+  const templateChecksums = recordTemplateBaseline(repoPath, profile);
+  if (!existing) {
+    writeManifest(
+      repoPath,
+      createManifest(repoPath, adaptationSummary ?? defaultSummary, stack, undefined, templateChecksums),
+    );
+    success('Harness adaptation complete.');
+    return;
+  }
+  const keptSummary =
+    existing.adaptationSummary && !existing.adaptationSummary.endsWith(SCAFFOLD_ADAPTATION_NOTE)
+      ? existing.adaptationSummary
+      : undefined;
+  writeManifest(repoPath, {
+    ...updateManifest(existing, {
+      adaptationSummary: adaptationSummary ?? keptSummary ?? defaultSummary,
+      stack: stack ?? existing.stack,
+      fileChecksums: computeHarnessChecksums(getHarnessDir(repoPath)),
+      templateChecksums,
+    }),
+    runtimeVersion: HARNESS_RUNTIME_VERSION,
+  });
   success('Harness adaptation complete.');
 }

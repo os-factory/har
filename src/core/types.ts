@@ -100,6 +100,8 @@ export interface EnvironmentRunResult {
   branch?: string;
   workUnitId?: string;
   attemptId?: string;
+  /** Installed plugins' instructions for this session (plugin manifest `sessionNotes`). */
+  sessionNotes?: Array<{ pluginId: string; notes: string[] }>;
   /** Launch refused because the slot is occupied — teardown/complete it first, then launch. */
   blocked?: boolean;
   /** Advisory readiness warnings — surfaces render them; they never block. */

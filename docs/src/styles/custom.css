@@ -1,607 +1,286 @@
-/* ============================================================================
-   HAR docs theme — matches the marketing site (src/styles/global.css).
-   Restyles Starlight's native chrome via --sl-* tokens + a hairline treatment.
-   Structure (header / sidebar / footer) is left as Starlight ships it.
-   Body + headings stay Geist sans (no mono headings); code stays Geist Mono.
-   ============================================================================ */
+/* The HAR docs (Starlight) in the kerno.io docs look, with HAR green in the accent's place.
+   Tokens first (dark = the kerno.io neutrals the HAR home page also uses; light = HAR's warm
+   paper), then Starlight's variables mapped to them, then the pieces Starlight draws restyled. */
 
-/* ---------------------------------------------------------------------------
-   Tokens — dark (default)
-   Neutral near-black palette + green accent, mirroring the landing page:
-   page #0a0a0a · raised surface #141414 · code surface #1c1c1c.
-   --------------------------------------------------------------------------- */
 :root {
-	/* neutral ramp */
-	--sl-color-white: #fafafa;
-	--sl-color-gray-1: #e6e6e6;
-	--sl-color-gray-2: #c6c6c6; /* body text */
-	--sl-color-gray-3: #a3a3a3; /* muted */
-	--sl-color-gray-4: #6f6f6f;
-	--sl-color-gray-5: #2a2a2a;
-	--sl-color-gray-6: #141414;
-	--sl-color-black: #0a0a0a;
+  --sans: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
+  --mono: 'Geist Mono Variable', ui-monospace, 'SFMono-Regular', monospace;
+  --r-xs: 4px;
+  --r-sm: 6px;
+  --r-md: 8px;
+  --r-lg: 12px;
 
-	/* green accent ramp */
-	--sl-color-accent-low: #0e1a13;
-	--sl-color-accent: #7dcaa2;
-	--sl-color-accent-high: #b9f4ce;
-
-	/* semantic surfaces (override the derived defaults explicitly) */
-	--sl-color-bg: #0a0a0a; /* page */
-	--sl-color-bg-nav: #0a0a0a; /* header = page bg, separated by a hairline */
-	--sl-color-bg-sidebar: #141414; /* raised surface */
-	--sl-color-bg-inline-code: rgba(125, 202, 162, 0.13);
-	--sl-color-text-accent: var(--sl-color-accent);
-
-	/* hairlines — the crisp 1px look (Starlight's default derives from gray-6) */
-	--sl-color-hairline-light: rgba(255, 255, 255, 0.14);
-	--sl-color-hairline: rgba(255, 255, 255, 0.11);
-	--sl-color-hairline-shade: rgba(255, 255, 255, 0.06);
-
-	/* fonts (self-hosted via customCss) */
-	--sl-font: 'Geist Variable', ui-sans-serif, system-ui, -apple-system, sans-serif;
-	--sl-font-mono: 'Geist Mono Variable', ui-monospace, 'SFMono-Regular', Consolas, monospace;
-	--sl-text-xs: 0.8125rem;
-
-	/* local helpers used by the component rules below */
-	--har-radius: 5px;
-	--har-surface: #1c1c1c; /* opaque raised surface (cards, code) */
-	--har-code-inline: #b9f4ce;
-	--har-accent-soft: rgba(125, 202, 162, 0.12);
+  --black: #000000;
+  --bg: #0e1116;
+  --panel: #11151a;
+  --panel-2: #151a20;
+  --panel-3: #1a1e24;
+  --line: #1f252d;
+  --line-2: #2a313a;
+  --line-3: #2e3744;
+  --line-4: #3a4452;
+  --white: #ffffff;
+  --text: #e6eaf0;
+  --text-2: #a3adbb;
+  --text-3: #8a94a3;
+  --text-4: #788292;
+  --text-5: #4b5462;
+  /* HAR green: logo, accents, the current page, active states */
+  --har: #7dcaa2;
+  --har-hover: #b9f4ce;
+  --amber: #f59e3b;
+  --red: #f0524d;
 }
 
-/* ---------------------------------------------------------------------------
-   Tokens — light (warm paper)
-   page #f6f4ee · raised surface #ffffff · text #11161d · accent #445445.
-   --------------------------------------------------------------------------- */
 :root[data-theme='light'] {
-	--sl-color-white: #11161d; /* high-contrast text */
-	--sl-color-gray-1: #283229;
-	--sl-color-gray-2: #3b434d; /* body text */
-	--sl-color-gray-3: #68717d; /* muted */
-	--sl-color-gray-4: #97a0ab;
-	--sl-color-gray-5: #d9dde4;
-	--sl-color-gray-6: #eeece5;
-	--sl-color-gray-7: #f6f4ee;
-	--sl-color-black: #f6f4ee; /* doubles as the page background */
-
-	--sl-color-accent-low: #e8efe9;
-	--sl-color-accent: #445445;
-	--sl-color-accent-high: #2d3730;
-
-	--sl-color-bg: #f6f4ee; /* page */
-	--sl-color-bg-nav: #f6f4ee; /* header = paper, separated by a hairline */
-	--sl-color-bg-sidebar: #ffffff; /* raised white surface */
-	--sl-color-bg-inline-code: rgba(68, 84, 69, 0.1);
-	--sl-color-text-accent: var(--sl-color-accent);
-
-	--sl-color-hairline-light: rgba(20, 26, 20, 0.16);
-	--sl-color-hairline: rgba(20, 26, 20, 0.12);
-	--sl-color-hairline-shade: rgba(20, 26, 20, 0.06);
-
-	--har-surface: #ffffff;
-	--har-code-inline: #3a523c;
-	--har-accent-soft: rgba(68, 84, 69, 0.1);
+  --bg: #f6f4ee;
+  --panel: #fbfaf6;
+  --panel-2: #efece5;
+  --panel-3: #e7e3da;
+  --line: #e3dfd5;
+  --line-2: #d6d2c7;
+  --line-3: #c8c3b7;
+  --line-4: #b2ada1;
+  --white: #11161d;
+  --text: #1d241f;
+  --text-2: #3b434d;
+  --text-3: #56606b;
+  --text-4: #646e79;
+  --text-5: #97a0ab;
+  --har: #445445;
+  --har-hover: #2d3730;
+  --amber: #b8650f;
+  --red: #d63b36;
 }
 
-/* ---------------------------------------------------------------------------
-   Heading scale — tighter, more proportional hierarchy against the 16px body
-   (Starlight's defaults run large: h1 42 / h2 35 / h3 29). These win over the
-   built-in >=50em reassignments because custom.css is unlayered.
-   --------------------------------------------------------------------------- */
-:root {
-	--sl-text-h1: 2.1rem; /* ~34px */
-	--sl-text-h2: 1.6rem; /* ~26px */
-	--sl-text-h3: 1.3rem; /* ~21px */
-	--sl-text-h4: 1.1rem; /* ~18px */
-	--sl-text-h5: 1rem; /* 16px */
+:root, :root[data-theme='dark'], :root[data-theme='light'] {
+  --sl-font: var(--sans);
+  --sl-font-mono: var(--mono);
+  --sl-color-white: var(--white);
+  --sl-color-gray-1: var(--text);
+  --sl-color-gray-2: var(--text-2);
+  --sl-color-gray-3: var(--text-3);
+  --sl-color-gray-4: var(--text-5);
+  --sl-color-gray-5: var(--line-2);
+  --sl-color-gray-6: var(--panel-2);
+  --sl-color-black: var(--bg);
+  --sl-color-bg: var(--bg);
+  --sl-color-bg-nav: var(--bg);
+  --sl-color-bg-sidebar: var(--bg);
+  --sl-color-bg-inline-code: var(--panel-2);
+  --sl-color-hairline-light: var(--line);
+  --sl-color-hairline: var(--line);
+  --sl-color-hairline-shade: var(--line);
+  --sl-color-accent-low: color-mix(in srgb, var(--har) 14%, var(--bg));
+  --sl-color-accent: var(--har);
+  --sl-color-accent-high: var(--har-hover);
+  --sl-color-text-accent: var(--har);
+  /* callouts: note neutral, tip green, caution amber, danger red */
+  --sl-color-blue: var(--text-3);
+  --sl-color-blue-low: var(--panel);
+  --sl-color-blue-high: var(--text);
+  --sl-color-purple: var(--har);
+  --sl-color-purple-low: var(--panel);
+  --sl-color-purple-high: var(--har);
+  --sl-color-green: var(--har);
+  --sl-color-green-low: var(--panel);
+  --sl-color-green-high: var(--har);
+  --sl-color-orange: var(--amber);
+  --sl-color-orange-low: var(--panel);
+  --sl-color-orange-high: var(--amber);
+  --sl-color-red: var(--red);
+  --sl-color-red-low: var(--panel);
+  --sl-color-red-high: var(--red);
+  --sl-text-h1: 2.5rem;
+  --sl-text-h2: 1.625rem;
+  --sl-text-h3: 1.1875rem;
+  --sl-text-h4: 1.0625rem;
+  --sl-line-height: 1.7;
+  --sl-line-height-headings: 1.25;
+  --sl-content-width: 46rem;
+  --sl-sidebar-width: 17rem;
 }
 
-/* ---------------------------------------------------------------------------
-   Smooth in-page scrolling — TOC / anchor clicks glide to the section instead
-   of jumping. Starlight already sets scroll-padding-top for the fixed header.
-   Disabled for users who prefer reduced motion.
-   --------------------------------------------------------------------------- */
-@media (prefers-reduced-motion: no-preference) {
-	html {
-		scroll-behavior: smooth;
-	}
+::selection { background: color-mix(in srgb, var(--har) 32%, transparent); color: var(--white); }
+:focus-visible { outline: 2px solid var(--har); outline-offset: 2px; border-radius: 4px; }
+html { scrollbar-color: var(--line-3) transparent; scrollbar-gutter: stable; }
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+/* scroll room so the last sections can reach the top when picked from the contents list */
+.main-pane main { padding-block-end: calc(100vh - 16rem); }
+
+/* ---------- header ---------- */
+header.header { border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(10px); }
+.social-icons::after { display: none; }
+
+/* wide screens: header, sidebar, page and contents stay in one centred 1440px frame */
+@media (min-width: 50rem) {
+  :root { --frame-edge: max(0px, (100vw - 1440px) / 2); }
+  :root .page > header.header { padding-inline: calc(var(--frame-edge) + var(--sl-nav-pad-x)); }
+  :root .page .sidebar-pane { inset-inline-start: var(--frame-edge); }
+  :root .page .main-frame { padding-inline: calc(var(--frame-edge) + var(--sl-content-inline-start, 0rem)) var(--frame-edge); }
 }
 
-/* Scroll room so lower sections can reach the top when jumped to from the TOC.
-   Short pages on tall viewports otherwise bottom out before the target section
-   reaches the header offset, so TOC clicks appear to do nothing. */
-.main-pane main {
-	padding-block-end: calc(100vh - 16rem);
+/* desktop: logo left, search centred in the bar, links right */
+@media (min-width: 64rem) {
+  header .header { grid-template-columns: 1fr minmax(0, 26rem) 1fr; }
+  header .header > :nth-child(2) { justify-content: center; }
+  header .header > :nth-child(2) site-search, header .header > :nth-child(2) site-search > button { width: 100%; max-width: none; }
+  header .header > :last-child { justify-self: end; }
 }
 
-/* ---------------------------------------------------------------------------
-   Selection + focus (match the marketing green)
-   --------------------------------------------------------------------------- */
-::selection {
-	background: rgba(68, 84, 69, 0.28);
-}
-:root[data-theme='dark'] ::selection {
-	background: rgba(125, 202, 162, 0.3);
-	color: #06120c;
-}
-:focus-visible {
-	outline: 2px solid rgba(68, 84, 69, 0.55);
-	outline-offset: 2px;
-}
-:root[data-theme='dark'] :focus-visible {
-	outline-color: rgba(125, 202, 162, 0.6);
+/* search: a quiet field with its shortcut */
+site-search > button[data-open-modal] { height: 36px; border: 1px solid var(--line-2); border-radius: var(--r-md); background: var(--panel); color: var(--text-4); transition: border-color .15s ease, color .15s ease; }
+site-search > button[data-open-modal]:hover { border-color: var(--line-4); color: var(--text-2); }
+site-search button > kbd { gap: 2px; padding: 2px 6px; border: 1px solid var(--line-2); border-radius: var(--r-xs); background: var(--panel-2); color: var(--text-3); font-family: var(--mono); font-size: 11px; }
+site-search button > kbd kbd { padding: 0; border: 0; background: none; font: inherit; color: inherit; }
+site-search dialog { border: 1px solid var(--line-2); border-radius: var(--r-lg); background: var(--panel); box-shadow: 0 24px 80px rgb(0 0 0 / .45); }
+site-search dialog::backdrop { background: color-mix(in srgb, var(--black) 60%, transparent); backdrop-filter: blur(4px); }
+
+/* the release banner: a quiet strip, not an accent block */
+.sl-banner { background: var(--panel); border-bottom: 1px solid var(--line); color: var(--text-2); font-size: 14px; }
+.sl-banner strong { color: var(--white); }
+.sl-banner a { color: var(--text); text-decoration-color: color-mix(in srgb, var(--har) 65%, transparent); text-underline-offset: 3px; }
+.sl-banner a:hover { color: var(--white); text-decoration-color: var(--har); }
+
+/* ---------- phones: header and menu ---------- */
+@media (max-width: 49.9375rem) {
+  /* search becomes a plain icon */
+  site-search > button[data-open-modal] { height: 2rem; padding: .25rem; border: 0; background: transparent; font-size: 1.1rem; color: var(--text-2); }
+  /* the menu button: icon only, a divider on its left */
+  .sl-menu-button { width: auto; height: 2rem; align-items: center; justify-content: center; padding-block: .3rem; padding-inline: .85rem .35rem; background: transparent; color: var(--white); box-shadow: none; border: 0; border-inline-start: 1px solid var(--line-2); border-radius: 0; inset-inline-end: 1rem; }
+  .header .title-wrapper { margin-inline-end: auto; flex-shrink: 0; }
+  /* the header keeps its icons; the site link and the docs label wait for wider screens */
+  .header .right-group .har-site-link, .site-title .docs { display: none; }
+  .header .right-group { display: flex; align-items: center; gap: .85rem; margin-inline-end: 0; }
+  .header .right-group::before { content: ''; align-self: center; width: 1px; height: 1.4rem; background: var(--line-2); }
+  /* GitHub: a plain icon like the others */
+  .header .right-group .har-gh { padding: .25rem; background: none; color: var(--text-2); }
+  .header .right-group .har-gh > svg { width: 18px; height: 18px; }
+  .header .right-group .har-gh .label, .header .right-group .har-gh .stars { display: none; }
+  /* the menu's own copy of these controls is a duplicate here */
+  .sidebar-content > *:has(.mobile-preferences) { display: none; }
+  button[data-close-modal] { height: 2.25rem; padding: .25rem .5rem; border: 0; border-radius: 0; background: transparent; font-size: .8125rem; font-weight: 500; color: var(--text-2); }
+  button[data-close-modal]:hover { color: var(--white); }
+  #starlight__search { --sl-search-cancel-space: 4rem; }
+  mobile-starlight-toc .dropdown { background: var(--panel); border-color: var(--line); box-shadow: 0 16px 32px -16px rgb(0 0 0 / .5); }
+  mobile-starlight-toc .dropdown a[aria-current='true'] { background: var(--panel-2); color: var(--white); font-weight: 500; }
+  mobile-starlight-toc .dropdown a[aria-current='true']::after { display: none; }
 }
 
-/* ---------------------------------------------------------------------------
-   Header — page-bg surface with a hairline underline (echoes the site header).
-   Scope to the outer <header>: Starlight also gives the inner content its own
-   `.header` div, and an unscoped rule draws a stray second line inside the bar.
-   --------------------------------------------------------------------------- */
-header.header {
-	border-bottom: 1px solid var(--sl-color-hairline);
-	background: color-mix(in srgb, var(--sl-color-bg-nav) 92%, transparent);
-	backdrop-filter: blur(18px);
-}
-
-/* logo mark — subtle rounded lockup like the marketing brand mark */
-.site-title img {
-	border-radius: var(--har-radius);
-}
-
-/* ---------------------------------------------------------------------------
-   Sidebar — raised surface, hairline divider, green current item
-   --------------------------------------------------------------------------- */
-.sidebar-pane {
-	border-inline-end: 1px solid var(--sl-color-hairline);
-	background: var(--sl-color-bg-sidebar);
-}
+/* ---------- sidebar ---------- */
+.sidebar-pane { border-inline-end: 1px solid var(--line); scrollbar-width: thin; scrollbar-color: transparent transparent; }
+.sidebar-pane:hover { scrollbar-color: var(--line-3) transparent; }
+.sidebar-content { padding-top: 1.5rem; }
+/* section names: small mono labels, always open */
+.sidebar-content summary { pointer-events: none; padding: 0 10px; margin-bottom: 4px; }
+.sidebar-content summary .caret { display: none; }
+.sidebar-content summary .group-label .large { font-family: var(--mono); font-size: 11px; font-weight: 500; letter-spacing: .08em; text-transform: uppercase; color: var(--text-4); }
+.sidebar-content .top-level > li + li { margin-top: 1.5rem; }
+.sidebar-content ul ul { border-inline-start: 0; margin-inline-start: 0; padding-inline-start: 0; }
+.sidebar-content ul ul li { border-inline-start: 0; margin-inline-start: 0; padding-inline-start: 0; }
+.sidebar-content a { position: relative; display: block; padding: 6px 10px; border-radius: var(--r-sm); font-size: 14px; color: var(--text-3); transition: color .15s ease, background-color .15s ease; }
+.sidebar-content a:hover { color: var(--text); background: color-mix(in srgb, var(--panel-2) 60%, transparent); }
 .sidebar-content a[aria-current='page'],
 .sidebar-content a[aria-current='page']:hover,
-.sidebar-content a[aria-current='page']:focus {
-	color: var(--sl-color-text-accent);
-	background: var(--har-accent-soft);
-	border-radius: var(--har-radius);
-	font-weight: 600;
-}
-/* Group headers as small uppercase eyebrows, subordinate to the nav links
-   and consistent with the right-hand TOC label. */
-.sidebar-content .group-label .large {
-	font-size: 0.6875rem;
-	font-weight: 600;
-	letter-spacing: 0.07em;
-	text-transform: uppercase;
-	color: var(--sl-color-gray-3);
-}
+.sidebar-content a[aria-current='page']:focus { color: var(--white); background: var(--panel-2); font-weight: 500; }
+.sidebar-content a[aria-current='page']::before { content: ''; position: absolute; left: 0; top: 7px; bottom: 7px; width: 2px; border-radius: 2px; background: var(--har); }
 
-/* Mobile menu bar — keep the site link, GitHub, and theme toggle grouped
-   together at the start (Starlight strands the toggle far right by default),
-   mirroring the desktop header cluster with a divider before the toggle. */
-/* Move the bar to the top of the mobile menu (it ships at the bottom). */
-.sidebar-content > *:has(.mobile-preferences) {
-	order: -1;
-}
-.mobile-preferences {
-	justify-content: flex-start;
-	column-gap: 0.75rem;
-	border-top: 0;
-	border-bottom: 1px solid var(--sl-color-gray-6);
-	margin-bottom: 0.5rem;
-}
-.mobile-preferences .social-icons {
-	margin-inline-end: 0;
-	gap: 0.75rem;
-}
-.mobile-preferences .social-icons::after {
-	content: '';
-	align-self: center;
-	width: 1px;
-	height: 1.5rem;
-	background: var(--sl-color-gray-5);
-}
-/* The toggle centers an 18px icon in a fixed 36px box, leaving ~9px of dead
-   space that makes the moon/sun drift from the divider. Collapse its layout
-   box to the icon (keeping a padded tap target) exactly as the GitHub link
-   does, so both icons hug their dividers identically. */
-.mobile-preferences .har-theme-toggle {
-	width: auto;
-	height: auto;
-	padding: 0.5em;
-	margin: -0.5em;
-}
+/* ---------- contents list ("On this page") ---------- */
+.right-sidebar { border-inline-start: 1px solid var(--line); }
+starlight-toc nav > h2, mobile-starlight-toc .toggle { font-family: var(--mono); font-size: 11px !important; font-weight: 500; letter-spacing: .08em; text-transform: uppercase; color: var(--text-4); }
+starlight-toc nav > h2 { margin-bottom: 12px; }
+starlight-toc ul { border-inline-start: 1px solid var(--line); }
+starlight-toc a { margin-inline-start: -1px; border-radius: 0; padding: 4px 0 4px 14px; border-inline-start: 1px solid transparent; font-size: 13px; color: var(--text-4); transition: color .15s ease, border-color .15s ease; }
+starlight-toc a:hover { color: var(--text-2); }
+starlight-toc a[aria-current='true'], starlight-toc a[aria-current='true']:hover { color: var(--white); border-inline-start-color: var(--har); }
+/* a page with no sections lists only its top: show no contents list then, and keep the layout */
+starlight-toc:not(:has(li + li)) { visibility: hidden; }
+mobile-starlight-toc:not(:has(li + li)) { display: none; }
 
-/* ---------------------------------------------------------------------------
-   Right sidebar / table of contents — micro-label header + left rail with a
-   green active-position marker. Depth indentation + scroll-spy are unchanged.
-   --------------------------------------------------------------------------- */
-.right-sidebar {
-	border-inline-start: 1px solid var(--sl-color-hairline);
-}
-/* "On this page" as a small uppercase label (sans, not mono) */
-.right-sidebar-panel h2 {
-	font-size: 0.6875rem; /* 11px */
-	font-weight: 600;
-	text-transform: uppercase;
-	letter-spacing: 0.09em;
-	color: var(--sl-color-gray-3);
-	margin-bottom: 0.85rem;
-}
-/* the rail (spine) down the whole list */
-starlight-toc nav > ul {
-	border-inline-start: 1px solid var(--sl-color-hairline);
-}
-/* each entry carries a transparent marker that turns green when active */
-starlight-toc a {
-	border-inline-start: 2px solid transparent;
-	border-radius: 0;
-	margin-inline-start: -1px;
-	padding-block: 0.32rem;
-	transition: color 0.15s ease, border-color 0.15s ease;
-}
-starlight-toc a[aria-current='true'] {
-	color: var(--sl-color-text-accent);
-	border-inline-start-color: var(--sl-color-text-accent);
-	font-weight: 500;
-}
+/* ---------- prose ---------- */
+.sl-markdown-content { color: var(--text-2); font-size: 15.5px; }
+.sl-markdown-content :is(h2, h3, h4):not(:where(.not-content *)) { color: var(--white); font-weight: 600; letter-spacing: -0.015em; }
+.sl-markdown-content h2:not(:where(.not-content *)) { margin-top: 3rem; letter-spacing: -0.02em; }
+.sl-markdown-content h3:not(:where(.not-content *)) { margin-top: 2rem; }
+.sl-markdown-content strong:not(:where(.not-content *)) { color: var(--text); font-weight: 600; }
+.sl-markdown-content :is(ul, ol):not(:where(.not-content *)) ::marker { color: var(--text-5); }
+.sl-markdown-content li + li:not(:where(.not-content *)) { margin-top: .35rem; }
+.sl-anchor-link { opacity: 0; transition: opacity .15s ease; }
+.sl-heading-wrapper:hover .sl-anchor-link, .sl-anchor-link:focus-visible { opacity: 1; }
+.sl-anchor-icon { color: var(--text-4); }
 
-/* Mobile "On this page" dropdown — Starlight paints it in the page background,
-   so it blends in. Raise it onto a distinct surface with a visible hairline. */
-mobile-starlight-toc .dropdown {
-	background: var(--sl-color-bg-sidebar);
-	border-color: var(--sl-color-hairline);
-	border-top-color: var(--sl-color-hairline);
-	box-shadow: 0 16px 32px -16px rgba(0, 0, 0, 0.75);
-}
-/* Current section: highlight the whole row, drop the trailing check mark. */
-mobile-starlight-toc .dropdown a[aria-current='true'] {
-	background: var(--har-accent-soft);
-	color: var(--sl-color-text-accent);
-	font-weight: 500;
-}
-mobile-starlight-toc .dropdown a[aria-current='true']::after {
-	display: none;
-}
+/* links in the page body: light text, green underline */
+.sl-markdown-content a:not(:where(.not-content *)) { color: var(--text); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--har) 65%, transparent); text-decoration-thickness: 1px; text-underline-offset: 3px; transition: color .15s ease, text-decoration-color .15s ease; }
+.sl-markdown-content a:not(:where(.not-content *)):hover { color: var(--white); text-decoration-color: var(--har); }
 
-/* ---------------------------------------------------------------------------
-   Search button — hairline pill
-   --------------------------------------------------------------------------- */
-site-search button[data-open-modal] {
-	border: 1px solid var(--sl-color-hairline);
-	border-radius: var(--har-radius);
-	background: var(--sl-color-bg-sidebar);
-}
-site-search button[data-open-modal]:hover {
-	border-color: var(--sl-color-text-accent);
-}
+.sl-markdown-content :not(pre) > code:not(:where(.not-content *)) { padding: .15em .4em; border: 1px solid var(--line); border-radius: 5px; background: var(--panel-2); color: var(--text); font-size: .84em; }
+.sl-markdown-content img:not(:where(.not-content *)) { border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: none; }
+.sl-markdown-content blockquote:not(:where(.not-content *)) { border-inline-start: 2px solid var(--har); color: var(--text-2); }
 
-/* ---------------------------------------------------------------------------
-   Mobile header — subtler icon-only controls, and bring the site link /
-   GitHub / theme toggle up into the header next to search.
-   --------------------------------------------------------------------------- */
-@media (max-width: 49.9375rem) {
-	/* Search: drop the pill chrome and shrink the icon to a plain glyph. */
-	site-search button[data-open-modal] {
-		height: 2rem;
-		padding: 0.25rem;
-		border: 0;
-		background: transparent;
-		font-size: 1.1rem;
-		color: var(--sl-color-gray-2);
-	}
-	/* Menu (hamburger / close): icon-only with a divider on its left so it
-	   lines up with the rest of the cluster. */
-	starlight-menu-button button {
-		width: auto;
-		height: 2rem;
-		align-items: center;
-		justify-content: center;
-		padding-block: 0.3rem;
-		padding-inline: 0.85rem 0.35rem;
-		background: transparent;
-		color: var(--sl-color-white);
-		box-shadow: none;
-		border: 0;
-		border-inline-start: 1px solid var(--sl-color-gray-5);
-		border-radius: 0;
-		inset-inline-end: 1rem;
-	}
-	/* Logo stays left and never collapses; controls group on the right. */
-	.header .title-wrapper {
-		margin-inline-end: auto;
-		flex-shrink: 0;
-	}
-	/* The domain text plus the logo overflow a phone header, so on mobile the
-	   header keeps just the icons (search / GitHub / toggle / menu). */
-	.header .right-group .har-site-link,
-	.header .right-group .har-nav-divider {
-		display: none;
-	}
-	.header .right-group {
-		display: flex;
-		align-items: center;
-		gap: 0.85rem;
-		/* Sit just left of the fixed menu button so the row reads as one group. */
-		margin-inline-end: 0;
-	}
-	/* Vertical separator between the search icon and the icon cluster. */
-	.header .right-group::before {
-		content: '';
-		align-self: center;
-		width: 1px;
-		height: 1.4rem;
-		background: var(--sl-color-gray-5);
-	}
-	/* Remove the now-duplicate bar from inside the menu. */
-	.sidebar-content > *:has(.mobile-preferences) {
-		display: none;
-	}
-	/* Starlight enlarges the menu links to 16px on mobile; bring them back in
-	   proportion with the rest of the type. */
-	.sidebar-content a {
-		font-size: 0.875rem;
-	}
-	/* Open search dialog: subtler, smaller Cancel button (Starlight ships a big
-	   64px accent-green control). */
-	button[data-close-modal] {
-		height: 2.25rem;
-		padding: 0.25rem 0.5rem;
-		border: 0;
-		border-radius: 0;
-		background: transparent;
-		font-size: 0.8125rem;
-		font-weight: 500;
-		color: var(--sl-color-gray-2);
-	}
-	button[data-close-modal]:hover {
-		color: var(--sl-color-white);
-	}
-	#starlight__search {
-		--sl-search-cancel-space: 4rem;
-	}
-}
+/* tables: one rounded frame, mono column labels */
+.sl-markdown-content table:not(:where(.not-content *)) { display: table; overflow: hidden; width: 100%; border: 1px solid var(--line); border-radius: var(--r-lg); border-collapse: separate; border-spacing: 0; font-size: 14.5px; }
+.sl-markdown-content :is(th, td):not(:where(.not-content *)) { padding: 10px 14px; border-bottom: 1px solid var(--line); vertical-align: top; overflow-wrap: break-word; }
+.sl-markdown-content tr:last-child td:not(:where(.not-content *)) { border-bottom: 0; }
+.sl-markdown-content th:not(:where(.not-content *)) { background: var(--panel); font-family: var(--mono); font-size: 11px; font-weight: 500; letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); white-space: nowrap; }
+.sl-markdown-content td:first-child:not(:where(.not-content *)) { color: var(--text); }
+/* phones: wide tables scroll inside their frame instead of widening the page */
+@media (max-width: 49.9375rem) { .sl-markdown-content table:not(:where(.not-content *)) { display: block; overflow-x: auto; } }
 
-/* ---------------------------------------------------------------------------
-   Markdown content — hairline cards, tables, code, asides, images
-   --------------------------------------------------------------------------- */
+/* ---------- callouts ---------- */
+.starlight-aside { border: 1px solid color-mix(in srgb, var(--sl-color-asides-border) 30%, var(--line)); border-radius: var(--r-lg); background: color-mix(in srgb, var(--sl-color-asides-border) 5%, var(--panel)); padding: 14px 16px; }
+.starlight-aside__title { gap: 8px; font-size: 13.5px; font-weight: 600; color: var(--sl-color-asides-text-accent); }
+.starlight-aside__icon { width: 16px; height: 16px; }
+.starlight-aside__content { font-size: 15px; color: var(--text-2); }
+.starlight-aside--note { --sl-color-asides-text-accent: var(--text); }
 
-/* Cards (Card / CardGrid) — hairline surface + green icon box (Starlight cycles
-   the icon box through orange/purple/green/red by nth-child; keep it on-brand). */
-.sl-markdown-content .card,
-.card {
-	--sl-card-border: color-mix(in srgb, var(--sl-color-text-accent) 42%, transparent);
-	--sl-card-bg: var(--har-accent-soft);
-	border: 1px solid var(--sl-color-hairline);
-	border-radius: var(--har-radius);
-	background: var(--har-surface);
-	box-shadow: none;
-}
-.card .icon {
-	color: var(--sl-color-text-accent);
-}
+/* ---------- Introduction: video, feature cells, next steps ---------- */
+.sl-markdown-content .intro-video { margin: 1.75rem 0 .5rem; max-width: none; width: 100%; }
+.sl-markdown-content .intro-video .video-embed { position: relative; aspect-ratio: 16 / 9; width: 100%; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--panel); }
+.sl-markdown-content .intro-video .video-embed iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 
-/* Feature cells (Introduction) — mirrors the marketing site's .what-grid:
-   shared-hairline grid, muted stroked icon, green label, muted copy. */
-.sl-markdown-content .what-grid {
-	display: grid;
-	grid-template-columns: 1fr 1fr;
-	gap: 1px;
-	margin: 1.75rem 0;
-	background: var(--sl-color-hairline);
-	border: 1px solid var(--sl-color-hairline);
-	border-radius: var(--har-radius);
-	overflow: hidden;
-}
-.sl-markdown-content .what-cell {
-	margin: 0; /* cancel Starlight's content top-margin leaking onto grid items */
-	background: var(--har-surface);
-	padding: 1.6rem 1.6rem 1.9rem;
-	min-width: 0;
-}
-.sl-markdown-content .what-icon {
-	display: block;
-	width: 22px;
-	height: 22px;
-	margin-bottom: 1.15rem;
-	color: var(--sl-color-gray-3);
-}
-.sl-markdown-content .what-title {
-	display: block;
-	margin: 0;
-	font-size: 0.75rem;
-	font-weight: 600;
-	letter-spacing: 0.07em;
-	text-transform: uppercase;
-	color: var(--sl-color-text-accent);
-}
-.sl-markdown-content .what-cell p {
-	margin: 0.7rem 0 0;
-	color: var(--sl-color-gray-3);
-	font-size: 0.875rem;
-	line-height: 1.6;
-}
-/* Clickable cells link to the section that covers each capability. */
-.sl-markdown-content a.what-cell {
-	text-decoration: none;
-	color: inherit;
-	transition: background 0.15s ease;
-}
-.sl-markdown-content a.what-cell:hover {
-	background: var(--har-accent-soft);
-}
-.sl-markdown-content a.what-cell:hover .what-title {
-	text-decoration: underline;
-	text-underline-offset: 3px;
-}
-.sl-markdown-content a.what-cell:focus-visible {
-	outline: 2px solid var(--sl-color-text-accent);
-	outline-offset: -2px;
-}
+.sl-markdown-content .what-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 1.75rem 0; }
+.sl-markdown-content .what-cell { margin: 0; padding: 18px 20px 20px; min-width: 0; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--panel); text-decoration: none; color: inherit; transition: border-color .15s ease, background-color .15s ease; }
+.sl-markdown-content .what-cell:hover { border-color: var(--line-3); background: var(--panel-2); }
+.sl-markdown-content .what-icon { display: block; width: 20px; height: 20px; margin-bottom: 14px; color: var(--text-3); }
+.sl-markdown-content .what-title { display: block; margin: 0; font-size: 15px; font-weight: 500; color: var(--white); }
+.sl-markdown-content .what-cell p { margin: 6px 0 0; color: var(--text-3); font-size: 14px; line-height: 1.55; }
+
+.sl-markdown-content .next-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 1.5rem 0; }
+.sl-markdown-content .next-card { display: flex; flex-direction: column; gap: 6px; padding: 16px 18px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--panel); text-decoration: none; color: inherit; transition: border-color .15s ease, background-color .15s ease; }
+.sl-markdown-content .next-card:hover { border-color: var(--line-3); background: var(--panel-2); }
+.sl-markdown-content .next-title { display: flex; align-items: center; justify-content: space-between; gap: 1rem; font-weight: 500; font-size: 15px; color: var(--white); }
+.sl-markdown-content .next-arrow { color: var(--text-4); transition: transform .18s ease, color .15s ease; }
+.sl-markdown-content .next-card:hover .next-arrow { transform: translateX(3px); color: var(--har); }
+.sl-markdown-content .next-desc { color: var(--text-3); font-size: 14px; line-height: 1.55; }
 @media (max-width: 640px) {
-	.sl-markdown-content .what-grid {
-		grid-template-columns: 1fr;
-	}
+  .sl-markdown-content :is(.what-grid, .next-steps) { grid-template-columns: 1fr; }
 }
 
-/* Next steps — stacked hairline link cards that hand off to the next page */
-.sl-markdown-content .next-steps {
-	display: grid;
-	grid-template-columns: repeat(3, 1fr);
-	gap: 0.6rem;
-	margin: 1.5rem 0;
-}
-.sl-markdown-content .next-card {
-	display: flex;
-	flex-direction: column;
-	gap: 0.35rem;
-	padding: 1.1rem 1.15rem 1.25rem;
-	border: 1px solid var(--sl-color-hairline);
-	border-radius: var(--har-radius);
-	background: transparent;
-	text-decoration: none;
-	color: inherit;
-	transition: background 0.15s ease, border-color 0.15s ease;
-}
-.sl-markdown-content .next-card:hover {
-	background: var(--har-accent-soft);
-	border-color: color-mix(in srgb, var(--sl-color-text-accent) 42%, transparent);
-}
-.sl-markdown-content .next-card:focus-visible {
-	outline: 2px solid var(--sl-color-text-accent);
-	outline-offset: 2px;
-}
-.sl-markdown-content .next-title {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 1rem;
-	font-weight: 600;
-	font-size: 0.95rem;
-	color: var(--sl-color-white);
-}
-.sl-markdown-content .next-arrow {
-	color: var(--sl-color-text-accent);
-	transition: transform 0.15s ease;
-}
-.sl-markdown-content .next-card:hover .next-arrow {
-	transform: translateX(3px);
-}
-.sl-markdown-content .next-desc {
-	color: var(--sl-color-gray-3);
-	font-size: 0.85rem;
-	line-height: 1.55;
-}
-@media (max-width: 640px) {
-	.sl-markdown-content .next-steps {
-		grid-template-columns: 1fr;
-	}
+/* Mermaid diagrams (rendered in the browser by the Head override) */
+.sl-markdown-content pre.mermaid { background: none; border: 0; padding: .5rem 0; text-align: center; line-height: normal; }
+.sl-markdown-content pre.mermaid:not([data-processed]) { visibility: hidden; }
+.sl-markdown-content pre.mermaid svg { max-width: 100%; height: auto; }
+
+/* ---------- prev / next ---------- */
+.pagination-links { gap: 12px; }
+.pagination-links a { padding: 16px 18px; border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: none; font-family: var(--mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--text-4); transition: border-color .15s ease, background-color .15s ease; }
+.pagination-links a:hover { border-color: var(--line-3); background: var(--panel); }
+.pagination-links .link-title { margin-top: 4px; font-family: var(--sans); font-size: 16px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--text); }
+.pagination-links svg { color: var(--text-4); transition: transform .18s ease; }
+.pagination-links a[rel='next']:hover svg { transform: translateX(3px); }
+.pagination-links a[rel='prev']:hover svg { transform: translateX(-3px); }
+
+/* code blocks (expressive-code): the panel colours, no window dots, green active tab */
+.expressive-code {
+  --ec-brdRad: 12px; --ec-brdCol: var(--line); --ec-codeBg: var(--panel);
+  --ec-codeFontFml: var(--mono); --ec-codeFontSize: 13.5px; --ec-codePadBlk: 14px; --ec-uiFontFml: var(--sans);
+  --ec-frm-frameBoxShdCssVal: none; --ec-frm-edBg: var(--panel); --ec-frm-edTabBarBg: var(--panel);
+  --ec-frm-edActTabBg: var(--panel); --ec-frm-edActTabFg: var(--text-2); --ec-frm-edActTabIndTopCol: transparent;
+  --ec-frm-edActTabIndBtmCol: var(--har); --ec-frm-edTabBarBrdBtmCol: var(--line); --ec-frm-edTabBrdRad: 0;
+  --ec-frm-trmBg: var(--panel); --ec-frm-trmTtbBg: var(--panel); --ec-frm-trmTtbBrdBtmCol: var(--line); --ec-frm-trmTtbDotsOpa: 0;
+  --ec-frm-inlBtnBrd: var(--line-2); --ec-frm-inlBtnBg: var(--panel-2); --ec-frm-inlBtnFg: var(--text-2);
 }
 
-/* Introduction demo video — full content width, 16:9 fill */
-.sl-markdown-content .intro-video {
-	margin: 1.75rem 0 0.5rem;
-	max-width: none;
-	width: 100%;
-}
-.sl-markdown-content .intro-video .video-embed {
-	position: relative;
-	aspect-ratio: 16 / 9;
-	width: 100%;
-	overflow: hidden;
-	border: 1px solid var(--sl-color-hairline);
-	border-radius: var(--har-radius);
-	background: var(--har-surface);
-}
-.sl-markdown-content .intro-video .video-embed iframe {
-	position: absolute;
-	inset: 0;
-	width: 100%;
-	height: 100%;
-	border: 0;
-}
-
-/* Tables — shared hairline grid with a 5px rounded frame */
-.sl-markdown-content table {
-	font-size: 0.9rem;
-	border: 1px solid var(--sl-color-hairline);
-	border-radius: var(--har-radius);
-	border-collapse: separate;
-	border-spacing: 0;
-	overflow: hidden;
-}
-.sl-markdown-content th,
-.sl-markdown-content td {
-	padding: 0.6rem 0.9rem; /* symmetric — Starlight defaults left padding to 0 */
-	border-bottom: 1px solid var(--sl-color-hairline);
-	border-right: 1px solid var(--sl-color-hairline);
-	vertical-align: top;
-}
-.sl-markdown-content tr > *:last-child {
-	border-right: 0;
-}
-.sl-markdown-content tbody tr:last-child > *,
-.sl-markdown-content tr:last-child > * {
-	border-bottom: 0;
-}
-.sl-markdown-content thead th {
-	background: var(--har-accent-soft);
-}
-
-/* Inline code — soft green chip */
-.sl-markdown-content code:not(pre code) {
-	padding: 0.12em 0.35em;
-	border-radius: 0.35rem;
-	background: var(--har-accent-soft);
-	color: var(--har-code-inline);
-}
-
-/* Asides / callouts — rounded, keep the per-variant accent hue */
-.sl-markdown-content .starlight-aside {
-	border-radius: var(--har-radius);
-}
-
-/* Images + blockquotes */
-.sl-markdown-content img {
-	border: 1px solid var(--sl-color-hairline);
-	border-radius: var(--har-radius);
-	box-shadow: none;
-}
-.sl-markdown-content blockquote {
-	border-inline-start: 3px solid var(--sl-color-text-accent);
-}
-
-/* Code blocks (Expressive Code) keep Starlight's native frame; they pick up the
-   surface + hairline colors from the --sl-color-* tokens set above. */
-
-/* Mermaid diagrams (rendered client-side by the Head override) */
-.sl-markdown-content pre.mermaid {
-	background: none;
-	border: 0;
-	padding: 0.5rem 0;
-	text-align: center;
-	line-height: normal;
-}
-.sl-markdown-content pre.mermaid:not([data-processed]) {
-	visibility: hidden; /* hide the raw source until the SVG is rendered */
-}
-.sl-markdown-content pre.mermaid svg {
-	max-width: 100%;
-	height: auto;
-}
-
-/* ---------------------------------------------------------------------------
-   Pagination + content footer — hairline cards / dividers
-   --------------------------------------------------------------------------- */
-.pagination-links a {
-	border: 1px solid var(--sl-color-hairline);
-	border-radius: var(--har-radius);
-	box-shadow: none;
-}
-.pagination-links a:hover {
-	border-color: var(--sl-color-text-accent);
-}
-/* Prev/Next page titles default to 24px (--sl-text-2xl) — too large; bring them
-   in line with the body text. */
-.pagination-links .link-title {
-	font-size: 1.0625rem; /* ~17px */
-	font-weight: 500;
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; }
 }

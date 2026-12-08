@@ -1,0 +1,81 @@
+/* The kerno.io kit (Teams Home redesign), with HAR green in the accent's place.
+   Tokens live on .kit so they never collide with the older site tokens in global.css. */
+.kit {
+  color-scheme: dark;
+  --k-gutter: 32px;
+  --k-max: 1216px;
+  --k-r-xs: 4px;
+  --k-r-sm: 6px;
+  --k-bg-deep: #0b0e13;
+  --k-bg: #0e1116;
+  --k-line: #1f252d;
+  --k-line-2: #2a313a;
+  --k-line-4: #3a4452;
+  --k-text: #e6eaf0;
+  --k-text-badge: #c9d0da;
+  --k-text-2: #a3adbb;
+  --k-text-3: #8a94a3;
+  --k-text-4: #788292;
+  --k-ink-on-light: #0b0b0b;
+  --k-har: #8fbf9a;
+  --k-har-hover: #a9d3b2;
+  --k-h1: clamp(34px, 3.9vw, 56px);
+  --k-sub: clamp(17px, 1.35vw, 19px);
+  --k-dots: radial-gradient(rgb(255 255 255 / .05) 1px, transparent 1px);
+  color: var(--k-text);
+  font-family: var(--sans);
+}
+@media (max-width: 760px) { .kit { --k-gutter: 16px; } }
+.kit ::selection { background: color-mix(in srgb, var(--k-har) 32%, transparent); }
+.kit :focus-visible { outline: 2px solid color-mix(in srgb, var(--k-har) 70%, transparent); outline-offset: 3px; }
+
+.k-wrap { width: 100%; max-width: calc(var(--k-max) + 2 * var(--k-gutter)); margin: 0 auto; padding: 0 var(--k-gutter); }
+
+.k-lab { display: inline-flex; align-items: center; gap: 8px; margin: 0; font: 400 11px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--k-text-2); }
+.k-lab::before { content: "["; color: var(--k-har); }
+.k-lab::after { content: "]"; color: var(--k-har); }
+@media (max-width: 480px) { .k-lab { font-size: 10px; letter-spacing: .04em; } }
+
+.k-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 38px; padding: 0 16px; border: 1px solid var(--k-line-4); border-radius: var(--k-r-sm); background: none; color: var(--k-text); font: 500 14px/1 var(--sans); white-space: nowrap; cursor: pointer; transition: border-color .15s, opacity .15s; }
+.k-btn:hover { border-color: var(--k-text-3); }
+.k-btn--primary { background: var(--k-text); border-color: var(--k-text); color: var(--k-ink-on-light); font-weight: 600; }
+.k-btn--primary:hover { opacity: .88; border-color: var(--k-text); }
+.k-btn--sm { min-height: 36px; padding: 0 14px; }
+.k-btn svg { width: 15px; height: 15px; flex: none; }
+
+/* Site pages (home, blog): header, main, footer stacked on the kit background. */
+body.kit { min-height: 100dvh; display: flex; flex-direction: column; background: var(--k-bg); overflow-x: clip; }
+body.kit > main { flex: 1; }
+.k-dots { background-color: var(--k-bg-deep); background-image: var(--k-dots); background-size: 24px 24px; background-position: 12px 12px; }
+
+/* Blog article body in kit colours (layout rules for .blog-prose stay in global.css). */
+.kit .blog-prose { font-size: 17px; line-height: 1.7; color: var(--k-text-badge); }
+.kit .blog-prose :is(h2, h3, strong) { color: var(--k-text); }
+.kit .blog-prose h2 { font-size: 24px; letter-spacing: -.02em; }
+.kit .blog-prose a { color: var(--k-text); text-decoration-color: var(--k-line-4); }
+.kit .blog-prose a:hover { color: var(--k-har-hover); text-decoration-color: currentColor; }
+.kit .blog-prose code { background: var(--k-line); color: var(--k-text); }
+.kit .blog-prose pre { border: 1px solid var(--k-line-2); border-radius: 0; background: var(--k-bg-deep); }
+.kit .blog-prose pre code { background: none; }
+.kit .blog-prose li::marker { color: var(--k-text-4); }
+.kit .blog-prose blockquote { border-left-color: var(--k-har); color: var(--k-text-2); }
+.kit .blog-prose :is(th, td) { border-color: var(--k-line-2); }
+.kit .blog-prose th { background: var(--k-bg-deep); color: var(--k-text-3); }
+.kit .migration-callout { border-color: var(--k-line-2); border-radius: 0; background: var(--k-bg-deep); }
+.kit .blog-prose :is(h2, h3) { scroll-margin-top: 84px; }
+
+/* Motion between and into pages: one soft crossfade between pages (browsers without
+   cross-document view transitions just navigate), then the page head settles in a beat apart. */
+@view-transition { navigation: auto; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .4s; animation-timing-function: cubic-bezier(.16, 1, .3, 1); }
+@media (prefers-reduced-motion: no-preference) {
+  .k-enter > * { animation: k-enter .9s cubic-bezier(.16, 1, .3, 1) backwards; }
+  .k-enter > :nth-child(2) { animation-delay: 70ms; }
+  .k-enter > :nth-child(3) { animation-delay: 140ms; }
+  .k-enter > :nth-child(4) { animation-delay: 210ms; }
+  .k-enter > :nth-child(n + 5) { animation-delay: 280ms; }
+  .k-enter-late { animation: k-fade 1s ease-out .3s backwards; }
+}
+@media (prefers-reduced-motion: reduce) { @view-transition { navigation: none; } }
+@keyframes k-enter { from { opacity: 0; transform: translateY(10px); filter: blur(4px); } }
+@keyframes k-fade { from { opacity: 0; } }

@@ -4,8 +4,7 @@ import * as path from 'path';
 import { writeFileSafe } from '../utils/file-ops';
 import { run } from '../utils/shell';
 import type { HarnessProfile } from './generator';
-import type { HarnessDriftResult } from './drift';
-import { templateFileForHarness } from './gitignore-template';
+import { readRenderedTemplate, readTemplateBase, type HarnessDriftResult } from './drift';
 import { getHarnessDir, readManifest } from './manifest';
 import {
   buildPluginDriftActions,
@@ -15,8 +14,6 @@ import {
   type PluginDriftAction,
   type PluginDriftResult,
 } from './plugin-drift';
-import { composeProfileTemplateMap, readComposedTemplateContent } from './profiles';
-import { substituteTemplateTokens } from './template-tokens';
 import type { ValidationIssue, ValidationResult } from './validator';
 import { detectInstructionFiles } from './instruction-files';
 import { isRetiredScaffoldFile } from './retired-files';
@@ -55,6 +52,13 @@ export interface MaintainBundleReport {
   actions: MaintainAction[];
   /** User-adapted files that are current with upstream — informational, no action needed. */
   adapted: string[];
+  /** Upstream template changes this run merged cleanly into `.har/` (three-way). Review, then finalize. */
+  merged: string[];
+  /**
+   * Upstream-affected files with no stored template base (`.har/.base/`, written
+   * by finalize since this HAR): their diffs are two-way, installed → template.
+   */
+  noMergeBase: string[];
   pluginDrift: PluginDriftResult[];
   pluginActions: PluginDriftAction[];
   /** Leftover files HAR used to scaffold. The only files the prompt may call stale. */
@@ -77,28 +81,9 @@ export interface MaintainBundleResult {
   report: MaintainBundleReport;
 }
 
-const substituteProjectName = substituteTemplateTokens;
-
-function projectNameFromRepo(repoPath: string): string {
-  return path.basename(repoPath).toLowerCase().replace(/[^a-z0-9]/g, '_');
-}
-
-function readBundledTemplateContent(
-  repoPath: string,
-  profile: HarnessProfile,
-  file: string,
-): string {
-  // Resolve through the composed bundle set — bundle-provided files (e.g.
-  // provision-toolchain.sh) no longer exist in the profile overlay dirs.
-  const entry = composeProfileTemplateMap(profile).get(templateFileForHarness(file));
-  if (!entry) {
-    throw new Error(`Template file not found in composed ${profile} profile: ${file}`);
-  }
-  let content = readComposedTemplateContent(entry);
-  if (file === 'harness.env') {
-    content = substituteProjectName(content, projectNameFromRepo(repoPath));
-  }
-  return content;
+/** Stored stock template the conflict diff starts from, when there is one. */
+function readRecordedBase(repoPath: string, file: string): string | null {
+  return readTemplateBase(repoPath, file, readManifest(repoPath)?.templateChecksums?.[file]);
 }
 
 const STALE_SCAFFOLD_HINT =
@@ -107,12 +92,15 @@ const STALE_SCAFFOLD_HINT =
 const PROJECT_OWNED_HINT =
   'Project-owned — HAR did not scaffold this file. Keep it. Do not delete it as drift.';
 
-function actionHint(file: string, kind: MaintainActionKind): string {
+function actionHint(file: string, kind: MaintainActionKind, threeWay = false): string {
   if (kind === 'missing') {
     if (file === 'provision-toolchain.sh') {
       return 'Add this file and ensure a post-launch hook (or HARNESS_INSTALL_CMD) provisions the toolchain.';
     }
     return `Copy/adapt from maintain/templates/${file} into .har/${file}.`;
+  }
+  if (kind === 'conflict' && threeWay) {
+    return `Upstream change overlaps your edits — maintain/diffs/${file}.diff is only the upstream change (old stock → new stock); apply it into .har/${file} by hand, keeping your customizations.`;
   }
   if (kind === 'conflict') {
     return `Upstream template AND your local edits both changed — read maintain/diffs/${file}.diff and merge carefully; keep repo-specific customizations.`;
@@ -165,6 +153,7 @@ function buildActions(
     ...drift.upstreamUpdated.map((f): [string, MaintainActionKind] => [f, 'upstream-updated']),
     ...drift.conflict.map((f): [string, MaintainActionKind] => [f, 'conflict']),
   ];
+  const noMergeBase = new Set(drift.noMergeBase);
   for (const [file, kind] of upstreamAffected) {
     const installedPath = path.join(harnessDir, file);
 
@@ -174,7 +163,7 @@ function buildActions(
       template: `maintain/templates/${file}`,
       installed: fs.existsSync(installedPath) ? `maintain/installed/${file}` : undefined,
       diff: `maintain/diffs/${file}.diff`,
-      hint: actionHint(file, kind),
+      hint: actionHint(file, kind, !noMergeBase.has(file)),
     });
   }
 
@@ -274,6 +263,28 @@ function buildReadme(report: MaintainBundleReport): string {
           : `diffs/${action.file}.diff`;
       lines.push(`| ${action.file} | ${action.kind} | ${ref} |`);
     }
+  }
+
+  if (report.merged.length > 0) {
+    lines.push(
+      '',
+      '### Merged from upstream (applied — review)',
+      '',
+      ...report.merged.map((f) => `- \`${f}\``),
+      '',
+      'Upstream template changes merged cleanly (three-way, stored base in `.har/.base/`) into these files. Review with `git diff .har/`, then finalize.',
+    );
+  }
+
+  if (report.noMergeBase.length > 0) {
+    lines.push(
+      '',
+      '### Two-way diffs (no stored template base)',
+      '',
+      ...report.noMergeBase.map((f) => `- \`${f}\``),
+      '',
+      'This harness was finalized by an older HAR, so these diffs compare your file to the new template (your whole customization shows). `har env maintain --finalize` records the base so the next upgrade merges automatically.',
+    );
   }
 
   if (report.adapted.length > 0) {
@@ -411,19 +422,25 @@ function writeBundleArtifacts(
 
   const affectedFiles = [...drift.missing, ...drift.upstreamUpdated, ...drift.conflict];
   for (const file of affectedFiles) {
-    const templateContent = readBundledTemplateContent(repoPath, profile, file);
+    const templateContent = readRenderedTemplate(repoPath, profile, file);
     writeFileSafe(path.join(bundleDir, 'templates', file), templateContent);
 
     const harnessPath = path.join(harnessDir, file);
     if (fs.existsSync(harnessPath)) {
       const installedContent = fs.readFileSync(harnessPath, 'utf8');
       writeFileSafe(path.join(bundleDir, 'installed', file), installedContent);
-      const diff = createUnifiedDiff(
-        installedContent,
-        templateContent,
-        `installed/${file}`,
-        `templates/${file}`,
-      );
+      // With a stored base the diff is the upstream delta only, not the
+      // repo's whole divergence from stock.
+      const base = drift.noMergeBase.includes(file) ? null : readRecordedBase(repoPath, file);
+      const diff =
+        base !== null
+          ? createUnifiedDiff(base, templateContent, `base/${file}`, `templates/${file}`)
+          : createUnifiedDiff(
+              installedContent,
+              templateContent,
+              `installed/${file}`,
+              `templates/${file}`,
+            );
       if (diff) {
         writeFileSafe(path.join(bundleDir, 'diffs', `${file}.diff`), diff);
       }
@@ -502,6 +519,7 @@ export function buildMaintainBundle(
   repoPath: string,
   validation: ValidationResult,
   drift: HarnessDriftResult,
+  mergedFiles: string[] = [],
 ): MaintainBundleResult {
   const manifest = readManifest(repoPath);
   const profile: HarnessProfile = manifest?.profile ?? 'default';
@@ -514,7 +532,11 @@ export function buildMaintainBundle(
     generatedAt: new Date().toISOString(),
     profile,
     actions: buildActions(repoPath, profile, drift),
-    adapted: [...drift.userAdapted].sort((a, b) => a.localeCompare(b)),
+    adapted: [...drift.userAdapted]
+      .filter((f) => !mergedFiles.includes(f))
+      .sort((a, b) => a.localeCompare(b)),
+    merged: [...mergedFiles].sort((a, b) => a.localeCompare(b)),
+    noMergeBase: [...drift.noMergeBase].sort((a, b) => a.localeCompare(b)),
     pluginDrift,
     pluginActions,
     stale: buildStale(drift),
@@ -565,8 +587,9 @@ export function formatMaintainBundlePromptSection(report: MaintainBundleReport):
       '### Drift actions',
       '',
       'Two-signal drift: `upstream-updated` = the bundled template moved since your last finalize',
-      '(apply the diff); `conflict` = the template moved **and** you edited the file (merge, keep',
-      'repo-specific customizations); `missing` = a template file is absent from `.har/`.',
+      '(apply the diff); `conflict` = the template change could not be merged automatically (with a',
+      'stored base the diff is only the upstream change — apply it, keep repo-specific customizations);',
+      '`missing` = a template file is absent from `.har/`.',
       '',
       '| File | Status | Reference |',
       '|------|--------|-----------|',
@@ -579,6 +602,30 @@ export function formatMaintainBundlePromptSection(report: MaintainBundleReport):
       lines.push(`| ${action.file} | ${action.kind} | ${ref} |`);
     }
     lines.push('');
+  }
+
+  if (report.merged.length > 0) {
+    lines.push(
+      '### Merged from upstream (already applied)',
+      '',
+      'HAR merged these upstream template changes into `.har/` (three-way, clean). Do **not** re-apply',
+      'them; check `git diff .har/` reads right for this repo.',
+      '',
+      ...report.merged.map((f) => `- \`${f}\``),
+      '',
+    );
+  }
+
+  if (report.noMergeBase.length > 0) {
+    lines.push(
+      '### Two-way diffs (no stored template base)',
+      '',
+      'Finalized by an older HAR: these diffs show installed → new template, so your customizations',
+      'appear as removals. Keep them; port only the upstream change.',
+      '',
+      ...report.noMergeBase.map((f) => `- \`${f}\``),
+      '',
+    );
   }
 
   if (report.adapted.length > 0) {
@@ -671,6 +718,7 @@ export function formatMaintainBundlePromptSection(report: MaintainBundleReport):
 
   if (
     report.actions.length === 0 &&
+    report.merged.length === 0 &&
     report.pluginActions.length === 0 &&
     report.stale.length === 0 &&
     report.missingPortVars.length === 0 &&

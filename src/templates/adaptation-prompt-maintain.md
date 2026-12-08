@@ -21,7 +21,8 @@ Compare the current repo against the existing harness:
 - New services, ports, or environment variables
 - Review `.har/maintain/drift-report.json` (two-signal drift, **missing port documentation vars**).
   Drift statuses: `upstream-updated` (bundled template moved since your last finalize — apply the diff),
-  `conflict` (template moved **and** the file was edited locally — merge, keep repo customizations),
+  `merged` (upstream change already written into `.har/` by maintain — do not re-apply, check `git diff .har/`),
+  `conflict` (upstream change overlaps local edits — merge, keep repo customizations),
   `adapted` (local edits only — **no action**, never revert to stock; finalize blesses them).
 
 ## Step 2 — Update `.har/` files

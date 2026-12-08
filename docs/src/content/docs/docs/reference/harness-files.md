@@ -38,6 +38,7 @@ for offline ownership (`node .har/runtime/har.cjs env …`).
 | Path | Purpose |
 | --- | --- |
 | `.har/manifest.json` | CLI-managed: runtime version, profile, checksums (never hand-edit) |
+| `.har/.base/` | CLI-managed, gitignored: the stock templates recorded at init / `maintain --finalize`, the base `har env maintain` [merges upstream changes](/docs/guides/upgrading/#template-changes-merge-onto-your-customizations) from (never hand-edit) |
 
 ## Repo-root agent instruction files
 

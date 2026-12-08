@@ -25,10 +25,9 @@ test.describe('Visual proof screenshots', () => {
     await expect(page.locator('h1')).toContainText(
       'Build AI coding workflows you can trust and verify.',
     );
-    await expect(page.getByRole('link', { name: /v2\.0\.0 is here/i })).toBeVisible();
-    await page.locator('.hero').waitFor({ state: 'visible' });
-    // Let reveal animations settle so shots are stable.
-    await page.waitForTimeout(800);
+    await page.locator('.intro').waitFor({ state: 'visible' });
+    // Let the load animation (about 5s) finish so shots are stable.
+    await page.waitForTimeout(5500);
     const file = await capturePageScreenshot(page, testInfo, 'landing');
     expect(file).toBeTruthy();
   });
@@ -41,26 +40,6 @@ test.describe('Visual proof screenshots', () => {
     await expect(page.locator('body')).toBeVisible();
     await page.waitForTimeout(500);
     const file = await capturePageScreenshot(page, testInfo, 'docs-introduction');
-    expect(file).toBeTruthy();
-  });
-
-  test('plugin marketplace full-page shot', async ({ page }, testInfo) => {
-    test.setTimeout(90_000);
-    await page.goto('/plugins/', { waitUntil: 'domcontentloaded' });
-    await expect(page.locator('h1')).toContainText('Verification stages your agents must pass');
-    await page.locator('.marketplace-grid').waitFor({ state: 'visible' });
-    await page.waitForTimeout(800);
-    const file = await capturePageScreenshot(page, testInfo, 'plugin-marketplace');
-    expect(file).toBeTruthy();
-  });
-
-  test('plugin detail page full-page shot', async ({ page }, testInfo) => {
-    test.setTimeout(90_000);
-    await page.goto('/plugins/semgrep/', { waitUntil: 'domcontentloaded' });
-    await expect(page.locator('h1')).toContainText('Semgrep');
-    await page.locator('.plugin-detail').waitFor({ state: 'visible' });
-    await page.waitForTimeout(800);
-    const file = await capturePageScreenshot(page, testInfo, 'plugin-detail-semgrep');
     expect(file).toBeTruthy();
   });
 

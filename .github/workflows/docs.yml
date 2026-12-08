@@ -43,6 +43,9 @@ jobs:
           cache: npm
           cache-dependency-path: docs/package-lock.json
       - name: Install and check documentation
+        env:
+          # The header's GitHub star count is fetched at build time; the token avoids the shared-runner rate limit.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           npm ci --prefix docs
           npm run drift --prefix docs

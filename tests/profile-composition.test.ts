@@ -71,7 +71,11 @@ describe('profile bundle composition', () => {
       // Everything else in .har/ must be a known generated file, so the composed
       // map stays the single source of truth for template content.
       const generated = new Set(['.gitignore', 'manifest.json', 'plugins.json']);
-      const extras = walk(harnessDir).filter((rel) => !composed.has(rel) && !generated.has(rel));
+      // `.base/` is the stored stock baseline: the same composed set, nothing else.
+      const isBase = (rel: string) => rel.startsWith('.base/') && composed.has(rel.slice('.base/'.length));
+      const extras = walk(harnessDir).filter(
+        (rel) => !composed.has(rel) && !generated.has(rel) && !isBase(rel),
+      );
       expect(extras).toEqual([]);
     });
   }

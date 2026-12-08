@@ -43,7 +43,7 @@ har onboard [--repo .] [--yes] [--skip-guide] [--skip-init]
             [--profile default|cli|ios]
             [--telemetry full|outline|usage|off] [--hq-trajectory|--no-hq-trajectory]
             [--control|--no-control]
-            [--plugins playwright,cypress,rocketsim,kerno,gitleaks,trivy,semgrep|--no-plugins]
+            [--plugins playwright,cypress,rocketsim,kerno,gitleaks,trivy,semgrep,ticket-review|--no-plugins]
             [--agent-slots <n>]
             [--error-reporting on|off]
             [--force]
@@ -232,6 +232,13 @@ feature with its state and how to change it. `maintain` creates
 `.cursor/rules/har-workflow.mdc` only on `--cursor-rule`; it refreshes one that
 exists.
 
+`--finalize` only records the adaptation: new checksums in `.har/manifest.json`
+and the HAR section of `AGENTS.md`. It asks nothing, refreshes no hook, Cursor rule
+or skill, and keeps every feature as it is; explicit flags still apply. Without
+`--summary` it keeps the recorded adaptation summary and `createdAt`. A plain
+`maintain` writes `.har/manifest.json` only when this HAR is newer than the one that
+last wrote it, so a drift check leaves no diff.
+
 ### Plugins and stages
 
 ```bash
@@ -243,6 +250,7 @@ har env add-plugin kerno [--force] [--with-ci]
 har env add-plugin gitleaks [--force] [--with-ci]
 har env add-plugin trivy [--force] [--with-ci]
 har env add-plugin semgrep [--force] [--with-ci]
+har env add-plugin ticket-review [--force]
 har env add-plugin ./my-plugin [--force]
 har env add-plugin @org/har-cypress [--force]
 har env add-plugin github:org/har-plugin [--force]
@@ -1072,6 +1080,28 @@ destinations you configure (Mission Control, HAR HQ, your own OTLP endpoints).
 - **Source builds:** the Sentry DSN is set at build time. `npm run build` without
   `HAR_SENTRY_DSN` reports nothing, and `HAR_SENTRY_DSN=<your DSN> npm run build` reports to your
   own Sentry project.
+
+## `har upgrade`
+
+```bash
+har upgrade [target] [--dry-run] [--repo .]
+```
+
+Upgrades the globally installed HAR with `npm install -g @osfactory/har@<target>`
+(a version or dist-tag, default `latest`). Before installing it warns — it never
+refuses — about slots still running in this repository or one in
+`~/.har/repos.json`. They keep the files the old version generated at launch:
+`har env teardown <id>` + `har env launch <id>` picks up template changes, and
+`har env verify <id> --full` re-records validations. Restart `har mcp` and
+Mission Control (`har control up`).
+
+`--dry-run` prints the warning only. After the install, run `har env maintain`
+in each repository; the command lists the ones it knows (this one and
+`~/.har/repos.json`). There is no MCP tool: upgrading replaces the running server.
+
+`har upgrade` always installs with `npm install -g`. If HAR is a project
+devDependency or was installed with another package manager, upgrade it there
+instead; the preflight is still available as `har upgrade --dry-run`.
 
 ## `har mcp`
 

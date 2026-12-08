@@ -8,6 +8,7 @@ import { resolveTemplateFile } from '../utils/paths';
 import { AGENT_SKILL_TARGETS, detectAgentTargets, parseAgentTargets } from './agent-skills';
 import { readManifest } from './manifest';
 import type { AgentSkillTarget } from './schema';
+import { cursorRuleExists } from './cursor-rule';
 
 export const AGENTS_MD = 'AGENTS.md';
 export const LEGACY_AGENT_MD = 'AGENT.md';
@@ -319,6 +320,12 @@ function upsertMarkedBlock(
 ): { content: string; action: 'updated' | 'appended' } {
   const existingBlock = findLastCompleteMarkedBlock(content, startMarker, endMarker);
   if (existingBlock) {
+    // Same section up to blank lines at the markers: leave the file as is, so
+    // a reformatted but unchanged section never churns.
+    const inner = (b: string) => b.slice(startMarker.length, b.length - endMarker.length).trim();
+    if (inner(content.slice(existingBlock.start, existingBlock.end)) === inner(block)) {
+      return { content, action: 'updated' };
+    }
     const newContent =
       content.slice(0, existingBlock.start) + block + content.slice(existingBlock.end);
     return { content: newContent, action: 'updated' };
@@ -497,7 +504,9 @@ export async function handleInstructionFiles(
 
   const plan = buildInstallPlan(detection, targets, {
     writeAgentsMd,
-    cursorRule: options.cursorRule,
+    // Maintain refreshes a rule that is there and creates one only on
+    // --cursor-rule (handleCursorRule): the plan says the same (#588).
+    cursorRule: mode === 'maintain' ? (options.cursorRule ?? cursorRuleExists(repoPath)) : options.cursorRule,
     skills: skillTargets,
     respectProviderSelection:
       integrationsEnabled && (explicitTargets || (mode === 'init' && !options.autoYes)),

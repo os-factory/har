@@ -16,7 +16,7 @@ import {
   prepareStageLogStaging,
   type StageEvidence,
 } from './stage-evidence';
-import { resolveVerifyLineStation } from './line-programs';
+import { resolveVerifyLineStation, type LineHint } from './line-programs';
 import {
   listSlotRegistryEntries,
   readSlotRegistry,
@@ -39,7 +39,9 @@ import {
   upsertWorkUnit,
 } from './work-units';
 import { resolveHarnessRoot } from '../harness/manifest';
+import { collectPluginSessionNotes } from '../harness/plugin-ledger';
 import { runDoctor, summarizeDoctorReport } from '../harness/doctor';
+import { ensureCommitGateHooks } from './commit-gate-onboarding';
 import { describeAgentTelemetryRoute } from './telemetry-route';
 import { getArtifactsDir, readStageRegistry, resolveStage } from '../harness/stages';
 import { collectEnvironmentStatus, renderEnvironmentStatusText } from './slot-status';
@@ -89,6 +91,7 @@ import {
   willExportVerificationSpans,
   type VerificationTraceInput,
 } from './verification-spans';
+import { HarUsageError } from './expected-errors';
 
 function extractShellOutput(result: StageResult): { stdout: string; stderr: string; code: number } {
   const stdout =
@@ -168,7 +171,7 @@ export class RunService {
       const hint = options.stageId
         ? `Stage id "${options.stageId}" not found in .har/stages.json`
         : `No stage with kind "${options.kind}" found in .har/stages.json`;
-      throw new Error(hint);
+      throw new HarUsageError(hint);
     }
 
     const run = createRun(ctx, {
@@ -323,6 +326,10 @@ export class RunService {
     }
 
     const harnessRoot = resolveHarnessRoot(options.repoPath);
+    // #541: the committed config records the gate on, but git hooks are per clone.
+    // Install the missing ones before the env opens (never asks; one line).
+    const gateHooks = ensureCommitGateHooks(harnessRoot);
+    if (gateHooks.line) addBanner(gateHooks.line);
     if (process.env.NODE_ENV !== 'test') {
       // The pinned git-factory, for a repository that writes Factory Commits proofs.
       const { describeEnsureFactoryProof, ensureFactoryProof } = await import('./proof');
@@ -405,6 +412,8 @@ export class RunService {
         envResult.previewUrls = envResult.previewUrls ?? session.previewUrls;
         envResult.workUnitId = session.workUnitId;
         envResult.attemptId = session.attemptId;
+        const sessionNotes = collectPluginSessionNotes(harnessRoot, options.agentId);
+        if (sessionNotes.length > 0) envResult.sessionNotes = sessionNotes;
 
         const sessionKey = buildSessionKey({
           branch: session.branch,
@@ -496,6 +505,8 @@ export class RunService {
     line?: string;
     /** Station of the line (ADR 0005 §3: `FactoryRun` factory line and station). */
     station?: string;
+    /** How to tell the caller to name a line when several are installed (default: the MCP argument). */
+    lineHint?: LineHint;
   }): Promise<VerificationRunResult> {
     const slotBefore = resolveSlotRegistryContext(options.repoPath, options.agentId);
     const stateRoot = slotBefore?.harnessRoot ?? resolveHarnessRoot(options.repoPath);
@@ -508,6 +519,7 @@ export class RunService {
     const lineStation = resolveVerifyLineStation(definitionRoot, {
       line: options.line,
       station: options.station,
+      lineHint: options.lineHint,
     });
     // Opportunistic retry of traces an earlier verify could not deliver; bounded, fail-open.
     await flushVerificationTraceSpool();

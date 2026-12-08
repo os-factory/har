@@ -77,6 +77,9 @@ describe('two-signal drift (#237)', () => {
     expect(drift.conflict).toEqual([]);
     const entry = drift.files.find((f) => f.file === 'README.md');
     expect(entry?.status).toBe('unchanged');
+    // Still not the bundled template: maintain reports it as adapted locally (#588).
+    expect(entry?.differsFromTemplate).toBe(true);
+    expect(drift.files.find((f) => f.file === '.gitignore')?.differsFromTemplate).toBe(false);
   });
 
   it('post-finalize user edit reports user-adapted, not upstream drift', () => {

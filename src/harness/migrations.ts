@@ -16,7 +16,7 @@ import type { HarnessProfile } from './profiles';
 import { composeProfileTemplateMap, readComposedTemplateContent } from './profiles';
 import { MANAGED_SHIM_FILES, substituteTemplateTokens } from './template-tokens';
 import { stripLifecycleShimCommands } from './lifecycle-shims';
-import { computeTemplateChecksums } from './drift';
+import { recordTemplateBaseline } from './drift';
 import { readStageRegistry, writeStageRegistry, readCommittedStageRegistry } from './stages';
 import { findPhantomVerificationStageIds } from './verification';
 
@@ -669,7 +669,7 @@ function applyPre10Plan(repoPath: string, plan?: MigrationPlan): AppliedMigratio
       migratedFrom: manifest.runtimeVersion ?? 'pre-1.0',
       migratedAt: new Date().toISOString(),
       fileChecksums: computeHarnessChecksums(harnessDir),
-      templateChecksums: computeTemplateChecksums(resolved, effective.profile),
+      templateChecksums: recordTemplateBaseline(resolved, effective.profile),
       updatedAt: new Date().toISOString(),
     });
   }

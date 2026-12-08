@@ -32,6 +32,8 @@ process.env.HAR_FACTORY_PROOF_HOME = path.join(harHome, 'factory-proof');
 delete process.env.HAR_SENTRY_DSN;
 process.env.HAR_ERROR_REPORTING = '0';
 process.env.HAR_ERROR_REPORTING_CONFIG_PATH = path.join(harHome, 'error-reporting.json');
+// Nor read the developer's ~/.har/preferences.json (launch reads commitGate.install, #541).
+process.env.HAR_PREFERENCES_PATH = path.join(harHome, 'preferences.json');
 
 afterAll(() => {
   fs.rmSync(harHome, { recursive: true, force: true });
@@ -45,6 +47,7 @@ afterAll(() => {
   delete process.env.HAR_FACTORY_PROOF_HOME;
   delete process.env.HAR_AGENT_SETTINGS_HOME;
   delete process.env.HAR_AGENT_HOME;
+  delete process.env.HAR_PREFERENCES_PATH;
 });
 
 // Tests run inside coding agents: never let the developer's own agent session

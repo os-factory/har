@@ -94,8 +94,8 @@ From inside a slot worktree HAR created, `har env` commands resolve runs and slo
 ## Upgrading HAR
 
 ```bash
-npm install -g @osfactory/har@latest    # updates CLI/MCP/run storage only
-har env maintain                  # drift report + adaptation prompt
+har upgrade                       # npm install -g @osfactory/har@latest; warns about slots still running
+har env maintain                  # merges clean template changes into .har/, drift report + adaptation prompt
 # apply updates via your coding agent (paste .har/ADAPT-PROMPT.md)
 har env verify 1 --full
 ```
@@ -237,6 +237,8 @@ Intentional holes (human-only, no MCP tool):
   login and the repositories HAR HQ receives (`har onboard`, `har preferences`,
   `har telemetry`, `har worktree`, `har hq connect|repos|disconnect`) — account- and
   machine-level state. Only `har hq status` has an MCP twin (read-only).
+- `har upgrade` — replaces the globally installed package (and with it a running MCP
+  server); a machine-level step for humans.
 - OTLP destinations (`har telemetry destination add|list|remove|test`) — machine-level
   config that holds backend credentials and decides where telemetry leaves the machine;
   a human choice, never an agent tool call.
