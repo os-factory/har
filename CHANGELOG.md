@@ -1,3 +1,9 @@
+## [2.4.2](https://github.com/os-factory/har/compare/v2.4.1...v2.4.2) (2026-12-08)
+
+### Bug Fixes
+
+* **crash-report:** Quieter Sentry and clearer --line errors (FE-2194, FE-2195, BE-3880) ([#671](https://github.com/os-factory/har/issues/671)) ([25a09ce](https://github.com/os-factory/har/commit/25a09cecf41c6bdb0d73857b6e77929f659419f8))
+
 ## [2.4.1](https://github.com/os-factory/har/compare/v2.4.0...v2.4.1) (2026-12-07)
 
 ### Bug Fixes
