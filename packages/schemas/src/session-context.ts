@@ -34,7 +34,11 @@ export const SessionContextSessionIdSchema = z
   .regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$/)
   .refine((id) => !id.includes('..'), { message: 'session id must not contain ".."' });
 
-/** Why a segment was opened. HAR 2.0 writes `launch`; readers accept any non-empty token. */
+/**
+ * Why a segment was opened. HAR 2.0 writes `launch` and `join`; readers accept
+ * any non-empty token. A `launch` whose `to` equals its `from` is provisional
+ * (see {@link isProvisionalLaunch}).
+ */
 export const SESSION_SEGMENT_REASONS = ['launch'] as const;
 export type SessionSegmentReason = (typeof SESSION_SEGMENT_REASONS)[number];
 
@@ -87,6 +91,24 @@ export const SESSION_SEGMENT_SHAPE = {
 /** True when a segment's `to` is not before its `from`. */
 export function isSegmentIntervalValid(segment: { from: string; to: string | null }): boolean {
   return segment.to === null || Date.parse(segment.to) >= Date.parse(segment.from);
+}
+
+/**
+ * A provisional launch (#565): `har env launch` recorded that this session
+ * launched the attempt, closed at the instant it opened. Its interval is
+ * empty, so it is in force at no instant and no emitter stamps anything from
+ * it: launching a slot does not show that the session works there (an
+ * orchestrator launches slots for other sessions). The session's own work in
+ * the slot confirms it: `har env work-bind` reopens it, and Mission Control
+ * counts it once the session's own tool events target the slot's worktree.
+ */
+export function isProvisionalLaunch(segment: {
+  from: string | Date;
+  to: string | Date | null;
+  reason?: string | null;
+}): boolean {
+  if (segment.reason !== 'launch' || segment.to === null) return false;
+  return new Date(segment.to).getTime() === new Date(segment.from).getTime();
 }
 
 export const SessionSegmentSchema = z.object(SESSION_SEGMENT_SHAPE).refine(isSegmentIntervalValid, {

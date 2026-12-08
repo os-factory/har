@@ -22,7 +22,7 @@ echo "==> [usage-integrity-s0 agent-${AGENT_ID}] usage invariants and one regres
 START=$(now_ms)
 
 set +e
-OUTPUT=$(cd "$TARGET" && { npx jest tests/usage-invariants.test.ts tests/control-sync-usage-gate.test.ts --forceExit && (cd control && npx vitest run src/server/usage-invariants.test.ts); } 2>&1)
+OUTPUT=$(cd "$TARGET" && { npx jest tests/usage-invariants.test.ts tests/control-sync-usage-gate.test.ts --forceExit && (cd control && npx vitest run src/server/usage-invariants.test.ts src/server/launch-attribution.test.ts); } 2>&1)
 EXIT_CODE=$?
 set -e
 

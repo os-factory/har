@@ -126,9 +126,32 @@ the agent:
 The schema lives in `packages/schemas` and is versioned. It is a format other
 tools read, so it is fixed before 2.0.0 (section 8).
 
-**Opening.** `har env launch` opens a segment for the calling session. A later
-launch from the same session closes its open segment and opens a new one. At any
-time, at most one segment of a session is open.
+**Opening.** `har env launch` records a segment for the calling session. A later
+launch from the same session closes its open segment. At any time, at most one
+segment of a session is open.
+
+The launch segment is **provisional** (#565): it is written closed at the
+instant it opens (`to` = `from`), so it is in force at no instant and no emitter
+stamps anything from it. Launching a slot does not show that the session works
+there: an orchestrating session launches slots for other sessions, and a
+subagent's launch carries its parent's session id. Charging the launcher until
+the next launch, or forever after the last one, booked the orchestrator's own
+usage on the slots it launched. The session's own work in the slot confirms the
+launch:
+
+- `har env work-bind` from the session, with the slot's own work unit, reopens
+  the provisional segment from the launch instant when it is still the
+  session's last segment, and opens a `join` segment otherwise;
+- a receiver that sees the session's own tool events target the slot's worktree
+  (ADR 0003 `observed` / `workspace` evidence) counts the session's unstamped
+  usage from the launch until its next segment or the attempt's end, as an open
+  launch segment did. Evidence from a subagent confirms that subagent's usage
+  only.
+
+Without that evidence the launcher's usage stays unattributed. An emitter stamps
+a launcher only once its segment is reopened; stamping it on its first tool
+event in the slot needs the emitter to keep per-session state, and is left to
+a later otel-hook version.
 
 **Closing.** Teardown and complete are often run by a person from a terminal, not
 by the agent session, and a session that crashes never closes anything itself.

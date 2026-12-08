@@ -21,7 +21,7 @@ HQ sync. Each guards a root cause a usage audit found on real data.
 
 | Station | Question the gate keeps asking | Isolation |
 |---|---|---|
-| `S0` | Does each invariant fail on its audited shape, and does the current pipeline keep them all? Does the sync hold back only the sessions counted twice? | jest + vitest |
+| `S0` | Does each invariant fail on its audited shape, and does the current pipeline keep them all? Does the sync hold back only the sessions counted twice? Is a session that launches slots charged only to the slot it works in (#565)? | jest + vitest |
 | `S1` | Mission Control from source, the built CLI and a capture portal, with otel-hook-shaped OTLP and a Claude transcript for every place a session can be (main, worktree, slot, moves, parallel worktrees, two repositories, nested repository, relaunched slot, retried request, A → slot in B → A): do the invariants hold, and does each request land where it happened, across resends? | sandbox `HOME`, temp SQLite, no Docker, no model |
 
 ## Run it
