@@ -7,7 +7,7 @@ import {
   ListToolsRequestSchema,
   type Tool,
 } from '@modelcontextprotocol/sdk/types.js';
-import { addPlugin, describeProject, initHarness, maintainHarness } from '../core/harness';
+import { addPlugin, describeProject, initHarness, maintainHarness, VERIFY_LINE_MISSING_MESSAGE } from '../core/harness';
 import { controlOtlpEndpoints, startControlAndSync } from '../core/control-lifecycle';
 import { getHarPackageVersion } from '../core/package-version';
 import { detectDockerStatus, formatDockerRequirementWarning } from '../core/docker-status';
@@ -128,6 +128,11 @@ export const HAR_MCP_TOOLS: Tool[] = [
       summary: {
         type: 'string',
         description: 'Adaptation summary stored in the manifest (finalize only)',
+      },
+      verifyLine: {
+        type: 'boolean',
+        description:
+          'Create the verify line, required at full, when the repo has neither it nor a verificationStages list (commits then need it to pass). Without it the result only reports verifyLine: "missing"',
       },
     }),
   },
@@ -672,6 +677,7 @@ export async function handleMcpToolCall(
         repoPath: repo,
         finalize: input.finalize,
         summary: input.summary,
+        verifyLine: input.verifyLine,
       });
       return jsonContent({
         validation: result.validation,
@@ -682,6 +688,8 @@ export async function handleMcpToolCall(
         // Files this call rewrote in .har/ (clean three-way merges) — also on finalize, which has no bundle report.
         mergedFiles: result.mergedFiles,
         upgradeSlots: result.upgradeSlots,
+        ...(result.verifyLine === 'created' ? { verifyLine: 'created' } : {}),
+        ...(result.verifyLine === 'missing' ? { verifyLine: 'missing', verifyLineHint: VERIFY_LINE_MISSING_MESSAGE } : {}),
       });
     }
 

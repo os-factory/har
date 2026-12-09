@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import type { Argv } from 'yargs';
 import { finishCommand, finishWithError } from '../finish-command';
-import { initHarness, maintainHarness, addPlugin } from '../../core/harness';
+import { initHarness, maintainHarness, addPlugin, VERIFY_LINE_MISSING_MESSAGE } from '../../core/harness';
 import type { MaintainMigrationInfo } from '../../core/harness';
 import {
   listPluginIds,
@@ -222,6 +222,12 @@ export const envCommand = {
             .option('summary', {
               type: 'string',
               describe: 'Adaptation summary to store in the manifest (--finalize only)',
+            })
+            .option('verify-line', {
+              type: 'boolean',
+              default: false,
+              describe:
+                'Create the verify line, required at full, when the repo has neither it nor a verificationStages list (commits then need it to pass)',
             })
             .option('cursor-rule', {
               type: 'boolean',
@@ -768,6 +774,7 @@ export async function handleMaintain(argv: {
   yes: boolean;
   finalize: boolean;
   migrate?: boolean;
+  verifyLine?: boolean;
   summary?: string;
   /** Tri-state from yargs: unset | --cursor-rule | --no-cursor-rule */
   cursorRule?: boolean;
@@ -836,8 +843,14 @@ export async function handleMaintain(argv: {
       finalize: argv.finalize,
       migrate: argv.migrate,
       summary: argv.summary,
+      verifyLine: argv.verifyLine,
     });
 
+    if (result.verifyLine === 'created') {
+      info('Created the verify line (.har/lines/verify/), required at full: commit the .har/ changes.');
+    } else if (result.verifyLine === 'missing') {
+      warn(VERIFY_LINE_MISSING_MESSAGE);
+    }
     if (result.removedStaleRunner) {
       info(
         `Removed .har/${result.removedStaleRunner}: a stale stage-runner copy from an older HAR (HAR runs its packaged runner).`,

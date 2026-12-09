@@ -106,12 +106,19 @@ describe('onboarding creates the verify line (BE-3857)', () => {
 });
 
 describe('maintain and add-plugin with the verify line (BE-3857)', () => {
-  it('maintain creates the line when the repo has neither it nor a list, and leaves it alone after', async () => {
+  it('maintain only reports a missing verify line; --verify-line creates it, and leaves it alone after', async () => {
     const repo = makeRepo();
     scaffoldHarnessBoilerplate(repo, { force: true, profile: 'cli' });
     expect(readVerifyLineProgram(repo)).toBeNull();
 
-    await maintainHarness({ repoPath: repo, finalize: false });
+    // A required line makes commits depend on it: plain maintain writes nothing.
+    const plain = await maintainHarness({ repoPath: repo, finalize: false });
+    expect(plain.verifyLine).toBe('missing');
+    expect(readVerifyLineProgram(repo)).toBeNull();
+    expect(readLineLedger(repo, 'team')).toBeNull();
+
+    const asked = await maintainHarness({ repoPath: repo, finalize: false, verifyLine: true });
+    expect(asked.verifyLine).toBe('created');
     expect(gate(repo)).toEqual(['typecheck@quick', 'unit-tests@full', 'lint@full', 'readiness@full']);
 
     // A stage the team removed from the line stays removed.
@@ -119,7 +126,8 @@ describe('maintain and add-plugin with the verify line (BE-3857)', () => {
     const program = JSON.parse(fs.readFileSync(file, 'utf8'));
     program.gate.stages = program.gate.stages.filter((stage: { id: string }) => stage.id !== 'lint');
     fs.writeFileSync(file, JSON.stringify(program, null, 2) + '\n');
-    await maintainHarness({ repoPath: repo, finalize: false });
+    const again = await maintainHarness({ repoPath: repo, finalize: false, verifyLine: true });
+    expect(again.verifyLine).toBeUndefined();
     expect(gate(repo)).toEqual(['typecheck@quick', 'unit-tests@full', 'readiness@full']);
   });
 

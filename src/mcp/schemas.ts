@@ -308,6 +308,10 @@ export const MaintainHarnessInputSchema = z.object({
     .max(512)
     .optional()
     .describe('Adaptation summary stored in the manifest (finalize only)'),
+  verifyLine: z
+    .boolean()
+    .default(false)
+    .describe('Create the verify line, required at full, when the repo has neither it nor a verificationStages list'),
 });
 
 export const AddPluginInputSchema = z.object({

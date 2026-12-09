@@ -187,7 +187,7 @@ har env init [--profile default|cli|ios] [--yes]
 ### Maintenance
 
 ```bash
-har env maintain [--yes] [--finalize]
+har env maintain [--yes] [--finalize] [--verify-line]
                  [--summary <text>] [--agents <targets>] [--verbose]
                  [--cursor-rule|--no-cursor-rule]
                  [--commit-gate off|warn|block]
@@ -231,6 +231,11 @@ turns on nothing new; explicit flags still apply. The summary prints one line pe
 feature with its state and how to change it. `maintain` creates
 `.cursor/rules/har-workflow.mdc` only on `--cursor-rule`; it refreshes one that
 exists.
+
+A repository with neither a `verificationStages` list nor the `verify` line gets a
+warning, and nothing is written: the `verify` line is required at `full`, so creating
+it makes commits depend on it, and that is the team's choice. `--verify-line` creates
+it, with the profile's default stages.
 
 `--finalize` only records the adaptation: new checksums in `.har/manifest.json`
 and the HAR section of `AGENTS.md`. It asks nothing, refreshes no hook, Cursor rule

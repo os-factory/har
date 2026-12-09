@@ -14,7 +14,7 @@ import {
 import { readManifest, getHarnessDir, stampManifestWriter } from '../harness/manifest';
 import { getHarPackageVersion } from './package-version';
 import { upgradeSlotWarning, type UpgradeSlotWarning } from './upgrade-slots';
-import { getVerifyStageIds, hasVerificationStagesList } from '../harness/verify-line';
+import { getVerifyStageIds, hasVerificationStagesList, readVerifyLineProgram } from '../harness/verify-line';
 import { getAgentSlotRange, listStages, readCommittedStageRegistry, syncAgentSlotsToHarnessEnv } from '../harness/stages';
 import { ensureEcosystemVerificationStages, ensureVerifyLine } from '../harness/verification';
 import { removeStaleRunnerCopy } from '../harness/stage-runner';
@@ -48,6 +48,11 @@ export interface InitHarnessResult {
   smoke?: ValidationResult;
 }
 
+/** What maintain says when a repo has neither a verificationStages list nor the `verify` line. */
+export const VERIFY_LINE_MISSING_MESSAGE =
+  'This repo has no verify line and no verificationStages list. To create the verify line ' +
+  '(required at full: commits then need it to pass, as they need verify --full now), run: har env maintain --verify-line';
+
 export interface MaintainHarnessOptions {
   repoPath: string;
   verbose?: boolean;
@@ -55,6 +60,13 @@ export interface MaintainHarnessOptions {
   summary?: string;
   /** Apply the pending mechanical migration steps (#241). */
   migrate?: boolean;
+  /**
+   * Create the required `verify` line when the repo has neither it nor a
+   * verificationStages list. Without it maintain only reports that
+   * (`verifyLine: 'missing'`): a required line makes commits depend on it,
+   * so it is the team's choice, not a side effect of maintain.
+   */
+  verifyLine?: boolean;
 }
 
 /** Pre-1.0 → 1.0 migration state surfaced by maintain (#241). */
@@ -85,6 +97,11 @@ export interface MaintainHarnessResult {
   mergedFiles: string[];
   /** This run is the upgrade (CLI newer than the harness writer) and slots are still running. */
   upgradeSlots?: UpgradeSlotWarning;
+  /**
+   * The repo has neither a verificationStages list nor the `verify` line:
+   * `created` with the verifyLine option, else `missing` (nothing written).
+   */
+  verifyLine?: 'created' | 'missing';
 }
 
 export interface ProjectDescription {
@@ -225,11 +242,19 @@ export async function maintainHarness(options: MaintainHarnessOptions): Promise<
 
   // The verification plan is the project's: plain maintain never adds stages
   // to it. Only an explicitly applied shape migration registers the ecosystem
-  // defaults the old verify.sh used to run inline — and a repo with neither a
-  // verificationStages list nor the `verify` line (so verify has nothing to
-  // run) gets the line. A pre-1.0 harness waiting for --migrate is left as is.
+  // defaults the old verify.sh used to run inline. A repo with neither a
+  // verificationStages list nor the `verify` line is told so; it gets the
+  // (required) line only when asked (verifyLine). A pre-1.0 harness waiting
+  // for --migrate is left as is.
+  let verifyLine: MaintainHarnessResult['verifyLine'];
   if (migration?.applied) ensureVerificationPlan(repoPath);
-  else if (pending.length === 0) ensureVerifyLine(repoPath);
+  else if (
+    pending.length === 0 &&
+    !hasVerificationStagesList(readCommittedStageRegistry(repoPath)) &&
+    !readVerifyLineProgram(repoPath)
+  ) {
+    verifyLine = options.verifyLine && ensureVerifyLine(repoPath) ? 'created' : 'missing';
+  }
   // HAR runs its packaged stage runner; a stock copy an older HAR scaffolded
   // into .har/lib/ no longer runs and only goes stale (an edited one stays:
   // doctor reports it).
@@ -270,6 +295,7 @@ export async function maintainHarness(options: MaintainHarnessOptions): Promise<
       removedStaleRunner,
       mergedFiles,
       upgradeSlots,
+      verifyLine,
     };
   }
 
@@ -284,6 +310,7 @@ export async function maintainHarness(options: MaintainHarnessOptions): Promise<
     removedStaleRunner,
     mergedFiles,
     upgradeSlots,
+    verifyLine,
   };
 }
 
