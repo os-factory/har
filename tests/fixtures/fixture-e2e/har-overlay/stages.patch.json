@@ -1,5 +1,5 @@
 {
-  "verificationStages": ["big-output", "write-artifact"],
+  "verifyStages": ["big-output", "write-artifact"],
   "stages": [
     {
       "id": "big-output",

@@ -60,7 +60,7 @@ Convert the repository's real check commands (test, lint, typecheck, whatever CI
 { "id": "unit-tests", "kind": "test", "command": "npm test", "tier": "quick" }
 ```
 
-(add the entry to `.har/stages.json` `stages` and its id to `verificationStages`).
+(add the entry to `.har/stages.json` `stages`, and its id to the `verify` line's gate in `.har/lines/verify/line.json` — `{ "id": "unit-tests", "fromStation": "quick" }` — or to `verificationStages` in a harness that still has that list).
 
 - Use a command stage for one-liner checks; when a check needs the slot's env, ports, or artifacts, scaffold a project-owned plugin: `har plugin create <id>`, implement `.har/plugins/<id>/stages/<id>.sh`, then `har env add-plugin <id>`.
 - Rich integrations ship as **plugins**: `har env add-plugin --list`, then e.g. `har env add-plugin playwright` (web) or `har env add-plugin rocketsim` (iOS). Plugins install stages; agents only talk to the stage registry.

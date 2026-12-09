@@ -14,6 +14,7 @@ import {
 } from './change-batch';
 import { attachCommit, ensureValidationsIgnored, findValidation } from './validations';
 import { markDirty } from './sync-context';
+import { checkRequiredLines, describeUnmetRequiredLines } from './line-results';
 import { renderSkillFiles } from '../harness/agent-skills';
 import {
   addFactoryNoteForCommit,
@@ -707,8 +708,24 @@ export function checkCommitGate(cwd: string): GateCheckResult {
   }
 
   const record = findValidation(checkout, stagedTree);
-  if (record && record.status === 'pass' && record.full) {
-    return { exitCode: 0, messages: [formatVerifiedTreeMessage(stagedTree, record)] };
+  const verified = !!record && record.status === 'pass' && record.full;
+  // Required lines (`har line require`) must also have passed on this tree.
+  const lines = checkRequiredLines(harnessCheckout, checkout, stagedTree);
+  if (verified && lines.satisfied) {
+    return { exitCode: 0, messages: [formatVerifiedTreeMessage(stagedTree, record!)] };
+  }
+  const verb = mode === 'block' ? 'commit blocked' : 'warning';
+  if (verified) {
+    return {
+      exitCode: mode === 'block' ? 1 : 0,
+      messages: [
+        `har: ${verb} — required lines have not passed on this exact change batch (tree ${stagedTree.slice(0, 8)}).`,
+        ...describeUnmetRequiredLines(lines).map((line) => `  ${line}`),
+        '  Run them:                har line gate --agent <agentId>',
+        '  Note: line gates hash the WORKING TREE — stage exactly what they ran on (git add -A).',
+        '  Bypass (humans only):    HAR_SKIP_GATE=1 git commit …   or   git commit --no-verify',
+      ],
+    };
   }
 
   // Committing what `har onboard` wrote, in the main checkout, is the step
@@ -725,7 +742,6 @@ export function checkCommitGate(cwd: string): GateCheckResult {
   }
 
   const messages: string[] = [];
-  const verb = mode === 'block' ? 'commit blocked' : 'warning';
   messages.push(
     `har: ${verb} — no passing verification for this exact change batch (tree ${stagedTree.slice(0, 8)}).`,
   );
@@ -739,6 +755,9 @@ export function checkCommitGate(cwd: string): GateCheckResult {
     );
   }
   messages.push('  Run the full pipeline:   har env verify <agentId> --full');
+  if (!lines.satisfied) {
+    messages.push('  Then the required lines: har line gate --agent <agentId>');
+  }
   messages.push(
     '  Note: verify hashes the WORKING TREE — stage exactly what you verified (git add -A).',
   );

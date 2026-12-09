@@ -413,8 +413,34 @@ function applyLineFromDir(
   const stages = scoped.stages;
   const stageIds = stages.map((s) => s.id);
 
-  // Snapshot the verify plan across the whole apply, not just the registry write.
-  const verificationBefore = JSON.stringify(readStageRegistry(resolved).verificationStages ?? null);
+  // Snapshot the verify plan across the whole apply, not just the registry write:
+  // the verificationStages list and the `verify` line's gate (a bundle file
+  // could overwrite it). Only the `verify` line itself may change its gate.
+  const verifyPlan = (): string =>
+    JSON.stringify({
+      list: readStageRegistry(resolved).verificationStages ?? null,
+      verifyLine: manifest.id === 'verify' ? null : (readInstalledLineProgram(resolved, 'verify', 'team')?.gate.stages ?? null),
+    });
+  const verificationBefore = verifyPlan();
+
+  // Refuse before writing anything: a file aimed at the verify line's directory
+  // would change what every verify runs, and the check after the apply would
+  // only report it once the file is already there.
+  if (manifest.id !== 'verify') {
+    const verifyDir = path.join(scopeRoot(resolved, 'team'), lineDirRel('verify', 'team'));
+    const intoVerify = scoped.files
+      .map((file) => file.dest)
+      .filter((dest) => {
+        const rel = path.relative(verifyDir, resolveRepoFilePath(resolved, dest));
+        return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+      });
+    if (intoVerify.length > 0) {
+      throw new Error(
+        `Line "${manifest.id}" would write into the verify line (${intoVerify.join(', ')}). ` +
+          'Only the verify line changes what har env verify runs; a check that gates every verify is a verification plugin.',
+      );
+    }
+  }
 
   for (const file of scoped.files) {
     filesWritten.push(copyBundleFile(bundleDir, file, resolved, force));
@@ -445,10 +471,9 @@ function applyLineFromDir(
 
   registerStagesOnly(resolved, stages, force, scope);
 
-  const verificationAfter = JSON.stringify(readStageRegistry(resolved).verificationStages ?? null);
-  if (verificationBefore !== verificationAfter) {
+  if (verificationBefore !== verifyPlan()) {
     throw new Error(
-      'Line apply changed verificationStages — this is a bug. ' +
+      "Line apply changed the verify plan (verificationStages or the verify line's gate) — this is a bug. " +
         'Line gate stages must stay off `har env verify --full`.',
     );
   }
@@ -546,6 +571,25 @@ function applyLineFromDir(
  * Ids of every line installed in this repo, team and personal (ledgers first,
  * then on-disk). An id in both scopes is listed once; resolving it reports the clash.
  */
+/**
+ * The ratchet, as data: a stage tagged `fromStation: X` is required at X and
+ * at every later station. Order comes from `stations[]`, so growing the line
+ * can never drop an earlier station's stages.
+ */
+export function cumulativeGateStages(program: LineProgram, stationId: string): LineProgram['gate']['stages'] {
+  const stationIndex = program.stations.findIndex((s) => s.id === stationId);
+  if (stationIndex < 0) {
+    throw new Error(
+      `Unknown station "${stationId}". Stations: ${program.stations.map((s) => s.id).join(', ')}`,
+    );
+  }
+  const indexOf = new Map(program.stations.map((s, i) => [s.id, i]));
+  return program.gate.stages.filter((stage) => {
+    const from = indexOf.get(stage.fromStation);
+    return from !== undefined && from <= stationIndex;
+  });
+}
+
 export function listInstalledLineIds(repoPath: string): string[] {
   const fromLedger = readAllLineLedgerEntries(repoPath).map((l) => l.id);
   const onDisk = LINE_SCOPES.flatMap((scope) =>

@@ -5,14 +5,14 @@ import * as path from 'path';
 
 // The bundled example gate needs a launched slot; the gate's bookkeeping is
 // what is under test here, so the stage runner is stubbed.
-jest.mock('../src/core/run-service', () => ({ runStage: jest.fn() }));
+jest.mock('../src/core/stage-run', () => ({ runStage: jest.fn() }));
 
 import { scaffoldHarnessBoilerplate } from '../src/harness/generator';
 import { applyLine } from '../src/harness/lines';
 import { runLineGate } from '../src/core/lines';
 import { listLineGateRuns, recordLineGateRun } from '../src/core/line-gates';
 import { createRun } from '../src/core/runs';
-import { runStage } from '../src/core/run-service';
+import { runStage } from '../src/core/stage-run';
 
 const runStageMock = runStage as jest.Mock;
 

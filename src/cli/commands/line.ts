@@ -10,8 +10,10 @@ import {
   promoteLine,
   requireLine,
   runLineGate,
+  runLineGates,
   unrequireLine,
   type LineDescription,
+  type RunLineGateResult,
 } from '../../core/lines';
 import { divider, error, header, info, success, warn } from '../../utils/logging';
 import { LINE_SCOPES, lineScopeAudience, type LineScope } from '../../harness/line-scope';
@@ -142,33 +144,122 @@ function handleLinePromote(argv: { id?: string; repo: string; json: boolean }): 
   }
 }
 
+export function printGateStages(result: RunLineGateResult): void {
+  if (result.reusedFrom) {
+    info(`Already passed on this tree (gate run ${result.reusedFrom.slice(0, 8)}): nothing ran. --rerun runs it again.`);
+    return;
+  }
+  if (result.skipped) {
+    info(result.skipReason ?? 'Gate skipped.');
+    for (const stage of result.stages) {
+      info(`  · ${stage.stageId} (from ${stage.fromStation}) — skipped`);
+    }
+    return;
+  }
+  for (const stage of result.stages) {
+    const mark = stage.status === 'pass' ? '✓' : stage.status === 'skipped' ? '·' : '✗';
+    const detail = stage.reason ? ` — ${stage.reason}` : '';
+    const ms = stage.reused
+      ? ' (reused: ran earlier in this call)'
+      : stage.durationMs !== undefined
+        ? ` (${Math.round(stage.durationMs / 100) / 10}s)`
+        : '';
+    console.error(`  ${mark} ${stage.stageId}  from ${stage.fromStation}  ${stage.status}${ms}${detail}`);
+  }
+}
+
+/** Several lines in one call: required (default), named (--line, repeatable) or every team line (--all). */
+async function handleLineGates(argv: {
+  station?: string;
+  repoPath: string;
+  lines: string[];
+  all: boolean;
+  agent?: number;
+  force: boolean;
+  rerun: boolean;
+  json: boolean;
+}): Promise<void> {
+  const result = await runLineGates({
+    repoPath: argv.repoPath,
+    lineIds: argv.lines,
+    all: argv.all,
+    station: argv.station,
+    agentId: argv.agent,
+    force: argv.force,
+    rerun: argv.rerun,
+  });
+
+  if (argv.json) {
+    console.log(JSON.stringify(result, null, 2));
+    return finishCommand(result.pass ? 0 : 1);
+  }
+
+  header(`har line gate (${result.selection === 'required' ? 'required lines' : result.selection === 'all' ? 'all team lines' : 'named lines'})`);
+  if (result.message) {
+    info(result.message);
+    return finishCommand(0);
+  }
+  for (const line of result.lines) {
+    const required = result.targets.find((t) => t.lineId === line.lineId)?.required ? ', required' : '';
+    const verdict = line.skipped ? 'skipped' : line.reusedFrom ? 'already passed on this tree' : line.pass ? 'passed' : 'FAILED';
+    console.error(`${line.pass && !line.skipped ? '✓' : line.skipped ? '·' : '✗'} ${line.lineId} @ ${line.station} (${line.scope}${required}) — ${verdict}`);
+    printGateStages(line);
+  }
+  for (const failure of result.errors) {
+    console.error(`✗ ${failure.lineId} @ ${failure.station} — could not run: ${failure.error}`);
+  }
+  divider();
+  const ran = result.lines.length + result.errors.length;
+  if (result.pass) {
+    success(`All ${ran} line gate(s) passed`);
+  } else {
+    error(`Line gates failed: ${result.lines.filter((l) => !l.pass && !l.skipped).length + result.errors.length} of ${ran} did not pass`);
+  }
+  return finishCommand(result.pass ? 0 : 1);
+}
+
 async function handleLineGate(argv: {
   station?: string;
   repo: string;
-  line?: string;
+  line?: string | string[];
+  all: boolean;
   agent?: number;
   force: boolean;
+  rerun: boolean;
   json: boolean;
 }): Promise<void> {
-  if (!argv.station) {
-    error('Missing station. Usage: har line gate <station> [--line <id>] [--agent <slot>]');
-    return finishCommand(1);
-  }
-
   const repoPath = path.resolve(argv.repo);
+  const lines = argv.line === undefined ? [] : ([] as string[]).concat(argv.line);
   try {
+    // `har line gate <station> [--line <id>]` keeps its single-line output and JSON;
+    // everything else (no station, several --line, --all) runs several lines.
+    if (!argv.station || lines.length > 1 || argv.all) {
+      return await handleLineGates({
+        station: argv.station,
+        repoPath,
+        lines,
+        all: argv.all,
+        agent: argv.agent,
+        force: argv.force,
+        rerun: argv.rerun,
+        json: argv.json,
+      });
+    }
+
     const result = await runLineGate({
       repoPath,
-      lineId: argv.line,
+      lineId: lines[0],
       station: argv.station,
       agentId: argv.agent,
       force: argv.force,
+      rerun: argv.rerun,
       lineHint: cliLineHint((id) =>
         [
           `har line gate ${shellArg(argv.station as string)} --line ${id}`,
           argv.agent !== undefined ? `--agent ${argv.agent}` : '',
           argv.repo !== '.' ? `--repo ${shellArg(argv.repo)}` : '',
           argv.force ? '--force' : '',
+          argv.rerun ? '--rerun' : '',
           argv.json ? '--json' : '',
         ]
           .filter(Boolean)
@@ -182,20 +273,8 @@ async function handleLineGate(argv: {
     }
 
     header(`har line gate ${result.station} (${result.lineId}, ${result.scope})`);
-    if (result.skipped) {
-      info(result.skipReason ?? 'Gate skipped.');
-      for (const stage of result.stages) {
-        info(`  · ${stage.stageId} (from ${stage.fromStation}) — skipped`);
-      }
-      return;
-    }
-
-    for (const stage of result.stages) {
-      const mark = stage.status === 'pass' ? '✓' : stage.status === 'skipped' ? '·' : '✗';
-      const detail = stage.reason ? ` — ${stage.reason}` : '';
-      const ms = stage.durationMs !== undefined ? ` (${Math.round(stage.durationMs / 100) / 10}s)` : '';
-      console.error(`  ${mark} ${stage.stageId}  from ${stage.fromStation}  ${stage.status}${ms}${detail}`);
-    }
+    printGateStages(result);
+    if (result.skipped) return;
     divider();
     if (result.pass) {
       success(`Gate passed for station ${result.station}`);
@@ -504,26 +583,38 @@ export const lineCommand = {
       )
       .command(
         'gate [station]',
-        'Run the cumulative gate for a station (does NOT run verify and does not widen it)',
+        'Run line gates (does NOT run verify and does not widen it): every required line by default, the lines named with --line (repeatable), or every team line with --all',
         (y: Argv) =>
           y
-            .positional('station', { type: 'string', describe: 'Station id (e.g. S1)' })
+            .positional('station', {
+              type: 'string',
+              describe: "Station id (e.g. S1); with one --line, run up to it (default: the line's last station)",
+            })
             .option('repo', { type: 'string', default: '.', describe: 'Path to the repository' })
-            .option('line', { type: 'string', describe: 'Line id when more than one is installed' })
+            .option('line', { type: 'string', describe: 'Line to run (repeatable); default: every required line' })
+            .option('all', { type: 'boolean', default: false, describe: 'Run every team line to its last station' })
             .option('agent', { type: 'number', describe: 'Agent slot to run the stages in' })
             .option('force', {
               type: 'boolean',
               default: false,
               describe: 'Run even when the program declares an opt-in env var that is not set',
             })
+            .option('rerun', {
+              type: 'boolean',
+              default: false,
+              describe:
+                'Run everything: do not skip a line that already passed on this tree, nor share a stage between lines',
+            })
             .option('json', { type: 'boolean', default: false, describe: 'Emit structured JSON' }),
         (argv) =>
           handleLineGate({
             station: argv.station as string | undefined,
             repo: argv.repo as string,
-            line: argv.line as string | undefined,
+            line: argv.line as string | string[] | undefined,
+            all: argv.all as boolean,
             agent: argv.agent as number | undefined,
             force: argv.force as boolean,
+            rerun: argv.rerun as boolean,
             json: argv.json as boolean,
           }),
       )

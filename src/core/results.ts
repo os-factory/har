@@ -48,13 +48,20 @@ export function parseVerificationResult(stdout: string): VerificationResult | nu
   return parsed.success ? parsed.data : null;
 }
 
-/** Drop passing-step logs — they duplicate stderr progress and bloat CI/MCP context. */
+/**
+ * Drop passing-step logs — they duplicate stderr progress and bloat CI/MCP context.
+ * `requiredLinesPass: false` (verify --full on the `verify` line, another
+ * required line failed) makes the status `fail`, as the exit code already is:
+ * a caller that reads only `status` must not take the run for a pass.
+ */
 export function slimVerificationResult(
   verification: VerificationResult | null | undefined,
+  options: { requiredLinesPass?: boolean } = {},
 ): VerificationResult | null {
   if (!verification) return null;
   return {
     ...verification,
+    ...(options.requiredLinesPass === false ? { status: 'fail' as const } : {}),
     stages: verification.stages.map((stage) => {
       if (!stage.pass || stage.output === undefined) return stage;
       const rest = { ...stage };

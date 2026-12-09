@@ -1,7 +1,9 @@
 import * as crypto from 'crypto';
+import * as fs from 'fs';
 import * as path from 'path';
 import {
   applyLine,
+  cumulativeGateStages as cumulativeGateStagesInProgram,
   installedLineScopes,
   lineProgramPathRel,
   listInstalledLineIds,
@@ -10,6 +12,9 @@ import {
   type ApplyLineOptions,
   type ApplyLineResult,
 } from '../harness/lines';
+
+import { getVerifyStageIds, listImplicitLineIds, VERIFY_LINE_ID } from '../harness/verify-line';
+
 import { createLine, type CreateLineOptions, type CreateLineResult } from '../harness/line-create';
 import { readAllLineLedgerEntries, readLineLedger } from '../harness/line-ledger';
 import { promoteLine as promoteLineInRepo, type PromoteLineResult } from '../harness/line-promote';
@@ -22,17 +27,26 @@ import {
 import { listBundledLineIds, listLocalLineIds } from '../harness/line-resolve';
 import type { LineScope } from '../harness/line-scope';
 import { readStageRegistry, stageRequiresAgentId } from '../harness/stages';
-import type { LineGateStage, LineProgram, LineRequired, LineStation } from '../harness/schema';
-import { getCurrentBranch, getHeadSha } from './change-batch';
+import type { LineProgram, LineRequired, LineStation } from '../harness/schema';
+import {
+  computeWorktreeSnapshot,
+  getCheckoutTopLevel,
+  getCurrentBranch,
+  getHeadSha,
+  isCheckoutRoot,
+} from './change-batch';
 import { publishLineGateRun, queueFactoryLines } from './ingest-publish';
-import { recordLineGateRun } from './line-gates';
+import { listLineGateRuns, recordLineGateRun } from './line-gates';
+import { findLineTreeResults, getLineStationResult, recordLineTreeResult } from './line-results';
+import { getHarnessDir, resolveHarnessRoot } from '../harness/manifest';
+import { resolveValidationCheckoutDir } from './validations';
 import { listSlotRegistryEntries, readSlotRegistry, resolveStageDefinitionRoot } from './slot-registry';
 import { listRuns } from './runs';
 import { HarUsageError } from './expected-errors';
 import { multipleLinesError, toolArgumentLineHint, type LineHint } from './line-programs';
-import { runStage } from './run-service';
+import { runStage } from './stage-run';
 import { markDirty } from './sync-context';
-import type { StageResult } from '../harness/schema';
+import type { StageResult, VerificationResult } from '../harness/schema';
 
 /**
  * Factory-line orchestration (#304).
@@ -82,7 +96,7 @@ export interface LineStatus {
   /** First station that is not green — where the line is working now. */
   nextStationId?: string;
   optInEnv: string | null;
-  /** Registered line stages that are (correctly) absent from verificationStages. */
+  /** Registered line stages that are (correctly) absent from the verify plan. */
   registeredStageIds: string[];
   /** Set when a line stage has leaked onto the verify plan. */
   verifyLeaks: string[];
@@ -99,22 +113,16 @@ export function listLineScopeClashes(repoPath: string): string[] {
 }
 
 /**
- * The ratchet, as data: a stage tagged `fromStation: X` is required at X and
- * at every later station. Order comes from `stations[]`, so growing the line
- * can never drop an earlier station's stages.
+ * The ratchet, as data (see harness/lines): a stage tagged `fromStation: X`
+ * is required at X and every later station. An unknown station is a usage
+ * error here, not a bug to report.
  */
-export function cumulativeGateStages(program: LineProgram, stationId: string): LineGateStage[] {
-  const stationIndex = program.stations.findIndex((s) => s.id === stationId);
-  if (stationIndex < 0) {
-    throw new HarUsageError(
-      `Unknown station "${stationId}". Stations: ${program.stations.map((s) => s.id).join(', ')}`,
-    );
+export function cumulativeGateStages(program: LineProgram, stationId: string): LineProgram['gate']['stages'] {
+  try {
+    return cumulativeGateStagesInProgram(program, stationId);
+  } catch (err) {
+    throw new HarUsageError((err as Error).message);
   }
-  const indexOf = new Map(program.stations.map((s, i) => [s.id, i]));
-  return program.gate.stages.filter((stage) => {
-    const from = indexOf.get(stage.fromStation);
-    return from !== undefined && from <= stationIndex;
-  });
 }
 
 function latestRunStatusByStage(repoPath: string, stageIds: string[]): Map<string, string> {
@@ -140,7 +148,8 @@ export function getLineStatus(repoPath: string, lineId: string): LineStatus {
   const entry = ledger?.lines.find((l) => l.id === lineId);
   const registry = readStageRegistry(resolved);
   const registeredIds = new Set(registry.stages.map((s) => s.id));
-  const verificationStages = registry.verificationStages ?? [];
+  // The verify plan: the verificationStages list, or the `verify` line's gate.
+  const verifyPlanIds = lineId === VERIFY_LINE_ID ? [] : getVerifyStageIds(resolved);
 
   const allGateStageIds = [...new Set(program.gate.stages.map((s) => s.id))];
   const runStatuses = latestRunStatusByStage(resolved, allGateStageIds);
@@ -172,13 +181,13 @@ export function getLineStatus(repoPath: string, lineId: string): LineStatus {
   const nextStationId = stations.find((s) => !s.green)?.id;
 
   const lineStageIds = entry?.stageIds ?? [];
-  const verifyLeaks = lineStageIds.filter((id) => verificationStages.includes(id));
+  const verifyLeaks = lineStageIds.filter((id) => verifyPlanIds.includes(id));
 
   const warnings: string[] = [];
   if (verifyLeaks.length > 0) {
     warnings.push(
-      `Line stage(s) ${verifyLeaks.join(', ')} are listed in verificationStages — ` +
-        'line gate stages must stay off `har env verify --full`. Remove them from .har/stages.json.',
+      `Line stage(s) ${verifyLeaks.join(', ')} are on the verify plan (verificationStages or the verify line's gate) — ` +
+        'line gate stages must stay off `har env verify --full`. Remove them from there.',
     );
   }
   for (const station of stations) {
@@ -223,6 +232,19 @@ export interface RunLineGateOptions {
   force?: boolean;
   /** How to tell the caller to name a line when several are installed (default: the MCP argument). */
   lineHint?: LineHint;
+  /** Run everything: no reuse of an earlier pass on the tree, or of a stage run earlier in the call. */
+  rerun?: boolean;
+  /**
+   * Stage results already produced in this `har line gate` call, by stage id
+   * (`runLineGates` shares one across its lines). A stage found here is not
+   * run again: its result counts for this line too, marked `reused`.
+   */
+  stageResults?: Map<string, LineGateStageResult>;
+  /**
+   * Gate runs the same command made moments ago (verify --full's `verify`
+   * line): reused even when a stage says `reuse: false`.
+   */
+  freshGateRunIds?: string[];
 }
 
 export interface LineGateStageResult {
@@ -233,6 +255,8 @@ export interface LineGateStageResult {
   runId?: string;
   durationMs?: number;
   reason?: string;
+  /** Produced by an earlier run (`runId` is that run), not by this gate run. */
+  reused?: boolean;
 }
 
 export interface RunLineGateResult {
@@ -247,9 +271,168 @@ export interface RunLineGateResult {
   pass: boolean;
   skipped: boolean;
   skipReason?: string;
+  /**
+   * Gate run reused instead of running anything: the line already passed this
+   * station, or a later one, on the same working tree.
+   */
+  reusedFrom?: string;
+  /**
+   * Working-tree hash the result was recorded against
+   * (`.har/validations/lines/<treeHash>.json`); absent outside a git checkout.
+   */
+  treeHash?: string;
 }
 
 const REASON_TAIL_LINES = 5;
+
+/**
+ * The checkout whose tree a gate's stages run on: the slot's worktree root (as
+ * verify keys its validation record), else the root of the checkout the gate
+ * ran in (a nested harness like control/ sits below it; the commit gate keys
+ * there). A root without its own .har/ has no commit gate and nowhere ignored
+ * to keep a result, so `repoPath` is returned and nothing is keyed for it.
+ */
+function gateCheckoutDir(repoPath: string, slot: ReturnType<typeof readSlotRegistry> | null): string {
+  if (slot) {
+    return resolveValidationCheckoutDir({
+      worktreePath: slot.worktreePath,
+      workDir: slot.workDir,
+      harnessRoot: resolveHarnessRoot(repoPath),
+    });
+  }
+  const topLevel = getCheckoutTopLevel(repoPath);
+  return topLevel && fs.existsSync(getHarnessDir(topLevel)) ? topLevel : repoPath;
+}
+
+/**
+ * The gate run in which the line passed `station`, or a later one (stations
+ * are cumulative), on the checkout's current tree. Fail-open: any error means
+ * no reuse, and the gate runs.
+ */
+function findPassOnTree(
+  checkoutDir: string,
+  program: LineProgram,
+  lineId: string,
+  station: string,
+): string | undefined {
+  try {
+    if (!isCheckoutRoot(checkoutDir)) return undefined;
+    const stationIds = program.stations.map((s) => s.id);
+    const from = stationIds.indexOf(station);
+    if (from < 0) return undefined;
+    const results = findLineTreeResults(checkoutDir, computeWorktreeSnapshot(checkoutDir).treeHash);
+    for (const id of stationIds.slice(from)) {
+      const result = getLineStationResult(results, lineId, id);
+      if (result?.status === 'pass') return result.gateRunId;
+    }
+  } catch {
+    // fall through: run the gate
+  }
+  return undefined;
+}
+
+/**
+ * Record a gate result against the tree of the checkout it ran in, so the
+ * commit gate and `complete` can find it. Fail-open: a checkout that cannot
+ * be hashed must never fail the gate.
+ */
+function recordGateTreeResult(input: {
+  repoPath: string;
+  checkoutDir: string;
+  lineId: string;
+  stationId: string;
+  gate: Pick<RunLineGateResult, 'gateRunId' | 'scope' | 'pass' | 'skipped'>;
+  finishedAt: string;
+}): string | undefined {
+  try {
+    return recordLineTreeResult({
+      checkoutDir: input.checkoutDir,
+      harnessRoot: resolveHarnessRoot(input.repoPath),
+      lineId: input.lineId,
+      stationId: input.stationId,
+      result: {
+        status: input.gate.skipped ? 'skipped' : input.gate.pass ? 'pass' : 'fail',
+        gateRunId: input.gate.gateRunId,
+        scope: input.gate.scope,
+        finishedAt: input.finishedAt,
+      },
+    })?.treeHash;
+  } catch {
+    return undefined;
+  }
+}
+
+export interface RecordVerifyLineRunInput {
+  /** The harness root (state: gate runs, slot registry). */
+  repoPath: string;
+  agentId: number;
+  /** Where the verified definition lives (the slot work dir's own `.har/`, when it has one). */
+  definitionRoot: string;
+  /** The checkout whose tree was verified (the validation record's). */
+  checkoutDir: string;
+  lineId: string;
+  station: string;
+  verification: VerificationResult;
+  /** The verify's run record: every stage of the gate points at it. */
+  runId?: string;
+  startedAt?: string;
+}
+
+/**
+ * In a repo with the `verify` line, a verify IS that line's gate at its station
+ * (BE-3858): record it like `har line gate` records a gate — a gate run under
+ * `.har/line-gates/` and the line's result for the tree — so the commit gate,
+ * `complete` and a later `har line gate` (which reuses the pass) see it.
+ * Returns the gate run id; never throws.
+ */
+export async function recordVerifyLineRun(input: RecordVerifyLineRunInput): Promise<string | undefined> {
+  try {
+    const program = readInstalledLineProgram(input.definitionRoot, input.lineId, 'team');
+    if (!program) return undefined;
+    const fromStation = new Map<string, string>();
+    for (const stage of program.gate.stages) if (!fromStation.has(stage.id)) fromStation.set(stage.id, stage.fromStation);
+    const slot = readSlotRegistry(input.repoPath, input.agentId);
+    const checkout = slot?.workDir ?? input.checkoutDir;
+    const gateRunId = crypto.randomUUID();
+    const pass = input.verification.status === 'pass';
+    const finishedAt = new Date().toISOString();
+    const record = recordLineGateRun({
+      gateRunId,
+      lineId: input.lineId,
+      stationId: input.station,
+      scope: 'team',
+      repoPath: input.repoPath,
+      agentId: input.agentId,
+      branch: slot?.branch ?? getCurrentBranch(checkout),
+      headSha: getHeadSha(checkout),
+      workUnitId: slot?.workUnitId,
+      attemptId: slot?.attemptId,
+      stages: input.verification.stages.map((step) => ({
+        stageId: step.name,
+        fromStation: fromStation.get(step.name) ?? input.station,
+        status: step.pass ? 'pass' : 'fail',
+        ...(input.runId ? { runId: input.runId } : {}),
+        ...(typeof step.ms === 'number' ? { durationMs: step.ms } : {}),
+      })),
+      pass,
+      skipped: false,
+      startedAt: input.startedAt ?? finishedAt,
+      finishedAt,
+    });
+    recordGateTreeResult({
+      repoPath: input.repoPath,
+      checkoutDir: input.checkoutDir,
+      lineId: input.lineId,
+      stationId: input.station,
+      gate: { gateRunId, scope: 'team', pass, skipped: false },
+      finishedAt,
+    });
+    await publishLineGateRun(record);
+    return gateRunId;
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * Why a gate stage failed, so a caller need not open the run record: the
@@ -272,7 +455,7 @@ function failureReason(result: StageResult): string | undefined {
 
 function resolveLineId(repoPath: string, station: string, lineHint: LineHint, lineId?: string): string {
   if (lineId) return lineId;
-  const ids = listInstalledLineIds(repoPath);
+  const ids = listImplicitLineIds(repoPath);
   if (ids.length === 0) {
     throw new HarUsageError('No factory line installed. Run "har line create <id>" or "har line add <spec>".');
   }
@@ -313,6 +496,7 @@ export async function runLineGate(options: RunLineGateOptions): Promise<RunLineG
     const slot =
       options.agentId !== undefined ? readSlotRegistry(repoPath, options.agentId) : null;
     const checkout = slot?.workDir ?? repoPath;
+    const finishedAt = new Date().toISOString();
     const record = recordLineGateRun({
       gateRunId,
       lineId,
@@ -328,12 +512,57 @@ export async function runLineGate(options: RunLineGateOptions): Promise<RunLineG
       pass: result.pass,
       skipped: result.skipped,
       skipReason: result.skipReason,
+      reusedFrom: result.reusedFrom,
       startedAt,
-      finishedAt: new Date().toISOString(),
+      finishedAt,
+    });
+    const treeHash = recordGateTreeResult({
+      repoPath,
+      checkoutDir: gateCheckoutDir(repoPath, slot),
+      lineId,
+      stationId: options.station,
+      gate: { gateRunId, scope, pass: result.pass, skipped: result.skipped },
+      finishedAt,
     });
     await publishLineGateRun(record);
-    return { gateRunId, ...result };
+    return { gateRunId, ...result, ...(treeHash ? { treeHash } : {}) };
   };
+
+  const registry = readStageRegistry(definitionRoot);
+  const registeredIds = new Set(registry.stages.map((s) => s.id));
+  // A stage that reads input outside the files (`reuse: false`) makes an
+  // earlier pass on the same tree stale: such a line always runs.
+  const readsOutsideTree = required.some(
+    (stage) => registry.stages.find((s) => s.id === stage.id)?.reuse === false,
+  );
+
+  // Already passed here (or further) on this exact tree: run nothing. Only a
+  // whole line is reused across calls, never a single stage — a stage can
+  // depend on ignored output (dist/) an earlier stage left, which the tree
+  // hash does not see.
+  if (!options.rerun) {
+    const slot = options.agentId !== undefined ? readSlotRegistry(repoPath, options.agentId) : null;
+    const reusedFrom = findPassOnTree(gateCheckoutDir(repoPath, slot), program, lineId, options.station);
+    const earlier = reusedFrom
+      ? listLineGateRuns(repoPath, { lineId }).find((run) => run.gateRunId === reusedFrom)
+      : undefined;
+    // The earlier run must have passed every stage this gate needs now: a
+    // personal line's program (in ignored .har/local/) can gain a stage
+    // without changing the tree. No record of it: run.
+    const passedStages = new Set(earlier?.stages.filter((s) => s.status === 'pass').map((s) => s.stageId));
+    const fresh = reusedFrom !== null && reusedFrom !== undefined && (options.freshGateRunIds ?? []).includes(reusedFrom);
+    if (earlier && required.every((stage) => passedStages.has(stage.id)) && (!readsOutsideTree || fresh)) {
+      return await persist({
+        lineId,
+        scope,
+        station: options.station,
+        stages: earlier.stages.map((stage) => ({ ...stage, reused: true })),
+        pass: true,
+        skipped: false,
+        reusedFrom,
+      });
+    }
+  }
 
   if (program.gate.optInEnv && !options.force && process.env[program.gate.optInEnv] !== '1') {
     return await persist({
@@ -351,9 +580,6 @@ export async function runLineGate(options: RunLineGateOptions): Promise<RunLineG
       skipReason: `Gate is opt-in: set ${program.gate.optInEnv}=1 (or pass --force) to run it.`,
     });
   }
-
-  const registry = readStageRegistry(definitionRoot);
-  const registeredIds = new Set(registry.stages.map((s) => s.id));
 
   // Stages that need a slot fail deep inside the runner with a bare "invalid
   // agent slot id"; say which stages and what to pass instead.
@@ -384,6 +610,14 @@ export async function runLineGate(options: RunLineGateOptions): Promise<RunLineG
       continue;
     }
 
+    // Already run earlier in this call (a stage several lines share): count its result.
+    const earlier = options.stageResults?.get(stage.id);
+    if (earlier) {
+      results.push({ ...earlier, fromStation: stage.fromStation, reused: true });
+      if (earlier.status !== 'pass') pass = false;
+      continue;
+    }
+
     let result: StageResult;
     try {
       result = await runStage({
@@ -400,20 +634,187 @@ export async function runLineGate(options: RunLineGateOptions): Promise<RunLineG
       throw err;
     }
     const runId = (result.data as { runId?: unknown } | undefined)?.runId;
-    results.push({
+    const ran: LineGateStageResult = {
       stageId: stage.id,
       fromStation: stage.fromStation,
       status: result.status,
       ...(typeof runId === 'string' ? { runId } : {}),
       durationMs: result.durationMs,
       ...(result.status !== 'pass' ? { reason: failureReason(result) } : {}),
-    });
+    };
+    results.push(ran);
+    options.stageResults?.set(stage.id, ran);
     if (result.status !== 'pass') {
       pass = false;
     }
   }
 
   return await persist({ lineId, scope, station: options.station, stages: results, pass, skipped: false });
+}
+
+/** Which lines `runLineGates` runs: the required ones, the named ones, or every team line. */
+export type LineGateSelection = 'required' | 'named' | 'all';
+
+export interface LineGateTarget {
+  lineId: string;
+  station: string;
+  /** Team policy from `har line require` — the commit gate checks these. */
+  required: boolean;
+}
+
+export interface RunLineGatesOptions {
+  repoPath: string;
+  /** Lines to run; with none and no `all`, every required team line runs. */
+  lineIds?: string[];
+  /** Every team line, each to its last station. */
+  all?: boolean;
+  /** Station to run up to; only with exactly one named line (default: its last). */
+  station?: string;
+  agentId?: number;
+  /** Run lines whose opt-in env var is not set. */
+  force?: boolean;
+  /** Run everything: no reuse of an earlier pass on the tree, or of a stage shared by several lines. */
+  rerun?: boolean;
+  /** See RunLineGateOptions.freshGateRunIds. */
+  freshGateRunIds?: string[];
+}
+
+/** A line that could not run at all (unknown line or station, a stage that needs --agent, …). */
+export interface LineGateError {
+  lineId: string;
+  station: string;
+  error: string;
+}
+
+export interface RunLineGatesResult {
+  selection: LineGateSelection;
+  targets: LineGateTarget[];
+  /** One result per line that ran (or was skipped by its opt-in env var), in target order. */
+  lines: RunLineGateResult[];
+  errors: LineGateError[];
+  /**
+   * Every line that ran passed and none failed to run. A skipped line fails
+   * the result only when it is required: a gate that did not run proves nothing.
+   */
+  pass: boolean;
+  /** Set when there was nothing to run. */
+  message?: string;
+}
+
+function lastStationId(program: LineProgram): string {
+  const last = program.stations[program.stations.length - 1];
+  if (!last) throw new Error(`Line "${program.id}" has no stations.`);
+  return last.id;
+}
+
+/**
+ * Lines a `runLineGates` call runs, in a stable order. Required and all-lines
+ * selections only look at team lines: personal lines run only when named and
+ * never count towards the gate.
+ */
+export function resolveLineGateTargets(
+  definitionRoot: string,
+  options: Pick<RunLineGatesOptions, 'lineIds' | 'all' | 'station'>,
+): { selection: LineGateSelection; targets: LineGateTarget[] } {
+  const named = [...new Set(options.lineIds ?? [])];
+  if (options.all && named.length > 0) {
+    throw new Error('Pass either --all or --line, not both.');
+  }
+  if (options.station && named.length !== 1) {
+    throw new Error('A station can only be given with exactly one --line.');
+  }
+  const teamEntries = readAllLineLedgerEntries(definitionRoot).filter((entry) => entry.scope === 'team');
+  const requiredStation = new Map(
+    teamEntries.filter((entry) => entry.required).map((entry) => [entry.id, entry.required!.station]),
+  );
+  const programOf = (lineId: string): LineProgram => {
+    const program = readInstalledLineProgram(definitionRoot, lineId);
+    if (!program) throw new Error(`Line not installed: ${lineId}`);
+    return program;
+  };
+
+  if (named.length > 0) {
+    return {
+      selection: 'named',
+      targets: named.map((lineId) => ({
+        lineId,
+        station: options.station ?? lastStationId(programOf(lineId)),
+        required: requiredStation.has(lineId),
+      })),
+    };
+  }
+  if (options.all) {
+    return {
+      selection: 'all',
+      targets: [...new Set(teamEntries.map((entry) => entry.id))].sort().map((lineId) => ({
+        lineId,
+        station: lastStationId(programOf(lineId)),
+        required: requiredStation.has(lineId),
+      })),
+    };
+  }
+  return {
+    selection: 'required',
+    targets: [...requiredStation.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([lineId, station]) => ({ lineId, station, required: true })),
+  };
+}
+
+/**
+ * Run several lines' gates in one call: the required lines (default), the
+ * named ones, or every team line. Every line runs even when an earlier one
+ * fails, so one call reports everything to fix; each line still stops at its
+ * first failing station. Each line goes through `runLineGate`, so it gets its
+ * own gate record and per-tree result.
+ */
+export async function runLineGates(options: RunLineGatesOptions): Promise<RunLineGatesResult> {
+  const repoPath = path.resolve(options.repoPath);
+  const definitionRoot = resolveStageDefinitionRoot(repoPath, options.agentId);
+  const { selection, targets } = resolveLineGateTargets(definitionRoot, options);
+
+  if (targets.length === 0) {
+    return {
+      selection,
+      targets,
+      lines: [],
+      errors: [],
+      pass: true,
+      message:
+        selection === 'required'
+          ? 'No required lines: nothing to run. Mark one with "har line require <id>", or run lines with --line <id> or --all.'
+          : 'No team lines installed: nothing to run.',
+    };
+  }
+
+  const lines: RunLineGateResult[] = [];
+  const errors: LineGateError[] = [];
+  // A stage several lines share runs once per call (unless --rerun).
+  const stageResults = options.rerun ? undefined : new Map<string, LineGateStageResult>();
+  for (const target of targets) {
+    try {
+      lines.push(
+        await runLineGate({
+          repoPath,
+          lineId: target.lineId,
+          station: target.station,
+          agentId: options.agentId,
+          force: options.force,
+          rerun: options.rerun,
+          stageResults,
+          freshGateRunIds: options.freshGateRunIds,
+        }),
+      );
+    } catch (err) {
+      errors.push({ lineId: target.lineId, station: target.station, error: (err as Error).message });
+    }
+  }
+
+  const requiredIds = new Set(targets.filter((t) => t.required || selection === 'required').map((t) => t.lineId));
+  const pass =
+    errors.length === 0 &&
+    lines.every((line) => (line.skipped ? !requiredIds.has(line.lineId) : line.pass));
+  return { selection, targets, lines, errors, pass };
 }
 
 /** Scaffold a project-owned line at `.har/lines/<id>/`. */

@@ -71,7 +71,21 @@ try {
   process.exit(2);
 }
 
-const ids = Array.isArray(registry.verificationStages) ? registry.verificationStages : [];
+// HAR_VERIFY_STAGES: the stage ids of the `verify` line's station, in a repo
+// that has the line instead of verificationStages. The station already decides
+// what runs, so the tier filter does not apply to them.
+let lineIds;
+if (process.env.HAR_VERIFY_STAGES) {
+  try {
+    const parsed = JSON.parse(process.env.HAR_VERIFY_STAGES);
+    if (Array.isArray(parsed)) lineIds = parsed.filter((id) => typeof id === 'string');
+  } catch {
+    process.stderr.write('verify-runner: HAR_VERIFY_STAGES is not a JSON array of stage ids; ignoring it\n');
+  }
+}
+const fromLine = lineIds !== undefined;
+const listName = fromLine ? `the ${process.env.HAR_VERIFY_LINE || 'verify'} line` : 'verificationStages';
+const ids = fromLine ? lineIds : Array.isArray(registry.verificationStages) ? registry.verificationStages : [];
 const stages = Array.isArray(registry.stages) ? registry.stages : [];
 
 const plan = [];
@@ -82,13 +96,13 @@ for (const id of ids) {
     phantoms.push(id);
     continue;
   }
-  if (!full && stage.tier !== 'quick') continue;
+  if (!fromLine && !full && stage.tier !== 'quick') continue;
   plan.push(stage);
 }
 
 for (const id of phantoms) {
   process.stderr.write(
-    `  ! verificationStages id "${id}" has no registered runnable stage — fix .har/stages.json (har env doctor reports this)\n`,
+    `  ! ${listName} lists "${id}", which has no registered runnable stage — fix .har/stages.json (har env doctor reports this)\n`,
   );
 }
 
@@ -277,11 +291,13 @@ function runStep(cmd, options, timeoutMs) {
 
 const stageLogDir = process.env.HAR_STAGE_LOG_DIR ? resolve(process.env.HAR_STAGE_LOG_DIR) : undefined;
 // Stages never see these: a stage that runs another verify (or the runner
-// itself, as the test suites do) must not write into this one's logs or read
-// this one's stages.json.
+// itself, as the test suites do) must not write into this one's logs, read
+// this one's stages.json, or run this one's verify-line stages.
 const stageBaseEnv = { ...process.env };
 delete stageBaseEnv.HAR_STAGE_LOG_DIR;
 delete stageBaseEnv.HAR_DEFINITION_DIR;
+delete stageBaseEnv.HAR_VERIFY_STAGES;
+delete stageBaseEnv.HAR_VERIFY_LINE;
 const artifactsRoot = join(workDir, '.har', typeof registry.artifactsDir === 'string' && registry.artifactsDir ? registry.artifactsDir : 'artifacts');
 const UUID_DIR = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_ATTRIBUTED_FILES = 1000;

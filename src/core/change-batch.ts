@@ -28,6 +28,11 @@ export function isGitCheckout(checkoutDir: string): boolean {
   return tryGit(checkoutDir, 'rev-parse --is-inside-work-tree') === 'true';
 }
 
+/** Top level of the git checkout containing `dir` (a nested harness's repo root), if any. */
+export function getCheckoutTopLevel(dir: string): string | undefined {
+  return tryGit(dir, 'rev-parse --show-toplevel');
+}
+
 /**
  * True when dir is the top level of a git checkout (main or linked worktree).
  * Tree hashes are only meaningful for whole checkouts, not subdirectories.

@@ -14,8 +14,9 @@ import {
 import { readManifest, getHarnessDir, stampManifestWriter } from '../harness/manifest';
 import { getHarPackageVersion } from './package-version';
 import { upgradeSlotWarning, type UpgradeSlotWarning } from './upgrade-slots';
-import { getVerificationStageIds, getAgentSlotRange, listStages, syncAgentSlotsToHarnessEnv } from '../harness/stages';
-import { ensureEcosystemVerificationStages } from '../harness/verification';
+import { getVerifyStageIds, hasVerificationStagesList, readVerifyLineProgram } from '../harness/verify-line';
+import { getAgentSlotRange, listStages, readCommittedStageRegistry, syncAgentSlotsToHarnessEnv } from '../harness/stages';
+import { ensureEcosystemVerificationStages, ensureVerifyLine } from '../harness/verification';
 import { removeStaleRunnerCopy } from '../harness/stage-runner';
 import { DoctorReport, runDoctor } from '../harness/doctor';
 import {
@@ -31,6 +32,7 @@ import {
   ApplyPluginOptions,
   ApplyPluginResult,
   PluginId,
+  syncBundledPluginStageReuse,
 } from '../harness/plugins';
 import { harnessExists } from '../harness/parser';
 import { HarnessManifest, HarnessStage } from '../harness/schema';
@@ -47,6 +49,11 @@ export interface InitHarnessResult {
   smoke?: ValidationResult;
 }
 
+/** What maintain says when a repo has neither a verificationStages list nor the `verify` line. */
+export const VERIFY_LINE_MISSING_MESSAGE =
+  'This repo has no verify line and no verificationStages list. To create the verify line ' +
+  '(required at full: commits then need it to pass, as they need verify --full now), run: har env maintain --verify-line';
+
 export interface MaintainHarnessOptions {
   repoPath: string;
   verbose?: boolean;
@@ -54,6 +61,13 @@ export interface MaintainHarnessOptions {
   summary?: string;
   /** Apply the pending mechanical migration steps (#241). */
   migrate?: boolean;
+  /**
+   * Create the required `verify` line when the repo has neither it nor a
+   * verificationStages list. Without it maintain only reports that
+   * (`verifyLine: 'missing'`): a required line makes commits depend on it,
+   * so it is the team's choice, not a side effect of maintain.
+   */
+  verifyLine?: boolean;
 }
 
 /** Pre-1.0 → 1.0 migration state surfaced by maintain (#241). */
@@ -84,6 +98,13 @@ export interface MaintainHarnessResult {
   mergedFiles: string[];
   /** This run is the upgrade (CLI newer than the harness writer) and slots are still running. */
   upgradeSlots?: UpgradeSlotWarning;
+  /**
+   * The repo has neither a verificationStages list nor the `verify` line:
+   * `created` with the verifyLine option, else `missing` (nothing written).
+   */
+  verifyLine?: 'created' | 'missing';
+  /** Stages of an installed bundled plugin this run marked `"reuse": false` (they read outside the files). */
+  stagesMarkedNoReuse?: string[];
 }
 
 export interface ProjectDescription {
@@ -123,7 +144,7 @@ export function describeProject(repoPath: string): ProjectDescription {
     manifest,
     scripts: listHarnessScripts(resolved),
     stages: present ? listStages(resolved) : [],
-    verificationStages: present ? getVerificationStageIds(resolved) : [],
+    verificationStages: present ? getVerifyStageIds(resolved) : [],
     agentSlots: present ? getAgentSlotRange(resolved) : null,
     stackHints: {
       language: manifest?.stack?.language,
@@ -132,6 +153,12 @@ export function describeProject(repoPath: string): ProjectDescription {
     },
     harnessDrift: present ? compareHarnessToTemplate(resolved) : null,
   };
+}
+
+/** The ecosystem defaults on the list a repo still has, else the `verify` line. */
+function ensureVerificationPlan(repoPath: string): void {
+  if (hasVerificationStagesList(readCommittedStageRegistry(repoPath))) ensureEcosystemVerificationStages(repoPath);
+  else ensureVerifyLine(repoPath);
 }
 
 export async function initHarness(options: InitHarnessOptions): Promise<InitHarnessResult> {
@@ -146,7 +173,9 @@ export async function initHarness(options: InitHarnessOptions): Promise<InitHarn
     profile: options.profile,
   });
   syncAgentSlotsToHarnessEnv(repoPath);
-  ensureEcosystemVerificationStages(repoPath);
+  // New repos get the `verify` line (BE-3857); a scaffold that still lists
+  // verificationStages gets the ecosystem defaults on that list.
+  ensureVerificationPlan(repoPath);
 
   const validation = validateHarness(repoPath);
   let smoke: ValidationResult | undefined;
@@ -216,8 +245,22 @@ export async function maintainHarness(options: MaintainHarnessOptions): Promise<
 
   // The verification plan is the project's: plain maintain never adds stages
   // to it. Only an explicitly applied shape migration registers the ecosystem
-  // defaults the old verify.sh used to run inline.
-  if (migration?.applied) ensureEcosystemVerificationStages(repoPath);
+  // defaults the old verify.sh used to run inline. A repo with neither a
+  // verificationStages list nor the `verify` line is told so; it gets the
+  // (required) line only when asked (verifyLine). A pre-1.0 harness waiting
+  // for --migrate is left as is.
+  let verifyLine: MaintainHarnessResult['verifyLine'];
+  if (migration?.applied) ensureVerificationPlan(repoPath);
+  else if (
+    pending.length === 0 &&
+    !hasVerificationStagesList(readCommittedStageRegistry(repoPath)) &&
+    !readVerifyLineProgram(repoPath)
+  ) {
+    verifyLine = options.verifyLine && ensureVerifyLine(repoPath) ? 'created' : 'missing';
+  }
+  // A plugin installed before its stage said `"reuse": false` gets the flag now.
+  const marked = pending.length === 0 ? syncBundledPluginStageReuse(repoPath) : [];
+  const stagesMarkedNoReuse = marked.length > 0 ? marked : undefined;
   // HAR runs its packaged stage runner; a stock copy an older HAR scaffolded
   // into .har/lib/ no longer runs and only goes stale (an edited one stays:
   // doctor reports it).
@@ -258,6 +301,8 @@ export async function maintainHarness(options: MaintainHarnessOptions): Promise<
       removedStaleRunner,
       mergedFiles,
       upgradeSlots,
+      verifyLine,
+      stagesMarkedNoReuse,
     };
   }
 
@@ -272,6 +317,8 @@ export async function maintainHarness(options: MaintainHarnessOptions): Promise<
     removedStaleRunner,
     mergedFiles,
     upgradeSlots,
+    verifyLine,
+    stagesMarkedNoReuse,
   };
 }
 

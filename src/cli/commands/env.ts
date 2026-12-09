@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import type { Argv } from 'yargs';
 import { finishCommand, finishWithError } from '../finish-command';
-import { initHarness, maintainHarness, addPlugin } from '../../core/harness';
+import { initHarness, maintainHarness, addPlugin, VERIFY_LINE_MISSING_MESSAGE } from '../../core/harness';
 import type { MaintainMigrationInfo } from '../../core/harness';
 import {
   listPluginIds,
@@ -110,7 +110,9 @@ import { EnvironmentStatusSchema, SlotReadinessSchema } from '../../harness/sche
 import { validateAgentId } from '../../utils/validation';
 import { slimVerificationResult } from '../../core/results';
 import { info, success, error, header, divider, warn, dim } from '../../utils/logging';
-import { verifyLinesNextStep, type VerifyNextStepLine } from '../../core/verify-lines';
+import { summarizeRequiredLines, verifyLinesNextStep, type VerifyNextStepLine } from '../../core/verify-lines';
+import type { RunLineGatesResult } from '../../core/lines';
+import { printGateStages } from './line';
 import {
   HAR_ENV_EPILOG,
   LAUNCH_COMMAND_DESCRIBE,
@@ -220,6 +222,12 @@ export const envCommand = {
             .option('summary', {
               type: 'string',
               describe: 'Adaptation summary to store in the manifest (--finalize only)',
+            })
+            .option('verify-line', {
+              type: 'boolean',
+              default: false,
+              describe:
+                'Create the verify line, required at full, when the repo has neither it nor a verificationStages list (commits then need it to pass)',
             })
             .option('cursor-rule', {
               type: 'boolean',
@@ -766,6 +774,7 @@ export async function handleMaintain(argv: {
   yes: boolean;
   finalize: boolean;
   migrate?: boolean;
+  verifyLine?: boolean;
   summary?: string;
   /** Tri-state from yargs: unset | --cursor-rule | --no-cursor-rule */
   cursorRule?: boolean;
@@ -834,8 +843,20 @@ export async function handleMaintain(argv: {
       finalize: argv.finalize,
       migrate: argv.migrate,
       summary: argv.summary,
+      verifyLine: argv.verifyLine,
     });
 
+    if (result.verifyLine === 'created') {
+      info('Created the verify line (.har/lines/verify/), required at full: commit the .har/ changes.');
+    } else if (result.verifyLine === 'missing') {
+      warn(VERIFY_LINE_MISSING_MESSAGE);
+    }
+    if (result.stagesMarkedNoReuse) {
+      info(
+        `Marked ${result.stagesMarkedNoReuse.join(', ')} "reuse": false in .har/stages.json: ` +
+          'they read input outside the files, so a line gate always runs them. Commit the change.',
+      );
+    }
     if (result.removedStaleRunner) {
       info(
         `Removed .har/${result.removedStaleRunner}: a stale stage-runner copy from an older HAR (HAR runs its packaged runner).`,
@@ -1603,6 +1624,20 @@ export function renderLinesNextStep(lines: VerifyNextStepLine[]): string[] {
   ];
 }
 
+/** One section per required line a full verify ran (BE-3858). */
+function printRequiredLines(result: RunLineGatesResult): void {
+  if (result.lines.length === 0 && result.errors.length === 0) return;
+  console.error('');
+  console.error('Required lines:');
+  for (const line of result.lines) {
+    const verdict = line.skipped ? 'skipped' : line.pass ? 'passed' : 'FAILED';
+    console.error(`  ${line.lineId} up to ${line.station}: ${verdict}`);
+    printGateStages(line);
+  }
+  for (const failure of result.errors) error(`  ${failure.lineId} (${failure.station}): ${failure.error}`);
+  if (!result.pass) error('Required lines did not pass: the commit gate will refuse this change.');
+}
+
 export async function handleVerify(argv: {
   id?: number;
   repo: string;
@@ -1639,15 +1674,20 @@ export async function handleVerify(argv: {
     throw err;
   }
   const passed = result.code === 0 && result.verification?.status !== 'fail';
-  const lines = passed ? verifyLinesNextStep(repo, agentId) : [];
+  const lines = passed ? verifyLinesNextStep(repo, agentId, { optionalOnly: Boolean(result.verifyLine) }) : [];
 
   if (argv.json) {
-    const payload = slimVerificationResult(result.verification) ?? {
+    const payload = slimVerificationResult(result.verification, { requiredLinesPass: result.requiredLines?.pass }) ?? {
       status: result.code === 0 ? 'pass' : 'fail',
       agent_id: agentId,
       stages: [],
     };
-    const output = lines.length > 0 ? { ...payload, lines } : payload;
+    const output = {
+      ...payload,
+      ...(result.verifyLine ? { line: `${result.verifyLine.lineId}@${result.verifyLine.station}` } : {}),
+      ...(result.requiredLines ? { requiredLines: summarizeRequiredLines(result.requiredLines) } : {}),
+      ...(lines.length > 0 ? { lines } : {}),
+    };
     process.stdout.write(JSON.stringify(output, null, 2) + '\n');
     return finishCommand(result.code);
   }
@@ -1662,6 +1702,8 @@ export async function handleVerify(argv: {
       success(`Verification ${result.verification.status}${elapsed}`);
     }
   }
+  if (result.verifyLine) dim(`  ran line ${result.verifyLine.lineId} up to ${result.verifyLine.station}`);
+  if (result.requiredLines) printRequiredLines(result.requiredLines);
   if (result.proof) {
     if (result.proof.status === 'attested') info(result.proof.message);
     else warn(result.proof.message);

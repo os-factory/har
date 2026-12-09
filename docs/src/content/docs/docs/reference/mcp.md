@@ -12,7 +12,7 @@ Start the server with `har mcp --repo <path>`. Every tool accepts an optional
 | --- | --- | --- |
 | `har_describe_project` | `repo` | Manifest, stack hints, scripts, stages, and slot limits |
 | `har_init_harness` | `repo`, `force`, `smoke`, `profile` (`default` \| `cli` \| `ios`) | Agent scaffold path (do not run `har onboard`). Returns the scaffold and validation result, plus a `docker` block (`cliInstalled`, `daemonRunning`, `version`, `warning`) — Docker is required for Mission Control and harness infra |
-| `har_maintain` | `repo`, optional `finalize`, `summary` | Validation issues, template drift, and the maintenance bundle report; `mergedFiles` lists the `.har/` files it updated with clean upstream template merges, and `upgradeSlots` is set on the first run after a CLI upgrade while slots are still running; `finalize: true` records a completed manual adaptation in `.har/manifest.json` |
+| `har_maintain` | `repo`, optional `finalize`, `summary`, `verifyLine` | Validation issues, template drift, and the maintenance bundle report; `mergedFiles` lists the `.har/` files it updated with clean upstream template merges, and `upgradeSlots` is set on the first run after a CLI upgrade while slots are still running; `finalize: true` records a completed manual adaptation in `.har/manifest.json`. A repo with neither a `verificationStages` list nor the `verify` line gets `verifyLine: "missing"` and `verifyLineHint`, and nothing is written; `verifyLine: true` creates the line, required at `full` (`verifyLine: "created"`). `stagesMarkedNoReuse` lists the stages of installed bundled plugins it marked `"reuse": false` |
 | `har_add_plugin` | `plugin` (bundled id, path, npm package, or git URL), optional `force`, `withCi` | Registered stage ids, files written, warnings, and next steps |
 
 ## Session lifecycle
@@ -48,7 +48,7 @@ active session.
 | Tool | Inputs | Result |
 | --- | --- | --- |
 | `har_run_stage` | `stageId` or `kind`, optional `agentId`, `args` | Normalized generic stage result |
-| `har_run_verification` | `agentId`, `full` | Status, timing, and failed-step output (passing steps omit logs); `proof` outcome after a full verify when Factory Commits proofs are on, and `proofHint` when that proof names no work unit (the slot is not bound to one) |
+| `har_run_verification` | `agentId`, `full` | Status, timing, and failed-step output (passing steps omit logs); `proof` outcome after a full verify when Factory Commits proofs are on, and `proofHint` when that proof names no work unit (the slot is not bound to one). In a repository with the `verify` line, it runs that line (`full: false` up to `quick`, `full: true` up to `full` and then the other required lines), and it returns `line` and `requiredLines` |
 | `har_doctor` | `repo` | Harness contract validation (same report as `har env doctor --json`): pass/fail checks plus findings with remedies; `isError` when the contract is broken |
 | `har_kerno_status` | — | Read-only: the Kerno login (never tokens) and the repositories Kerno receives with their scopes (`off`/`usage`/`outline`/`full`, text `none`/`redacted`/`masked`/`raw`), same as `har kerno status --json`. Logging in and choosing repositories are human-only (`har kerno connect`, `har kerno repos`). `har_hq_status`, the 2.x name, still answers but is no longer listed |
 
@@ -70,7 +70,9 @@ Stage kinds are `setup`, `launch`, `verify`, `test`, `inspect`, `reset`,
 
 A **factory line** is a multi-station program with a cumulative gate. Line
 stages are registered in `.har/stages.json` but are **never** added to
-`verificationStages` — `har_run_verification` is unaffected by installing one.
+`verificationStages` — `har_run_verification` is unaffected by installing one
+(except the `verify` line, which it runs in a repository without
+`verificationStages`; see the CLI reference).
 Verification plugins (which *do* join verify) use `har_add_plugin` instead.
 
 | Tool | Inputs | Result |
@@ -82,7 +84,7 @@ Verification plugins (which *do* join verify) use `har_add_plugin` instead.
 | `har_add_line` | `line` (local id, path, npm package, or git URL), optional `force`, `personal` | Installed line id, `scope` (`team` or `personal`), stations, registered stage ids, files written, program path, adaptation prompt path, and `verificationStagesUnchanged: true` |
 | `har_line_list` | optional `scope` (`team` or `personal`) | Installed lines with title, `scope`, `required` (when set), description, stations, progress and `runAll` (the station and `force` that run every station), plus lines available to install. A line that cannot be read is listed as `unreadable` |
 | `har_line_describe` | optional `line` | What a line checks and where it stands: description, stations with cumulative gate progress from run records, gate stages (description, registered, last run status), registered stages, any stage that leaked onto the verify plan, slots in flight, `runAll` and `runStationCommand`. Without `line`, every installed line (`{ lines }`; a broken one comes back as `unreadable`). A pure read — writes no run records |
-| `har_run_line_gate` | `station`, optional `line`, `agentId`, `force` | The line's `scope` and per-stage results for every gate stage tagged at that station or earlier |
+| `har_run_line_gate` | optional `station`, `line`, `lines`, `all`, `agentId`, `force`, `rerun` | With `station` and one line: that line's `scope` and per-stage results for every gate stage tagged at that station or earlier. Otherwise (every required line by default, `lines`, or `all`): one such result per line, `errors` for lines that could not run, and an overall `pass`. A line that already passed on this exact tree runs nothing and carries `reusedFrom`; a stage shared by several lines runs once per call (`reused` in the others). `rerun` runs everything |
 
 `har_add_line` refuses a verification-plugin bundle, and `har_add_plugin`
 refuses a line bundle — the two apply paths are deliberately not

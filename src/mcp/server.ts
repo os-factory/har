@@ -7,7 +7,7 @@ import {
   ListToolsRequestSchema,
   type Tool,
 } from '@modelcontextprotocol/sdk/types.js';
-import { addPlugin, describeProject, initHarness, maintainHarness } from '../core/harness';
+import { addPlugin, describeProject, initHarness, maintainHarness, VERIFY_LINE_MISSING_MESSAGE } from '../core/harness';
 import { controlOtlpEndpoints, startControlAndSync } from '../core/control-lifecycle';
 import { getHarPackageVersion } from '../core/package-version';
 import { detectDockerStatus, formatDockerRequirementWarning } from '../core/docker-status';
@@ -33,10 +33,11 @@ import {
   describeLines,
   listLines,
   runLineGate,
+  runLineGates,
 } from '../core/lines';
 import { addWorkUnitLinks } from '../core/work-units';
 import { FACTORY_PROOF_LEVELS, type FactoryProofQueryResult, runFactoryProofCarry, runFactoryProofQuery } from '../core/proof';
-import { verifyLinesNextStep } from '../core/verify-lines';
+import { summarizeRequiredLines, verifyLinesNextStep } from '../core/verify-lines';
 import { bindWorkUnit } from '../core/work-bind';
 import { resolveHarnessRoot } from '../harness/manifest';
 import { runDoctor } from '../harness/doctor';
@@ -127,6 +128,11 @@ export const HAR_MCP_TOOLS: Tool[] = [
       summary: {
         type: 'string',
         description: 'Adaptation summary stored in the manifest (finalize only)',
+      },
+      verifyLine: {
+        type: 'boolean',
+        description:
+          'Create the verify line, required at full, when the repo has neither it nor a verificationStages list (commits then need it to pass). Without it the result only reports verifyLine: "missing"',
       },
     }),
   },
@@ -310,7 +316,7 @@ export const HAR_MCP_TOOLS: Tool[] = [
   {
     name: 'har_run_verification',
     description:
-      'Run the project verification pipeline for an agent slot. Returns status, timing, and failed-step output (passing steps omit logs; stdout is not the raw JSON dump), plus `proof` (Factory Commits outcome) after a full verify when a proof was attempted (only when HAR_FACTORY_PROOF=notes|notes+trailers in .har/harness.env; unset means off), and `proofNote` when that proof was also added to the note on HEAD because HEAD already had the verified tree (re-verify after a rebase or amend), and `proofHint` (one line) when that proof names no work unit because the slot is not bound to one — bind it with har_bind_work_unit and verify again so the proof and the Work-Unit trailer carry it. Factory line gates are never run here; after a pass, `lines` lists the installed lines with runAll (station, force) for this slot — check what one covers with har_line_describe and run it with har_run_line_gate (line, runAll.station, runAll.force, agentId) if it covers your change.',
+      'Run the project verification pipeline for an agent slot. Returns status, timing, and failed-step output (passing steps omit logs; stdout is not the raw JSON dump), plus `proof` (Factory Commits outcome) after a full verify when a proof was attempted (only when HAR_FACTORY_PROOF=notes|notes+trailers in .har/harness.env; unset means off), and `proofNote` when that proof was also added to the note on HEAD because HEAD already had the verified tree (re-verify after a rebase or amend), and `proofHint` (one line) when that proof names no work unit because the slot is not bound to one — bind it with har_bind_work_unit and verify again so the proof and the Work-Unit trailer carry it. In a repo with the `verify` line (no verificationStages), this runs that line: up to `quick`, or with full: true up to `full` and then every other required line (`requiredLines`; one that fails fails the call — `verification.status` is `fail` and `code` 1 — as it fails the commit gate) — `line` names the station run. Otherwise factory line gates are never run here. After a pass, `lines` lists the installed lines (with the `verify` line: only optional lines not green yet) with runAll (station, force) for this slot — check what one covers with har_line_describe and run it with har_run_line_gate (line, runAll.station, runAll.force, agentId) if it covers your change.',
     inputSchema: objectJsonSchema(
       {
         repo: repoJsonProperty,
@@ -579,19 +585,33 @@ export const HAR_MCP_TOOLS: Tool[] = [
   {
     name: 'har_run_line_gate',
     description:
-      'Run one station\'s cumulative gate: every gate stage tagged at that station or earlier. Runs through the normal stage runner and writes run records; does not call verify and does not widen the verify plan.',
+      'Run factory line gates. A station\'s gate is its cumulative set: every gate stage tagged at that station or earlier. With no line, lines or all, runs every required team line up to its required station (what the commit gate checks); `lines` runs the named lines, `all` every team line, each to its last station. Every line runs even when one fails; the result lists each line plus an overall `pass`. With `station` and one `line`, runs that single gate and returns the single-gate result as before. Records each result against the working tree, writes run records; does not call verify and does not widen the verify plan. A line that already passed the station (or a later one) on this exact tree runs nothing and comes back with `reusedFrom` (the earlier gate run); a stage several lines share runs once per call, its result marked `reused` in the other lines. `rerun` runs everything.',
     inputSchema: objectJsonSchema(
       {
         repo: repoJsonProperty,
-        station: { type: 'string', description: 'Station id whose cumulative gate should run' },
-        line: { type: 'string', description: 'Line id when more than one is installed' },
+        station: {
+          type: 'string',
+          description: "Station to run up to, with one line (default: the line's last station)",
+        },
+        line: { type: 'string', description: 'One line to run' },
+        lines: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Lines to run (default: every required line)',
+        },
+        all: { type: 'boolean', description: 'Run every team line to its last station' },
         agentId: agentIdJsonProperty,
         force: {
           type: 'boolean',
           description: 'Run even when the program declares an opt-in env var that is not set',
         },
+        rerun: {
+          type: 'boolean',
+          description:
+            'Run everything: do not reuse a pass already recorded on this tree, nor share a stage between lines',
+        },
       },
-      ['station'],
+      [],
     ),
   },
 ];
@@ -657,6 +677,7 @@ export async function handleMcpToolCall(
         repoPath: repo,
         finalize: input.finalize,
         summary: input.summary,
+        verifyLine: input.verifyLine,
       });
       return jsonContent({
         validation: result.validation,
@@ -667,6 +688,9 @@ export async function handleMcpToolCall(
         // Files this call rewrote in .har/ (clean three-way merges) — also on finalize, which has no bundle report.
         mergedFiles: result.mergedFiles,
         upgradeSlots: result.upgradeSlots,
+        ...(result.verifyLine === 'created' ? { verifyLine: 'created' } : {}),
+        ...(result.verifyLine === 'missing' ? { verifyLine: 'missing', verifyLineHint: VERIFY_LINE_MISSING_MESSAGE } : {}),
+        ...(result.stagesMarkedNoReuse ? { stagesMarkedNoReuse: result.stagesMarkedNoReuse } : {}),
       });
     }
 
@@ -837,11 +861,15 @@ export async function handleMcpToolCall(
           code: result.code,
           stdout: '',
           stderr: result.stderr,
-          verification: slimVerificationResult(result.verification),
+          verification: slimVerificationResult(result.verification, { requiredLinesPass: result.requiredLines?.pass }),
           ...(result.proof ? { proof: result.proof } : {}),
           ...(result.proofNote ? { proofNote: result.proofNote } : {}),
           ...(result.proofHint ? { proofHint: result.proofHint } : {}),
-          lines: passed ? verifyLinesNextStep(repo, agentId) : undefined,
+          ...(result.verifyLine ? { line: `${result.verifyLine.lineId}@${result.verifyLine.station}` } : {}),
+          ...(result.requiredLines ? { requiredLines: summarizeRequiredLines(result.requiredLines) } : {}),
+          lines: passed
+            ? verifyLinesNextStep(repo, agentId, { optionalOnly: Boolean(result.verifyLine) })
+            : undefined,
         }),
       );
     }
@@ -1074,14 +1102,31 @@ export async function handleMcpToolCall(
     case 'har_run_line_gate': {
       const input = RunLineGateInputSchema.parse({ ...args, repo });
       const agentId = input.agentId === undefined ? undefined : validateAgentId(input.agentId, repo);
-      const result = await runLineGate({
-        repoPath: repo,
-        lineId: input.line,
-        station: input.station,
-        agentId,
-        force: input.force,
-      });
-      return jsonContent(result);
+      const lineIds = [...(input.line ? [input.line] : []), ...(input.lines ?? [])];
+      // `station` with one line keeps the single-gate result; everything else runs several lines.
+      if (input.station && lineIds.length <= 1 && !input.all) {
+        return jsonContent(
+          await runLineGate({
+            repoPath: repo,
+            lineId: lineIds[0],
+            station: input.station,
+            agentId,
+            force: input.force,
+            rerun: input.rerun,
+          }),
+        );
+      }
+      return jsonContent(
+        await runLineGates({
+          repoPath: repo,
+          lineIds,
+          all: input.all,
+          station: input.station,
+          agentId,
+          force: input.force,
+          rerun: input.rerun,
+        }),
+      );
     }
 
     default:

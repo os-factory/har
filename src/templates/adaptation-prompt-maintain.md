@@ -62,7 +62,7 @@ Look specifically for drift introduced since the last adaptation:
   defaults from another file.
 - The dev server mode is fine for humans but blocks browser automation or agents
   with overlays/noisy HMR.
-- `verificationStages` became health-only and no longer checks the key workflow
+- The verify plan (the `verify` line's gate, or `verificationStages`) became health-only and no longer checks the key workflow
   that makes the slot usable.
 
 Update `.har/README.md` with skipped setup steps, substitutes, credentials,

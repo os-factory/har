@@ -5,11 +5,11 @@ import * as os from 'os';
 import * as path from 'path';
 
 // The gate's stages are not what is under test: what `har line gate` sends is.
-jest.mock('../src/core/run-service', () => ({ runStage: jest.fn() }));
+jest.mock('../src/core/stage-run', () => ({ runStage: jest.fn() }));
 
 import { scaffoldHarnessBoilerplate } from '../src/harness/generator';
 import { addLine, runLineGate } from '../src/core/lines';
-import { runStage } from '../src/core/run-service';
+import { runStage } from '../src/core/stage-run';
 import {
   INGEST_QUEUE_MAX_AGE_MS,
   drainIngestQueues,

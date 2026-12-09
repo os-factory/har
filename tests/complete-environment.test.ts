@@ -10,6 +10,17 @@ import { recordValidation } from '../src/core/validations';
 import { createWorkAttempt, findWorkUnit, upsertWorkUnit } from '../src/core/work-units';
 import { getSlotRegistryPath } from '../src/core/slot-registry';
 import { buildVerifyPlan, teardownSession } from '../src/runtime';
+import { applyLine } from '../src/harness/lines';
+import { createLine } from '../src/harness/line-create';
+import { requireLine } from '../src/harness/line-require';
+import { recordLineTreeResult } from '../src/core/line-results';
+import { runLineGates } from '../src/core/lines';
+
+// The real runLineGates by default; tests of `complete --verify` with required lines stub it.
+jest.mock('../src/core/lines', () => {
+  const actual = jest.requireActual('../src/core/lines');
+  return { ...actual, runLineGates: jest.fn(actual.runLineGates) };
+});
 
 const FIXTURE = path.join(__dirname, 'fixtures/minimal-harness');
 
@@ -208,6 +219,95 @@ describe('completeEnvironment (#324)', () => {
 
     expect(result.code).toBe(0);
     expect(mockedPlan).not.toHaveBeenCalled();
+    expect(mockedTeardown).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('completeEnvironment with required lines (BE-3852)', () => {
+  const mockedTeardown = teardownSession as jest.MockedFunction<typeof teardownSession>;
+  const mockedGates = runLineGates as jest.MockedFunction<typeof runLineGates>;
+
+  /** initRepo plus a required team line beta-line (S1), committed. */
+  function initRepoWithRequiredLine(): string {
+    const dir = initRepo();
+    createLine(dir, { id: 'beta-line', title: 'Beta', stations: ['S1'] });
+    applyLine(dir, 'beta-line');
+    requireLine(dir, 'beta-line');
+    sh(dir, 'git add -A');
+    sh(dir, 'git commit -q -m lines');
+    return dir;
+  }
+
+  const passBeta = (dir: string) =>
+    recordLineTreeResult({
+      checkoutDir: dir,
+      harnessRoot: dir,
+      lineId: 'beta-line',
+      stationId: 'S1',
+      result: {
+        status: 'pass',
+        gateRunId: '00000000-0000-4000-8000-000000000001',
+        scope: 'team',
+        finishedAt: new Date().toISOString(),
+      },
+    });
+
+  beforeEach(() => {
+    mockedTeardown.mockClear();
+    mockedGates.mockClear();
+  });
+
+  afterEach(() => {
+    mockedGates.mockImplementation(jest.requireActual('../src/core/lines').runLineGates);
+  });
+
+  it('refuses a reused validation until the required lines passed on its tree', async () => {
+    const dir = initRepoWithRequiredLine();
+    writeActiveSlot(dir);
+    recordValidation({ checkoutDir: dir, harnessRoot: dir, status: 'pass', full: true });
+
+    const refused = await completeEnvironment({ repoPath: dir, agentId: 1, capture: true });
+    expect(refused.code).toBe(1);
+    expect(refused.stderr).toContain('Required lines have not passed');
+    expect(refused.stderr).toContain('beta-line (required at S1): not run on this exact tree');
+    expect(refused.stderr).toContain('har line gate --agent 1');
+    expect(mockedTeardown).not.toHaveBeenCalled();
+
+    passBeta(dir);
+    const completed = await completeEnvironment({ repoPath: dir, agentId: 1, capture: true });
+    expect(completed.code).toBe(0);
+    expect(mockedTeardown).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs the required lines with --verify and refuses when they fail', async () => {
+    const dir = initRepoWithRequiredLine();
+    writeActiveSlot(dir);
+    mockedGates.mockResolvedValue({
+      selection: 'required',
+      targets: [{ lineId: 'beta-line', station: 'S1', required: true }],
+      lines: [{ lineId: 'beta-line', station: 'S1', pass: false, skipped: false } as never],
+      errors: [],
+      pass: false,
+    });
+
+    const result = await completeEnvironment({ repoPath: dir, agentId: 1, verify: true, capture: true });
+    expect(mockedGates).toHaveBeenCalledWith({ repoPath: dir, agentId: 1 }); // the harness root
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain('Required lines did not pass');
+    expect(result.stderr).toContain('beta-line@S1: FAILED');
+    expect(mockedTeardown).not.toHaveBeenCalled();
+  });
+
+  it('completes with --verify once the required lines pass', async () => {
+    const dir = initRepoWithRequiredLine();
+    writeActiveSlot(dir);
+    mockedGates.mockImplementation(async () => {
+      passBeta(dir);
+      return { selection: 'required', targets: [], lines: [], errors: [], pass: true };
+    });
+
+    const result = await completeEnvironment({ repoPath: dir, agentId: 1, verify: true, capture: true });
+    expect(result.code).toBe(0);
     expect(mockedTeardown).toHaveBeenCalledTimes(1);
   });
 });

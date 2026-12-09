@@ -171,6 +171,13 @@ export const HarnessStageSchema = z
      * DEFAULT_STAGE_TIMEOUT_MS.
      */
     timeoutMs: StageTimeoutMsSchema.optional(),
+    /**
+     * `false`: the stage reads input outside the repository's files (a
+     * ticket, a server's analysis, a remote service), so an earlier pass on
+     * the same tree proves nothing about now. A line gate that needs this
+     * stage always runs instead of reusing an earlier pass. Absent means true.
+     */
+    reuse: z.boolean().optional(),
   })
   .passthrough();
 
@@ -191,8 +198,6 @@ export const CommitGateConfigSchema = z.object({
   mode: z.enum(['block', 'warn']).default('block'),
   /** 'worktrees' enforces mode only in har agent worktrees and warns elsewhere. */
   scope: z.enum(['worktrees', 'all']).default('worktrees'),
-  /** Future: stages required to validate a batch. Ignored in v1 (full verify required). */
-  requiredStages: z.array(z.string()).optional(),
   /**
    * Who recorded the user's answer to the commit-gate question (off / warn /
    * block). Present once someone chose: `har env maintain` then never changes

@@ -65,6 +65,26 @@ describe('setting HAR up from a linked worktree', () => {
     expect(isHarnessInHead(tryHar)).toBe(true);
   });
 
+  it('knows whether the harness is in HEAD when the repo path goes through a symlink', () => {
+    // macOS: os.tmpdir() is /var/…, a symlink to /private/var/…, and git
+    // prints the resolved top level.
+    const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'har-setup-link-')));
+    const real = path.join(base, 'real');
+    fs.mkdirSync(real);
+    fs.writeFileSync(path.join(real, 'package.json'), '{"name":"app","version":"1.0.0"}\n');
+    git(real, 'init', '-q', '-b', 'main');
+    git(real, 'add', '-A');
+    git(real, 'commit', '-q', '-m', 'init');
+    const linked = path.join(base, 'linked');
+    fs.symlinkSync(real, linked);
+    scaffoldHarnessBoilerplate(linked, { force: true, profile: 'cli' });
+
+    expect(isHarnessInHead(linked)).toBe(false);
+    git(linked, 'add', '-A');
+    git(linked, 'commit', '-q', '-m', 'add harness');
+    expect(isHarnessInHead(linked)).toBe(true);
+  });
+
   it('tells onboarding to commit before launching, and that this is not the main checkout', () => {
     const { main, tryHar } = makeTryHarLayout();
     const notes = harnessSetupNotes(tryHar);

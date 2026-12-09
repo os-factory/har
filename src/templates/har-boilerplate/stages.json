@@ -30,7 +30,7 @@
     {
       "id": "verify",
       "kind": "verify",
-      "description": "Verification pipeline: runs stages.json verificationStages in order (tier \"quick\" by default; --full runs the whole list)",
+      "description": "Verification: runs the verify line (.har/lines/verify) up to quick by default; --full runs it up to full, then the other required lines",
       "acceptsArgs": [
         "--full"
       ],
@@ -104,12 +104,5 @@
       "script": "stages/readiness.sh",
       "requiresAgentId": true
     }
-  ],
-  "verificationStages": [
-    "typecheck",
-    "api-health",
-    "unit-tests",
-    "lint",
-    "readiness"
   ]
 }

@@ -10,6 +10,7 @@
     "description": "SonarQube Cloud (SonarCloud) analysis of the session worktree — fails when the quality gate fails",
     "script": "stages/code-quality.sh",
     "requiresAgentId": true,
+    "reuse": false,
     "artifacts": [
       {
         "path": ".har/artifacts/code-quality",

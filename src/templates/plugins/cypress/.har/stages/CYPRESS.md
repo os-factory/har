@@ -1,6 +1,6 @@
 # Cypress (cypress-e2e)
 
-Adapt specs under `cypress/e2e/` for your application. Full verification (`verify --full`) runs this stage when it is listed in `verificationStages` (the plugin adds it).
+Adapt specs under `cypress/e2e/` for your application. Full verification (`verify --full`) runs this stage when it is listed in the verify plan (the `verify` line, or `verificationStages`) (the plugin adds it).
 
 | Path | Purpose |
 |------|---------|

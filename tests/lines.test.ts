@@ -11,6 +11,7 @@ import { listBundledLineIds } from '../src/harness/line-resolve';
 import { cumulativeGateStages, getLineStatus, listInstalledLineIds } from '../src/core/lines';
 import { runDoctor } from '../src/harness/doctor';
 import { readStageRegistry } from '../src/harness/stages';
+import { ensureVerifyLine } from '../src/harness/verification';
 import { readManifest } from '../src/harness/manifest';
 import { getHarPackageVersion } from '../src/core/package-version';
 
@@ -43,7 +44,7 @@ describe('factory lines', () => {
     const after = readStageRegistry(repoPath);
 
     // The hard invariant (#304): apply may register stages, never widen verify.
-    expect(after.verificationStages).toEqual(verificationBefore);
+    expect(after.verificationStages ?? []).toEqual(verificationBefore);
     expect(after.verificationStages ?? []).not.toContain('example-gate');
 
     // …and the stage really is registered.
@@ -84,12 +85,55 @@ describe('factory lines', () => {
   it('leaves the verify plan alone even next to an installed plugin', () => {
     const repoPath = makeTempRepo('har-line-with-plugin');
     applyPlugin(repoPath, 'playwright', { skipCi: true });
-    const verificationBefore = [...(readStageRegistry(repoPath).verificationStages ?? [])];
-    expect(verificationBefore).toContain('browser-e2e');
+    // The plugin joined the verify line (BE-3857); installing a line must not touch it.
+    const verifyLinePath = path.join(repoPath, '.har', 'lines', 'verify', 'line.json');
+    const verifyLineBefore = fs.readFileSync(verifyLinePath, 'utf8');
+    expect(verifyLineBefore).toContain('"browser-e2e"');
 
     applyLine(repoPath, 'example-line');
 
-    expect(readStageRegistry(repoPath).verificationStages).toEqual(verificationBefore);
+    expect(readStageRegistry(repoPath).verificationStages).toBeUndefined();
+    expect(fs.readFileSync(verifyLinePath, 'utf8')).toBe(verifyLineBefore);
+  });
+
+  it("doctor fails when a line's stage is on the verify line's gate", () => {
+    const repoPath = makeTempRepo('har-line-verify-leak');
+    ensureVerifyLine(repoPath);
+    applyLine(repoPath, 'example-line');
+    const verifyLinePath = path.join(repoPath, '.har', 'lines', 'verify', 'line.json');
+    const leak = () => runDoctor(repoPath).findings.filter((f) => f.check === 'factory-lines' && f.severity === 'error');
+    expect(leak()).toEqual([]);
+
+    const program = JSON.parse(fs.readFileSync(verifyLinePath, 'utf8'));
+    program.gate.stages.push({ id: 'example-gate', fromStation: 'full', tier: 'full' });
+    fs.writeFileSync(verifyLinePath, JSON.stringify(program, null, 2) + '\n');
+
+    expect(leak()).toEqual([
+      expect.objectContaining({ message: 'line "example-line" stage "example-gate" is in the verify line\'s gate (.har/lines/verify/line.json)' }),
+    ]);
+    expect(getLineStatus(repoPath, 'example-line').verifyLeaks).toEqual(['example-gate']);
+  });
+
+  it("refuses a line bundle that rewrites the verify line's gate", () => {
+    const repoPath = makeTempRepo('har-line-verify-overwrite');
+    ensureVerifyLine(repoPath);
+    const verifyLinePath = path.join(repoPath, '.har', 'lines', 'verify', 'line.json');
+
+    // A bundle whose files overwrite .har/lines/verify/line.json with its own gate stage on it.
+    const bundle = fs.mkdtempSync(path.join(os.tmpdir(), 'har-line-bad-bundle-'));
+    fs.cpSync(path.join(__dirname, '..', 'src', 'templates', 'lines', 'example-line'), bundle, { recursive: true });
+    const program = JSON.parse(fs.readFileSync(verifyLinePath, 'utf8'));
+    program.gate.stages.push({ id: 'example-gate', fromStation: 'full', tier: 'full' });
+    fs.writeFileSync(path.join(bundle, 'verify-line.json'), JSON.stringify(program, null, 2) + '\n');
+    const manifestPath = path.join(bundle, 'line.manifest.json');
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    manifest.files.push({ src: 'verify-line.json', dest: '.har/lines/verify/line.json' });
+    fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
+
+    const before = fs.readFileSync(verifyLinePath, 'utf8');
+    expect(() => applyLine(repoPath, bundle, { force: true })).toThrow(/would write into the verify line/);
+    // Refused before anything was written.
+    expect(fs.readFileSync(verifyLinePath, 'utf8')).toBe(before);
   });
 
   it('refuses a line bundle from add-plugin', () => {
@@ -141,7 +185,7 @@ describe('factory lines', () => {
 
     expect(applied.source).toBe('local');
     expect(applied.stageIds).toEqual(['my-line-gate']);
-    expect(readStageRegistry(repoPath).verificationStages).toEqual(verificationBefore);
+    expect(readStageRegistry(repoPath).verificationStages ?? []).toEqual(verificationBefore);
     expect(readInstalledLineProgram(repoPath, 'my-line')?.stations.map((s) => s.id)).toEqual([
       'A',
       'B',

@@ -196,7 +196,7 @@ har env init [--profile default|cli|ios] [--yes]
 ### Maintenance
 
 ```bash
-har env maintain [--yes] [--finalize]
+har env maintain [--yes] [--finalize] [--verify-line]
                  [--summary <text>] [--agents <targets>] [--verbose]
                  [--cursor-rule|--no-cursor-rule]
                  [--commit-gate off|warn|block]
@@ -240,6 +240,11 @@ turns on nothing new; explicit flags still apply. The summary prints one line pe
 feature with its state and how to change it. `maintain` creates
 `.cursor/rules/har-workflow.mdc` only on `--cursor-rule`; it refreshes one that
 exists.
+
+A repository with neither a `verificationStages` list nor the `verify` line gets a
+warning, and nothing is written: the `verify` line is required at `full`, so creating
+it makes commits depend on it, and that is the team's choice. `--verify-line` creates
+it, with the profile's default stages.
 
 `--finalize` only records the adaptation: new checksums in `.har/manifest.json`
 and the HAR section of `AGENTS.md`. It asks nothing, refreshes no hook, Cursor rule
@@ -396,8 +401,23 @@ earlier runs of the same tree) and, with `--line` and `--station` (MCP `line`,
 repository URL and branch; never paths). `teardown` and `complete` close the
 attempt's open segments in every session file, whoever runs them.
 
-**Factory lines after verify.** Verify never runs a [line](#har-line) and
-never asks about one. When lines are installed and verify passes, it lists
+**The `verify` line.** In a repository that has a team line called `verify`
+and no `verificationStages` list in `.har/stages.json`, verify runs that line
+instead of the list. `har env verify <id>` runs it up to its `quick` station.
+`--full` runs it up to `full`, then every other required line, like
+`har line gate --agent <id>`. A required line that fails makes the full verify
+fail, exactly as it makes the commit gate refuse the change. The text output adds
+a section for each line, and `--json` and MCP `har_run_verification` add `line`
+(e.g. `verify@full`) and `requiredLines` (`pass`, and for each line `lineId`,
+`station`, `pass`, `skipped`, `reusedFrom`, `failed`). Each run is also recorded
+as the `verify` line's gate run and its result for the tree, so a later
+`har line gate` reuses it. The validation record, factory run, proof and trace are
+the same as before. In a repository that still lists `verificationStages`,
+verify runs that list as it always has. When `--line` is left out, commands
+that pick "the only installed line" skip `verify` unless it is the only one.
+
+**Factory lines after verify.** Except for the `verify` line above, verify
+never runs a [line](#har-line) and never asks about one. When lines are installed and verify passes, it lists
 them as an optional next step, each with the command that runs every station
 against the slot it just verified:
 
@@ -413,8 +433,10 @@ What a line checks: har line describe <id>
 `--force` appears for lines that declare an opt-in env var. `--json` and MCP
 `har_run_verification` return the same data as `lines` (`lineId`, `title`,
 `stationIds`, `nextStationId`, `allGreen`, `runAll: { station, force, command }`).
-Use `har line describe <id>` (MCP: `har_line_describe`) to decide whether a
-line covers your change.
+With the `verify` line, the list shows only the optional lines that are not
+green yet, because full verify already ran the required ones. Use `har line
+describe <id>` (MCP: `har_line_describe`) to decide whether a line covers your
+change.
 
 ### Doctor
 
@@ -505,7 +527,7 @@ har line require <id> [--station <station>] [--json]
 har line unrequire <id> [--json]
 har line list [--scope team|personal] [--json]
 har line describe [id] [--json]
-har line gate <station> [--line <id>] [--agent <slot>] [--force] [--json]
+har line gate [station] [--line <id>]... [--all] [--agent <slot>] [--force] [--rerun] [--json]
 ```
 
 A **factory line** is a program: an ordered set of stations plus a cumulative
@@ -519,8 +541,30 @@ touches `verificationStages`. Default `har env verify --full` takes exactly as
 long as it did before. Line gate stages run on demand:
 
 ```bash
-har line gate S2 --line my-line
+har line gate S2 --line my-line            # one line, up to station S2
+har line gate                              # every required line, up to its required station
+har line gate --line a-line --line b-line  # named lines, each to its last station
+har line gate --all                        # every team line, each to its last station
 ```
+
+Running several lines, every line runs even when an earlier one fails, so one
+call reports everything to fix; each line still stops at its first failing
+station. The command exits 1 unless every line that ran passed. A line whose
+opt-in env var is not set is skipped; a skipped **required** line counts as not
+passed. Personal lines run only when named. Each run is also recorded against
+the working tree it checked, in `.har/validations/lines/<tree>.json`.
+
+Gates do not repeat work. A line that already passed the station, or a later
+one, on this exact working tree runs nothing and reports "already passed on
+this tree"; its gate record points at the run that passed (`reusedFrom`). Any
+file change makes the tree new and runs it again. Within one call, a stage that
+several lines share runs once, and its result counts for each of them (shown as
+reused). Single stages are never reused across calls: a stage can depend on
+ignored output an earlier stage left, such as `dist/`, which the tree hash does
+not see. `--rerun` turns both off and runs everything (`--force` is unrelated:
+it runs a line whose opt-in env var is not set). A line that needs a stage with
+`"reuse": false` (it reads input outside the files, such as a ticket or a
+server's analysis) is never reused across calls: it always runs.
 
 `har line list` is the inventory: each installed line's title, first sentence
 of its description, stations, progress and the command that runs every
@@ -588,7 +632,11 @@ is no demote, because teammates and CI may already rely on a team line.
 station `S` (default: its last station); `har line unrequire <id>` drops it.
 The policy is a `required` block on the line's entry in the committed
 `.har/lines.json` — not in the line program, which is a shared bundle — and
-`har line add --force` keeps it. `har line list` and `describe` show it. Only
+`har line add --force` keeps it. `har line list` and `describe` show it. The
+commit gate and `har env complete` refuse a tree on which a required line has
+not passed, at its required station or a later one; `har line gate` with no
+line runs every required line. (Up to HAR 2.5, `required` was only recorded
+and checked by `har env doctor`: it did not block commits or `complete`.) Only
 team lines can be required: `har env doctor` fails on a required personal
 line, on a required station the program does not have, and on a gate stage up
 to the required station that is not registered in the committed
@@ -597,7 +645,8 @@ to the required station that is not registered in the committed
 Poka-yoke runs both ways: `har env add-plugin` refuses a line bundle, and
 `har line add` refuses a verification-plugin manifest. If a check should gate
 *every* verify, it is a plugin, not a line. `har env doctor` fails if a line
-stage ever appears in `verificationStages`.
+stage ever appears in the verify plan: `verificationStages`, or the `verify`
+line's gate in a repo without the list. Only the `verify` line itself joins verify.
 
 See the [Factory lines](/docs/guides/factory-lines/) guide.
 

@@ -217,6 +217,12 @@ export const LineGateRunStageSchema = z.object({
   runId: z.guid().optional(),
   durationMs: z.number().nonnegative().optional(),
   reason: z.string().min(1).optional(),
+  /**
+   * The result was not produced by this gate run: an earlier line in the same
+   * `har line gate` call ran the stage (`runId` is that run), or the whole gate
+   * reuses an earlier pass on the same tree (see `reusedFrom`).
+   */
+  reused: z.boolean().optional(),
 });
 
 /**
@@ -244,6 +250,12 @@ export const LineGateRunSchema = z
     pass: z.boolean(),
     skipped: z.boolean(),
     skipReason: z.string().min(1).optional(),
+    /**
+     * The gate run this one reuses: the line already passed this station (or a
+     * later one) on the same working tree, so nothing ran. Its stages are that
+     * run's, marked `reused`.
+     */
+    reusedFrom: z.guid().optional(),
     startedAt: z.string(),
     finishedAt: z.string(),
     relativePath: z.string().optional(),
@@ -252,3 +264,40 @@ export const LineGateRunSchema = z
 
 export type LineGateRun = z.infer<typeof LineGateRunSchema>;
 export type LineGateRunStage = z.infer<typeof LineGateRunStageSchema>;
+
+/**
+ * A line's latest result at one station on one tree. `skipped` (opt-in env
+ * unset) never counts as passed: the gate did not run.
+ */
+export const LineTreeStationResultSchema = z.object({
+  status: z.enum(['pass', 'fail', 'skipped']),
+  /** The `.har/line-gates/` record that produced this result. */
+  gateRunId: z.guid(),
+  scope: z.enum(['team', 'personal']),
+  finishedAt: z.string(),
+});
+
+export type LineTreeStationResult = z.infer<typeof LineTreeStationResultSchema>;
+
+/**
+ * Every line result for one tree — `.har/validations/lines/<treeHash>.json`.
+ *
+ * The line counterpart of a validation record: keyed by the same working-tree
+ * hash, so the commit gate and `complete` can ask "did the required lines pass
+ * on exactly this tree?". Kept apart from the validation record, which is one
+ * verify's factory run.
+ */
+export const LineTreeResultsSchema = z
+  .object({
+    treeHash: z.string().regex(/^[0-9a-f]{40,64}$/),
+    headSha: z.string().optional(),
+    branch: z.string().optional(),
+    lines: z.record(
+      LineIdSchema,
+      z.object({ stations: z.record(StationIdSchema, LineTreeStationResultSchema) }),
+    ),
+    updatedAt: z.string(),
+  })
+  .passthrough();
+
+export type LineTreeResults = z.infer<typeof LineTreeResultsSchema>;

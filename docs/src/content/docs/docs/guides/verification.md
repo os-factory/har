@@ -75,6 +75,18 @@ writes nothing there on launch and prints one line pointing at
 
 The gate is intentionally based on content, not timestamps or branch names.
 
+When the repo marks [factory lines](/docs/guides/factory-lines/) as required
+(`har line require <id>`), the gate also checks that each required line passed on
+the same tree, at its required station or a later one: run them with
+`har line gate --agent <agentId>` after the full verify. `har env complete`
+checks the same, and `complete --verify` runs the required lines after the verify.
+A repo with no required line commits exactly as before.
+
+A repository onboarded with a HAR that has the `verify` line gets that line, required
+up to `full`, instead of a `verificationStages` list. There, `har env verify <id>
+--full` is all the gate needs: it runs the `verify` line up to `full`, records
+the result for the tree, then runs every other required line.
+
 ### Husky and other managed hooks (`core.hooksPath`)
 
 When `core.hooksPath` is set, git runs hooks only from that directory, not

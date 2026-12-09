@@ -15,7 +15,8 @@ Typical lines: a migration executed in waves, an onboarding program, a
 heavy proof jig (Docker lab, fixture end-to-end, device farm) that must exist
 and be runnable but must not be on the hot path of every verify.
 
-If you find yourself wanting to add a line stage to `verificationStages`, stop:
+If you find yourself wanting to add a line stage to `verificationStages` or to
+the `verify` line's gate, stop:
 you wanted a plugin.
 
 ## Hard rules

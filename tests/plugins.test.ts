@@ -8,6 +8,7 @@ import {
   listPluginIds,
   primaryStageId,
   readPluginManifest,
+  syncBundledPluginStageReuse,
 } from '../src/harness/plugins';
 import { collectPluginSessionNotes, readPluginLedger } from '../src/harness/plugin-ledger';
 import { readProfileManifest } from '../src/harness/profiles';
@@ -25,6 +26,12 @@ function makeTempRepo(name: string): string {
 }
 
 import { findPhantomVerificationStageIds } from '../src/harness/verification';
+import { readVerifyLineProgram } from '../src/harness/verify-line';
+
+/** The verify line's gate as `stage@station` (BE-3857: plugins join the line, not a list). */
+function verifyGate(repoPath: string): string[] {
+  return readVerifyLineProgram(repoPath)?.gate.stages.map((stage) => `${stage.id}@${stage.fromStation}`) ?? [];
+}
 
 describe('plugins', () => {
   it('applies playwright plugin to a scaffolded harness', () => {
@@ -56,9 +63,15 @@ describe('plugins', () => {
       kind: 'test',
       script: 'stages/browser-e2e.sh',
     });
-    expect(registry.verificationStages).toEqual(
-      expect.arrayContaining(['typecheck', 'unit-tests', 'lint', 'readiness', 'browser-e2e']),
-    );
+    // A bare scaffold has neither a list nor the line: the plugin creates the line first.
+    expect(registry.verificationStages).toBeUndefined();
+    expect(verifyGate(repoPath)).toEqual([
+      'typecheck@quick',
+      'unit-tests@full',
+      'lint@full',
+      'readiness@full',
+      'browser-e2e@full',
+    ]);
 
     const pkg = JSON.parse(fs.readFileSync(path.join(repoPath, 'package.json'), 'utf8')) as {
       scripts: Record<string, string>;
@@ -104,7 +117,7 @@ describe('plugins', () => {
       kind: 'test',
       script: 'stages/rocketsim-flows.sh',
     });
-    expect(registry.verificationStages).toEqual(expect.arrayContaining(['rocketsim-flows']));
+    expect(verifyGate(repoPath).map((entry) => entry.split('@')[0])).toContain('rocketsim-flows');
 
     expect(findPhantomVerificationStageIds(registry)).toEqual([]);
     const verify = registry.stages.find((s) => s.id === 'verify');
@@ -135,7 +148,7 @@ describe('plugins', () => {
       kind: 'test',
       script: 'stages/backend-validation.sh',
     });
-    expect(registry.verificationStages).toEqual(expect.arrayContaining(['backend-validation']));
+    expect(verifyGate(repoPath).map((entry) => entry.split('@')[0])).toContain('backend-validation');
 
     expect(findPhantomVerificationStageIds(registry)).toEqual([]);
   });
@@ -164,7 +177,7 @@ describe('plugins', () => {
       kind: 'test',
       script: 'stages/secrets-scan.sh',
     });
-    expect(registry.verificationStages).toEqual(expect.arrayContaining(['secrets-scan']));
+    expect(verifyGate(repoPath).map((entry) => entry.split('@')[0])).toContain('secrets-scan');
 
     expect(findPhantomVerificationStageIds(registry)).toEqual([]);
   });
@@ -192,7 +205,7 @@ describe('plugins', () => {
       kind: 'test',
       script: 'stages/vuln-scan.sh',
     });
-    expect(registry.verificationStages).toEqual(expect.arrayContaining(['vuln-scan']));
+    expect(verifyGate(repoPath).map((entry) => entry.split('@')[0])).toContain('vuln-scan');
 
     expect(findPhantomVerificationStageIds(registry)).toEqual([]);
   });
@@ -220,7 +233,7 @@ describe('plugins', () => {
       kind: 'test',
       script: 'stages/sast.sh',
     });
-    expect(registry.verificationStages).toEqual(expect.arrayContaining(['sast']));
+    expect(verifyGate(repoPath).map((entry) => entry.split('@')[0])).toContain('sast');
 
     expect(findPhantomVerificationStageIds(registry)).toEqual([]);
   });
@@ -249,7 +262,8 @@ describe('plugins', () => {
       kind: 'test',
       script: 'stages/code-quality.sh',
     });
-    expect(registry.verificationStages).toEqual(expect.arrayContaining(['code-quality']));
+    expect(registry.verificationStages).toBeUndefined();
+    expect(verifyGate(repoPath)).toContain('code-quality@full');
 
     expect(findPhantomVerificationStageIds(registry)).toEqual([]);
   });
@@ -263,6 +277,28 @@ describe('plugins', () => {
     applyPlugin(repoPath, 'sonarcloud', { skipCi: true });
 
     expect(fs.readFileSync(props, 'utf8')).toBe('sonar.organization=acme\nsonar.projectKey=acme_app\n');
+  });
+
+  it('marks the stages of plugins installed before "reuse": false, and only those', () => {
+    const repoPath = makeTempRepo('har-plugin-reuse-sync');
+    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'cli' });
+    applyPlugin(repoPath, 'ticket-review', { skipCi: true });
+    applyPlugin(repoPath, 'sonarcloud', { skipCi: true });
+    applyPlugin(repoPath, 'gitleaks', { skipCi: true });
+    const registryPath = path.join(repoPath, '.har', 'stages.json');
+    const registry = JSON.parse(fs.readFileSync(registryPath, 'utf8'));
+    // As an older HAR installed them: no reuse key; the team set code-quality to true on purpose.
+    for (const stage of registry.stages) delete stage.reuse;
+    registry.stages.find((stage: { id: string }) => stage.id === 'code-quality').reuse = true;
+    fs.writeFileSync(registryPath, JSON.stringify(registry, null, 2) + '\n');
+
+    expect(syncBundledPluginStageReuse(repoPath)).toEqual(['ticket-review']);
+    const reuseOf = (id: string) => readStageRegistry(repoPath).stages.find((stage) => stage.id === id)?.reuse;
+    expect(reuseOf('ticket-review')).toBe(false);
+    expect(reuseOf('code-quality')).toBe(true);
+    expect(reuseOf('secrets-scan')).toBeUndefined();
+    // Nothing left to do the second time.
+    expect(syncBundledPluginStageReuse(repoPath)).toEqual([]);
   });
 
   it('applies ticket-review plugin to a scaffolded harness', () => {
@@ -288,7 +324,8 @@ describe('plugins', () => {
       tier: 'full',
       acceptsArgs: ['--refresh', '--confirm'],
     });
-    expect(registry.verificationStages).toEqual(expect.arrayContaining(['ticket-review']));
+    expect(registry.verificationStages).toBeUndefined();
+    expect(verifyGate(repoPath)).toContain('ticket-review@full');
     expect(findPhantomVerificationStageIds(registry)).toEqual([]);
 
     // Session notes are copied into the ledger so launch can show them.
@@ -357,8 +394,15 @@ describe('plugins', () => {
       kind: 'test',
       script: 'stages/cypress-e2e.sh',
     });
-    expect(registry.verificationStages).toEqual(
-      expect.arrayContaining(['typecheck', 'api-health', 'unit-tests', 'lint', 'readiness', 'cypress-e2e']),
+    expect(verifyGate(repoPath)).toEqual(
+      expect.arrayContaining([
+        'typecheck@quick',
+        'api-health@quick',
+        'unit-tests@full',
+        'lint@full',
+        'readiness@full',
+        'cypress-e2e@full',
+      ]),
     );
     expect(findPhantomVerificationStageIds(registry)).toEqual([]);
 
@@ -477,7 +521,7 @@ describe('plugins', () => {
     const registry = readStageRegistry(repoPath);
     expect(registry.stages.some((s) => s.id === 'check-a')).toBe(true);
     expect(registry.stages.some((s) => s.id === 'check-b')).toBe(true);
-    expect(registry.verificationStages).toEqual(
+    expect(verifyGate(repoPath).map((entry) => entry.split('@')[0])).toEqual(
       expect.arrayContaining(['check-a', 'check-b']),
     );
 

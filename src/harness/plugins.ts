@@ -1,5 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { addVerifyLineStages, hasVerificationStagesList } from './verify-line';
+import { ensureVerifyLine } from './verification';
 import { z } from 'zod';
 import { info, success, warn } from '../utils/logging';
 import { resolveTemplatesDir } from '../utils/paths';
@@ -12,11 +14,11 @@ import {
   resolvePluginSource,
   type PluginSourceKind,
 } from './plugin-resolve';
-import { upsertPluginLedgerEntry } from './plugin-ledger';
+import { readPluginLedger, upsertPluginLedgerEntry } from './plugin-ledger';
 import { buildPluginAdaptationPrompt, writePluginAdaptationPrompt } from './plugin-prompt';
 import { HarnessStageRegistry, HarnessStageSchema, LINE_BUNDLE_KIND } from './schema';
 import { stampManifestWriter } from './manifest';
-import { readStageRegistry, writeStageRegistry, readCommittedStageRegistry } from './stages';
+import { getStageRegistryPath, readStageRegistry, writeStageRegistry, readCommittedStageRegistry } from './stages';
 
 /** Plugin id is a free-form slug discovered from manifests (no closed enum). */
 export type PluginId = string;
@@ -308,6 +310,10 @@ function patchStageRegistry(
   verificationStageIds: string[],
   force: boolean,
 ): void {
+  // No verificationStages list: the plugin's stages go on the `verify` line
+  // (BE-3857), created first when the repo has neither.
+  const onVerifyLine = !hasVerificationStagesList(readCommittedStageRegistry(repoPath));
+  if (onVerifyLine) ensureVerifyLine(repoPath);
   const registry = readCommittedStageRegistry(repoPath);
   let nextStages = [...registry.stages];
 
@@ -321,6 +327,15 @@ function patchStageRegistry(
     nextStages = existing
       ? nextStages.map((s) => (s.id === stage.id ? stage : s))
       : [...nextStages, stage];
+  }
+
+  if (onVerifyLine) {
+    writeStageRegistry(repoPath, { ...registry, stages: nextStages });
+    addVerifyLineStages(
+      repoPath,
+      verificationStageIds.map((id) => ({ id, tier: nextStages.find((s) => s.id === id)?.tier })),
+    );
+    return;
   }
 
   const verificationStages = [...(registry.verificationStages ?? [])];
@@ -514,4 +529,38 @@ export function listStageTemplateIds(): PluginId[] {
 /** Whether `spec` is a known bundled plugin id (not path/npm/git). */
 export function isBundledPluginId(spec: string): boolean {
   return listPluginIds().includes(spec);
+}
+
+/**
+ * A bundled plugin installed before its stage declared `"reuse": false`
+ * (ticket-review, sonarcloud) keeps reusing an earlier pass on the same tree,
+ * although the stage reads input outside the files. Add the flag to those
+ * registered stages. A stage that already sets `reuse` either way is left as
+ * the team wrote it. Only that key changes in stages.json (no schema defaults
+ * or reordering). Returns the stage ids it marked.
+ */
+export function syncBundledPluginStageReuse(repoPath: string): string[] {
+  const installed = (readPluginLedger(repoPath)?.plugins ?? []).filter(
+    (plugin) => plugin.source === 'bundled' && isBundledPluginId(plugin.id),
+  );
+  const noReuse = new Set<string>();
+  for (const plugin of installed) {
+    for (const stage of normalizePluginStages(readPluginManifest(plugin.id as PluginId))) {
+      if (stage.reuse === false) noReuse.add(stage.id);
+    }
+  }
+  if (noReuse.size === 0) return [];
+
+  const registryPath = getStageRegistryPath(repoPath);
+  if (!fs.existsSync(registryPath)) return [];
+  const raw = JSON.parse(fs.readFileSync(registryPath, 'utf8')) as { stages?: Array<Record<string, unknown>> };
+  const marked: string[] = [];
+  for (const stage of raw.stages ?? []) {
+    if (typeof stage.id === 'string' && noReuse.has(stage.id) && stage.reuse === undefined) {
+      stage.reuse = false;
+      marked.push(stage.id);
+    }
+  }
+  if (marked.length > 0) fs.writeFileSync(registryPath, `${JSON.stringify(raw, null, 2)}\n`);
+  return marked;
 }

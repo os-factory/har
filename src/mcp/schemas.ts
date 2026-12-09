@@ -231,9 +231,29 @@ export const RunVerificationOutputSchema = ShellRunOutputSchema.extend({
   proofNote: FactoryProofOutcomeSchema.optional(),
   /** One line when the proof names no work unit: the slot is not bound to one (#581). */
   proofHint: z.string().optional(),
+  /** Set in a repo with the `verify` line: the line and station this verify ran (`verify@quick` / `verify@full`). */
+  line: z.string().optional(),
+  /** `full: true` with the `verify` line: the other required lines, run like `har line gate`. */
+  requiredLines: z
+    .object({
+      pass: z.boolean(),
+      lines: z.array(
+        z.object({
+          lineId: z.string(),
+          station: z.string(),
+          pass: z.boolean(),
+          skipped: z.boolean(),
+          reusedFrom: z.string().optional(),
+          failed: z.array(z.string()),
+        }),
+      ),
+      errors: z.array(z.object({ lineId: z.string(), station: z.string(), error: z.string() })),
+    })
+    .optional(),
   /**
-   * After a pass: installed factory lines (never run by verify) with how to run
-   * each one against this slot — an optional next step.
+   * After a pass: installed factory lines with how to run each one against
+   * this slot — an optional next step. With the `verify` line, only the
+   * optional lines that are not green yet.
    */
   lines: z
     .array(
@@ -288,6 +308,10 @@ export const MaintainHarnessInputSchema = z.object({
     .max(512)
     .optional()
     .describe('Adaptation summary stored in the manifest (finalize only)'),
+  verifyLine: z
+    .boolean()
+    .default(false)
+    .describe('Create the verify line, required at full, when the repo has neither it nor a verificationStages list'),
 });
 
 export const AddPluginInputSchema = z.object({
@@ -443,11 +467,21 @@ export const LineDescribeInputSchema = z.object({
 
 export const RunLineGateInputSchema = z.object({
   repo: z.string().default('.'),
-  station: z.string().min(1).describe('Station id whose cumulative gate should run'),
-  line: z.string().min(1).optional().describe('Line id when more than one is installed'),
+  station: z
+    .string()
+    .min(1)
+    .optional()
+    .describe("Station to run up to; with `line` (or one entry in `lines`); default: the line's last station"),
+  line: z.string().min(1).optional().describe('One line to run'),
+  lines: z.array(z.string().min(1)).optional().describe('Lines to run; default (no line, lines or all): every required line'),
+  all: z.boolean().default(false).describe('Run every team line to its last station'),
   agentId: z.number().int().optional().describe('Agent slot to run the stages in'),
   force: z
     .boolean()
     .default(false)
     .describe('Run even when the program declares an opt-in env var that is not set'),
+  rerun: z
+    .boolean()
+    .default(false)
+    .describe('Run everything: do not reuse a pass already recorded on this tree, nor share a stage between lines'),
 });
