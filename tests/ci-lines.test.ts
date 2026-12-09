@@ -94,6 +94,11 @@ describe('har line gate in CI', () => {
     expect(ci.ciLines).toBe('rerun');
     expect(ci.pass).toBe(true);
     expect(runStageMock).toHaveBeenCalledTimes(2);
+
+    // Still in CI: a run this same command just made counts (verify --full's verify line).
+    const fresh = await runLineGates({ repoPath, freshGateRunIds: [ci.lines[0].gateRunId] });
+    expect(fresh.lines[0].reusedFrom).toBe(ci.lines[0].gateRunId);
+    expect(runStageMock).toHaveBeenCalledTimes(2);
   });
 
   it('fails when there is no required line to check, and says how to fix it', async () => {

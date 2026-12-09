@@ -554,8 +554,11 @@ export async function runLineGate(options: RunLineGateOptions): Promise<RunLineG
   // Already passed here (or further) on this exact tree: run nothing. Only a
   // whole line is reused across calls, never a single stage — a stage can
   // depend on ignored output (dist/) an earlier stage left, which the tree
-  // hash does not see.
-  if (!options.rerun && resolveCiLineCheck(definitionRoot) !== 'rerun') {
+  // hash does not see. In CI (ci.lines "rerun") and for a stage that reads
+  // outside the tree, only a run this same command just made counts
+  // (freshGateRunIds: verify --full's `verify` line), so nothing runs twice.
+  const ciRerun = resolveCiLineCheck(definitionRoot) === 'rerun';
+  if (!options.rerun) {
     const slot = options.agentId !== undefined ? readSlotRegistry(repoPath, options.agentId) : null;
     const reusedFrom = findPassOnTree(gateCheckoutDir(repoPath, slot), program, lineId, options.station);
     const earlier = reusedFrom
@@ -566,7 +569,7 @@ export async function runLineGate(options: RunLineGateOptions): Promise<RunLineG
     // without changing the tree. No record of it: run.
     const passedStages = new Set(earlier?.stages.filter((s) => s.status === 'pass').map((s) => s.stageId));
     const fresh = reusedFrom !== null && reusedFrom !== undefined && (options.freshGateRunIds ?? []).includes(reusedFrom);
-    if (earlier && required.every((stage) => passedStages.has(stage.id)) && (!readsOutsideTree || fresh)) {
+    if (earlier && required.every((stage) => passedStages.has(stage.id)) && (fresh || (!ciRerun && !readsOutsideTree))) {
       return await persist({
         lineId,
         scope,
