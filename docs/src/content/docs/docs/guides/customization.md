@@ -32,7 +32,7 @@ schema violations.
 
 `stages.json` is the single registry of everything the harness can run and
 verify. The `verify` line (`.har/lines/verify/line.json`) lists the stages
-verify runs (`verificationStages` in a harness onboarded before 2.1); each stage carries a
+verify runs (`verificationStages` in a harness onboarded before the `verify` line existed); each stage carries a
 `tier` (`quick` or `full`). One-liner checks are command stages; checks that
 need the slot's env, ports, or artifacts get a script in `.har/stages/` or a
 [local plugin](/docs/guides/local-plugins/). Never edit `verify.sh` — it is a

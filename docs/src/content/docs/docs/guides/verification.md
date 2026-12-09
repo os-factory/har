@@ -82,8 +82,8 @@ the same tree, at its required station or a later one: run them with
 checks the same, and `complete --verify` runs the required lines after the verify.
 A repo with no required line commits exactly as before.
 
-A repository onboarded with HAR 2.1 or later has the `verify` line, required up
-to `full`, instead of a `verificationStages` list. There, `har env verify <id>
+A repository onboarded with a HAR that has the `verify` line gets that line, required
+up to `full`, instead of a `verificationStages` list. There, `har env verify <id>
 --full` is all the gate needs: it runs the `verify` line up to `full`, records
 the result for the tree, then runs every other required line.
 

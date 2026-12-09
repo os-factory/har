@@ -134,7 +134,7 @@ the execution order. Onboarding requires the line up to `full`, so the commit
 gate needs it green on the exact change. `har env add-plugin` adds a plugin's
 stages to the line. The stages themselves stay in `stages.json`.
 
-Repositories onboarded before HAR 2.1 list the stages in `stages.json` instead:
+Repositories onboarded before the `verify` line existed list the stages in `stages.json` instead:
 
 ```json
 {
