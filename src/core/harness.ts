@@ -106,7 +106,7 @@ export interface MaintainHarnessResult {
   verifyLine?: 'created' | 'missing';
   /** Stages of an installed bundled plugin this run marked `"reuse": false` (they read outside the files). */
   stagesMarkedNoReuse?: string[];
-  /** Upgrade to 2.1 (BE-3859): verificationStages moved to the `verify` line, or why not. */
+  /** Moving to the verify line (BE-3859): verificationStages moved to the `verify` line, or why not. */
   verifyLineMigration?: VerifyLineMigration;
 }
 
@@ -249,7 +249,7 @@ export async function maintainHarness(options: MaintainHarnessOptions): Promise<
   // The verification plan is the project's: plain maintain never adds stages
   // to it. Only an explicitly applied shape migration registers the ecosystem
   // defaults the old verify.sh used to run inline. A repo that still lists
-  // verificationStages moves to the `verify` line (upgrade to 2.1, BE-3859):
+  // verificationStages moves to the `verify` line (BE-3859):
   // the line runs the same stages and is required at full, as a full verify
   // already was. A repo with neither the list nor the line is told so; it
   // gets the (required) line only when asked (verifyLine). A pre-1.0 harness

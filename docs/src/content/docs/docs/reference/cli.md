@@ -206,10 +206,10 @@ har env maintain [--yes] [--finalize] [--verify-line]
                  [--error-reporting on|off]
 ```
 
-On HAR 2.1, `maintain` also moves a `verificationStages` list to the required
+`maintain` also moves a `verificationStages` list to the required
 `verify` line, and prints what it did: a line already called `verify` is renamed
 to `verify-team`, and a list that names an unregistered stage is left as it is
-([Upgrading to 2.1](/docs/guides/upgrading/#upgrading-to-21-the-verify-line)).
+([Moving to the verify line](/docs/guides/upgrading/#moving-to-the-verify-line)).
 
 Besides validating `.har/`, `maintain` runs the steps of
 [`har onboard`](#har-onboard) whose answer is not recorded yet, in the same order and
@@ -657,7 +657,7 @@ The policy is a `required` block on the line's entry in the committed
 `har line add --force` keeps it. `har line list` and `describe` show it. The
 commit gate and `har env complete` refuse a tree on which a required line has
 not passed, at its required station or a later one; `har line gate` with no
-line runs every required line. (Up to HAR 2.5, `required` was only recorded
+line runs every required line. (Up to HAR 2.6, `required` was only recorded
 and checked by `har env doctor`: it did not block commits or `complete`.) Only
 team lines can be required: `har env doctor` fails on a required personal
 line, on a required station the program does not have, and on a gate stage up

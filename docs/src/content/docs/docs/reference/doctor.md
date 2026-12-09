@@ -23,7 +23,7 @@ Exit code is non-zero when any check fails, so doctor slots directly into CI.
 | `stages.json` registry | Parseable registry, valid stage entries and tiers |
 | Stage scripts & commands | Every stage that names a script resolves to an existing executable file |
 | Lifecycle stages | The launch/verify/teardown lifecycle is intact |
-| `verificationStages` ids | Every listed id resolves to a registered stage; on HAR 2.1, a warning while the list is still there (`har env maintain` moves it to the `verify` line) |
+| `verificationStages` ids | Every listed id resolves to a registered stage; a warning while the list is still there (`har env maintain` moves it to the `verify` line) |
 | Infra port lanes | Every service in `HARNESS_INFRA_SERVICES` has a lane in `HARNESS_INFRA_PORT_LANES` |
 | Slot registry worktrees | Registered active sessions point at worktrees that still exist |
 | Lifecycle hooks | Files in `.har/hooks/` use known hook names and are executable (content is user-owned, never inspected) |
