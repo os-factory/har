@@ -1,3 +1,9 @@
+## [2.7.0](https://github.com/os-factory/har/compare/v2.6.1...v2.7.0) (2026-12-09)
+
+### Features
+
+* **lines:** line engine, and har env verify runs the verify line (BE-3851–3853, BE-3856–3858) ([#670](https://github.com/os-factory/har/issues/670)) ([e4e7164](https://github.com/os-factory/har/commit/e4e7164255e24a9a2768aacb23b915f22c7b8818)), closes [#684](https://github.com/os-factory/har/issues/684) [#684](https://github.com/os-factory/har/issues/684) [#686](https://github.com/os-factory/har/issues/686)
+
 ## [2.6.1](https://github.com/os-factory/har/compare/v2.6.0...v2.6.1) (2026-12-08)
 
 ### Bug Fixes
