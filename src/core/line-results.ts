@@ -130,7 +130,7 @@ export function checkRequiredLines(
     const atOrAfter = recorded(stationIds.slice(requiredIndex));
     const pass = atOrAfter.find((r) => r.result.status === 'pass');
     if (pass) return decide('passed', pass);
-    // Upgrade to 2.1 (BE-3859): a tree that passed a full verify before the
+    // Moving to the verify line (BE-3859): a tree that passed a full verify before the
     // repo moved to the verify line has a validation record but no line
     // result. The line runs what the list ran, so that full pass stands for
     // the line passing up to `full` — never for a station after it.

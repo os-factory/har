@@ -149,7 +149,7 @@ describe('maintain keeps the verification plan', () => {
     const before = JSON.stringify(custom, null, 2) + '\n';
     fs.writeFileSync(stagesPath, before);
 
-    // The upgrade to 2.1 (BE-3859) moves the list to the verify line: only that
+    // Moving to the verify line (BE-3859) moves the list to the verify line: only that
     // key leaves stages.json, and the line runs exactly the project's plan.
     const withoutList: Record<string, unknown> = { ...custom };
     delete withoutList.verificationStages;

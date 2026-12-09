@@ -69,11 +69,11 @@ har env maintain --finalize --summary "Adopt updated launch and verification scr
 har env verify 1 --full
 ```
 
-## Upgrading to 2.1: the verify line
+## Moving to the verify line
 
-From HAR 2.1, `har env verify` runs the `verify` line
-([Stages](/docs/guides/stages/)) instead of a `verificationStages` list.
-The first `har env maintain` on 2.1 moves a repository's list to that line:
+`har env verify` now runs the `verify` line ([Stages](/docs/guides/stages/))
+instead of a `verificationStages` list. After you upgrade HAR, the first
+`har env maintain` moves a repository's list to that line:
 
 - the list becomes the gate of `.har/lines/verify/`, in the same order:
   stages marked `tier: "quick"` from the `quick` station, the rest from `full`.
