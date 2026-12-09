@@ -243,6 +243,19 @@ describe('har env verify with the verify line (BE-3858)', () => {
     expect(listLineGateRuns(main, { lineId: 'other-line' })).toHaveLength(1);
   });
 
+  it("full does not run the verify line twice when a stage reads outside the tree", async () => {
+    const { main, slot } = makeRepo();
+    editStages(slot, (registry) => {
+      registry.stages.find((stage) => stage.id === 'unit')!.reuse = false;
+    });
+    const result = await runVerification({ repoPath: slot, agentId: 1, full: true, capture: true });
+
+    expect(result.requiredLines?.pass).toBe(true);
+    const verify = result.requiredLines!.lines.find((line) => line.lineId === 'verify');
+    expect(verify?.reusedFrom).toBe(result.verifyLine?.gateRunId);
+    expect(listLineGateRuns(main, { lineId: 'verify' }).filter((run) => !run.reusedFrom)).toHaveLength(1);
+  });
+
   it('full fails when another required line fails', async () => {
     const { slot } = makeRepo({ otherFails: true });
     const result = await runVerification({ repoPath: slot, agentId: 1, full: true, capture: true });

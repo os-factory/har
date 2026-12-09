@@ -28,9 +28,15 @@ Stages are registered in `.har/stages.json`:
 
 A stage has an `id`, `kind`, and either `script` (relative to `.har/`) or `command`.
 Other fields are `description`, `cwd`, `env`, `resultPath`, `requiresAgentId`,
-`group`, `acceptsArgs`, `tier`, `timeoutMs`, and `artifacts`. `{agentId}` is expanded in
+`group`, `acceptsArgs`, `tier`, `timeoutMs`, `reuse`, and `artifacts`. `{agentId}` is expanded in
 commands at execution. `tier` (`"quick"` or `"full"`, default `"full"`) controls
 whether a verification stage runs on every `har env verify` or only on `--full`.
+
+`"reuse": false` marks a stage that reads input from outside the repository's
+files: a ticket, a server's analysis, any remote service. A line gate does not
+repeat a line that already passed on the same files, but that pass says nothing
+about input that may have changed since, so a line that needs such a stage always
+runs. The ticket-review and sonarcloud plugins set it.
 
 ## Stage time limit
 

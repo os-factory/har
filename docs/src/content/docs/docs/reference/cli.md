@@ -553,7 +553,9 @@ several lines share runs once, and its result counts for each of them (shown as
 reused). Single stages are never reused across calls: a stage can depend on
 ignored output an earlier stage left, such as `dist/`, which the tree hash does
 not see. `--rerun` turns both off and runs everything (`--force` is unrelated:
-it runs a line whose opt-in env var is not set).
+it runs a line whose opt-in env var is not set). A line that needs a stage with
+`"reuse": false` (it reads input outside the files, such as a ticket or a
+server's analysis) is never reused across calls: it always runs.
 
 `har line list` is the inventory: each installed line's title, first sentence
 of its description, stations, progress and the command that runs every

@@ -10,6 +10,7 @@
       "description": "Ticket review — has the agent copy the bound ticket's acceptance criteria (or draft them), checks the agent's per-criterion assessment against the session, and writes report.md and report.json as verify evidence",
       "script": "stages/ticket-review.sh",
       "requiresAgentId": true,
+      "reuse": false,
       "artifacts": [
         {
           "path": ".har/artifacts/ticket-review",

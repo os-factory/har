@@ -193,3 +193,48 @@ describe('--rerun', () => {
     expect(result.lines.flatMap((l) => l.stages).some((s) => s.reused)).toBe(false);
   });
 });
+
+describe('a stage that reads input outside the tree (reuse: false)', () => {
+  function markReadsOutsideTree(stageId: string): void {
+    const registryPath = path.join(repoPath, '.har', 'stages.json');
+    const registry = JSON.parse(fs.readFileSync(registryPath, 'utf8'));
+    registry.stages.find((stage: { id: string }) => stage.id === stageId).reuse = false;
+    fs.writeFileSync(registryPath, JSON.stringify(registry, null, 2));
+  }
+
+  it('makes every line that needs it run again on the same tree', async () => {
+    markReadsOutsideTree('alpha-line-gate');
+    await runLineGates({ repoPath, lineIds: ['alpha-line', 'beta-line'] });
+    runStageMock.mockClear();
+
+    const second = await runLineGates({ repoPath, lineIds: ['alpha-line', 'beta-line'] });
+
+    // Both lines need alpha-line-gate: both run (the stage itself once, shared in the call).
+    expect(ranStages()).toEqual(['alpha-line-gate', 'beta-line-gate']);
+    expect(second.lines.every((l) => l.reusedFrom === undefined)).toBe(true);
+  });
+
+  it('leaves a line without such a stage reusable', async () => {
+    markReadsOutsideTree('beta-line-gate');
+    await runLineGates({ repoPath, lineIds: ['alpha-line', 'beta-line'] });
+    runStageMock.mockClear();
+
+    const second = await runLineGates({ repoPath, lineIds: ['alpha-line', 'beta-line'] });
+
+    // alpha-line is reused; beta-line runs whole (a single stage is never reused across calls).
+    expect(ranStages()).toEqual(['alpha-line-gate', 'beta-line-gate']);
+    expect(second.lines[0].reusedFrom).toBeDefined();
+    expect(second.lines[1].reusedFrom).toBeUndefined();
+  });
+
+  it('reuses a gate run the same command just made (freshGateRunIds)', async () => {
+    markReadsOutsideTree('alpha-line-gate');
+    const first = await runLineGate({ repoPath, lineId: 'alpha-line', station: 'S2' });
+    runStageMock.mockClear();
+
+    const second = await runLineGates({ repoPath, lineIds: ['alpha-line'], freshGateRunIds: [first.gateRunId] });
+
+    expect(runStageMock).not.toHaveBeenCalled();
+    expect(second.lines[0].reusedFrom).toBe(first.gateRunId);
+  });
+});

@@ -171,6 +171,13 @@ export const HarnessStageSchema = z
      * DEFAULT_STAGE_TIMEOUT_MS.
      */
     timeoutMs: StageTimeoutMsSchema.optional(),
+    /**
+     * `false`: the stage reads input outside the repository's files (a
+     * ticket, a server's analysis, a remote service), so an earlier pass on
+     * the same tree proves nothing about now. A line gate that needs this
+     * stage always runs instead of reusing an earlier pass. Absent means true.
+     */
+    reuse: z.boolean().optional(),
   })
   .passthrough();
 

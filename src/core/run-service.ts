@@ -707,7 +707,12 @@ export class RunService {
     if (options.full && verifyLine && verification?.status === 'pass') {
       const { runLineGates } = await import('./lines');
       try {
-        runResult.requiredLines = await runLineGates({ repoPath: stateRoot, agentId: options.agentId });
+        runResult.requiredLines = await runLineGates({
+          repoPath: stateRoot,
+          agentId: options.agentId,
+          // The verify line just ran: reuse it even if a stage reads outside the tree.
+          freshGateRunIds: verifyLineOutcome?.gateRunId ? [verifyLineOutcome.gateRunId] : [],
+        });
       } catch (err) {
         runResult.requiredLines = {
           selection: 'required',

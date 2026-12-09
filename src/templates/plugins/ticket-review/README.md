@@ -22,6 +22,8 @@ From then on the agent is reminded at every launch to:
 - Skips and passes when no ticket is bound. Warns by default:
   `TICKET_REVIEW_STRICT=1` fails verify on gaps, and
   `TICKET_REVIEW_CONFIRM=required` requires the user to confirm drafted criteria.
+- The ticket can change while the code does not, so the stage has
+  `"reuse": false`: a line gate always runs it, never "already passed on this tree".
 - Only produces evidence. It never opens, edits or comments on a PR, and
   doesn't tell the agent to. Where the report goes is up to your team (see
   "Using the report" in the full guide).

@@ -240,6 +240,11 @@ export interface RunLineGateOptions {
    * run again: its result counts for this line too, marked `reused`.
    */
   stageResults?: Map<string, LineGateStageResult>;
+  /**
+   * Gate runs the same command made moments ago (verify --full's `verify`
+   * line): reused even when a stage says `reuse: false`.
+   */
+  freshGateRunIds?: string[];
 }
 
 export interface LineGateStageResult {
@@ -523,6 +528,14 @@ export async function runLineGate(options: RunLineGateOptions): Promise<RunLineG
     return { gateRunId, ...result, ...(treeHash ? { treeHash } : {}) };
   };
 
+  const registry = readStageRegistry(definitionRoot);
+  const registeredIds = new Set(registry.stages.map((s) => s.id));
+  // A stage that reads input outside the files (`reuse: false`) makes an
+  // earlier pass on the same tree stale: such a line always runs.
+  const readsOutsideTree = required.some(
+    (stage) => registry.stages.find((s) => s.id === stage.id)?.reuse === false,
+  );
+
   // Already passed here (or further) on this exact tree: run nothing. Only a
   // whole line is reused across calls, never a single stage — a stage can
   // depend on ignored output (dist/) an earlier stage left, which the tree
@@ -537,7 +550,8 @@ export async function runLineGate(options: RunLineGateOptions): Promise<RunLineG
     // personal line's program (in ignored .har/local/) can gain a stage
     // without changing the tree. No record of it: run.
     const passedStages = new Set(earlier?.stages.filter((s) => s.status === 'pass').map((s) => s.stageId));
-    if (earlier && required.every((stage) => passedStages.has(stage.id))) {
+    const fresh = reusedFrom !== null && reusedFrom !== undefined && (options.freshGateRunIds ?? []).includes(reusedFrom);
+    if (earlier && required.every((stage) => passedStages.has(stage.id)) && (!readsOutsideTree || fresh)) {
       return await persist({
         lineId,
         scope,
@@ -566,9 +580,6 @@ export async function runLineGate(options: RunLineGateOptions): Promise<RunLineG
       skipReason: `Gate is opt-in: set ${program.gate.optInEnv}=1 (or pass --force) to run it.`,
     });
   }
-
-  const registry = readStageRegistry(definitionRoot);
-  const registeredIds = new Set(registry.stages.map((s) => s.id));
 
   // Stages that need a slot fail deep inside the runner with a bare "invalid
   // agent slot id"; say which stages and what to pass instead.
@@ -664,6 +675,8 @@ export interface RunLineGatesOptions {
   force?: boolean;
   /** Run everything: no reuse of an earlier pass on the tree, or of a stage shared by several lines. */
   rerun?: boolean;
+  /** See RunLineGateOptions.freshGateRunIds. */
+  freshGateRunIds?: string[];
 }
 
 /** A line that could not run at all (unknown line or station, a stage that needs --agent, …). */
@@ -789,6 +802,7 @@ export async function runLineGates(options: RunLineGatesOptions): Promise<RunLin
           force: options.force,
           rerun: options.rerun,
           stageResults,
+          freshGateRunIds: options.freshGateRunIds,
         }),
       );
     } catch (err) {

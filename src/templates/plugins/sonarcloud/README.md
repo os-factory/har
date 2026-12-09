@@ -18,7 +18,9 @@ har env add-plugin sonarcloud            # --with-ci to include the GitHub workf
 | `.github/workflows/sonarcloud.yml` | Optional CI workflow (`--with-ci`) — official `sonarqube-scan-action` recipe |
 
 Full verify (`verify --full`) runs the stage. The gate status and new-code
-issues land under `.har/artifacts/code-quality/`.
+issues land under `.har/artifacts/code-quality/`. The analysis lives on the
+server, not in the files, so the stage has `"reuse": false`: a line gate always
+runs it, never "already passed on this tree".
 
 ## Requirements
 
