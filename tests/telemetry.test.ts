@@ -31,6 +31,7 @@ import {
   needsPackageInstall,
   OTEL_HOOKS_PACKAGE,
   OTEL_HOOKS_VERSION,
+  otelHookReadsWorktreeContext,
   pruneLegacyCursorHookEvents,
   recordInstalledSpec,
   rewriteHookCommandsToWrapper,
@@ -39,8 +40,8 @@ import {
 } from '../src/core/otel-hooks';
 
 describe('otel-hook package pin', () => {
-  it('installs the release that exports Claude Code usage per model request (0.15.0), without double-counting a forked session (0.15.1)', () => {
-    expect(OTEL_HOOKS_PACKAGE).toBe('@osfactory/otel-hook@0.15.1');
+  it('installs the release that reads worktree work contexts (0.16.0)', () => {
+    expect(OTEL_HOOKS_PACKAGE).toBe('@osfactory/otel-hook@0.16.0');
   });
 
   it('is the release Mission Control depends on, or the one right after it while that is unpublished', () => {
@@ -91,6 +92,33 @@ describe('otel-hook package pin', () => {
       recordInstalledSpec(home, OTEL_HOOKS_PACKAGE);
       expect(needsPackageInstall(home, OTEL_HOOKS_PACKAGE)).toBe(false);
     });
+  });
+});
+
+describe('otel-hook worktree work contexts', () => {
+  let home: string;
+  const install = (version: string, bundle = '') => {
+    const pkgDir = path.join(home, 'node_modules', '@osfactory', 'otel-hook');
+    fs.mkdirSync(path.join(pkgDir, 'dist'), { recursive: true });
+    fs.writeFileSync(path.join(pkgDir, 'package.json'), JSON.stringify({ version, bin: { 'otel-hook': 'dist/cli.js' } }));
+    fs.writeFileSync(path.join(pkgDir, 'dist', 'cli.js'), bundle);
+  };
+  beforeEach(() => {
+    home = fs.mkdtempSync(path.join(os.tmpdir(), 'har-otel-wc-'));
+  });
+  afterEach(() => fs.rmSync(home, { recursive: true, force: true }));
+
+  it('are read from 0.16.0 on, by version alone', () => {
+    expect(otelHookReadsWorktreeContext(home)).toBe(false);
+    install('0.16.0');
+    expect(otelHookReadsWorktreeContext(home)).toBe(true);
+    install(OTEL_HOOKS_VERSION);
+    expect(otelHookReadsWorktreeContext(home)).toBe(true);
+  });
+
+  it('are not assumed from an older build whose bundle mentions work-context.json', () => {
+    install('0.15.1', "const WORK_CONTEXT = 'work-context.json';\n");
+    expect(otelHookReadsWorktreeContext(home)).toBe(false);
   });
 });
 

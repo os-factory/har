@@ -35,6 +35,16 @@ from:
   it to every receiver as a `SessionSegment` record.
   Teardown also releases the session that launched the slot, even when a human
   runs it from a terminal.
+  A session that launches a slot while it already works in another one is
+  orchestrating: it does not move into the new slot. Its own usage goes to an
+  automatic work unit for that session (`session-…`, source `session`), and the
+  agents started in the slots are attributed by each slot's work context. This
+  needs every records receiver to advertise slotless attempts and an otel-hook
+  that reads work contexts; until then the session is only released from its
+  slot, and its own usage stays at session level. A launch without a work unit
+  changes no binding.
+  When no agent session is detected, or the agent has no otel-hook registered,
+  the launch prints a notice: usage in that slot will have no cost.
 - **workspace** — the session itself was started inside the slot's work dir.
 - **observed** — a tool event of the session edited or read a file, or ran a
   command, inside the slot's worktree (reported by otel-hook as a branch name and
@@ -56,6 +66,15 @@ variables. The Codex hook command carries `--codex-rollout-usage`: Codex's
 `Stop` hook reports no tokens, so otel-hook reads each turn's from the session
 rollout file, and only when asked to. Which destinations receive logs and metrics still follows each
 destination's signals and the telemetry level.
+
+HAR also declares the work of each slot in the slot worktree's git directory,
+in `work-context.json`: the work unit, attempt, slot and repository URL, never
+the branch or a path. It is written at launch and `work-bind` and removed at
+`teardown` / `complete`; the repository's shared git directory holds a
+`work-context.json` with the repository URL only. A slot launched with
+`--no-worktree` gets none, since the main checkout's git directory is shared by
+every worktree. The file never leaves the machine; an exporter that reads it can
+stamp a record with the work of the worktree it touched (ADR 0004 section 2a).
 
 HAR turns no agent's native telemetry on. Earlier versions pointed Claude Code's
 own exporter at Mission Control through the `env` block of

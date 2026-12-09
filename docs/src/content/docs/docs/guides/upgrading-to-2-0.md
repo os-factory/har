@@ -245,7 +245,7 @@ command that needs it.
   `~/.claude/settings.json`. It removes only the keys it recorded writing, and only
   while they still hold the value it wrote: a key you set or changed yourself is
   left alone.
-- **otel-hook is upgraded.** HAR installs `@osfactory/otel-hook@0.15.1` in place of
+- **otel-hook is upgraded.** HAR installs `@osfactory/otel-hook@0.16.0` in place of
   an older copy on the next launch or `har telemetry on`, and registers the Claude
   Code hook with `--claude-transcript-usage --logs --metrics` and the Codex hook
   with `--codex-rollout-usage`.
@@ -307,7 +307,7 @@ here. The generated list of every change is in the
   what it accepts. otel-hook gets one `exporter.destinations[]` entry per destination,
   with the keys in a `0600` file. Without Mission Control the list simply has no
   enabled `mission-control` entry. A prerelease `telemetry.json` is migrated on first
-  read. See [otel-hook 0.15.1 installed, 0.12.0 required](#otel-hook-0151-installed-0120-required).
+  read. See [otel-hook 0.16.0 installed, 0.12.0 required](#otel-hook-0160-installed-0120-required).
 - **Records go straight to every receiver.** The CLI sends work units, attempts,
   session segments, factory runs, stage results, commit bindings, proofs and stage
   evidence to Mission Control and Kerno directly (ingest v2), each through its own
@@ -628,13 +628,13 @@ outside any segment (before launch, after complete) carries none.
 
 ### Agent hooks (`@osfactory/otel-hook`)
 
-HAR 2.0 installs `@osfactory/otel-hook@0.15.1`. HAR replaces an older installed copy
+HAR 2.0 installs `@osfactory/otel-hook@0.16.0`. HAR replaces an older installed copy
 on the next `har env launch` or `har telemetry on`.
 
-#### otel-hook 0.15.1 installed, 0.12.0 required
+#### otel-hook 0.16.0 installed, 0.12.0 required
 
 HAR 2.0 needs otel-hook 0.12.0 or later, and 0.14.0 or later to send agent telemetry
-to Kerno. It installs 0.15.1. 0.14.1 routes events that name no repository by
+to Kerno. It installs 0.16.0. 0.14.1 routes events that name no repository by
 their session's repository, so Kerno keeps a session's start and first prompt;
 0.14.2 starts a Claude Code turn's generation span at its prompt rather than at
 `Stop`, so the turn's duration is right and it counts toward the run it started in.
@@ -642,7 +642,10 @@ their session's repository, so Kerno keeps a session's start and first prompt;
 that request ran, so a run that ends mid-turn keeps the tokens spent inside it; the
 turn's own generation no longer carries usage, and Mission Control books Claude Code
 usage per request. 0.15.1 stops a forked session (`claude --resume --fork-session`)
-from counting the history it copied from its parent a second time.
+from counting the history it copied from its parent a second time. 0.16.0 reads
+`work-context.json` from a worktree's git dir, so an orchestrating session's own
+usage is booked on its automatic attempt rather than on a slot it launched (see
+[Usage attribution](/docs/guides/usage-attribution/)).
 
 - **Work identity comes from the session context (0.12.0).** HAR sets
   `sessionContext.dir` in the hook config to `~/.har/sessions` (or

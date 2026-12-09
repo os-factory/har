@@ -437,13 +437,33 @@ export const WorkUnitRecordSchema = WorkUnitMetadataSchema.extend({
 
 export type WorkUnitRecord = z.infer<typeof WorkUnitRecordSchema>;
 
+/**
+ * `source` of a work unit HAR generates for an agent session that orchestrates
+ * slots (ADR 0004 section 2a). Its id is `session-` + the first 16 hex chars of
+ * sha256(`<agentTool>:<sessionId>`).
+ */
+export const WORK_UNIT_SOURCE_SESSION = 'session';
+
+/** Whether usage of the launching agent session can be recorded, as seen at launch. */
+export const ATTEMPT_TELEMETRY_STATES = ['enabled', 'disabled', 'unknown'] as const;
+export const AttemptTelemetrySchema = z.enum(ATTEMPT_TELEMETRY_STATES);
+export type AttemptTelemetry = z.infer<typeof AttemptTelemetrySchema>;
+
+/** The agent session that ran a launch. */
+export const AttemptLaunchedBySchema = z.object({
+  agentTool: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/),
+  sessionId: z.string().min(1).max(256),
+});
+export type AttemptLaunchedBy = z.infer<typeof AttemptLaunchedBySchema>;
+
 /** Immutable identity for one launch/session attempt of a work unit. */
 export const WorkAttemptRecordSchema = z
   .object({
     version: z.number().int().default(1),
     attemptId: WorkAttemptIdSchema,
     workUnitId: WorkUnitIdSchema,
-    agentId: z.number().int().min(HAR_AGENT_SLOT_MIN),
+    /** `null` for an automatic attempt (an orchestrating agent session), which has no slot. */
+    agentId: z.number().int().min(HAR_AGENT_SLOT_MIN).nullable(),
     sessionKey: z.string().min(1).optional(),
     workDir: z.string().optional(),
     worktreePath: z.string().optional(),
@@ -465,6 +485,14 @@ export const WorkAttemptRecordSchema = z
      * under it can be traced to this attempt.
      */
     previousOccupancyKey: z.string().optional(),
+    /** The agent session that ran the launch; `null` when none was detected. Absent on older records. */
+    launchedBy: AttemptLaunchedBySchema.nullable().optional(),
+    /**
+     * Whether that session's usage can be recorded: `enabled` when otel-hook is
+     * registered for its agent tool (and HAR telemetry is on), `disabled` when
+     * not, `unknown` when no session was detected.
+     */
+    telemetry: AttemptTelemetrySchema.optional(),
     /**
      * When the attempt ended (teardown, complete, or rebinding the slot to
      * another work unit). Written after the attempt's session segments are

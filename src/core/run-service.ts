@@ -51,14 +51,22 @@ import { validateAgentId } from '../utils/validation';
 import { ensureTelemetryInfrastructure } from './telemetry-ensure';
 import { isTelemetryEnabled } from './telemetry-config';
 import { resolveWorktreeMode } from './worktree-mode';
-import { recordLaunchBinding, recordReleaseBindings } from './session-bindings';
+import { currentAgentSession, recordLaunchBinding, recordReleaseBindings } from './session-bindings';
 import {
   SessionContextLockError,
   endSlotOccupancySegments,
   recordLaunchSegment,
+  slotRepositoryUrl,
   verifySessionRefs,
+  type LaunchSegmentResult,
 } from './session-context';
-import { publishFactoryRun, publishSlotRecords } from './ingest-publish';
+import {
+  publishAutomaticAttemptRecords,
+  publishFactoryRun,
+  publishSessionSegmentsOf,
+  publishSlotRecords,
+  receiversTakeSlotlessAttempts,
+} from './ingest-publish';
 import {
   appendTelemetryEnvToFile,
   buildSessionKey,
@@ -79,6 +87,7 @@ import {
 } from './types';
 import {
   FactoryRunSessionRef,
+  type AttemptTelemetry,
   SlotRegistryEntry,
   StageResult,
   ValidationRecord,
@@ -94,6 +103,23 @@ import {
 } from './verification-spans';
 import { runStageWith } from './stage-run';
 import { recordVerifyLineRun, runLineGates } from './lines';
+import { ensureRepositoryWorkContext, removeSlotWorkContext, slotWorkContextGitDir, writeSlotWorkContext } from './work-context';
+
+/**
+ * A notice when the usage of this launch will go unrecorded (ADR 0004 §2a):
+ * the launching session's agent tool has no otel-hook, or HAR telemetry is off.
+ */
+export function describeLaunchTelemetry(
+  agent: { agentTool: string } | null,
+  telemetry: AttemptTelemetry,
+): string | undefined {
+  // No session (a terminal launch) is normal: agents started in the slot are attributed by its work context.
+  if (!agent) return undefined;
+  if (telemetry === 'disabled') {
+    return `Telemetry is not enabled for ${agent.agentTool} (otel-hook not registered, or HAR telemetry off): usage in this slot will have no cost. Run \`har telemetry on\`.`;
+  }
+  return undefined;
+}
 
 function extractShellOutput(result: StageResult): { stdout: string; stderr: string; code: number } {
   const stdout =
@@ -265,6 +291,12 @@ export class RunService {
       ? readSlotRegistry(harnessRoot, options.agentId)
       : undefined;
     const workUnitId = options.workUnitId ?? resumableSession?.workUnitId;
+    // ADR 0004 §2a: the agent session running this launch, and whether its usage can be recorded.
+    const launchingAgent = currentAgentSession(process.env);
+    const launchedBy = launchingAgent
+      ? { agentTool: launchingAgent.agentTool, sessionId: launchingAgent.sessionId }
+      : null;
+    const telemetry = (await import('./otel-hooks')).launchTelemetryState(launchingAgent);
     const attemptId = workUnitId
       ? resumableSession?.attemptId ?? crypto.randomUUID()
       : undefined;
@@ -304,6 +336,8 @@ export class RunService {
         attemptId,
         workUnitId,
         agentId: options.agentId,
+        launchedBy,
+        telemetry,
       });
     }
 
@@ -371,6 +405,8 @@ export class RunService {
             branch: session.branch,
             baseCommit: session.baseCommit,
             createdAt: session.createdAt,
+            launchedBy,
+            telemetry,
           });
         }
         try {
@@ -379,16 +415,54 @@ export class RunService {
         } catch {
           // Attribution evidence is best-effort; launch still succeeded.
         }
+        let launchSegment: LaunchSegmentResult | undefined;
         try {
-          // ADR 0004 §2: the calling agent session works under this slot's attempt from now on.
-          recordLaunchSegment({ harnessRoot, session, env: process.env });
+          // ADR 0004 §2 and §2a: the calling agent session works under this slot's attempt from
+          // now on, unless it already works in another slot: then it orchestrates, and moves to
+          // its automatic attempt instead.
+          // The automatic attempt needs every receiver to store slotless attempts and the installed
+          // otel-hook to read worktree contexts; without both, an orchestrating session is released.
+          const orchestrator =
+            launchingAgent !== null && session.attemptId !== undefined
+              ? (await import('./otel-hooks')).otelHookReadsWorktreeContext() &&
+                (await receiversTakeSlotlessAttempts({ env: process.env, repoPath: harnessRoot }))
+              : false;
+          launchSegment = recordLaunchSegment({ harnessRoot, session, env: process.env, telemetry, orchestrator });
         } catch (err) {
           // Launch still succeeded; a session file that stayed locked was not written, and says so.
           if (err instanceof SessionContextLockError) launchNotices.push(err.message);
         }
+        if (launchSegment?.action === 'orchestrator') {
+          launchNotices.push(
+            `This agent session already works in another slot, so it stays out of slot ${options.agentId}: its own work is booked on work unit ${launchSegment.automatic.workUnitId}. An agent started in the slot is attributed to the slot by its work context.`,
+          );
+          await publishAutomaticAttemptRecords({
+            harnessRoot,
+            workUnitId: launchSegment.automatic.workUnitId,
+            attemptId: launchSegment.automatic.attemptId,
+            repositoryUrl: slotRepositoryUrl(session.workDir, harnessRoot) ?? null,
+            previousAttemptId: launchSegment.previousAttemptId,
+          });
+        }
+        if (launchSegment?.action === 'released') {
+          launchNotices.push(
+            `This agent session already worked in another slot: it is not moved into slot ${options.agentId}, and its own usage is no longer booked on a slot. An agent started in the slot is attributed to it.`,
+          );
+        }
+        if (launchSegment?.action === 'released' && launchSegment.previousAttemptId) {
+          // The segment it left is closed: receivers get its end.
+          await publishSessionSegmentsOf({ harnessRoot, attemptId: launchSegment.previousAttemptId });
+        }
+        // ADR 0004 §2a: declare the occupancy in the slot worktree's git dir (fail-open).
+        const workContext = writeSlotWorkContext({ harnessRoot, session });
+        if (workContext.status === 'failed') launchNotices.push(`Work context not written: ${workContext.reason}`);
         // ADR 0004 §6: WorkUnit, Attempt and SessionSegments straight to every receiver (fail-open).
         await publishSlotRecords({ harnessRoot, session });
       }
+      // ADR 0004 §2a: the repository context, for any checkout of it (best-effort).
+      ensureRepositoryWorkContext(harnessRoot);
+      const telemetryNotice = describeLaunchTelemetry(launchingAgent, telemetry);
+      if (telemetryNotice) launchNotices.push(telemetryNotice);
       // #581: under notes+trailers an unbound slot commits without a Work-Unit trailer.
       const unboundTrailers = describeUnboundSlotTrailers(
         harnessRoot,
@@ -454,6 +528,8 @@ export class RunService {
         : explicitLineStation;
     // Opportunistic retry of traces an earlier verify could not deliver; bounded, fail-open.
     await flushVerificationTraceSpool();
+    // ADR 0004 §2a: the repository context, for any checkout of it (best-effort).
+    ensureRepositoryWorkContext(stateRoot);
     const args = options.full ? ['--full'] : undefined;
     let staging: ReturnType<typeof prepareStageLogStaging>;
     try {
@@ -767,6 +843,8 @@ export class RunService {
     const registry = resolveSlotRegistryContext(options.repoPath, options.agentId);
     const harnessRoot = registry?.harnessRoot ?? resolveHarnessRoot(options.repoPath);
     const session = registry?.session;
+    // Resolved while the slot worktree still exists: teardown removes it.
+    const workContextGitDir = session ? slotWorkContextGitDir(session) : undefined;
 
     const result = await this.runStage({
       repoPath: options.repoPath,
@@ -812,6 +890,14 @@ export class RunService {
           envResult.stderr = `${envResult.stderr ?? ''}${notice}`;
           if (!(options.capture ?? false)) process.stderr.write(notice);
         }
+      }
+      // ADR 0004 §2a: the attempt ended, so the worktree no longer declares it. A
+      // removed worktree took the file with it; a kept one (external) loses it here.
+      const workContext = removeSlotWorkContext({ session, gitDir: workContextGitDir });
+      if (workContext.status === 'failed') {
+        const notice = `WARNING: Work context not removed: ${workContext.reason}\n`;
+        envResult.stderr = `${envResult.stderr ?? ''}${notice}`;
+        if (!(options.capture ?? false)) process.stderr.write(notice);
       }
       try {
         // ADR 0003: the occupancy ended, so no session works in it any more.

@@ -12,6 +12,7 @@ import { canonicalizeControlRepoPath } from './control-repo-path';
 import { recordRebindBindings, slotOccupancyKey } from './session-bindings';
 import { SessionContextLockError, joinSlotSegment, rebindSlotSegments } from './session-context';
 import { queueSlotRecords } from './ingest-publish';
+import { writeSlotWorkContext } from './work-context';
 import {
   listSlotRegistryEntries,
   resolveSlotRegistryContext,
@@ -195,6 +196,9 @@ export function bindWorkUnit(options: BindWorkUnitOptions): BindWorkUnitResult {
       // The binding itself succeeded; a session file that stayed locked was not written, and says so.
       if (err instanceof SessionContextLockError) notices.push(err.message);
     }
+    // ADR 0004 §2a: the worktree keeps declaring the same attempt (rewritten if it drifted).
+    const workContext = writeSlotWorkContext({ harnessRoot, session, now: options.now });
+    if (workContext.status === 'failed') notices.push(`Work context not written: ${workContext.reason}`);
     return {
       ok: true,
       agentId,
@@ -312,6 +316,9 @@ export function bindWorkUnit(options: BindWorkUnitOptions): BindWorkUnitResult {
     // The binding itself succeeded and the old attempt is ended; a locked session file is reported.
     if (err instanceof SessionContextLockError) notices.push(err.message);
   }
+  // ADR 0004 §2a: the worktree now declares the new attempt (fail-open).
+  const workContext = writeSlotWorkContext({ harnessRoot, session: after, now: options.now });
+  if (workContext.status === 'failed') notices.push(`Work context not written: ${workContext.reason}`);
   // ADR 0004 §6: the new attempt and segments, and the old attempt's end, for every
   // receiver; queued here, sent by the command's final drain (fail-open).
   queueSlotRecords({ harnessRoot, session: after, ...(previousAttemptId ? { endedAttemptId: previousAttemptId } : {}) });

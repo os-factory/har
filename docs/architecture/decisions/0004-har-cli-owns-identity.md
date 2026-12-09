@@ -4,6 +4,7 @@
 - Date: 2026-11-25
 - Builds on: [ADR 0001](0001-work-identity.md) (work identity), [ADR 0003](0003-session-slot-attribution.md) (session attribution)
 - Followed by: [ADR 0005](0005-ingest-contract-v2.md) (what receivers store and how)
+- Amended by: section 2a, work context files (Proposed)
 - Related: #416 (HAR 2.0.0), #522 (fan-out at the producer), #525 (proof destinations), #369 (HQ sync needs Mission Control), os-factory/otel-hook#67 (model and tokens on generations), os-factory/otel-hook#68 (Claude Code subagent tokens)
 - Standard: [Factory Commits](https://github.com/os-factory/factory-commits) telemetry profile, os-factory/factory-commits#15 and #16
 
@@ -150,6 +151,125 @@ These segments are the `launch` and `release` bindings of ADR 0003, written
 where any producer can read them. They are also sent as records
 ([ADR 0005](0005-ingest-contract-v2.md)), so consumers can join data that was
 not stamped.
+
+### 2a. Work context: the work declared where it happens (amendment, Proposed)
+
+- Status: Proposed (amendment to this ADR, 2026-12-09)
+
+Session context says which work a **session** is under. It cannot say which
+work a **tool call** touched: one session may edit two worktrees, and an
+orchestrator session may never run `har env launch` at all. Mapping a path,
+branch or repository URL to a work unit after the fact is guessing. Instead,
+the harness declares the work in the checkout itself, and an exporter that
+already resolves the checkout a record is about stamps it from there.
+
+The declaration is a file inside the checkout's git directory:
+
+```
+<git dir>/work-context.json          scope "worktree"    (a linked worktree's own git dir)
+<common git dir>/work-context.json   scope "repository"  (shared by every checkout)
+```
+
+```json
+{
+  "version": 1,
+  "scope": "worktree",
+  "writtenAt": "2026-12-09T10:00:00.000Z",
+  "attributes": {
+    "factory.work_unit.id": "416",
+    "factory.work_unit.source": "github",
+    "factory.attempt.id": "2e622700-…",
+    "factory.slot.id": "1",
+    "vcs.repository.url.full": "https://github.com/os-factory/har"
+  }
+}
+```
+
+A reader of the common git dir file accepts it only when its scope is
+`repository`.
+
+Being inside the git directory, it is never committed, is not touched by an
+agent's file tools in normal use, survives a branch rename and disappears with
+the worktree. The schema lives in `packages/schemas` (`work-context.ts`).
+
+**Content.** The attributes of the slot's session-context segments, minus
+`vcs.ref.head.name`: a branch is renamed under a running worktree and is not
+an identity. A slot launched without a work unit declares its slot id and
+repository URL only. A repository context holds the repository URL only. The
+same attribute rules as session context apply: no paths, no `factory.local.*`.
+At most 16 KiB, UTF-8 JSON, mode 0644, written atomically (temp file + rename).
+
+**Writing.** `har env launch` writes the slot's worktree context; `work-bind`
+rewrites it for the new attempt (binding the unit the slot already carries
+leaves it as it is, unless it drifted). `teardown` and `complete` remove it when
+the attempt ends, and only when it still names that attempt (or, for a slot
+without a work unit, that slot). `launch`, `init` and `verify` write the
+repository context when it is absent or names another URL, and never over a
+file whose scope is `worktree`. Every write fails open: a launch, bind,
+teardown or verify never fails because of it; a failed worktree write or
+removal is reported as a notice.
+
+**Main checkout slots.** A slot launched with `--no-worktree` in the main
+checkout gets **no** worktree context. The main checkout's git dir is the
+common git dir, which every linked worktree falls back to: a worktree context
+there would be read as the declaration of every checkout of the repository,
+and one left behind by a crash would outlive the slot in the repository's own
+git dir. Such a slot is attributed through session context only. A slot that
+runs in place in a linked worktree someone else owns gets one, and since that
+worktree outlives the slot, teardown removes the file explicitly.
+
+**Reading** (for exporters). For a resolved worktree root: its own git dir's
+file, else the common git dir's, else nothing. Missing, unreadable, too large,
+wrong-version or invalid files are absent. Unknown top-level keys are ignored
+and attribute keys outside the allow-list are dropped. Only a file holding
+`factory.attempt.id` declares work; any other file only fills in attributes and
+never overrides a declaration from elsewhere.
+
+**Launch rule.** A worktree context lets an agent started in a slot be
+attributed to it without any session segment. So a launch only moves the
+launching session into the new slot when that session is not already working
+somewhere:
+
+- No live segment: the session opens a `launch` segment on the new attempt, as
+  in section 2.
+- A live segment on another slot's attempt: the session is orchestrating
+  slots, not working in this one. Its segment is closed and a segment with
+  reason `orchestrator` opens, at the same instant, on the session's
+  **automatic** work unit and attempt. It never moves into the new slot.
+- Already on its automatic attempt: it stays there.
+- The two cases above apply only when **every** receiver of the repository's
+  records advertises `slotlessAttempts: true` in `GET v2/capabilities` and the
+  installed otel-hook reads worktree work contexts (version 0.16.0 or later, one constant in the
+  CLI). Otherwise the session is **released**: its live segment is closed and
+  none is opened, so its own usage stays at session level instead of landing on
+  a slot it does not work in (an older otel-hook would also stamp every
+  subagent's slot work with the automatic attempt). The strictest answer is
+  taken, not one per receiver, because one session context and one stamp serve
+  every destination. An `Attempt` with no slot is never sent to a receiver that
+  has not advertised the capability.
+- A slot launched without a work unit has no attempt: no segment changes.
+- A resumed launch of the occupancy the session already works under changes
+  nothing.
+
+The automatic work unit has `source: "session"`, the id `session-` + the first
+16 hex chars of sha256(`<agentTool>:<sessionId>`), and a title naming it as that
+session's orchestration. Its attempt has no slot, branch or base commit. It is
+created on the first launch that needs it, in the repository of that launch,
+and reused while it is live. HAR never ends it: it stands for the session, and
+HAR cannot see a session end. Its segment is closed by the session's next
+segment, like any other: an orchestrator that runs `work-bind` from a slot
+joins that slot (section 2, `join`), and its next launch puts it back on the
+same automatic attempt. Both records go to every receiver with the launch's
+other records.
+
+**Attempt fields.** Every attempt a launch creates records `launchedBy`, the
+agent session that ran it (`{ agentTool, sessionId }`, `null` when none was
+detected), and `telemetry`: `enabled` when HAR telemetry is on and otel-hook is
+registered for that session's agent tool, `disabled` when not, `unknown` when no
+session was detected. When it is not `enabled`, the launch says so: the slot's
+usage may have no cost. In ingest records ([ADR 0005](0005-ingest-contract-v2.md)),
+`slotId`, `branch` and `baseCommit` of an `Attempt` may be `null` (an automatic
+attempt), and `launchedBy` and `telemetry` are optional.
 
 ### 3. Telemetry is stamped where it is produced
 

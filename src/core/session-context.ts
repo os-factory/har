@@ -1,3 +1,4 @@
+import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -6,17 +7,28 @@ import {
   SESSION_CONTEXT_DIR,
   SESSION_CONTEXT_VERSION,
   SessionContextSchema,
+  WORK_UNIT_SOURCE_SESSION,
   segmentInForce,
   sessionContextAttributeProblems,
   sessionContextRelativePath,
+  type AttemptTelemetry,
   type FactoryRunSessionRef,
   type SessionContext,
   type SessionSegment,
+  type SessionSegmentReason,
 } from '../harness/schema';
 import { FileLockTimeoutError, withFileLock, type FileLockOptions } from '../utils/file-lock';
 import { readGitRemote, sanitizeGitRemoteUrl } from './git-remote';
 import { currentAgentSession, type InnermostAgentResolver } from './session-bindings';
-import { findWorkAttempt, findWorkUnit, markWorkAttemptEnded, workAttemptEndLookup } from './work-units';
+import {
+  createWorkAttempt,
+  findWorkAttempt,
+  findWorkUnit,
+  listWorkAttempts,
+  markWorkAttemptEnded,
+  upsertWorkUnit,
+  workAttemptEndLookup,
+} from './work-units';
 
 /**
  * Session context files (ADR 0004 section 2): the CLI is their only writer.
@@ -280,7 +292,8 @@ export function buildSegmentAttributes(input: {
   workUnitId?: string;
   workUnitSource?: string;
   attemptId?: string;
-  slotId: number | string;
+  /** Absent for an automatic attempt, which runs in no slot. */
+  slotId?: number | string;
   repositoryUrl?: string;
   branch?: string;
 }): Record<string, string> {
@@ -288,7 +301,7 @@ export function buildSegmentAttributes(input: {
     [SEGMENT_ATTR.workUnitId, input.workUnitId],
     [SEGMENT_ATTR.workUnitSource, input.workUnitSource],
     [SEGMENT_ATTR.attemptId, input.attemptId],
-    [SEGMENT_ATTR.slotId, String(input.slotId)],
+    [SEGMENT_ATTR.slotId, input.slotId === undefined ? undefined : String(input.slotId)],
     [SEGMENT_ATTR.repositoryUrl, input.repositoryUrl],
     [SEGMENT_ATTR.branch, input.branch],
   ];
@@ -333,7 +346,7 @@ export interface OpenSegmentInput {
   attemptEndedAt?: AttemptEndLookup;
   home?: string;
   /** Why the segment opens (default `launch`). */
-  reason?: string;
+  reason?: SessionSegmentReason;
 }
 
 /**
@@ -354,6 +367,30 @@ export function openSessionSegment(input: OpenSegmentInput): SessionContext | un
       attributes: input.attributes,
     }),
   );
+}
+
+/**
+ * Close one session's open segment, if it has one, at the write decision (or
+ * `at`), opening nothing. Throws {@link SessionContextLockError} when the file
+ * stays locked.
+ */
+export function closeOpenSessionSegment(input: {
+  agent: AgentSessionRef;
+  at?: string;
+  attemptEndedAt?: AttemptEndLookup;
+  home?: string;
+}): SessionContext | undefined {
+  const file = sessionContextFile(input.agent, input.home);
+  if (!file) return undefined;
+  const ended = input.attemptEndedAt ?? noAttemptEnded;
+  return updateSessionContextFile(file, (current) => {
+    if (!current) return undefined;
+    const fresh = repairEndedSegments(current, ended) ?? current;
+    const last = fresh.segments[fresh.segments.length - 1];
+    if (!last || last.to !== null) return fresh === current ? undefined : fresh;
+    const to = laterOf(last.from, boundary(input.at));
+    return { ...fresh, segments: fresh.segments.map((s) => (s === last ? { ...s, to } : s)) };
+  });
 }
 
 export interface ClosedSegment extends AgentSessionRef {
@@ -661,9 +698,95 @@ export function slotSegmentAttributes(session: SlotOccupancySource, harnessRoot:
   });
 }
 
+/** `session-` + the first 16 hex chars of sha256(`<agentTool>:<sessionId>`). */
+export function automaticWorkUnitId(agent: AgentSessionRef): string {
+  const digest = crypto.createHash('sha256').update(`${agent.agentTool}:${agent.sessionId}`).digest('hex');
+  return `session-${digest.slice(0, 16)}`;
+}
+
+export interface AutomaticAttempt {
+  workUnitId: string;
+  attemptId: string;
+  /** True when this call created the attempt (and the work unit, the first time). */
+  created: boolean;
+}
+
 /**
- * `har env launch` succeeded: open a segment for the agent session that ran it.
- * No agent session (or an ambiguous process tree) → no file is written.
+ * The automatic work unit of an agent session that orchestrates slots, and its
+ * live attempt in this harness: created on first need, reused after. The
+ * attempt has no slot. HAR never ends it: the session is the only thing it
+ * stands for, and HAR does not see a session end. Its segments are closed by
+ * the session's next segment, like any other.
+ */
+export function ensureAutomaticAttempt(options: {
+  harnessRoot: string;
+  agent: AgentSessionRef;
+  at?: string;
+  telemetry?: AttemptTelemetry;
+}): AutomaticAttempt {
+  const workUnitId = automaticWorkUnitId(options.agent);
+  if (!findWorkUnit(options.harnessRoot, workUnitId)) {
+    upsertWorkUnit(options.harnessRoot, {
+      workUnitId,
+      source: WORK_UNIT_SOURCE_SESSION,
+      title: `Orchestration by a ${options.agent.agentTool} session`,
+    });
+  }
+  const live = listWorkAttempts(options.harnessRoot).find(
+    (attempt) => attempt.workUnitId === workUnitId && !attempt.endedAt,
+  );
+  if (live) return { workUnitId, attemptId: live.attemptId, created: false };
+  const attempt = createWorkAttempt(options.harnessRoot, {
+    attemptId: crypto.randomUUID(),
+    workUnitId,
+    agentId: null,
+    launchedBy: { agentTool: options.agent.agentTool, sessionId: options.agent.sessionId },
+    ...(options.telemetry ? { telemetry: options.telemetry } : {}),
+    ...(options.at ? { createdAt: new Date(options.at).toISOString() } : {}),
+  });
+  return { workUnitId, attemptId: attempt.attemptId, created: true };
+}
+
+/** True when a segment is on the session's own automatic work unit. */
+export function isAutomaticSegment(segment: SessionSegment, agent: AgentSessionRef): boolean {
+  return (
+    segment.attributes[SEGMENT_ATTR.workUnitSource] === WORK_UNIT_SOURCE_SESSION &&
+    segment.attributes[SEGMENT_ATTR.workUnitId] === automaticWorkUnitId(agent)
+  );
+}
+
+/**
+ * What a launch did to the launching session's context (ADR 0004 section 2a):
+ *
+ * - `none`: no agent session detected, a slot without a work unit, or the
+ *   session already works under this occupancy (a resumed launch);
+ * - `launch`: the session had no live segment, and now works in the slot;
+ * - `orchestrator`: the session held a live segment elsewhere (another slot's
+ *   attempt): it orchestrates, so it moved to its automatic attempt instead of
+ *   to the new slot;
+ * - `automatic`: the session was already on its automatic attempt and stays;
+ * - `released`: the session held a live segment elsewhere but the orchestrator
+ *   rule is off (a receiver or the installed otel-hook cannot handle automatic
+ *   attempts yet): that segment is closed and none opened, so the session's
+ *   own usage stays unattributed instead of landing on the wrong slot.
+ */
+export type LaunchSegmentResult =
+  | { action: 'none'; agent: AgentSessionRef | null }
+  | { action: 'launch'; agent: AgentSessionRef; context: SessionContext | undefined }
+  | {
+      action: 'orchestrator';
+      agent: AgentSessionRef;
+      context: SessionContext | undefined;
+      automatic: AutomaticAttempt;
+      /** The attempt of the segment the session left, when it had one. */
+      previousAttemptId?: string;
+    }
+  | { action: 'automatic'; agent: AgentSessionRef; attemptId?: string }
+  | { action: 'released'; agent: AgentSessionRef; previousAttemptId?: string };
+
+/**
+ * `har env launch` succeeded: apply the launch rule to the agent session that
+ * ran it. No agent session (or an ambiguous process tree) → nothing written.
  */
 export function recordLaunchSegment(options: {
   harnessRoot: string;
@@ -672,16 +795,62 @@ export function recordLaunchSegment(options: {
   at?: string;
   home?: string;
   resolveInnermost?: InnermostAgentResolver;
-}): SessionContext | undefined {
+  /** Recorded on an automatic attempt this launch creates. */
+  telemetry?: AttemptTelemetry;
+  /**
+   * Whether an orchestrating session may be booked on its automatic attempt:
+   * every receiver stores slotless attempts and the installed otel-hook reads
+   * worktree work contexts. Off (the default): such a session is released.
+   */
+  orchestrator?: boolean;
+}): LaunchSegmentResult {
   const agent = currentAgentSession(options.env ?? process.env, options.resolveInnermost);
-  if (!agent) return undefined;
-  return openSessionSegment({
+  if (!agent) return { action: 'none', agent: null };
+  // A slot without a work unit has no attempt to put the session under.
+  if (!options.session.attemptId) return { action: 'none', agent };
+  const attemptEndedAt = workAttemptEndLookup(options.harnessRoot);
+  const current = openSegmentOf(agent, { attemptEndedAt, home: options.home, at: options.at });
+  if (!current) {
+    const context = openSessionSegment({
+      agent,
+      attributes: slotSegmentAttributes(options.session, options.harnessRoot),
+      at: options.at,
+      attemptEndedAt,
+      home: options.home,
+    });
+    return { action: 'launch', agent, context };
+  }
+  if (segmentBelongsTo(current, slotSegmentOccupancy(options.session, options.harnessRoot))) {
+    return { action: 'none', agent };
+  }
+  const previousAttemptId = current.attributes[SEGMENT_ATTR.attemptId];
+  if (!options.orchestrator) {
+    closeOpenSessionSegment({ agent, at: options.at, attemptEndedAt, home: options.home });
+    return { action: 'released', agent, ...(previousAttemptId ? { previousAttemptId } : {}) };
+  }
+  if (isAutomaticSegment(current, agent)) {
+    return { action: 'automatic', agent, attemptId: previousAttemptId };
+  }
+  const automatic = ensureAutomaticAttempt({
+    harnessRoot: options.harnessRoot,
     agent,
-    attributes: slotSegmentAttributes(options.session, options.harnessRoot),
     at: options.at,
-    attemptEndedAt: workAttemptEndLookup(options.harnessRoot),
-    home: options.home,
+    telemetry: options.telemetry,
   });
+  const context = openSessionSegment({
+    agent,
+    attributes: buildSegmentAttributes({
+      workUnitId: automatic.workUnitId,
+      workUnitSource: WORK_UNIT_SOURCE_SESSION,
+      attemptId: automatic.attemptId,
+      repositoryUrl: slotRepositoryUrl(options.session.workDir, options.harnessRoot),
+    }),
+    at: options.at,
+    attemptEndedAt,
+    home: options.home,
+    reason: 'orchestrator',
+  });
+  return { action: 'orchestrator', agent, context, automatic, ...(previousAttemptId ? { previousAttemptId } : {}) };
 }
 
 /**
