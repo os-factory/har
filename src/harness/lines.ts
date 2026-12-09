@@ -423,6 +423,25 @@ function applyLineFromDir(
     });
   const verificationBefore = verifyPlan();
 
+  // Refuse before writing anything: a file aimed at the verify line's directory
+  // would change what every verify runs, and the check after the apply would
+  // only report it once the file is already there.
+  if (manifest.id !== 'verify') {
+    const verifyDir = path.join(scopeRoot(resolved, 'team'), lineDirRel('verify', 'team'));
+    const intoVerify = scoped.files
+      .map((file) => file.dest)
+      .filter((dest) => {
+        const rel = path.relative(verifyDir, resolveRepoFilePath(resolved, dest));
+        return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+      });
+    if (intoVerify.length > 0) {
+      throw new Error(
+        `Line "${manifest.id}" would write into the verify line (${intoVerify.join(', ')}). ` +
+          'Only the verify line changes what har env verify runs; a check that gates every verify is a verification plugin.',
+      );
+    }
+  }
+
   for (const file of scoped.files) {
     filesWritten.push(copyBundleFile(bundleDir, file, resolved, force));
   }

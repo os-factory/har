@@ -124,7 +124,6 @@ function toEnvironmentRunResult(result: StageResult): EnvironmentRunResult {
   };
 }
 
-
 export class RunService {
   constructor(private readonly executor: StageExecutor = localScriptExecutor) {}
 

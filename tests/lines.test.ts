@@ -130,7 +130,10 @@ describe('factory lines', () => {
     manifest.files.push({ src: 'verify-line.json', dest: '.har/lines/verify/line.json' });
     fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
 
-    expect(() => applyLine(repoPath, bundle, { force: true })).toThrow(/changed the verify plan/);
+    const before = fs.readFileSync(verifyLinePath, 'utf8');
+    expect(() => applyLine(repoPath, bundle, { force: true })).toThrow(/would write into the verify line/);
+    // Refused before anything was written.
+    expect(fs.readFileSync(verifyLinePath, 'utf8')).toBe(before);
   });
 
   it('refuses a line bundle from add-plugin', () => {
