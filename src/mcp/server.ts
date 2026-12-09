@@ -690,6 +690,7 @@ export async function handleMcpToolCall(
         upgradeSlots: result.upgradeSlots,
         ...(result.verifyLine === 'created' ? { verifyLine: 'created' } : {}),
         ...(result.verifyLine === 'missing' ? { verifyLine: 'missing', verifyLineHint: VERIFY_LINE_MISSING_MESSAGE } : {}),
+        ...(result.stagesMarkedNoReuse ? { stagesMarkedNoReuse: result.stagesMarkedNoReuse } : {}),
       });
     }
 

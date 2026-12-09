@@ -32,6 +32,7 @@ import {
   ApplyPluginOptions,
   ApplyPluginResult,
   PluginId,
+  syncBundledPluginStageReuse,
 } from '../harness/plugins';
 import { harnessExists } from '../harness/parser';
 import { HarnessManifest, HarnessStage } from '../harness/schema';
@@ -102,6 +103,8 @@ export interface MaintainHarnessResult {
    * `created` with the verifyLine option, else `missing` (nothing written).
    */
   verifyLine?: 'created' | 'missing';
+  /** Stages of an installed bundled plugin this run marked `"reuse": false` (they read outside the files). */
+  stagesMarkedNoReuse?: string[];
 }
 
 export interface ProjectDescription {
@@ -255,6 +258,9 @@ export async function maintainHarness(options: MaintainHarnessOptions): Promise<
   ) {
     verifyLine = options.verifyLine && ensureVerifyLine(repoPath) ? 'created' : 'missing';
   }
+  // A plugin installed before its stage said `"reuse": false` gets the flag now.
+  const marked = pending.length === 0 ? syncBundledPluginStageReuse(repoPath) : [];
+  const stagesMarkedNoReuse = marked.length > 0 ? marked : undefined;
   // HAR runs its packaged stage runner; a stock copy an older HAR scaffolded
   // into .har/lib/ no longer runs and only goes stale (an edited one stays:
   // doctor reports it).
@@ -296,6 +302,7 @@ export async function maintainHarness(options: MaintainHarnessOptions): Promise<
       mergedFiles,
       upgradeSlots,
       verifyLine,
+      stagesMarkedNoReuse,
     };
   }
 
@@ -311,6 +318,7 @@ export async function maintainHarness(options: MaintainHarnessOptions): Promise<
     mergedFiles,
     upgradeSlots,
     verifyLine,
+    stagesMarkedNoReuse,
   };
 }
 

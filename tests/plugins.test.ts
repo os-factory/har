@@ -8,6 +8,7 @@ import {
   listPluginIds,
   primaryStageId,
   readPluginManifest,
+  syncBundledPluginStageReuse,
 } from '../src/harness/plugins';
 import { collectPluginSessionNotes, readPluginLedger } from '../src/harness/plugin-ledger';
 import { readProfileManifest } from '../src/harness/profiles';
@@ -276,6 +277,28 @@ describe('plugins', () => {
     applyPlugin(repoPath, 'sonarcloud', { skipCi: true });
 
     expect(fs.readFileSync(props, 'utf8')).toBe('sonar.organization=acme\nsonar.projectKey=acme_app\n');
+  });
+
+  it('marks the stages of plugins installed before "reuse": false, and only those', () => {
+    const repoPath = makeTempRepo('har-plugin-reuse-sync');
+    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'cli' });
+    applyPlugin(repoPath, 'ticket-review', { skipCi: true });
+    applyPlugin(repoPath, 'sonarcloud', { skipCi: true });
+    applyPlugin(repoPath, 'gitleaks', { skipCi: true });
+    const registryPath = path.join(repoPath, '.har', 'stages.json');
+    const registry = JSON.parse(fs.readFileSync(registryPath, 'utf8'));
+    // As an older HAR installed them: no reuse key; the team set code-quality to true on purpose.
+    for (const stage of registry.stages) delete stage.reuse;
+    registry.stages.find((stage: { id: string }) => stage.id === 'code-quality').reuse = true;
+    fs.writeFileSync(registryPath, JSON.stringify(registry, null, 2) + '\n');
+
+    expect(syncBundledPluginStageReuse(repoPath)).toEqual(['ticket-review']);
+    const reuseOf = (id: string) => readStageRegistry(repoPath).stages.find((stage) => stage.id === id)?.reuse;
+    expect(reuseOf('ticket-review')).toBe(false);
+    expect(reuseOf('code-quality')).toBe(true);
+    expect(reuseOf('secrets-scan')).toBeUndefined();
+    // Nothing left to do the second time.
+    expect(syncBundledPluginStageReuse(repoPath)).toEqual([]);
   });
 
   it('applies ticket-review plugin to a scaffolded harness', () => {

@@ -851,6 +851,12 @@ export async function handleMaintain(argv: {
     } else if (result.verifyLine === 'missing') {
       warn(VERIFY_LINE_MISSING_MESSAGE);
     }
+    if (result.stagesMarkedNoReuse) {
+      info(
+        `Marked ${result.stagesMarkedNoReuse.join(', ')} "reuse": false in .har/stages.json: ` +
+          'they read input outside the files, so a line gate always runs them. Commit the change.',
+      );
+    }
     if (result.removedStaleRunner) {
       info(
         `Removed .har/${result.removedStaleRunner}: a stale stage-runner copy from an older HAR (HAR runs its packaged runner).`,

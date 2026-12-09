@@ -36,7 +36,8 @@ whether a verification stage runs on every `har env verify` or only on `--full`.
 files: a ticket, a server's analysis, any remote service. A line gate does not
 repeat a line that already passed on the same files, but that pass says nothing
 about input that may have changed since, so a line that needs such a stage always
-runs. The ticket-review and sonarcloud plugins set it.
+runs. The ticket-review and sonarcloud plugins set it; `har env maintain` adds it to
+those plugins' stages when they were installed before it existed.
 
 ## Stage time limit
 
