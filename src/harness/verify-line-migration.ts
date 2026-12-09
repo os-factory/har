@@ -16,7 +16,7 @@ import {
 } from './verify-line';
 
 /**
- * Upgrade to 2.1 (BE-3859): a repo that still lists `verificationStages` in
+ * Moving to the verify line (BE-3859): a repo that still lists `verificationStages` in
  * `.har/stages.json` moves to the `verify` line. The list becomes the line's
  * gate in the same order — tier `quick` stages from `quick`, the rest from
  * `full` — the line is required at `full`, and the list is removed. Exactly

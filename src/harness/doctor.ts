@@ -476,13 +476,13 @@ export function runDoctor(repoPath: string, options: DoctorOptions = {}): Doctor
       });
     }
 
-    // HAR 2.1 runs verify from the `verify` line (BE-3859): maintain moves the list there.
+    // HAR now runs verify from the `verify` line (BE-3859): maintain moves the list there.
     if (contract === '1.0' && Array.isArray(registry.verificationStages)) {
       findings.push({
         check: 'verification-ids',
         severity: 'warning',
         file: 'stages.json',
-        message: 'stages.json still lists verificationStages; HAR 2.1 runs verify from the verify line',
+        message: 'stages.json still lists verificationStages; HAR now runs verify from the verify line',
         remedy: 'Run `har env maintain` to move the list to the required verify line (.har/lines/verify/), then commit .har/',
       });
     }
