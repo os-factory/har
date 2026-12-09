@@ -5,7 +5,7 @@ import * as path from 'path';
 import { execSync } from 'child_process';
 
 // The gate's bookkeeping is under test, not the stages: stub the runner.
-jest.mock('../src/core/run-service', () => ({ runStage: jest.fn() }));
+jest.mock('../src/core/stage-run', () => ({ runStage: jest.fn() }));
 
 import { scaffoldHarnessBoilerplate } from '../src/harness/generator';
 import { applyLine } from '../src/harness/lines';
@@ -19,7 +19,7 @@ import {
 } from '../src/core/line-results';
 import { writeSlotRegistry } from '../src/core/slot-registry';
 import { listValidations } from '../src/core/validations';
-import { runStage } from '../src/core/run-service';
+import { runStage } from '../src/core/stage-run';
 
 const runStageMock = runStage as jest.Mock;
 

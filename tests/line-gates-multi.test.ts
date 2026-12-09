@@ -4,14 +4,14 @@ import * as os from 'os';
 import * as path from 'path';
 
 // Which lines run, in what order, and how their results combine is under test: stub the runner.
-jest.mock('../src/core/run-service', () => ({ runStage: jest.fn() }));
+jest.mock('../src/core/stage-run', () => ({ runStage: jest.fn() }));
 
 import { scaffoldHarnessBoilerplate } from '../src/harness/generator';
 import { applyLine } from '../src/harness/lines';
 import { createLine } from '../src/harness/line-create';
 import { requireLine } from '../src/harness/line-require';
 import { runLineGates } from '../src/core/lines';
-import { runStage } from '../src/core/run-service';
+import { runStage } from '../src/core/stage-run';
 
 const runStageMock = runStage as jest.Mock;
 

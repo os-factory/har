@@ -5,14 +5,14 @@ import * as path from 'path';
 import { execSync } from 'child_process';
 
 // What runs and what is reused is under test: stub the stage runner.
-jest.mock('../src/core/run-service', () => ({ runStage: jest.fn() }));
+jest.mock('../src/core/stage-run', () => ({ runStage: jest.fn() }));
 
 import { scaffoldHarnessBoilerplate } from '../src/harness/generator';
 import { applyLine } from '../src/harness/lines';
 import { createLine } from '../src/harness/line-create';
 import { runLineGate, runLineGates } from '../src/core/lines';
 import { listLineGateRuns } from '../src/core/line-gates';
-import { runStage } from '../src/core/run-service';
+import { runStage } from '../src/core/stage-run';
 
 const runStageMock = runStage as jest.Mock;
 

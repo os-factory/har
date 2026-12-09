@@ -2,8 +2,8 @@ import { AGENT_HOOKS_NOT_INSTALLED_NOTICE, resolveAgentHookConsent } from './age
 import { describeAgentSettingsChanges } from './agent-settings';
 import { parseVerificationResult } from './results';
 import * as crypto from 'crypto';
-import { localScriptExecutor, stageDefinitionRoot } from './local-executor';
-import { createRun, finishRun, getRun, resolveAgentWorkDir } from './runs';
+import { localScriptExecutor } from './local-executor';
+import { getRun, resolveAgentWorkDir } from './runs';
 import {
   buildFactoryRunStageResults,
   describeUnboundSlotTrailers,
@@ -44,10 +44,9 @@ import { collectPluginSessionNotes } from '../harness/plugin-ledger';
 import { runDoctor, summarizeDoctorReport } from '../harness/doctor';
 import { ensureCommitGateHooks } from './commit-gate-onboarding';
 import { describeAgentTelemetryRoute } from './telemetry-route';
-import { getArtifactsDir, readStageRegistry, resolveStage } from '../harness/stages';
+import { getArtifactsDir, readStageRegistry } from '../harness/stages';
 import { resolveVerifyLinePlan, withVerifyLinePlan } from '../harness/verify-line';
 import { collectEnvironmentStatus, renderEnvironmentStatusText } from './slot-status';
-import { HarnessStage } from '../harness/schema';
 import { validateAgentId } from '../utils/validation';
 import { ensureTelemetryInfrastructure } from './telemetry-ensure';
 import { isTelemetryEnabled } from './telemetry-config';
@@ -93,7 +92,8 @@ import {
   willExportVerificationSpans,
   type VerificationTraceInput,
 } from './verification-spans';
-import { HarUsageError } from './expected-errors';
+import { runStageWith } from './stage-run';
+import { recordVerifyLineRun, runLineGates } from './lines';
 
 function extractShellOutput(result: StageResult): { stdout: string; stderr: string; code: number } {
   const stdout =
@@ -124,89 +124,12 @@ function toEnvironmentRunResult(result: StageResult): EnvironmentRunResult {
   };
 }
 
-function resolveStageCommand(
-  stage: HarnessStage,
-  agentId?: number,
-  args?: string[],
-): string | undefined {
-  if (stage.command) {
-    let cmd = stage.command.replace(/\{agentId\}/g, agentId !== undefined ? String(agentId) : '{agentId}');
-    if (args?.length) cmd += ` ${args.join(' ')}`;
-    return cmd;
-  }
-  if (stage.script) return `./.har/${stage.script}`;
-  return undefined;
-}
 
 export class RunService {
   constructor(private readonly executor: StageExecutor = localScriptExecutor) {}
 
   async runStage(options: StageRunOptions & { trigger?: ExecutionContext['trigger'] }): Promise<StageResult> {
-    const activeSession =
-      options.agentId !== undefined && options.kind !== 'launch'
-        ? resolveSlotRegistryContext(options.repoPath, options.agentId)?.session
-        : undefined;
-    const ctx: ExecutionContext = {
-      repoPath: options.repoPath,
-      capture: options.capture,
-      agentId: options.agentId,
-      trigger: options.trigger,
-      workUnitId: options.workUnitId ?? activeSession?.workUnitId,
-      attemptId: options.attemptId ?? activeSession?.attemptId,
-      line: options.line,
-    };
-
-    const stageLookup = options.stageId
-      ? { id: options.stageId }
-      : options.kind
-        ? { kind: options.kind }
-        : null;
-    if (!stageLookup) {
-      throw new Error('Provide stageId or kind');
-    }
-
-    const stage = resolveStage(
-      stageDefinitionRoot(options.repoPath, { agentId: options.agentId, kind: options.kind }),
-      stageLookup,
-    );
-    if (!stage) {
-      const hint = options.stageId
-        ? `Stage id "${options.stageId}" not found in .har/stages.json`
-        : `No stage with kind "${options.kind}" found in .har/stages.json`;
-      throw new HarUsageError(hint);
-    }
-
-    const run = createRun(ctx, {
-      stageId: stage.id,
-      kind: stage.kind,
-      agentId: options.agentId,
-      command: resolveStageCommand(stage, options.agentId, options.args),
-    });
-
-    const started = Date.now();
-    try {
-      const result = await this.executor.runStage(ctx, options);
-      const durationMs = Date.now() - started;
-      finishRun(options.repoPath, run.runId, {
-        status: result.status,
-        result,
-        durationMs,
-      });
-
-      const data =
-        typeof result.data === 'object' && result.data !== null && !Array.isArray(result.data)
-          ? { ...(result.data as Record<string, unknown>), runId: run.runId }
-          : { runId: run.runId };
-
-      return { ...result, data };
-    } catch (err: unknown) {
-      const durationMs = Date.now() - started;
-      finishRun(options.repoPath, run.runId, {
-        status: 'error',
-        durationMs,
-      });
-      throw err;
-    }
+    return runStageWith(this.executor, options);
   }
 
   listArtifacts(options: { repoPath: string; stageId?: string }): ArtifactEntry[] {
@@ -607,7 +530,6 @@ export class RunService {
         validation = recorded;
         const runRecord = runId ? getRun(harnessRoot, runId) : null;
         if (verifyLine) {
-          const { recordVerifyLineRun } = await import('./lines');
           const gateRunId = await recordVerifyLineRun({
             repoPath: harnessRoot,
             agentId: options.agentId,
@@ -705,7 +627,6 @@ export class RunService {
     // --full with the `verify` line: then every other required line, like
     // `har line gate` (the `verify` line's pass on this tree is reused).
     if (options.full && verifyLine && verification?.status === 'pass') {
-      const { runLineGates } = await import('./lines');
       try {
         runResult.requiredLines = await runLineGates({
           repoPath: stateRoot,
@@ -961,9 +882,7 @@ export class RunService {
             '\nVerification failed — session NOT completed. Fix the failures and rerun `complete --verify`, or use teardown to free the slot without claiming completion.',
         };
       }
-      // Run the required lines on the verified tree too (lazy: lines imports this module),
-      // unless verify --full already did.
-      const { runLineGates } = await import('./lines');
+      // Run the required lines on the verified tree too, unless verify --full already did.
       const gates =
         verify.requiredLines ?? (await runLineGates({ repoPath: harnessRoot, agentId: options.agentId }));
       if (!gates.pass) {

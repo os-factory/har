@@ -44,7 +44,7 @@ import { listSlotRegistryEntries, readSlotRegistry, resolveStageDefinitionRoot }
 import { listRuns } from './runs';
 import { HarUsageError } from './expected-errors';
 import { multipleLinesError, toolArgumentLineHint, type LineHint } from './line-programs';
-import { runStage } from './run-service';
+import { runStage } from './stage-run';
 import { markDirty } from './sync-context';
 import type { StageResult, VerificationResult } from '../harness/schema';
 
