@@ -16,10 +16,13 @@ does: `line.manifest.json` at the package root, installed from a path, git
 repo, npm package, or a bundled id. The difference is the apply path.
 
 > **Installing a line never widens verify.** `har line add` registers the
-> line's stages in `.har/stages.json` but does **not** add them to
-> `verificationStages`. Default `har env verify --full` takes exactly as long
-> as it did before. If a check should gate *every* verify, ship it as a
-> [verification plugin](/docs/guides/plugins/) instead.
+> line's stages in `.har/stages.json` but does **not** add them to the verify
+> plan: the `verificationStages` list, or the `verify` line's gate in a repo
+> without the list. Default `har env verify --full` takes exactly as long as it
+> did before. Only the `verify` line itself joins verify: it is what
+> `har env verify` runs in a repo without the list (see
+> [Verification](/docs/guides/verification/)). If a check should gate *every*
+> verify, ship it as a [verification plugin](/docs/guides/plugins/) instead.
 
 ## Install one
 
@@ -133,7 +136,7 @@ the v1 migration, the contract is still biased — delete it.
 
 | Not this | Because |
 |---|---|
-| A verification plugin | Plugin stages join `verificationStages` and gate every verify. Line stages never do. A line also *references* plugins by id. |
+| A verification plugin | Plugin stages join the verify plan (`verificationStages`, or the `verify` line's gate) and gate every verify. Other lines' stages never do. A line also *references* plugins by id. |
 | A fourth marketplace | Lines reuse the plugin install channels (path, git, npm) and the plugin resolver. |
 | A second stage runner | `har line gate` runs stages through the same runner and writes the same `.har/runs/` records. |
 | A new MCP surface | No `har_run_playwright`. No tracker-named core tools. |
@@ -149,9 +152,9 @@ The two bundle kinds are deliberately not interchangeable:
 - `har env add-plugin` on a line bundle fails and points at `har line add`.
 - `har line add` on a plugin manifest fails and points at `har env add-plugin`.
 - A line manifest that declares `verificationStages` is a schema error.
-- `har line add` re-reads the verify plan after applying and refuses to write
-  if it moved.
-- `har env doctor` fails when a line stage appears in `verificationStages` —
+- `har line add` re-reads the verify plan (the list, or the `verify` line's
+  gate) after applying and refuses to write if it moved.
+- `har env doctor` fails when another line's stage appears in the verify plan —
   so a hand edit is caught before the next launch.
 
 ## The board
@@ -167,7 +170,7 @@ and the handoff stays human. A repo with a harness and no line gets an empty
 state pointing at the CLI, not an install button.
 
 One thing the board is careful about: line gate stages are **absent from
-`verificationStages` by design**, so it never draws them as missing verify
+the verify plan by design**, so it never draws them as missing verify
 stages. It says so explicitly instead — and turns the leak case (a line stage
 that *has* reached the verify plan) into a visible error, matching
 `har env doctor`.

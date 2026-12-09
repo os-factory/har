@@ -170,7 +170,7 @@ const CHECK_LABELS: Record<HarnessDoctorCheckId, string> = {
   hooks: 'lifecycle hooks (.har/hooks)',
   'retired-machinery': 'no references to retired runtime machinery',
   'ejected-runtime': 'ejected runtime (user-owned)',
-  'factory-lines': 'factory lines stay off verify',
+  'factory-lines': 'only the verify line joins verify',
   'node-toolchain': 'Node toolchain satisfies engines',
 };
 
