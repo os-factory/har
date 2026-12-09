@@ -413,8 +413,15 @@ function applyLineFromDir(
   const stages = scoped.stages;
   const stageIds = stages.map((s) => s.id);
 
-  // Snapshot the verify plan across the whole apply, not just the registry write.
-  const verificationBefore = JSON.stringify(readStageRegistry(resolved).verificationStages ?? null);
+  // Snapshot the verify plan across the whole apply, not just the registry write:
+  // the verificationStages list and the `verify` line's gate (a bundle file
+  // could overwrite it). Only the `verify` line itself may change its gate.
+  const verifyPlan = (): string =>
+    JSON.stringify({
+      list: readStageRegistry(resolved).verificationStages ?? null,
+      verifyLine: manifest.id === 'verify' ? null : (readInstalledLineProgram(resolved, 'verify', 'team')?.gate.stages ?? null),
+    });
+  const verificationBefore = verifyPlan();
 
   for (const file of scoped.files) {
     filesWritten.push(copyBundleFile(bundleDir, file, resolved, force));
@@ -445,10 +452,9 @@ function applyLineFromDir(
 
   registerStagesOnly(resolved, stages, force, scope);
 
-  const verificationAfter = JSON.stringify(readStageRegistry(resolved).verificationStages ?? null);
-  if (verificationBefore !== verificationAfter) {
+  if (verificationBefore !== verifyPlan()) {
     throw new Error(
-      'Line apply changed verificationStages — this is a bug. ' +
+      "Line apply changed the verify plan (verificationStages or the verify line's gate) — this is a bug. " +
         'Line gate stages must stay off `har env verify --full`.',
     );
   }

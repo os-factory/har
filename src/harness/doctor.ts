@@ -11,6 +11,7 @@ import { PACKAGE_RUNTIME_KINDS, stagePointsAtLifecycleShim } from './lifecycle-s
 import { HarnessStage, HarnessStageRegistry, PortLane } from './schema';
 import { readAllLineLedgerEntries } from './line-ledger';
 import { installedLineScopes, lineScopeClashMessage, readInstalledLineProgram } from './lines';
+import { hasVerificationStagesList, readVerifyLineProgram, VERIFY_LINE_ID } from './verify-line';
 import {
   findStageOverlayClashes,
   readCommittedStageRegistry,
@@ -644,11 +645,17 @@ export function runDoctor(repoPath: string, options: DoctorOptions = {}): Doctor
   // Factory lines (#304): a line registers stages but must never put them on
   // the verify plan. A hand edit (or a bad bundle) that leaks one there turns
   // an opt-in station gate into a tax on every `verify --full` — the exact
-  // failure mode the separate bundle kind exists to prevent.
+  // failure mode the separate bundle kind exists to prevent. The verify plan
+  // is the verificationStages list, or the `verify` line's gate when the repo
+  // has no list: only the `verify` line itself joins verify.
   // Team (.har/lines.json) and personal (.har/local/lines.json) ledgers alike.
   const lineEntries = readAllLineLedgerEntries(repoPath);
   if (lineEntries.length > 0) {
-    const verificationStages = registry?.verificationStages ?? [];
+    const onList = registry ? hasVerificationStagesList(registry) : false;
+    const verifyPlanIds = onList
+      ? (registry?.verificationStages ?? [])
+      : (readVerifyLineProgram(repoPath)?.gate.stages.map((stage) => stage.id) ?? []);
+    const verifyPlanName = onList ? 'verificationStages' : "the verify line's gate (.har/lines/verify/line.json)";
     const registeredIds = new Set(
       [...(registry?.stages ?? []), ...overlayStages].map((stage) => stage.id),
     );
@@ -671,15 +678,14 @@ export function runDoctor(repoPath: string, options: DoctorOptions = {}): Doctor
         continue;
       }
 
-      for (const stageId of line.stageIds) {
-        if (verificationStages.includes(stageId)) {
+      for (const stageId of line.id === VERIFY_LINE_ID ? [] : line.stageIds) {
+        if (verifyPlanIds.includes(stageId)) {
           findings.push({
             check: 'factory-lines',
             severity: 'error',
-            file: 'stages.json',
-            message: `line "${line.id}" stage "${stageId}" is listed in verificationStages`,
-            remedy:
-              'Remove it from verificationStages — line gate stages run via `har line gate <station>`. If it must gate every verify, ship it as a verification plugin instead.',
+            file: onList ? 'stages.json' : 'lines/verify/line.json',
+            message: `line "${line.id}" stage "${stageId}" is in ${verifyPlanName}`,
+            remedy: `Remove it from ${verifyPlanName} — line gate stages run via \`har line gate <station>\`. If it must gate every verify, ship it as a verification plugin instead.`,
           });
         }
       }

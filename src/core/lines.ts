@@ -13,7 +13,7 @@ import {
   type ApplyLineResult,
 } from '../harness/lines';
 
-import { listImplicitLineIds } from '../harness/verify-line';
+import { getVerifyStageIds, listImplicitLineIds, VERIFY_LINE_ID } from '../harness/verify-line';
 
 import { createLine, type CreateLineOptions, type CreateLineResult } from '../harness/line-create';
 import { readAllLineLedgerEntries, readLineLedger } from '../harness/line-ledger';
@@ -96,7 +96,7 @@ export interface LineStatus {
   /** First station that is not green — where the line is working now. */
   nextStationId?: string;
   optInEnv: string | null;
-  /** Registered line stages that are (correctly) absent from verificationStages. */
+  /** Registered line stages that are (correctly) absent from the verify plan. */
   registeredStageIds: string[];
   /** Set when a line stage has leaked onto the verify plan. */
   verifyLeaks: string[];
@@ -148,7 +148,8 @@ export function getLineStatus(repoPath: string, lineId: string): LineStatus {
   const entry = ledger?.lines.find((l) => l.id === lineId);
   const registry = readStageRegistry(resolved);
   const registeredIds = new Set(registry.stages.map((s) => s.id));
-  const verificationStages = registry.verificationStages ?? [];
+  // The verify plan: the verificationStages list, or the `verify` line's gate.
+  const verifyPlanIds = lineId === VERIFY_LINE_ID ? [] : getVerifyStageIds(resolved);
 
   const allGateStageIds = [...new Set(program.gate.stages.map((s) => s.id))];
   const runStatuses = latestRunStatusByStage(resolved, allGateStageIds);
@@ -180,13 +181,13 @@ export function getLineStatus(repoPath: string, lineId: string): LineStatus {
   const nextStationId = stations.find((s) => !s.green)?.id;
 
   const lineStageIds = entry?.stageIds ?? [];
-  const verifyLeaks = lineStageIds.filter((id) => verificationStages.includes(id));
+  const verifyLeaks = lineStageIds.filter((id) => verifyPlanIds.includes(id));
 
   const warnings: string[] = [];
   if (verifyLeaks.length > 0) {
     warnings.push(
-      `Line stage(s) ${verifyLeaks.join(', ')} are listed in verificationStages — ` +
-        'line gate stages must stay off `har env verify --full`. Remove them from .har/stages.json.',
+      `Line stage(s) ${verifyLeaks.join(', ')} are on the verify plan (verificationStages or the verify line's gate) — ` +
+        'line gate stages must stay off `har env verify --full`. Remove them from there.',
     );
   }
   for (const station of stations) {
