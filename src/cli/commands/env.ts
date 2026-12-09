@@ -1658,7 +1658,7 @@ export async function handleVerify(argv: {
   const lines = passed ? verifyLinesNextStep(repo, agentId, { optionalOnly: Boolean(result.verifyLine) }) : [];
 
   if (argv.json) {
-    const payload = slimVerificationResult(result.verification) ?? {
+    const payload = slimVerificationResult(result.verification, { requiredLinesPass: result.requiredLines?.pass }) ?? {
       status: result.code === 0 ? 'pass' : 'fail',
       agent_id: agentId,
       stages: [],

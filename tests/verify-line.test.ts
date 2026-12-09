@@ -16,6 +16,7 @@ import { createLine } from '../src/harness/line-create';
 import { applyLine } from '../src/harness/lines';
 import { requireLine } from '../src/harness/line-require';
 import { completeEnvironment, runVerification } from '../src/core/run-service';
+import { handleMcpToolCall } from '../src/mcp/server';
 import { listLineGateRuns } from '../src/core/line-gates';
 import { checkRequiredLines } from '../src/core/line-results';
 import { resolveVerifyLineStation } from '../src/core/line-programs';
@@ -249,6 +250,12 @@ describe('har env verify with the verify line (BE-3858)', () => {
     expect(result.verification?.status).toBe('pass');
     expect(result.requiredLines?.pass).toBe(false);
     expect(result.code).toBe(1);
+
+    // The MCP result says fail in status too, not only in code and requiredLines.
+    const mcp = JSON.parse(
+      (await handleMcpToolCall('har_run_verification', { repo: slot, agentId: 1, full: true })).content[0].text,
+    );
+    expect(mcp).toMatchObject({ code: 1, verification: { status: 'fail' }, requiredLines: { pass: false } });
     const check = checkRequiredLines(slot, slot, result.validation!.treeHash);
     expect(check.lines.map((line) => [line.lineId, line.state])).toEqual([
       ['other-line', 'failed'],
@@ -264,6 +271,7 @@ describe('har env verify with the verify line (BE-3858)', () => {
     expect(result.stderr).toContain('Required lines did not pass — session NOT completed.');
     expect(result.stderr).toContain('other-line@S1: FAILED');
     expect(result.stderr).not.toContain('Verification failed');
+    expect(result.verification?.status).toBe('fail');
   });
 
   it('a failing verify line runs no other line', async () => {

@@ -972,7 +972,8 @@ export class RunService {
           stderr:
             `Required lines did not pass — session NOT completed.\n${failures.map((f) => `  ${f}\n`).join('')}` +
             'Fix the failures and rerun `complete --verify`, or use teardown to free the slot without claiming completion.',
-          verification,
+          // verify itself passed, but the completion failed: a caller reading only status must see that.
+          verification: verification ? { ...verification, status: 'fail' } : verification,
         };
       }
     } else {
