@@ -196,6 +196,14 @@ describe('verify-runner stage logs', () => {
     }
   });
 
+  it('records the stage in progress while it runs (har env status)', () => {
+    const { logDir } = runStages([
+      { id: 'one', command: 'true' },
+      { id: 'two', command: 'cat .har/logs/verify-agent-1.json' },
+    ]);
+    expect(JSON.parse(readLog(logDir!, 'two').toString('utf8'))).toMatchObject({ stage: 'two', done: 1, total: 2 });
+  });
+
   it('writes no logs without HAR_STAGE_LOG_DIR', () => {
     const { res } = runStages([{ id: 'quiet', command: 'echo hi' }], { logDir: null });
     expect(res.status).toBe(0);

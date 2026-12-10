@@ -603,6 +603,16 @@ export const AgentSlotStatusSchema = z.object({
   lastRunAt: z.string().optional(),
   lastVerifyStatus: HarnessStageRunStatusSchema.optional(),
   lastBuildPass: z.boolean().optional(),
+  /** The stage run in progress on the slot; `step`/`done`/`total` once a verify is running stages. */
+  running: z
+    .object({
+      stageId: z.string(),
+      startedAt: z.string(),
+      step: z.string().optional(),
+      done: z.number().int().optional(),
+      total: z.number().int().optional(),
+    })
+    .optional(),
   mode: z.enum(HAR_SLOT_MODES).optional(),
   suffix: z.string().optional(),
   baseBranch: z.string().optional(),

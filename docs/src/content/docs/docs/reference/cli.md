@@ -489,7 +489,7 @@ confirmation (`--yes` for automation).
 ### Status and runs
 
 ```bash
-har env status [--json]
+har env status [--json | --watch]
 har env logs 1 [service]
 har env run-stage 1 <stage> [args..] [--json]
 har env artifacts [--stage <id>] [--json]
@@ -503,7 +503,8 @@ har env runs get <uuid> [--json]
 `status` has one implementation on every surface: the structured collector
 behind `--json` is the source, the text view is rendered on top, and MCP
 `har_get_status` returns the same object. Status is a pure read — it writes no
-run records. `run-stage` executes any stage registered in `.har/stages.json`
+run records. `status --watch` (`-w`) keeps one row per slot up to date in place,
+with the stage in progress, until ^C; it needs an interactive terminal. `run-stage` executes any stage registered in `.har/stages.json`
 (the CLI twin of MCP `har_run_stage`). On a launched slot it runs a project
 stage the way verify does: from the slot's work dir with `.env.agent.<id>`
 sourced (pinned Node, ports) and `WORK_DIR` / `AGENT_ID` / `ENV_FILE` exported.

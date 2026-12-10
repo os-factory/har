@@ -1,9 +1,10 @@
 import * as crypto from 'crypto';
 import * as fs from 'fs';
+import { spawnSync } from 'child_process';
 import * as os from 'os';
 import * as path from 'path';
 import { collectEnvironmentStatus, renderEnvironmentStatusText } from '../src/core/slot-status';
-import { createRun } from '../src/core/runs';
+import { createRun, finishRun } from '../src/core/runs';
 import { writeSlotRegistry } from '../src/core/slot-registry';
 import type { HarSlotMode } from '../src/harness/schema';
 
@@ -109,6 +110,49 @@ describe('slot status', () => {
     expect(status.slots.length).toBe(2);
     expect(status.slots[0].agentId).toBe(1);
     expect(status.slots[0].harnessUsage).toBe('mcp');
+  });
+
+  describe('running stage', () => {
+    const started = (repoPath: string) =>
+      createRun({ repoPath, trigger: 'cli' }, { stageId: 'verify', kind: 'verify', agentId: 1 });
+    const running = (repoPath: string) => collectEnvironmentStatus(repoPath).slots[0].running;
+    const writeProgress = (repoPath: string, pid: number) => {
+      fs.mkdirSync(path.join(repoPath, '.har', 'logs'), { recursive: true });
+      fs.writeFileSync(
+        path.join(repoPath, '.har', 'logs', 'verify-agent-1.json'),
+        JSON.stringify({ pid, stage: 'lint', done: 2, total: 5 }),
+      );
+    };
+
+    it('is the unfinished run, until it finishes', () => {
+      const repoPath = makeRepo();
+      const run = started(repoPath);
+      expect(running(repoPath)).toEqual({ stageId: 'verify', startedAt: run.startedAt });
+      finishRun(repoPath, run.runId, { status: 'pass' });
+      expect(running(repoPath)).toBeUndefined();
+    });
+
+    it('carries verify progress only while the runner is alive', () => {
+      const repoPath = makeRepo();
+      const run = started(repoPath);
+      writeProgress(repoPath, process.pid);
+      expect(running(repoPath)).toMatchObject({ step: 'lint', done: 2, total: 5 });
+      writeProgress(repoPath, spawnSync('true').pid);
+      expect(running(repoPath)).toEqual({ stageId: 'verify', startedAt: run.startedAt });
+    });
+
+    it('drops an unfinished run left by a killed process', () => {
+      const repoPath = makeRepo();
+      started(repoPath);
+      jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 2 * 60 * 60 * 1000);
+      try {
+        expect(running(repoPath)).toBeUndefined();
+        writeProgress(repoPath, process.pid);
+        expect(running(repoPath)).toMatchObject({ step: 'lint' });
+      } finally {
+        jest.restoreAllMocks();
+      }
+    });
   });
 
   describe('last run of the current session only (#601)', () => {

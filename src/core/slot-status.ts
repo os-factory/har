@@ -20,6 +20,7 @@ import { allocateAppPorts } from './slot-ports';
 import { inspectSlotReadiness, scanUntrackedWorktreePaths } from './slot-preflight';
 import { describeWorktreeMode, resolveWorktreeMode } from './worktree-mode';
 import { listUntrackedAbsentFromWorktree } from './worktree-untracked';
+import { pidAlive } from '../utils/file-lock';
 import { sameGitCheckout } from '../utils/git-checkout';
 import { listPm2Processes } from '../utils/pm2';
 import { harnessUsesPm2 } from '../harness/capabilities';
@@ -28,6 +29,9 @@ import { listDockerContainers, type DockerRow } from './control-port';
 import { snapshotMemo } from './status-snapshot';
 
 const BYPASS_WARNING_MS = 15 * 60 * 1000;
+// ponytail: a killed run never gets finishedAt, so an old unfinished run is assumed dead;
+// record the pid in the run if stages outside verify ever run longer than this.
+const RUNNING_MAX_AGE_MS = 60 * 60 * 1000;
 
 function runGit(cwd: string, args: string): string | undefined {
   try {
@@ -277,6 +281,34 @@ function lastBuildPass(run: RunRecord | undefined): boolean | undefined {
   return build?.pass;
 }
 
+/** What verify-runner.mjs is running for the slot, or undefined when no runner is alive. */
+function readVerifyProgress(
+  harnessRoot: string,
+  agentId: number,
+): { step: string; done: number; total: number } | undefined {
+  try {
+    const file = path.join(getHarnessDir(harnessRoot), 'logs', `verify-agent-${agentId}.json`);
+    const { pid, stage, done, total } = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
+    if (!pidAlive(pid as number) || typeof stage !== 'string') return undefined;
+    if (!Number.isInteger(done) || !Number.isInteger(total)) return undefined;
+    return { step: stage, done: done as number, total: total as number };
+  } catch {
+    return undefined;
+  }
+}
+
+function runningStage(harnessRoot: string, agentId: number, runs: RunRecord[]): AgentSlotStatus['running'] {
+  const slotRuns = runs.filter((r) => r.agentId === agentId);
+  const progress = readVerifyProgress(harnessRoot, agentId);
+  const verify = progress && slotRuns.find((r) => r.kind === 'verify' && !r.finishedAt);
+  if (verify) return { stageId: verify.stageId, startedAt: verify.startedAt, ...progress };
+
+  const latest = slotRuns[0];
+  if (!latest || latest.finishedAt) return undefined;
+  if (Date.now() - Date.parse(latest.startedAt) > RUNNING_MAX_AGE_MS) return undefined;
+  return { stageId: latest.stageId, startedAt: latest.startedAt };
+}
+
 function detectPm2Issue(
   projectName: string,
   agentId: number,
@@ -392,6 +424,7 @@ function collectSlotStatus(
     lastRunAt: latest?.startedAt,
     lastVerifyStatus: lastVerifyStatus(verifyRun),
     lastBuildPass: lastBuildPass(verifyRun),
+    running: runningStage(harnessRoot, agentId, runs),
     mode: session?.mode,
     suffix: session?.suffix,
     baseBranch: session?.baseBranch,
