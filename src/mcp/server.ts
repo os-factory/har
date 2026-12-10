@@ -648,6 +648,7 @@ function proofResult(result: FactoryProofQueryResult) {
         available: result.available,
         result: result.result,
         stderr: result.stderr,
+        ...(result.proofs ? { proofs: result.proofs } : {}),
       }),
     ),
     ...(result.code === 2 ? { isError: true } : {}),

@@ -166,6 +166,11 @@ export function printGateStages(result: RunLineGateResult): void {
         : '';
     console.error(`  ${mark} ${stage.stageId}  from ${stage.fromStation}  ${stage.status}${ms}${detail}`);
   }
+  for (const outcome of [result.proof, result.proofNote]) {
+    if (!outcome) continue;
+    if (outcome.status === 'attested') info(`  ${outcome.message}`);
+    else warn(`  ${outcome.message}`);
+  }
 }
 
 /** Several lines in one call: required (default), named (--line, repeatable) or every team line (--all). */
