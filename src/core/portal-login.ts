@@ -4,6 +4,7 @@ import { randomUUID } from 'crypto';
 import { spawn } from 'child_process';
 
 import { PortalCredentials } from './portal-credentials';
+import { renderLoginPage } from './portal-login-page';
 
 const CALLBACK_PATH = '/callback';
 const LOGIN_TIMEOUT_MS = 3 * 60_000;
@@ -71,26 +72,28 @@ export async function loginViaBrowser(
       const expiresAt = requestUrl.searchParams.get('expiresAt') ?? undefined;
 
       if (returnedState !== state || !token) {
-        res.writeHead(400, { 'Content-Type': 'text/html' });
-        res.end('<h1>Login failed</h1><p>You can close this tab and try again.</p>');
+        res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end(renderLoginPage({ outcome: 'failure' }));
         cleanup();
         reject(new Error('state mismatch or missing token'));
         return;
       }
 
-      res.writeHead(200, { 'Content-Type': 'text/html' });
-      res.end('<h1>Logged in</h1><p>You can close this tab and return to the terminal.</p>');
+      const workspaceName =
+        requestUrl.searchParams.get('workspaceName') ??
+        requestUrl.searchParams.get('organizationName') ??
+        workspace ??
+        undefined;
+
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(renderLoginPage({ outcome: 'success', workspaceName, email }));
       cleanup();
       resolve({
         portalUrl,
         token,
         workspace: workspaceSlug ?? workspace,
         workspaceSlug,
-        workspaceName:
-          requestUrl.searchParams.get('workspaceName') ??
-          requestUrl.searchParams.get('organizationName') ??
-          workspace ??
-          undefined,
+        workspaceName,
         workspaceId,
         email,
         refreshToken,

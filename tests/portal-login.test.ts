@@ -4,6 +4,9 @@ import {
   encodeCliReposQuery,
   loginViaBrowser,
 } from '../src/core/portal-login';
+import { renderLoginPage } from '../src/core/portal-login-page';
+
+type CallbackResponse = { status: number; contentType: string; body: string };
 
 function hitCallback(
   loginUrl: string,
@@ -18,6 +21,7 @@ function hitCallback(
     expiresAt?: string;
     targets?: string;
   },
+  onResponse?: (response: CallbackResponse) => void,
 ): void {
   const url = new URL(loginUrl);
   const callback = url.searchParams.get('callback') as string;
@@ -31,7 +35,18 @@ function hitCallback(
   if (opts.refreshToken) params.set('refreshToken', opts.refreshToken);
   if (opts.expiresAt) params.set('expiresAt', opts.expiresAt);
   if (opts.targets) params.set('targets', opts.targets);
-  http.get(`${callback}?${params.toString()}`, (res) => res.resume());
+  http.get(`${callback}?${params.toString()}`, (res) => {
+    let body = '';
+    res.setEncoding('utf8');
+    res.on('data', (chunk: string) => (body += chunk));
+    res.on('end', () =>
+      onResponse?.({
+        status: res.statusCode ?? 0,
+        contentType: String(res.headers['content-type'] ?? ''),
+        body,
+      }),
+    );
+  });
 }
 
 describe('loginViaBrowser', () => {
@@ -108,6 +123,39 @@ describe('loginViaBrowser', () => {
     expect(creds).not.toHaveProperty('targets');
   });
 
+  it('shows a styled confirmation page naming the workspace and the next step', async () => {
+    let resolveResponse!: (response: CallbackResponse) => void;
+    const response = new Promise<CallbackResponse>((r) => (resolveResponse = r));
+    await loginViaBrowser('https://portal.example.com', (url) =>
+      hitCallback(
+        url,
+        { token: 'har_ingest_abc', workspaceName: 'Acme', email: 'login@acme.io' },
+        resolveResponse,
+      ),
+    );
+    const page = await response;
+    expect(page.status).toBe(200);
+    expect(page.contentType).toBe('text/html; charset=utf-8');
+    expect(page.body).toMatch(/^<!DOCTYPE html>/);
+    expect(page.body).toContain('<h1>Logged in to Kerno</h1>');
+    expect(page.body).toContain('<strong>Acme</strong> as login@acme.io');
+    expect(page.body).toContain('close this tab and return to your terminal');
+  });
+
+  it('shows the failure page when the state does not match', async () => {
+    let resolveResponse!: (response: CallbackResponse) => void;
+    const response = new Promise<CallbackResponse>((r) => (resolveResponse = r));
+    await expect(
+      loginViaBrowser('https://portal.example.com', (url) =>
+        hitCallback(url, { token: 'har_ingest_abc', state: 'wrong-state' }, resolveResponse),
+      ),
+    ).rejects.toThrow(/state mismatch/);
+    const page = await response;
+    expect(page.status).toBe(400);
+    expect(page.body).toContain('<h1>Login failed</h1>');
+    expect(page.body).toContain('run the command again in your terminal');
+  });
+
   it('rejects on state mismatch', async () => {
     await expect(
       loginViaBrowser('https://portal.example.com', (url) =>
@@ -123,5 +171,29 @@ describe('cli repos encoding', () => {
       '/a',
       '/b',
     ]);
+  });
+});
+
+describe('renderLoginPage', () => {
+  it('escapes the workspace name and email from the callback', () => {
+    const html = renderLoginPage({
+      outcome: 'success',
+      workspaceName: '<script>alert(1)</script>',
+      email: '"x"@a.io',
+    });
+    expect(html).not.toContain('<script>');
+    expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+    expect(html).toContain('&quot;x&quot;@a.io');
+  });
+
+  it('falls back to a generic line when the callback names no workspace or account', () => {
+    expect(renderLoginPage({ outcome: 'success' })).toContain(
+      'HAR is connected to your Kerno workspace.',
+    );
+  });
+
+  it('loads nothing from the network', () => {
+    const html = renderLoginPage({ outcome: 'success', workspaceName: 'Acme' });
+    expect(html).not.toMatch(/https?:\/\//);
   });
 });
