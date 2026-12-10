@@ -4,7 +4,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { isCi } from '../utils/ci';
 import { readHarnessEnv } from '../harness/env';
-import { getHarnessDir } from '../harness/manifest';
+import { getHarnessDir, resolveRecordCheckout } from '../harness/manifest';
 import {
   FactoryRunStageResult,
   HarnessStageRegistry,
@@ -20,6 +20,7 @@ import { canonicalizeControlRepoPath } from './control-repo-path';
 import { FACTORY_PROOF_PACKAGE, installManagedFactoryProof, managedFactoryProofBin } from './factory-proof-install';
 import { describeManagedToolVersion, PrefixInstallChange } from './prefix-package';
 import { getHarPackageVersion } from './package-version';
+import { findLineTreeResults, setLineStationAttestationDigest } from './line-results';
 import { findValidation, setValidationAttestationDigest } from './validations';
 import { findWorkUnit, listValidationBindings } from './work-units';
 
@@ -52,6 +53,21 @@ export const FACTORY_PROOF_EXECUTABLE = 'git-factory';
 export const FACTORY_RUN_PREDICATE_TYPE = 'https://os-factory.dev/factory-commits/factory-run/v0.1';
 /** Policy id recorded for `har env verify --full`: the stages in verificationStages. */
 export const FACTORY_PROOF_POLICY_ID = 'har-verify-full';
+
+/**
+ * Policy id of a line run's proof (BE-3854): `line:<line>/<station>`. Neither
+ * a line id nor a station id can hold `/`, so the id parses back unambiguously;
+ * `@` is avoided because Factory trailers read `<policy>@<v>` as a version.
+ */
+export function linePolicyId(lineId: string, stationId: string): string {
+  return `line:${lineId}/${stationId}`;
+}
+
+/** The line and station a `line:<line>/<station>` policy id names, else undefined. */
+export function parseLinePolicyId(policyId: string): { lineId: string; stationId: string } | undefined {
+  const match = /^line:([^/]+)\/([^/]+)$/.exec(policyId);
+  return match ? { lineId: match[1], stationId: match[2] } : undefined;
+}
 
 /**
  * Trace id of a factory run's verification trace: `sha256("factory-run:" + run.id)`, first 32 hex
@@ -545,29 +561,9 @@ export function buildFactoryRunPredicate(input: BuildFactoryRunPredicateInput): 
     }
   }
 
-  const startedOn = toRfc3339(input.run?.startedAt);
-  const finishedOn = toRfc3339(input.run?.finishedAt);
-
-  let workUnit: FactoryRunPredicate['workUnit'];
-  if (input.workUnit && TOKEN_RE.test(input.workUnit.id)) {
-    workUnit = { id: input.workUnit.id };
-    if (input.workUnit.source && SOURCE_RE.test(input.workUnit.source)) {
-      workUnit.source = input.workUnit.source;
-    }
-    if (input.workUnit.attemptId && TOKEN_RE.test(input.workUnit.attemptId)) {
-      workUnit.attemptId = input.workUnit.attemptId;
-    }
-  }
-
-  const ci = isCi(env);
-  const executor = env.GITHUB_ACTIONS === 'true' ? 'github-actions' : ci ? undefined : 'local';
-
+  const workUnit = predicateWorkUnit(input.workUnit);
   return {
-    run: {
-      id: input.validation.validationId,
-      ...(startedOn ? { startedOn } : {}),
-      ...(finishedOn ? { finishedOn } : {}),
-    },
+    run: predicateRun(input.validation.validationId, input.run),
     ...(workUnit ? { workUnit } : {}),
     policy: {
       id: FACTORY_PROOF_POLICY_ID,
@@ -577,10 +573,104 @@ export function buildFactoryRunPredicate(input: BuildFactoryRunPredicateInput): 
     stages,
     verdict: computeFactoryVerdict(required, stages),
     producer: { name: 'har', version: input.producerVersion },
-    environment: { trust: 'self-reported', ...(executor ? { executor } : {}) },
+    environment: predicateEnvironment(env),
     ...(input.telemetry && TRACE_ID_RE.test(input.telemetry.traceId)
       ? { telemetry: { traceId: input.telemetry.traceId } }
       : {}),
+  };
+}
+
+function predicateRun(id: string, run: { startedAt?: string; finishedAt?: string } | undefined): FactoryRunPredicate['run'] {
+  const startedOn = toRfc3339(run?.startedAt);
+  const finishedOn = toRfc3339(run?.finishedAt);
+  return { id, ...(startedOn ? { startedOn } : {}), ...(finishedOn ? { finishedOn } : {}) };
+}
+
+/** The work unit, with only the fields that are safe tokens (SPEC §6). */
+function predicateWorkUnit(
+  input: { id: string; source?: string; attemptId?: string } | undefined,
+): FactoryRunPredicate['workUnit'] {
+  if (!input || !TOKEN_RE.test(input.id)) return undefined;
+  const workUnit: NonNullable<FactoryRunPredicate['workUnit']> = { id: input.id };
+  if (input.source && SOURCE_RE.test(input.source)) workUnit.source = input.source;
+  if (input.attemptId && TOKEN_RE.test(input.attemptId)) workUnit.attemptId = input.attemptId;
+  return workUnit;
+}
+
+function predicateEnvironment(env: NodeJS.ProcessEnv): FactoryRunPredicate['environment'] {
+  const executor = env.GITHUB_ACTIONS === 'true' ? 'github-actions' : isCi(env) ? undefined : 'local';
+  return { trust: 'self-reported', ...(executor ? { executor } : {}) };
+}
+
+/** A line gate's stage, as `runLineGate` records it. */
+export interface LineRunStage {
+  stageId: string;
+  status: string;
+  durationMs?: number;
+}
+
+export interface BuildLineRunPredicateInput {
+  /** The `.har/line-gates/` record of the run: the predicate's run id. */
+  gateRunId: string;
+  lineId: string;
+  stationId: string;
+  /** Every stage the station's cumulative gate needs: the policy. */
+  required: string[];
+  stages: LineRunStage[];
+  /** Stage kind by id, from the registry. */
+  kindById?: ReadonlyMap<string, string>;
+  /** sha256 hex of the line's `line.json`, when known. */
+  policyDigest?: string;
+  run?: { startedAt?: string; finishedAt?: string };
+  workUnit?: { id: string; source?: string; attemptId?: string };
+  producerVersion: string;
+  env?: NodeJS.ProcessEnv;
+}
+
+const LINE_STAGE_STATUS: Record<string, FactoryStageStatus> = {
+  pass: 'passed',
+  fail: 'failed',
+  error: 'error',
+  skipped: 'skipped',
+};
+
+/**
+ * Map one line gate run to a `factory-run` predicate (BE-3854): policy
+ * `line:<line>/<station>`, required stages = the station's cumulative gate.
+ * Same privacy rules as a verify's predicate: ids, statuses and durations only.
+ */
+export function buildLineRunPredicate(input: BuildLineRunPredicateInput): FactoryRunPredicate {
+  const required = [...new Set(input.required)];
+  const requiredSet = new Set(required);
+  const stages: FactoryRunPredicate['stages'] = [];
+  const seen = new Set<string>();
+  for (const stage of input.stages) {
+    if (seen.has(stage.stageId)) continue;
+    seen.add(stage.stageId);
+    const kind = input.kindById?.get(stage.stageId);
+    stages.push({
+      id: stage.stageId,
+      status: LINE_STAGE_STATUS[stage.status] ?? 'failed',
+      addedBy: requiredSet.has(stage.stageId) ? 'policy' : 'agent',
+      ...(kind ? { kind } : {}),
+      ...(typeof stage.durationMs === 'number' && Number.isFinite(stage.durationMs)
+        ? { durationMs: Math.max(0, Math.round(stage.durationMs)) }
+        : {}),
+    });
+  }
+  const workUnit = predicateWorkUnit(input.workUnit);
+  return {
+    run: predicateRun(input.gateRunId, input.run),
+    ...(workUnit ? { workUnit } : {}),
+    policy: {
+      id: linePolicyId(input.lineId, input.stationId),
+      ...(input.policyDigest ? { digest: { sha256: input.policyDigest } } : {}),
+      required,
+    },
+    stages,
+    verdict: computeFactoryVerdict(required, stages),
+    producer: { name: 'har', version: input.producerVersion },
+    environment: predicateEnvironment(input.env ?? process.env),
   };
 }
 
@@ -601,6 +691,16 @@ export function readPolicyDigest(harnessRoot: string): string | undefined {
 /** `<checkout>/.har/validations/<tree>.attestation.json` */
 export function attestationFilePath(checkoutDir: string, treeHash: string): string {
   return path.join(checkoutDir, '.har', 'validations', `${treeHash}${ATTESTATION_SUFFIX}`);
+}
+
+/** A line run's proof: `<checkout>/.har/validations/<tree>.<line>@<station>.attestation.json` */
+export function lineAttestationFilePath(
+  checkoutDir: string,
+  treeHash: string,
+  lineId: string,
+  stationId: string,
+): string {
+  return path.join(checkoutDir, '.har', 'validations', `${treeHash}.${lineId}@${stationId}${ATTESTATION_SUFFIX}`);
 }
 
 export interface FactoryAttestationEntry {
@@ -638,6 +738,8 @@ export interface AttestValidationInput {
   checkoutDir: string;
   predicate: FactoryRunPredicate;
   treeHash: string;
+  /** Where the entry goes under a root (checkout, then its harness-root mirror); default: the verify's file. */
+  attestationPath?: (root: string) => string;
   /** Overrides binary resolution (tests). */
   bin?: string;
   env?: NodeJS.ProcessEnv;
@@ -651,7 +753,8 @@ export function attestFactoryRun(input: AttestValidationInput): FactoryProofOutc
   const bin = input.bin ?? resolveFactoryProofBin(input.env);
   if (!bin) return { status: 'skipped', message: `Factory Commits proof skipped: ${FACTORY_PROOF_UNAVAILABLE_HINT}` };
 
-  const outFile = attestationFilePath(input.checkoutDir, input.treeHash);
+  const fileFor = input.attestationPath ?? ((root: string) => attestationFilePath(root, input.treeHash));
+  const outFile = fileFor(input.checkoutDir);
   try {
     fs.mkdirSync(path.dirname(outFile), { recursive: true });
     fs.rmSync(outFile, { force: true });
@@ -689,7 +792,7 @@ export function attestFactoryRun(input: AttestValidationInput): FactoryProofOutc
 
   if (path.resolve(input.harnessRoot) !== path.resolve(input.checkoutDir)) {
     try {
-      const mirror = attestationFilePath(input.harnessRoot, input.treeHash);
+      const mirror = fileFor(input.harnessRoot);
       fs.mkdirSync(path.dirname(mirror), { recursive: true });
       fs.copyFileSync(outFile, mirror);
     } catch {
@@ -825,6 +928,7 @@ export function produceValidationProof(input: ProduceValidationProofInput): Prod
           treeHash: input.validation.treeHash,
           attestationFile: outcome.attestationFile,
           digest: outcome.digest,
+          policyId: FACTORY_PROOF_POLICY_ID,
           bin,
           env: input.env,
         })
@@ -842,6 +946,78 @@ export function produceValidationProof(input: ProduceValidationProofInput): Prod
         message: `Factory Commits proof not recorded: ${firstLine(err instanceof Error ? err.message : String(err))}`,
       },
       validation: input.validation,
+    };
+  }
+}
+
+export interface ProduceLineProofInput extends Omit<BuildLineRunPredicateInput, 'producerVersion' | 'env'> {
+  /** Where the mode (`HAR_FACTORY_PROOF`) is read; gets a mirror of the attestation. */
+  harnessRoot: string;
+  /** The checkout whose tree the line ran on (the line result's). */
+  checkoutDir: string;
+  treeHash: string;
+  bin?: string;
+  env?: NodeJS.ProcessEnv;
+}
+
+export interface ProduceLineProofResult {
+  /** Undefined when proofs are off. */
+  outcome?: FactoryProofOutcome;
+  /** The note added to HEAD right away, when HEAD already has the tree (see addFactoryNoteToVerifiedHead). */
+  note?: FactoryProofOutcome;
+}
+
+/**
+ * After a line gate run is recorded for a tree (BE-3854): attest it as its own
+ * `factory-run` statement, policy `line:<line>/<station>`, and store the digest
+ * on the line's result for the tree. A passing run's proof goes into the next
+ * commit's note; a failing one is attested but never noted. Mode `off` touches
+ * nothing. Never throws: a proof never blocks a gate.
+ */
+export function produceLineProof(input: ProduceLineProofInput): ProduceLineProofResult {
+  try {
+    const { mode } = resolveFactoryProofMode(input.harnessRoot);
+    if (mode === 'off') return {};
+    const bin = input.bin ?? resolveFactoryProofBin(input.env);
+    const predicate = buildLineRunPredicate({ ...input, producerVersion: getHarPackageVersion() });
+    const outcome = attestFactoryRun({
+      harnessRoot: input.harnessRoot,
+      checkoutDir: input.checkoutDir,
+      predicate,
+      treeHash: input.treeHash,
+      attestationPath: (root) => lineAttestationFilePath(root, input.treeHash, input.lineId, input.stationId),
+      bin,
+      env: input.env,
+    });
+    if (outcome.status !== 'attested' || !outcome.digest) return { outcome };
+    setLineStationAttestationDigest({
+      checkoutDir: input.checkoutDir,
+      harnessRoot: input.harnessRoot,
+      treeHash: input.treeHash,
+      lineId: input.lineId,
+      stationId: input.stationId,
+      gateRunId: input.gateRunId,
+      attestationDigest: outcome.digest,
+    });
+    const note =
+      writesFactoryNotes(mode) && predicate.verdict === 'pass' && outcome.attestationFile
+        ? addFactoryNoteToVerifiedHead({
+            checkoutDir: input.checkoutDir,
+            treeHash: input.treeHash,
+            attestationFile: outcome.attestationFile,
+            digest: outcome.digest,
+            policyId: predicate.policy.id,
+            bin,
+            env: input.env,
+          })
+        : undefined;
+    return { outcome, ...(note ? { note } : {}) };
+  } catch (err) {
+    return {
+      outcome: {
+        status: 'failed',
+        message: `Factory Commits proof not recorded: ${firstLine(err instanceof Error ? err.message : String(err))}`,
+      },
     };
   }
 }
@@ -880,10 +1056,46 @@ export function findPassingAttestation(
   return { validation, file, digest: entry.digest };
 }
 
+export interface PassingLineAttestation {
+  lineId: string;
+  stationId: string;
+  file: string;
+  digest: string;
+}
+
 /**
- * post-commit: `git factory note add HEAD --attestation <file>` when the repo
- * opted in (mode ≥ notes) and HEAD's tree has a passing attested validation.
- * Returns a one-line message, or undefined when there was nothing to do.
+ * The proofs of every team line that passed a station on `treeHash` (BE-3854):
+ * the station's result is a pass, it carries a digest, and the attestation file
+ * next to it still matches. Personal lines are never noted: they are no team
+ * policy. Ordered by line, then station.
+ */
+export function findPassingLineAttestations(checkoutDir: string, treeHash: string): PassingLineAttestation[] {
+  const results = findLineTreeResults(checkoutDir, treeHash);
+  if (!results) return [];
+  const found: PassingLineAttestation[] = [];
+  for (const lineId of Object.keys(results.lines).sort()) {
+    const stations = results.lines[lineId].stations;
+    for (const stationId of Object.keys(stations).sort()) {
+      const result = stations[stationId];
+      if (result.status !== 'pass' || result.scope !== 'team' || !result.attestationDigest) continue;
+      // The checkout's own copy, else the record checkout's (a slot's results can live in the main checkout).
+      for (const root of new Set([checkoutDir, resolveRecordCheckout(checkoutDir)])) {
+        const file = lineAttestationFilePath(root, treeHash, lineId, stationId);
+        if (readAttestationEntry(file)?.digest !== result.attestationDigest) continue;
+        found.push({ lineId, stationId, file, digest: result.attestationDigest });
+        break;
+      }
+    }
+  }
+  return found;
+}
+
+/**
+ * post-commit: `git factory note add HEAD --attestation <file>` for each proof of
+ * HEAD's tree, when the repo opted in (mode ≥ notes): the passing attested full
+ * validation, then every passing attested line run (BE-3854). Each proof is one
+ * statement in the note. Returns a one-line message, or undefined when there was
+ * nothing to do.
  */
 export function addFactoryNoteForCommit(
   checkoutDir: string,
@@ -893,26 +1105,39 @@ export function addFactoryNoteForCommit(
   try {
     const { mode } = resolveFactoryProofMode(checkoutDir);
     if (!writesFactoryNotes(mode)) return undefined;
-    const attestation = findPassingAttestation(checkoutDir, treeHash);
-    if (!attestation) return undefined;
+    const proofs: Array<{ label: string; file: string; digest: string }> = [];
+    const verified = findPassingAttestation(checkoutDir, treeHash);
+    if (verified) proofs.push({ label: FACTORY_PROOF_POLICY_ID, file: verified.file, digest: verified.digest });
+    for (const line of findPassingLineAttestations(checkoutDir, treeHash)) {
+      if (proofs.some((proof) => proof.digest === line.digest)) continue;
+      proofs.push({ label: linePolicyId(line.lineId, line.stationId), file: line.file, digest: line.digest });
+    }
+    if (proofs.length === 0) return undefined;
     const bin = options.bin ?? resolveFactoryProofBin(options.env);
     if (!bin) return { status: 'skipped', message: `har: factory note skipped: ${FACTORY_PROOF_UNAVAILABLE_HINT}` };
-    const call = callFactoryProof(bin, ['note', 'add', 'HEAD', '--attestation', attestation.file, '--json'], {
-      cwd: checkoutDir,
-      env: options.env,
-    });
-    if (call.code !== 0) {
-      const detail = firstLine(call.stderr);
-      return {
-        status: 'failed',
-        message: `har: factory note not written (git factory note add exited ${call.code}${detail ? `: ${detail}` : ''})`,
-      };
+    const failed: string[] = [];
+    for (const proof of proofs) {
+      const call = callFactoryProof(bin, ['note', 'add', 'HEAD', '--attestation', proof.file, '--json'], {
+        cwd: checkoutDir,
+        env: options.env,
+      });
+      if (call.code !== 0) {
+        const detail = firstLine(call.stderr);
+        failed.push(`${proof.label}: git factory note add exited ${call.code}${detail ? `: ${detail}` : ''}`);
+      }
     }
+    if (failed.length > 0) {
+      return { status: 'failed', message: `har: factory note not written (${failed.join('; ')})` };
+    }
+    const [first] = proofs;
     return {
       status: 'attested',
-      message: `har: factory note ${attestation.digest.slice(0, 19)}… added to HEAD`,
-      digest: attestation.digest,
-      attestationFile: attestation.file,
+      message:
+        proofs.length === 1
+          ? `har: factory note ${first.digest.slice(0, 19)}… added to HEAD (${first.label})`
+          : `har: factory note: ${proofs.length} proofs added to HEAD (${proofs.map((p) => p.label).join(', ')})`,
+      digest: first.digest,
+      attestationFile: first.file,
     };
   } catch (err) {
     return { status: 'failed', message: `har: factory note not written (${firstLine(String(err))})` };
@@ -924,6 +1149,8 @@ export interface AddNoteToVerifiedHeadInput {
   treeHash: string;
   attestationFile: string;
   digest: string;
+  /** Only a passing statement of this policy counts as already there (each line has its own proof). */
+  policyId?: string;
   bin?: string;
   env?: NodeJS.ProcessEnv;
 }
@@ -944,7 +1171,12 @@ const FACTORY_NOTES_REF = 'refs/notes/factory';
  * `treeHash` with verdict `pass`, whatever its digest. Unreadable notes count as
  * absent. Signatures are not checked: this only avoids growing the note.
  */
-export function noteHasPassingAttestationForTree(cwd: string, commit: string, treeHash: string): boolean {
+export function noteHasPassingAttestationForTree(
+  cwd: string,
+  commit: string,
+  treeHash: string,
+  policyId?: string,
+): boolean {
   const raw = gitOutput(cwd, ['notes', '--ref', FACTORY_NOTES_REF, 'show', commit]);
   if (!raw) return false;
   try {
@@ -957,10 +1189,11 @@ export function noteHasPassingAttestationForTree(cwd: string, commit: string, tr
         if (typeof attestation.envelope?.payload !== 'string') return false;
         const statement = JSON.parse(Buffer.from(attestation.envelope.payload, 'base64').toString('utf8')) as {
           subject?: Array<{ digest?: { gitTree?: unknown } }>;
-          predicate?: { verdict?: unknown };
+          predicate?: { verdict?: unknown; policy?: { id?: unknown } };
         };
         return (
           statement.predicate?.verdict === 'pass' &&
+          (policyId === undefined || statement.predicate?.policy?.id === policyId) &&
           Array.isArray(statement.subject) &&
           statement.subject.some((subject) => subject.digest?.gitTree === treeHash)
         );
@@ -986,7 +1219,7 @@ export function addFactoryNoteToVerifiedHead(input: AddNoteToVerifiedHeadInput):
     const head = gitOutput(input.checkoutDir, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}']);
     if (!head) return undefined;
     if (gitOutput(input.checkoutDir, ['rev-parse', `${head}^{tree}`]) !== input.treeHash) return undefined;
-    if (noteHasPassingAttestationForTree(input.checkoutDir, head, input.treeHash)) return undefined;
+    if (noteHasPassingAttestationForTree(input.checkoutDir, head, input.treeHash, input.policyId)) return undefined;
     const bin = input.bin ?? resolveFactoryProofBin(input.env);
     if (!bin) return undefined;
     const call = callFactoryProof(bin, ['note', 'add', head, '--attestation', input.attestationFile, '--json'], {
@@ -1253,6 +1486,65 @@ export interface FactoryProofQueryResult {
   stderr: string;
   /** Parsed `--json` output, or null when it was not JSON. */
   result: unknown;
+  /**
+   * What each proof in the commit's factory note is for (BE-3854): one entry
+   * per statement, read from the note by HAR. Only for one commit, not a range.
+   */
+  proofs?: NoteProof[];
+}
+
+export interface NoteProof {
+  digest: string;
+  /** `har-verify-full`, or `line:<line>/<station>` for a line run. */
+  policyId?: string;
+  lineId?: string;
+  stationId?: string;
+  verdict?: string;
+  runId?: string;
+}
+
+/**
+ * The `factory-run` statements in `rev`'s factory note, in note order. Reads the
+ * unsigned payload only, to say which policy (line and station) each proof is
+ * for; whether a proof holds is git-factory's call. Empty when there is no note.
+ */
+export function listNoteProofs(cwd: string, rev: string): NoteProof[] {
+  const commit = gitOutput(cwd, ['rev-parse', '--verify', '--quiet', `${rev}^{commit}`]);
+  if (!commit) return [];
+  const raw = gitOutput(cwd, ['notes', '--ref', FACTORY_NOTES_REF, 'show', commit]);
+  if (!raw) return [];
+  try {
+    const note = JSON.parse(raw) as { attestations?: unknown };
+    if (!Array.isArray(note.attestations)) return [];
+    const proofs: NoteProof[] = [];
+    for (const entry of note.attestations) {
+      const attestation = entry as { predicateType?: unknown; digest?: unknown; envelope?: { payload?: unknown } };
+      if (attestation.predicateType !== FACTORY_RUN_PREDICATE_TYPE || typeof attestation.digest !== 'string') continue;
+      const proof: NoteProof = { digest: attestation.digest };
+      try {
+        const payload = attestation.envelope?.payload;
+        const statement =
+          typeof payload === 'string'
+            ? (JSON.parse(Buffer.from(payload, 'base64').toString('utf8')) as {
+                predicate?: { verdict?: unknown; policy?: { id?: unknown }; run?: { id?: unknown } };
+              })
+            : undefined;
+        const policyId = statement?.predicate?.policy?.id;
+        if (typeof policyId === 'string') {
+          proof.policyId = policyId;
+          Object.assign(proof, parseLinePolicyId(policyId) ?? {});
+        }
+        if (typeof statement?.predicate?.verdict === 'string') proof.verdict = statement.predicate.verdict;
+        if (typeof statement?.predicate?.run?.id === 'string') proof.runId = statement.predicate.run.id;
+      } catch {
+        // an unreadable payload still lists its digest
+      }
+      proofs.push(proof);
+    }
+    return proofs;
+  } catch {
+    return [];
+  }
 }
 
 /**
@@ -1278,7 +1570,10 @@ export function runFactoryProofQuery(input: FactoryProofQueryInput): FactoryProo
     if (acceptCarried) args.push('--accept-carried');
   }
   args.push('--json');
-  return passThrough(bin, args, input);
+  const result = passThrough(bin, args, input);
+  const rev = input.rev ?? 'HEAD';
+  if (!rev.includes('..')) result.proofs = listNoteProofs(input.repoPath, rev);
+  return result;
 }
 
 function passThrough(

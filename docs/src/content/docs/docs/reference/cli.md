@@ -594,6 +594,11 @@ takes a pass recorded earlier for the tree: every line runs. A stage several lin
 share still runs once per call. See
 [Run HAR in CI](/docs/guides/verification/#run-har-in-ci).
 
+With [Factory Commits proofs](/docs/guides/factory-commits/#proofs-for-factory-lines) on,
+each line that runs stages also gets its own proof, policy `line:<line>/<station>`,
+and the next commit of that tree carries it in its note. A failed line is attested
+but not noted; a reused pass keeps the proof of the run it reused.
+
 `har line list` is the inventory: each installed line's title, first sentence
 of its description, stations, progress and the command that runs every
 station, plus the lines available to install. `har line describe <id>` shows
@@ -747,7 +752,8 @@ har proof disable [--repo .]
 `show` and `verify` are read-only wrappers around the `git-factory` executable (`HAR_FACTORY_PROOF_BIN`,
 else the copy HAR installs in `~/.har/factory-proof`, else `PATH`) for [Factory Commits](https://github.com/os-factory/factory-commits)
 proofs. `--json` passes `git factory`'s JSON through. Otherwise HAR prints the
-level and problems for each commit. `--min-level` defaults to L1, for a range
+level and problems for each commit, and for one commit the proofs in its note: the
+verify's (`har-verify-full`) and each line's (`line <line>/<station>`), with verdict and run id. `--min-level` defaults to L1, for a range
 too. Exit codes come from `git factory`: `0` ok,
 `1` verification failed (a commit below `--min-level`, or problems), `2` usage or environment error (including a missing
 `git-factory`). See [Record Factory Commits proofs](/docs/guides/factory-commits/).
