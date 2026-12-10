@@ -503,16 +503,16 @@ har env runs get <uuid> [--json]
 `status` has one implementation on every surface: the structured collector
 behind `--json` is the source, the text view is rendered on top, and MCP
 `har_get_status` returns the same object. Status is a pure read — it writes no
-run records. Each slot's branch is shown as `user/repo[branch]`, with the repository
-taken from the `origin` remote.
+run records. For each slot in use it says where the code lives: the `main checkout`,
+a `worktree` HAR created (and the branch it started from), or an `external worktree`.
 
 `status --watch` (`-w`) keeps one row per slot up to date in place, without taking
 over the screen, until ^C:
 
 ```text
-har · 1 running · 1 active · 1 free  ^C to stop
- 1  ⠹ verify  <=====-------> 4/9 unit-tests 42s  os-factory/har[feat/foo]  dirty  ahead 2
- 2  ✓ active  verify pass · last run 5m 0s ago   os-factory/har[fix/bar]
+os-factory/har · 1 running · 1 active · 1 free  ^C to stop
+ 1  ⠹ verify  <=====-------> 4/9 unit-tests 42s  worktree       main-1a2b-har-agent-1-x7k2 from main  dirty
+ 2  ✓ active  verify pass · last run 5m 0s ago   main checkout  fix/bar
  3  · free
 ```
 

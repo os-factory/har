@@ -1,7 +1,6 @@
-import * as path from 'path';
 import { setTimeout as sleep } from 'timers/promises';
 import chalk from 'chalk';
-import { collectEnvironmentStatus, repoLabel } from '../core/slot-status';
+import { collectEnvironmentStatus, repoLabel, slotBase, slotLocation } from '../core/slot-status';
 import { withStatusSnapshot } from '../core/status-snapshot';
 import type { AgentSlotStatus, EnvironmentStatus } from '../harness/schema';
 
@@ -53,15 +52,18 @@ function slotCells(slot: AgentSlotStatus, now: number, tick: number): { color: (
 export function renderWatchFrame(status: EnvironmentStatus, now: number, tick: number, maxLines: number): string[] {
   const running = status.slots.filter((s) => s.running).length;
   const free = status.slots.filter((s) => !s.running && !s.active).length;
-  const rows = status.slots.map((slot) => ({ slot, ...slotCells(slot, now, tick) }));
-  const width = (key: 'state' | 'detail') => Math.max(0, ...rows.map((row) => row[key].length));
+  const rows = status.slots.map((slot) => ({ slot, where: slot.active ? slotLocation(slot) : '', ...slotCells(slot, now, tick) }));
+  const width = (key: 'state' | 'detail' | 'where') => Math.max(0, ...rows.map((row) => row[key].length));
   const idWidth = Math.max(0, ...rows.map((row) => String(row.slot.agentId).length));
 
   const lines = [
-    `${chalk.bold(path.basename(status.harnessRoot))} · ${running} running · ${status.slots.length - running - free} active · ${free} free  ${chalk.dim('^C to stop')}`,
-    ...rows.map(({ slot, color, state, detail }) => {
+    `${chalk.bold(repoLabel(status))} · ${running} running · ${status.slots.length - running - free} active · ${free} free  ${chalk.dim('^C to stop')}`,
+    ...rows.map(({ slot, where, color, state, detail }) => {
+      const base = slotBase(slot);
+      const whereColor = where === 'main checkout' ? chalk.yellow : chalk.blue;
       const context = [
-        slot.branch && repoLabel(status, slot.branch),
+        whereColor(where.padEnd(width('where'))),
+        slot.branch && chalk.magenta(slot.branch) + (base ? chalk.dim(` from ${base}`) : ''),
         slot.dirty && chalk.yellow('dirty'),
         slot.stale && chalk.yellow('stale'),
         slot.detachedHead && chalk.yellow('detached HEAD'),

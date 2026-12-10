@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import { spawnSync } from 'child_process';
 import * as os from 'os';
 import * as path from 'path';
-import { collectEnvironmentStatus, renderEnvironmentStatusText } from '../src/core/slot-status';
+import { collectEnvironmentStatus, renderEnvironmentStatusText, slotBase, slotLocation } from '../src/core/slot-status';
 import { createRun, finishRun } from '../src/core/runs';
 import { writeSlotRegistry } from '../src/core/slot-registry';
 import type { HarSlotMode } from '../src/harness/schema';
@@ -112,7 +112,7 @@ describe('slot status', () => {
     expect(status.slots[0].harnessUsage).toBe('mcp');
   });
 
-  it('shows user/repo[branch], for a slot in the checkout itself too', () => {
+  it('shows the repo, and whether a slot is the main checkout or a worktree', () => {
     const repoPath = makeRepo();
     for (const args of [
       ['init', '-q', '-b', 'feat/x'],
@@ -121,8 +121,17 @@ describe('slot status', () => {
     ]) spawnSync('git', args, { cwd: repoPath });
     writeSession(repoPath, { workDir: repoPath, mode: 'root', createdAt: new Date().toISOString() });
     const text = renderEnvironmentStatusText(collectEnvironmentStatus(repoPath));
-    expect(text).toContain('os-factory/har[feat/x]');
+    expect(text).toContain('Repo: os-factory/har\n');
+    expect(text).toContain('branch:      feat/x');
+    expect(text).toContain('location:    main checkout\n');
     expect(text).not.toContain('secret');
+
+    const slot = { agentId: 1, active: true, harnessUsage: 'cli' as const, branch: 'main-1a2b', baseBranch: 'main' };
+    expect(slotLocation({ ...slot, mode: 'worktree' })).toBe('worktree');
+    expect(slotBase({ ...slot, mode: 'worktree' })).toBe('main');
+    expect(slotLocation({ ...slot, worktreePath: '/w' })).toBe('worktree');
+    expect(slotLocation({ ...slot, mode: 'external' })).toBe('external worktree');
+    expect(slotBase({ ...slot, mode: 'root' })).toBeUndefined();
   });
 
   describe('running stage', () => {

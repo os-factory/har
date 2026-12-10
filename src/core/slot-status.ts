@@ -440,9 +440,20 @@ function collectSlotStatus(
   };
 }
 
-/** `user/repo[branch]`; the directory name stands in for a repo without a remote. */
-export function repoLabel(status: EnvironmentStatus, branch: string): string {
-  return `${repoSlug(status.gitRemote) ?? path.basename(status.harnessRoot)}[${branch}]`;
+/** `user/repo`; the directory name stands in for a repo without a remote. */
+export function repoLabel(status: EnvironmentStatus): string {
+  return repoSlug(status.gitRemote) ?? path.basename(status.harnessRoot);
+}
+
+/** Where a slot's code lives: the checkout HAR runs from, its own worktree, or someone else's. */
+export function slotLocation(slot: AgentSlotStatus): 'main checkout' | 'worktree' | 'external worktree' {
+  if (slot.mode === 'external') return 'external worktree';
+  return slot.mode === 'worktree' || (!slot.mode && slot.worktreePath) ? 'worktree' : 'main checkout';
+}
+
+/** The branch a worktree slot was started from, unless it is on that branch. */
+export function slotBase(slot: AgentSlotStatus): string | undefined {
+  return slot.mode === 'worktree' && slot.baseBranch !== slot.branch ? slot.baseBranch : undefined;
 }
 
 /**
@@ -453,6 +464,7 @@ export function repoLabel(status: EnvironmentStatus, branch: string): string {
 export function renderEnvironmentStatusText(status: EnvironmentStatus): string {
   const lines: string[] = [];
   lines.push(`Harness: ${status.harnessRoot}${status.profile ? ` (profile: ${status.profile})` : ''}`);
+  lines.push(`Repo: ${repoLabel(status)}`);
   if (status.worktreeMode) lines.push(describeWorktreeMode(status.worktreeMode));
 
   for (const slot of status.slots) {
@@ -462,10 +474,14 @@ export function renderEnvironmentStatusText(status: EnvironmentStatus): string {
       const drift = [
         slot.dirty ? 'dirty' : undefined,
         slot.ahead ? `ahead ${slot.ahead}` : undefined,
-        slot.stale ? `stale: base behind main by ${slot.behind}` : undefined,
+        slot.stale ? `stale (base behind main by ${slot.behind})` : undefined,
         slot.detachedHead ? 'detached HEAD' : undefined,
       ].filter(Boolean);
-      lines.push(`  branch:      ${repoLabel(status, slot.branch)}${drift.length ? ` (${drift.join(', ')})` : ''}`);
+      lines.push(`  branch:      ${slot.branch}${drift.length ? ` [${drift.join(', ')}]` : ''}`);
+    }
+    if (slot.active) {
+      const base = slotBase(slot);
+      lines.push(`  location:    ${slotLocation(slot)}${base ? ` (from ${base})` : ''}`);
     }
     if (slot.workDir) lines.push(`  work dir:    ${slot.workDir}`);
     if (slot.mode === 'external') {
