@@ -112,6 +112,19 @@ describe('slot status', () => {
     expect(status.slots[0].harnessUsage).toBe('mcp');
   });
 
+  it('shows user/repo[branch], for a slot in the checkout itself too', () => {
+    const repoPath = makeRepo();
+    for (const args of [
+      ['init', '-q', '-b', 'feat/x'],
+      ['remote', 'add', 'origin', 'https://me:secret@github.com/os-factory/har.git'],
+      ['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '--allow-empty', '-m', 'init'],
+    ]) spawnSync('git', args, { cwd: repoPath });
+    writeSession(repoPath, { workDir: repoPath, mode: 'root', createdAt: new Date().toISOString() });
+    const text = renderEnvironmentStatusText(collectEnvironmentStatus(repoPath));
+    expect(text).toContain('os-factory/har[feat/x]');
+    expect(text).not.toContain('secret');
+  });
+
   describe('running stage', () => {
     const started = (repoPath: string) =>
       createRun({ repoPath, trigger: 'cli' }, { stageId: 'verify', kind: 'verify', agentId: 1 });

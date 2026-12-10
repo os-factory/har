@@ -503,8 +503,24 @@ har env runs get <uuid> [--json]
 `status` has one implementation on every surface: the structured collector
 behind `--json` is the source, the text view is rendered on top, and MCP
 `har_get_status` returns the same object. Status is a pure read — it writes no
-run records. `status --watch` (`-w`) keeps one row per slot up to date in place,
-with the stage in progress, until ^C; it needs an interactive terminal. `run-stage` executes any stage registered in `.har/stages.json`
+run records. Each slot's branch is shown as `user/repo[branch]`, with the repository
+taken from the `origin` remote.
+
+`status --watch` (`-w`) keeps one row per slot up to date in place, without taking
+over the screen, until ^C:
+
+```text
+har · 1 running · 1 active · 1 free  ^C to stop
+ 1  ⠹ verify  <=====-------> 4/9 unit-tests 42s  os-factory/har[feat/foo]  dirty  ahead 2
+ 2  ✓ active  verify pass · last run 5m 0s ago   os-factory/har[fix/bar]
+ 3  · free
+```
+
+A running verify shows the stage it is on; `--json` and `har_get_status` carry the
+same as `running`. It needs an interactive terminal, so scripts should use `--json`
+instead. Colors follow the terminal and `NO_COLOR`.
+
+`run-stage` executes any stage registered in `.har/stages.json`
 (the CLI twin of MCP `har_run_stage`). On a launched slot it runs a project
 stage the way verify does: from the slot's work dir with `.env.agent.<id>`
 sourced (pinned Node, ports) and `WORK_DIR` / `AGENT_ID` / `ENV_FILE` exported.

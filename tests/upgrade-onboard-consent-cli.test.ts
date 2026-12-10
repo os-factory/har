@@ -463,6 +463,9 @@ describe('har env maintain on a repository last maintained by 1.x', () => {
     const repo = await oneXRepo({ enabled: true, mode: 'warn', scope: 'all' });
     const before = JSON.parse(read(stagesFile(repo))).commitGate;
     process.env.HAR_SYNC_OVERLAP_MS = '60000';
+    // A slot launched by 1.x exports this removed variable too.
+    const sessionKey = process.env.HAR_SESSION_KEY;
+    delete process.env.HAR_SESSION_KEY;
     try {
       answer({});
       const output = await maintain(repo, '--yes');
@@ -470,6 +473,7 @@ describe('har env maintain on a repository last maintained by 1.x', () => {
       expect(output).toContain('Remove HAR_SYNC_OVERLAP_MS from your shell profile or CI');
     } finally {
       delete process.env.HAR_SYNC_OVERLAP_MS;
+      if (sessionKey !== undefined) process.env.HAR_SESSION_KEY = sessionKey;
     }
     expect(JSON.parse(read(stagesFile(repo))).commitGate).toEqual(before);
     expect(before).toEqual({ enabled: true, mode: 'warn', scope: 'all' });

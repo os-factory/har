@@ -1,7 +1,7 @@
 import * as path from 'path';
 import { setTimeout as sleep } from 'timers/promises';
 import chalk from 'chalk';
-import { collectEnvironmentStatus } from '../core/slot-status';
+import { collectEnvironmentStatus, repoLabel } from '../core/slot-status';
 import { withStatusSnapshot } from '../core/status-snapshot';
 import type { AgentSlotStatus, EnvironmentStatus } from '../harness/schema';
 
@@ -61,7 +61,7 @@ export function renderWatchFrame(status: EnvironmentStatus, now: number, tick: n
     `${chalk.bold(path.basename(status.harnessRoot))} · ${running} running · ${status.slots.length - running - free} active · ${free} free  ${chalk.dim('^C to stop')}`,
     ...rows.map(({ slot, color, state, detail }) => {
       const context = [
-        slot.branch,
+        slot.branch && repoLabel(status, slot.branch),
         slot.dirty && chalk.yellow('dirty'),
         slot.stale && chalk.yellow('stale'),
         slot.detachedHead && chalk.yellow('detached HEAD'),

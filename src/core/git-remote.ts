@@ -14,6 +14,11 @@ export function readGitRemote(repoPath: string): string | undefined {
   }
 }
 
+/** `user/repo` from a remote, for display. Never carries the URL's credentials. */
+export function repoSlug(remote: string | undefined): string | undefined {
+  return sanitizeGitRemoteUrl(remote)?.match(/([^/]+\/[^/]+?)(?:\.git)?\/?$/)?.[1];
+}
+
 /**
  * A remote as a repository URL safe to export (`vcs.repository.url.full`):
  * user, password, query and fragment are dropped, since remotes can embed

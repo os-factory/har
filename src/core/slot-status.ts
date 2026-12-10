@@ -24,7 +24,7 @@ import { pidAlive } from '../utils/file-lock';
 import { sameGitCheckout } from '../utils/git-checkout';
 import { listPm2Processes } from '../utils/pm2';
 import { harnessUsesPm2 } from '../harness/capabilities';
-import { readGitRemote } from './git-remote';
+import { readGitRemote, repoSlug } from './git-remote';
 import { listDockerContainers, type DockerRow } from './control-port';
 import { snapshotMemo } from './status-snapshot';
 
@@ -414,7 +414,8 @@ function collectSlotStatus(
     active,
     workDir: workDir ?? worktreePath,
     worktreePath,
-    branch: session?.branch ?? (worktreePath ? readWorktreeBranch(worktreePath) : undefined),
+    // A slot in the checkout itself has no session branch: report what is checked out there.
+    branch: session?.branch ?? (worktreePath || (active && workDir) ? readWorktreeBranch((worktreePath ?? workDir)!) : undefined),
     previewUrls,
     ports: session?.ports,
     pm2Issue,
@@ -439,10 +440,15 @@ function collectSlotStatus(
   };
 }
 
+/** `user/repo[branch]`; the directory name stands in for a repo without a remote. */
+export function repoLabel(status: EnvironmentStatus, branch: string): string {
+  return `${repoSlug(status.gitRemote) ?? path.basename(status.harnessRoot)}[${branch}]`;
+}
+
 /**
  * Text rendering over the structured status — the single status source for the
- * CLI text view, `--json`, and MCP. Deliberately omits gitRemote: remote URLs
- * can embed credentials and must never reach logs.
+ * CLI text view, `--json`, and MCP. Deliberately prints only gitRemote's
+ * `user/repo`: remote URLs can embed credentials and must never reach logs.
  */
 export function renderEnvironmentStatusText(status: EnvironmentStatus): string {
   const lines: string[] = [];
@@ -456,10 +462,10 @@ export function renderEnvironmentStatusText(status: EnvironmentStatus): string {
       const drift = [
         slot.dirty ? 'dirty' : undefined,
         slot.ahead ? `ahead ${slot.ahead}` : undefined,
-        slot.stale ? `stale (base behind main by ${slot.behind})` : undefined,
+        slot.stale ? `stale: base behind main by ${slot.behind}` : undefined,
         slot.detachedHead ? 'detached HEAD' : undefined,
       ].filter(Boolean);
-      lines.push(`  branch:      ${slot.branch}${drift.length ? ` [${drift.join(', ')}]` : ''}`);
+      lines.push(`  branch:      ${repoLabel(status, slot.branch)}${drift.length ? ` (${drift.join(', ')})` : ''}`);
     }
     if (slot.workDir) lines.push(`  work dir:    ${slot.workDir}`);
     if (slot.mode === 'external') {
