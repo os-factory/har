@@ -212,6 +212,9 @@ same line and station for that tree.
 Trailers still come from the full verify only: a tree that only passed line gates
 gets a note, but no `Factory-Run` trailer.
 
+Each team line run is also sent to Mission Control and HAR HQ as its own factory run,
+with its line, station and policy, and carries its proof when one was attested.
+
 ## Bind a work unit
 
 A proof names a work unit, and the attempt that worked on it, **only when the slot

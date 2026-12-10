@@ -50,6 +50,8 @@ import * as workUnitRoute from '@/app/api/v2/work-units/[workUnitId]/route';
 import * as factoryRunRoute from '@/app/api/v2/factory-runs/[factoryRunId]/route';
 import * as proofRoute from '@/app/api/v2/proofs/[digest]/route';
 import { countV2Records } from '@/server/ingest-v2';
+import { listRuns } from '@/server/run-history';
+import { listChangeBatches } from '@/server/change-batches';
 import { recordObservations } from '@/server/session-attribution';
 import { ingestOtelMetricsJson } from '@/server/otel-ingest';
 import type { WorkUnitView } from '@/server/work-unit-view';
@@ -453,6 +455,31 @@ describe('work unit view', () => {
         repositoryKey: 'github.com/acme/ended',
         repositoryId: null,
       });
+    });
+
+    it('stores a factory line run as no full verify, and leaves it out of the verify runs and verified trees (BE-3855)', async () => {
+      const line = {
+        ...run('run-line-gate', { attemptId: null, repositoryUrl: 'https://github.com/acme/solo' }),
+        policy: { id: 'line:security/scan', required: [] },
+        factoryLine: 'security',
+        station: 'scan',
+        startedAt: '2026-11-25T13:00:00.000Z',
+        finishedAt: '2026-11-25T13:01:00.000Z',
+      };
+      expect((await post([line])).status).toBe(200);
+      // A 1.x run, stored without a policy, is still a verify.
+      await prisma.factoryRun.create({
+        data: { factoryRunId: 'run-no-policy', repositoryId: 'repo-solo', tree: 'd'.repeat(40), status: 'pass', startedAt: new Date('2026-11-25T11:00:00.000Z') },
+      });
+
+      expect(await prisma.factoryRun.findUniqueOrThrow({ where: { factoryRunId: 'run-line-gate' }, select: { full: true } })).toEqual({ full: false });
+      expect(await prisma.factoryRun.findUniqueOrThrow({ where: { factoryRunId: 'run-outside-slot' }, select: { full: true } })).toEqual({ full: true });
+      const verifyRuns = (await listRuns({ repositoryIds: ['repo-solo'], take: 50 })).map((row) => row.runId);
+      expect(verifyRuns).toEqual(expect.arrayContaining(['run-outside-slot', 'run-no-policy']));
+      expect(verifyRuns).not.toContain('run-line-gate');
+      const trees = (await listChangeBatches('repo-solo')).map((batch) => batch.validationId);
+      expect(trees).toEqual(expect.arrayContaining(['run-outside-slot', 'run-no-policy']));
+      expect(trees).not.toContain('run-line-gate');
     });
 
     it('keeps the stored attempt and repository when the same run is sent again without them', async () => {

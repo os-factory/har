@@ -274,7 +274,11 @@ open. Where the ADR was silent, Mission Control's behavior decided.
   HAR HQ; and `LineGateRun`, keyed by `gateRunId`, one `har line gate` run of a
   team line. Personal lines and their gates stay local, records carry the
   repository URL and never a local path, and a gate stage's failure output
-  (`reason`) goes only where the scope takes stage logs.
+  (`reason`) goes only where the scope takes stage logs. A team line's gate run
+  that ran stages is also sent to every receiver as a contract `FactoryRun`
+  (keyed by its `gateRunId`, with `factoryLine`, `station` and the policy
+  `line:<line>/<station>`), its `StageResult`s (no stage logs) and its proof;
+  a skipped gate, or one that reused an earlier pass, sends none.
 - Read APIs (work unit view, factory run, proof by digest, evidence by digest)
   are not part of the ingest contract. Mission Control serves them under
   `/api/v2/`, and each receiver picks its own paths and authentication.

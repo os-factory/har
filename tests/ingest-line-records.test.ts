@@ -295,8 +295,8 @@ describe('factory lines and line gate runs reach Kerno', () => {
       expect(sent).not.toContain(tmp);
       expect(sent).not.toContain('s3cret');
 
-      // Mission Control lists no extension type: nothing was posted there, and nothing waits for it.
-      expect(receivers.posted('mc.test:3847')).toEqual([]);
+      // Mission Control lists no extension type: it gets only the run as a factory run (BE-3855), and nothing waits for it.
+      expect(receivers.posted('mc.test:3847').flat().map((record) => record.type)).toEqual(['FactoryRun', 'StageResult']);
       expect(summarizeIngestQueues().every((queue) => queue.depth === 0)).toBe(true);
     });
 

@@ -10,6 +10,7 @@ import {
   IngestV2ExtensionRecordSchema,
   IngestV2RecordSchema,
   type DsseEnvelope,
+  type FactoryRunSessionRef,
   type HarDestination,
   type IngestV2ExtensionRecord,
   type IngestV2Record,
@@ -36,6 +37,9 @@ import {
 import {
   FACTORY_PROOF_POLICY_ID,
   attestationFilePath,
+  lineAttestationFilePath,
+  linePolicyId,
+  lineRunStages,
   readAttestationEntry,
   readPolicyDigest,
   verificationTraceId,
@@ -702,18 +706,104 @@ export function queueFactoryLines(repoPath: string, options: PublishOptions = {}
   }
 }
 
+/** What a line gate run's factory run needs beyond its gate record (BE-3855). */
+export interface LineFactoryRunInput {
+  harnessRoot: string;
+  /** Where the run's tree result and proof live. */
+  checkoutDir: string;
+  /** The gated tree; without one there is no factory run. */
+  treeHash: string;
+  /** Every stage the station's cumulative gate needs: the policy. */
+  required: readonly string[];
+  kindById?: ReadonlyMap<string, string>;
+  /** sha256 hex of the line's `line.json`. */
+  policyDigest?: string;
+  /** The run's proof, when one was attested. */
+  attestationDigest?: string;
+  /** Slot work dir: the repository is its remote's, as on the slot's Attempt. */
+  workDir?: string;
+  sessions?: readonly FactoryRunSessionRef[];
+}
+
+/**
+ * A line gate run as a factory run (BE-3855): the `FactoryRun` with its line,
+ * station and `line:<line>/<station>` policy, its `StageResult`s, and its
+ * proof when one was attested. Line gate stages keep no logs, so there is no
+ * evidence. Empty for a personal line, a skipped gate, or one that reuses an
+ * earlier pass (nothing ran: the earlier run was sent).
+ */
+export function lineFactoryRunBatch(gate: LineGateRun, input: LineFactoryRunInput): Required<Pick<IngestPublishBatch, 'records' | 'proofs'>> {
+  if (gate.scope === 'personal' || gate.skipped || gate.reusedFrom) return { records: [], proofs: [] };
+  const stages = lineRunStages({ stages: gate.stages, required: [...input.required], kindById: input.kindById });
+  const factoryRun = {
+    type: 'FactoryRun',
+    factoryRunId: gate.gateRunId,
+    attemptId: gate.attemptId ?? null,
+    repositoryUrl: slotRepositoryUrl(input.workDir, input.harnessRoot) ?? null,
+    tree: input.treeHash,
+    verdict: gate.pass ? 'pass' : 'fail',
+    policy: {
+      id: linePolicyId(gate.lineId, gate.stationId),
+      digest: input.policyDigest ?? null,
+      required: [...new Set(input.required)],
+    },
+    factoryLine: gate.lineId,
+    station: gate.stationId,
+    traceId: verificationTraceId(gate.gateRunId),
+    startedAt: gate.startedAt,
+    finishedAt: gate.finishedAt,
+    sessions: input.sessions ?? [],
+    stages: stages.map((stage) => stage.id),
+  };
+  const records = [
+    factoryRun,
+    ...stages.map((stage) => ({
+      type: 'StageResult',
+      factoryRunId: gate.gateRunId,
+      stageId: stage.id,
+      status: stage.status,
+      addedBy: stage.addedBy,
+      kind: stage.kind ?? null,
+      durationMs: stage.durationMs ?? null,
+      logDigest: null,
+      artifacts: [],
+    })),
+  ];
+  const proofs: DsseEnvelope[] = [];
+  if (input.attestationDigest) {
+    for (const dir of [input.checkoutDir, input.harnessRoot]) {
+      const entry = readAttestationEntry(lineAttestationFilePath(dir, input.treeHash, gate.lineId, gate.stationId));
+      const envelope = entry && entry.digest === input.attestationDigest
+        ? DsseEnvelopeSchema.safeParse(entry.envelope)
+        : undefined;
+      if (!envelope?.success) continue;
+      proofs.push(envelope.data);
+      break;
+    }
+  }
+  return { records, proofs };
+}
+
 /**
  * `har line gate`: the gate run of a team line, with the full line list ahead
- * of it so a receiver that has not seen the line yet gets it. Never throws.
+ * of it so a receiver that has not seen the line yet gets it, and, given
+ * `factoryRun`, the run as a factory run (BE-3855). Both are sent until the
+ * UIs read factory runs only. Never throws.
  */
-export async function publishLineGateRun(gate: LineGateRun, options: PublishOptions = {}): Promise<PublishResult> {
+export async function publishLineGateRun(
+  gate: LineGateRun,
+  options: PublishOptions = {},
+  factoryRun?: LineFactoryRunInput,
+): Promise<PublishResult> {
   try {
     if (!getIngestQueueRoot(options.env) || gate.scope === 'personal') return { queued: [] };
     const repoPath = gate.harnessRoot ?? gate.repoPath;
+    const run = factoryRun ? lineFactoryRunBatch(gate, factoryRun) : { records: [], proofs: [] };
     const record = buildLineGateRunRecord(gate, originUrl(repoPath));
-    if (!record) return { queued: [] };
-    const lines = buildFactoryLinesRecord(repoPath);
-    return await publishIngest({ extensionRecords: [...(lines ? [lines] : []), record] }, { repoPath, ...options });
+    const lines = record ? buildFactoryLinesRecord(repoPath) : undefined;
+    const extensionRecords = record ? [...(lines ? [lines] : []), record] : [];
+    if (extensionRecords.length === 0 && run.records.length === 0) return { queued: [] };
+    return await publishIngest({ records: run.records, proofs: run.proofs, extensionRecords }, { repoPath, ...options });
   } catch {
     return { queued: [] };
   }
