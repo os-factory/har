@@ -40,8 +40,8 @@ import {
 } from '../src/core/otel-hooks';
 
 describe('otel-hook package pin', () => {
-  it('installs the release that reads worktree work contexts (0.16.0)', () => {
-    expect(OTEL_HOOKS_PACKAGE).toBe('@osfactory/otel-hook@0.16.0');
+  it('installs the release that puts the prompt id on submitted prompts (0.17.0)', () => {
+    expect(OTEL_HOOKS_PACKAGE).toBe('@osfactory/otel-hook@0.17.0');
   });
 
   it('is the release Mission Control depends on, or the one right after it while that is unpublished', () => {

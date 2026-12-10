@@ -56,7 +56,9 @@ import {
 } from './prefix-package';
 
 /**
- * The otel-hook version HAR installs: the one place to change it. 0.16.0 reads
+ * The otel-hook version HAR installs: the one place to change it. 0.17.0 puts
+ * the prompt id on the prompt-submitted record, so a turn's prompt can be joined
+ * to the work its generation was booked on; 0.16.0 reads
  * `work-context.json` from a worktree's git dir and stamps the work it declares
  * (ADR 0004 section 2a); 0.15.1 stops a
  * forked Claude Code session (`claude --resume --fork-session`) from counting
@@ -73,7 +75,7 @@ import {
  * 0004 section 3), 0.11.0 per-destination metrics, 0.10.0 Claude Code
  * transcript usage.
  */
-export const OTEL_HOOKS_VERSION = '0.16.0';
+export const OTEL_HOOKS_VERSION = '0.17.0';
 
 /** Pinned npm package for reproducible installs (replaces Python opentelemetry-hooks). */
 export const OTEL_HOOKS_PACKAGE = `@osfactory/otel-hook@${OTEL_HOOKS_VERSION}`;

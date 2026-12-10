@@ -126,11 +126,12 @@ the page; `docs/check-drift.mjs` fails if it goes.
 1. Bump `OTEL_HOOKS_VERSION` to the first published otel-hook release that has the
    session context and Codex rollout usage (`--codex-rollout-usage`), and check that
    HAR's hooks pass the flags it needs.
-   Done: `OTEL_HOOKS_VERSION` is 0.16.0 (session context, Codex rollout usage,
+   Done: `OTEL_HOOKS_VERSION` is 0.17.0 (session context, Codex rollout usage,
    repository scopes, session-repository routing of unstamped events, a Claude
    Code turn that starts at its prompt, Claude Code usage per model request, a
    forked session that no longer counts its copied history twice, and worktree
-   work contexts read from `work-context.json`).
+   work contexts read from `work-context.json`, and the prompt id on a submitted
+   prompt).
 2. Write the **What's new in 2.0** section and update the rest of the upgrade guide
    on `next`; full-verify the docs harness.
 3. If 1.x needs a last patch (for example the upgrade notice a 1.x CLI prints on a
