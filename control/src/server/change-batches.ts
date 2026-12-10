@@ -1,5 +1,6 @@
 import type { FactoryRun, Prisma } from '@prisma/client';
 import { prisma } from '@/lib/db';
+import { VERIFY_RUN_POLICY } from '@/server/run-history';
 
 /**
  * A factory run as the 1.x "change batch" (a verified tree snapshot) readers
@@ -50,8 +51,11 @@ export function changeBatchView(run: FactoryRun): ChangeBatchView {
   };
 }
 
-/** Factory runs that verified a tree: a run known only from a 1.x validation binding has no status yet. */
-export const VERIFIED_RUN = { status: { not: null }, tree: { not: '' } } as const;
+/**
+ * Factory runs that verified a tree: a run known only from a 1.x validation
+ * binding has no status yet, and a factory line's run is no verify.
+ */
+export const VERIFIED_RUN: Prisma.FactoryRunWhereInput = { status: { not: null }, tree: { not: '' }, AND: VERIFY_RUN_POLICY };
 
 /** A repository's verified trees (its change batches), newest first per branch. */
 export async function listChangeBatches(repositoryId: string, limit = 100): Promise<ChangeBatchView[]> {

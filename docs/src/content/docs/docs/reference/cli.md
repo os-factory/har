@@ -1070,7 +1070,9 @@ receiver in the list (ADR 0005, ingest contract v2):
 after `launch` (work unit, attempt, session segments), on `teardown` / `complete`
 (closed segments, the attempt's end), on `verify` (factory run, stage results, then the
 proof's DSSE envelope, then — after a full verify, passing or failing — the stage logs and
-artifacts the receiver lacks, via `v2/evidence/missing`), and from the post-commit hook (the
+artifacts the receiver lacks, via `v2/evidence/missing`), on each team line's `har line gate`
+run that ran stages (its own factory run, with its line, station and `line:<line>/<station>`
+policy, its stage results and its proof; no stage logs), and from the post-commit hook (the
 commit binding). Choosing a repository for Kerno also queues its last 14 days of these
 records (see [`har kerno`](#har-kerno); `--no-backfill` skips it). Factory lines go on `har line create|add|promote` and when a repository is
 chosen for Kerno, and each team line's `har line gate` run after it finishes — only to

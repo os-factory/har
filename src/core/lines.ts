@@ -40,6 +40,7 @@ import { listLineGateRuns, recordLineGateRun } from './line-gates';
 import { findLineTreeResults, getLineStationResult, recordLineTreeResult } from './line-results';
 import { getHarnessDir, resolveHarnessRoot } from '../harness/manifest';
 import { resolveValidationCheckoutDir } from './validations';
+import { verifySessionRefs } from './session-context';
 import { listSlotRegistryEntries, readSlotRegistry, resolveStageDefinitionRoot } from './slot-registry';
 import { listRuns } from './runs';
 import { HarUsageError } from './expected-errors';
@@ -48,7 +49,7 @@ import { runStage } from './stage-run';
 import { produceLineProof, type FactoryProofOutcome } from './proof';
 import { findWorkUnit } from './work-units';
 import { markDirty } from './sync-context';
-import type { StageResult, VerificationResult } from '../harness/schema';
+import type { FactoryRunSessionRef, StageResult, VerificationResult } from '../harness/schema';
 
 /**
  * Factory-line orchestration (#304).
@@ -346,6 +347,21 @@ function treeHashOf(checkoutDir: string): string | undefined {
   }
 }
 
+/** Sessions that worked in the slot during the gate run, as a verify lists them. Never throws. */
+function gateSessionRefs(
+  harnessRoot: string,
+  slot: ReturnType<typeof readSlotRegistry> | null,
+  startedAt: string,
+  finishedAt: string,
+): FactoryRunSessionRef[] | undefined {
+  if (!slot) return undefined;
+  try {
+    return verifySessionRefs({ harnessRoot, session: slot, runStartedAt: startedAt, runFinishedAt: finishedAt, env: process.env });
+  } catch {
+    return undefined;
+  }
+}
+
 /** sha256 hex of the line's `line.json`: the policy a line run's proof names. */
 function readLinePolicyDigest(definitionRoot: string, lineId: string, scope: LineScope): string | undefined {
   try {
@@ -566,19 +582,22 @@ export async function runLineGate(options: RunLineGateOptions): Promise<RunLineG
       ...(reusedDigest ? { attestationDigest: reusedDigest } : {}),
     });
     // Factory Commits proof of a run that ran something (BE-3854); off by default, never throws.
+    const ran = treeHash && !result.skipped && !result.reusedFrom ? treeHash : undefined;
+    const kindById = new Map(registry.stages.map((stage) => [stage.id, stage.kind]));
+    const policyDigest = ran ? readLinePolicyDigest(definitionRoot, lineId, scope) : undefined;
     const proof =
-      treeHash && !result.skipped && !result.reusedFrom
+      ran
         ? produceLineProof({
             harnessRoot,
             checkoutDir,
-            treeHash,
+            treeHash: ran,
             gateRunId,
             lineId,
             stationId: options.station,
             required: required.map((stage) => stage.id),
             stages: result.stages,
-            kindById: new Map(registry.stages.map((stage) => [stage.id, stage.kind])),
-            policyDigest: readLinePolicyDigest(definitionRoot, lineId, scope),
+            kindById,
+            policyDigest,
             run: { startedAt, finishedAt },
             workUnit: slot?.workUnitId
               ? {
@@ -589,7 +608,24 @@ export async function runLineGate(options: RunLineGateOptions): Promise<RunLineG
               : undefined,
           })
         : {};
-    await publishLineGateRun(record);
+    // Also sent as its own factory run, with its line and station (BE-3855).
+    await publishLineGateRun(
+      record,
+      {},
+      ran
+        ? {
+            harnessRoot,
+            checkoutDir,
+            treeHash: ran,
+            required: required.map((stage) => stage.id),
+            kindById,
+            policyDigest,
+            attestationDigest: proof.outcome?.status === 'attested' ? proof.outcome.digest : undefined,
+            workDir: slot?.workDir,
+            sessions: gateSessionRefs(harnessRoot, slot, startedAt, finishedAt),
+          }
+        : undefined,
+    );
     return {
       gateRunId,
       ...result,

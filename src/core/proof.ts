@@ -639,13 +639,14 @@ const LINE_STAGE_STATUS: Record<string, FactoryStageStatus> = {
 };
 
 /**
- * Map one line gate run to a `factory-run` predicate (BE-3854): policy
- * `line:<line>/<station>`, required stages = the station's cumulative gate.
- * Same privacy rules as a verify's predicate: ids, statuses and durations only.
+ * A line run's stages as a proof lists them (and the factory run sent to
+ * receivers, BE-3855): each stage once, in run order, `policy` when the
+ * station requires it.
  */
-export function buildLineRunPredicate(input: BuildLineRunPredicateInput): FactoryRunPredicate {
-  const required = [...new Set(input.required)];
-  const requiredSet = new Set(required);
+export function lineRunStages(
+  input: Pick<BuildLineRunPredicateInput, 'stages' | 'required' | 'kindById'>,
+): FactoryRunPredicate['stages'] {
+  const requiredSet = new Set(input.required);
   const stages: FactoryRunPredicate['stages'] = [];
   const seen = new Set<string>();
   for (const stage of input.stages) {
@@ -662,6 +663,17 @@ export function buildLineRunPredicate(input: BuildLineRunPredicateInput): Factor
         : {}),
     });
   }
+  return stages;
+}
+
+/**
+ * Map one line gate run to a `factory-run` predicate (BE-3854): policy
+ * `line:<line>/<station>`, required stages = the station's cumulative gate.
+ * Same privacy rules as a verify's predicate: ids, statuses and durations only.
+ */
+export function buildLineRunPredicate(input: BuildLineRunPredicateInput): FactoryRunPredicate {
+  const required = [...new Set(input.required)];
+  const stages = lineRunStages(input);
   const workUnit = predicateWorkUnit(input.workUnit);
   return {
     run: predicateRun(input.gateRunId, input.run),
