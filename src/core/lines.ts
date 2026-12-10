@@ -45,6 +45,8 @@ import { listRuns } from './runs';
 import { HarUsageError } from './expected-errors';
 import { multipleLinesError, toolArgumentLineHint, type LineHint } from './line-programs';
 import { runStage } from './stage-run';
+import { produceLineProof, type FactoryProofOutcome } from './proof';
+import { findWorkUnit } from './work-units';
 import { markDirty } from './sync-context';
 import type { StageResult, VerificationResult } from '../harness/schema';
 
@@ -281,6 +283,10 @@ export interface RunLineGateResult {
    * (`.har/validations/lines/<treeHash>.json`); absent outside a git checkout.
    */
   treeHash?: string;
+  /** This run's Factory Commits proof (BE-3854); absent when proofs are off or nothing ran. */
+  proof?: FactoryProofOutcome;
+  /** The proof added to HEAD's note right away, because HEAD already has the tree. */
+  proofNote?: FactoryProofOutcome;
 }
 
 const REASON_TAIL_LINES = 5;
@@ -331,6 +337,25 @@ function findPassOnTree(
   return undefined;
 }
 
+/** The checkout's working-tree hash, or undefined when it cannot be hashed. */
+function treeHashOf(checkoutDir: string): string | undefined {
+  try {
+    return isCheckoutRoot(checkoutDir) ? computeWorktreeSnapshot(checkoutDir).treeHash : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** sha256 hex of the line's `line.json`: the policy a line run's proof names. */
+function readLinePolicyDigest(definitionRoot: string, lineId: string, scope: LineScope): string | undefined {
+  try {
+    const bytes = fs.readFileSync(path.join(definitionRoot, lineProgramPathRel(lineId, scope)));
+    return crypto.createHash('sha256').update(bytes).digest('hex');
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Record a gate result against the tree of the checkout it ran in, so the
  * commit gate and `complete` can find it. Fail-open: a checkout that cannot
@@ -343,6 +368,7 @@ function recordGateTreeResult(input: {
   stationId: string;
   gate: Pick<RunLineGateResult, 'gateRunId' | 'scope' | 'pass' | 'skipped'>;
   finishedAt: string;
+  attestationDigest?: string;
 }): string | undefined {
   try {
     return recordLineTreeResult({
@@ -355,6 +381,7 @@ function recordGateTreeResult(input: {
         gateRunId: input.gate.gateRunId,
         scope: input.gate.scope,
         finishedAt: input.finishedAt,
+        ...(input.attestationDigest ? { attestationDigest: input.attestationDigest } : {}),
       },
     })?.treeHash;
   } catch {
@@ -516,16 +543,60 @@ export async function runLineGate(options: RunLineGateOptions): Promise<RunLineG
       startedAt,
       finishedAt,
     });
+    const checkoutDir = gateCheckoutDir(repoPath, slot);
+    const harnessRoot = resolveHarnessRoot(repoPath);
+    // A reused pass keeps the proof of the run it reuses (same tree, same station).
+    const reusedDigest = result.reusedFrom
+      ? (() => {
+          const earlier = getLineStationResult(
+            findLineTreeResults(checkoutDir, treeHashOf(checkoutDir) ?? ''),
+            lineId,
+            options.station,
+          );
+          return earlier?.gateRunId === result.reusedFrom ? earlier.attestationDigest : undefined;
+        })()
+      : undefined;
     const treeHash = recordGateTreeResult({
       repoPath,
-      checkoutDir: gateCheckoutDir(repoPath, slot),
+      checkoutDir,
       lineId,
       stationId: options.station,
       gate: { gateRunId, scope, pass: result.pass, skipped: result.skipped },
       finishedAt,
+      ...(reusedDigest ? { attestationDigest: reusedDigest } : {}),
     });
+    // Factory Commits proof of a run that ran something (BE-3854); off by default, never throws.
+    const proof =
+      treeHash && !result.skipped && !result.reusedFrom
+        ? produceLineProof({
+            harnessRoot,
+            checkoutDir,
+            treeHash,
+            gateRunId,
+            lineId,
+            stationId: options.station,
+            required: required.map((stage) => stage.id),
+            stages: result.stages,
+            kindById: new Map(registry.stages.map((stage) => [stage.id, stage.kind])),
+            policyDigest: readLinePolicyDigest(definitionRoot, lineId, scope),
+            run: { startedAt, finishedAt },
+            workUnit: slot?.workUnitId
+              ? {
+                  id: slot.workUnitId,
+                  source: findWorkUnit(harnessRoot, slot.workUnitId)?.source,
+                  attemptId: slot.attemptId,
+                }
+              : undefined,
+          })
+        : {};
     await publishLineGateRun(record);
-    return { gateRunId, ...result, ...(treeHash ? { treeHash } : {}) };
+    return {
+      gateRunId,
+      ...result,
+      ...(treeHash ? { treeHash } : {}),
+      ...(proof.outcome ? { proof: proof.outcome } : {}),
+      ...(proof.note ? { proofNote: proof.note } : {}),
+    };
   };
 
   const registry = readStageRegistry(definitionRoot);

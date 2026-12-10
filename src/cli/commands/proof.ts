@@ -11,6 +11,7 @@ import {
   runFactoryProofCarry,
   runFactoryProofQuery,
   runFactoryProofSync,
+  type NoteProof,
 } from '../../core/proof';
 import { removeUnusedProofPieces, resolveCheckoutRoot } from '../../core/hooks';
 import { getHarnessDir } from '../../harness/manifest';
@@ -51,7 +52,22 @@ function short(sha: unknown): string {
   return typeof sha === 'string' ? sha.slice(0, 12) : '?';
 }
 
-function summarizeVerify(result: unknown): void {
+/** What a proof is for: `line <line>/<station>`, else its policy id. */
+function proofLabel(proof: NoteProof): string {
+  if (proof.lineId && proof.stationId) return `line ${proof.lineId}/${proof.stationId}`;
+  return proof.policyId ?? 'unknown policy';
+}
+
+function printProofs(proofs: NoteProof[] | undefined): void {
+  if (!proofs?.length) return;
+  const lines = proofs.filter((proof) => proof.lineId);
+  info(`Proofs: ${proofs.length}${lines.length ? ` (lines: ${[...new Set(lines.map((p) => `${p.lineId}/${p.stationId}`))].join(', ')})` : ''}`);
+  for (const proof of proofs) {
+    info(`  ${proof.digest.slice(0, 19)}…  ${proofLabel(proof)}  ${proof.verdict ?? '?'}${proof.runId ? `  run ${proof.runId.slice(0, 8)}` : ''}`);
+  }
+}
+
+function summarizeVerify(result: unknown, proofs?: NoteProof[]): void {
   const commits = asRecord(result)?.commits;
   if (!Array.isArray(commits) || commits.length === 0) {
     info('No commits verified.');
@@ -66,9 +82,10 @@ function summarizeVerify(result: unknown): void {
       warn(`  ${problem.code ?? 'PROBLEM'}: ${problem.message ?? ''}`);
     }
   }
+  printProofs(proofs);
 }
 
-function summarizeShow(result: unknown): void {
+function summarizeShow(result: unknown, proofs?: NoteProof[]): void {
   const shown = asRecord(result) ?? {};
   info(`Commit: ${String(shown.commit ?? '?')}`);
   info(`Tree:   ${String(shown.tree ?? '?')}`);
@@ -83,6 +100,10 @@ function summarizeShow(result: unknown): void {
   }
   const attestations = Array.isArray(note.attestations) ? note.attestations : [];
   info(`Factory note: ${attestations.length} attestation${attestations.length === 1 ? '' : 's'}`);
+  if (proofs?.length) {
+    printProofs(proofs);
+    return;
+  }
   for (const attestation of attestations) {
     const entry = asRecord(attestation) ?? {};
     info(`  ${String(entry.digest ?? '?')}  ${String(entry.predicateType ?? '')}`);
@@ -101,9 +122,9 @@ function report(command: ProofCommand, json: boolean, result: FactoryProofQueryR
   if (json && result.available && result.stdout) {
     process.stdout.write(result.stdout.endsWith('\n') ? result.stdout : `${result.stdout}\n`);
   } else if (result.result !== null) {
-    if (command === 'verify') summarizeVerify(result.result);
+    if (command === 'verify') summarizeVerify(result.result, result.proofs);
     else if (command === 'carry') summarizeCarry(result.result);
-    else summarizeShow(result.result);
+    else summarizeShow(result.result, result.proofs);
   }
   if (result.code !== 0 && result.stderr.trim()) {
     error(`git factory ${command}: ${result.stderr.trim().split('\n')[0]}`);

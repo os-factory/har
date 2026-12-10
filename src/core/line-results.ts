@@ -201,3 +201,45 @@ export function recordLineTreeResult(input: RecordLineTreeResultInput): LineTree
   markDirty(input.checkoutDir);
   return results;
 }
+
+export interface SetLineStationAttestationInput {
+  checkoutDir: string;
+  harnessRoot: string;
+  treeHash: string;
+  lineId: string;
+  stationId: string;
+  /** Only the result this gate run recorded gets the digest. */
+  gateRunId: string;
+  attestationDigest: string;
+}
+
+/**
+ * Store the digest of a line run's Factory Commits proof on the result it
+ * recorded for the tree (BE-3854), in the checkout's record and its mirror.
+ * Does nothing when a later run replaced that result. Never throws.
+ */
+export function setLineStationAttestationDigest(input: SetLineStationAttestationInput): void {
+  try {
+    const existing = findLineTreeResults(input.checkoutDir, input.treeHash);
+    const current = existing?.lines[input.lineId]?.stations[input.stationId];
+    if (!existing || !current || current.gateRunId !== input.gateRunId) return;
+    const results = LineTreeResultsSchema.parse({
+      ...existing,
+      lines: {
+        ...existing.lines,
+        [input.lineId]: {
+          stations: {
+            ...existing.lines[input.lineId].stations,
+            [input.stationId]: { ...current, attestationDigest: input.attestationDigest },
+          },
+        },
+      },
+    });
+    writeResults(input.checkoutDir, results);
+    if (path.resolve(input.harnessRoot) !== path.resolve(resolveRecordCheckout(input.checkoutDir))) {
+      writeResults(input.harnessRoot, results);
+    }
+  } catch {
+    // the proof file is still there; only the commit note will miss it
+  }
+}
