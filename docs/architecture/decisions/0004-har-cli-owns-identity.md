@@ -260,7 +260,11 @@ HAR cannot see a session end. Its segment is closed by the session's next
 segment, like any other: an orchestrator that runs `work-bind` from a slot
 joins that slot (section 2, `join`), and its next launch puts it back on the
 same automatic attempt. Both records go to every receiver with the launch's
-other records.
+other records. The work unit of the slot the session held, and that of each
+slot it launches while orchestrating, get the automatic unit as
+`parentWorkUnitId` when they have no parent yet (an existing or explicit parent
+is never changed); the parent is stored in HAR's own work unit record, so every
+later publish of the unit carries it, and the held unit is republished at once.
 
 **Attempt fields.** Every attempt a launch creates records `launchedBy`, the
 agent session that ran it (`{ agentTool, sessionId }`, `null` when none was

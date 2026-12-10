@@ -165,6 +165,31 @@ export function upsertWorkUnit(
   return record;
 }
 
+/**
+ * Give a work unit a parent when it has none (an orchestrating session links
+ * the units it works on under its automatic unit). An existing parent is never
+ * changed (it is immutable, see {@link upsertWorkUnit}), and the outcome is
+ * left as it is: this is not a relaunch.
+ */
+export function linkWorkUnitParent(
+  harnessRoot: string,
+  workUnitId: string,
+  parentWorkUnitId: string,
+): 'linked' | 'kept' | 'unknown' {
+  if (workUnitId === parentWorkUnitId) return 'kept';
+  const existing = findWorkUnit(harnessRoot, workUnitId);
+  if (!existing) return 'unknown';
+  if (existing.parentWorkUnitId !== undefined) return 'kept';
+  const record = WorkUnitRecordSchema.parse({
+    ...existing,
+    parentWorkUnitId: WorkUnitMetadataSchema.parse({ workUnitId, parentWorkUnitId }).parentWorkUnitId,
+    updatedAt: new Date().toISOString(),
+  });
+  writeRecord(hashedRecordPath(harnessRoot, WORK_UNITS_DIR, workUnitId), record);
+  markDirty(harnessRoot);
+  return 'linked';
+}
+
 export function addWorkUnitLinks(
   harnessRoot: string,
   workUnitId: string,

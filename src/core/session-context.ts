@@ -780,6 +780,10 @@ export type LaunchSegmentResult =
       automatic: AutomaticAttempt;
       /** The attempt of the segment the session left, when it had one. */
       previousAttemptId?: string;
+      /** The work unit of the segment the session left (the slot it already held), when it had one. */
+      previousWorkUnitId?: string;
+      /** The repository of the segment the session left, when it said. */
+      previousRepositoryUrl?: string;
     }
   | { action: 'automatic'; agent: AgentSessionRef; attemptId?: string }
   | { action: 'released'; agent: AgentSessionRef; previousAttemptId?: string };
@@ -850,7 +854,17 @@ export function recordLaunchSegment(options: {
     home: options.home,
     reason: 'orchestrator',
   });
-  return { action: 'orchestrator', agent, context, automatic, ...(previousAttemptId ? { previousAttemptId } : {}) };
+  const previousWorkUnitId = current.attributes[SEGMENT_ATTR.workUnitId];
+  const previousRepositoryUrl = current.attributes[SEGMENT_ATTR.repositoryUrl];
+  return {
+    action: 'orchestrator',
+    agent,
+    context,
+    automatic,
+    ...(previousAttemptId ? { previousAttemptId } : {}),
+    ...(previousWorkUnitId ? { previousWorkUnitId } : {}),
+    ...(previousRepositoryUrl ? { previousRepositoryUrl } : {}),
+  };
 }
 
 /**

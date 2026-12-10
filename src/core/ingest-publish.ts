@@ -627,6 +627,25 @@ export async function publishAutomaticAttemptRecords(
   return publishIngest(automaticAttemptRecordsBatch(input), { repoPath: input.harnessRoot, ...options });
 }
 
+/**
+ * One work unit's record, to every receiver (fail-open): a unit that changed
+ * outside a launch of its own slot (an orchestrating launch gave it a parent).
+ */
+export async function publishWorkUnit(
+  input: { harnessRoot: string; workUnitId: string; repositoryUrl: string | null },
+  options: PublishOptions = {},
+): Promise<PublishResult> {
+  if (!getIngestQueueRoot(options.env)) return { queued: [] };
+  let record: unknown;
+  try {
+    record = buildWorkUnitRecord(input.harnessRoot, input.workUnitId, input.repositoryUrl);
+  } catch {
+    record = undefined;
+  }
+  if (record === undefined) return { queued: [] };
+  return publishIngest({ records: [record] }, { repoPath: input.harnessRoot, ...options });
+}
+
 export interface FactoryRunBatchInput {
   harnessRoot: string;
   /** Where the verified `.har/stages.json` lives (#611); defaults to `harnessRoot`. */

@@ -36,7 +36,9 @@ import {
   bindValidationToAttempt,
   createWorkAttempt,
   decideWorkUnitOutcome,
+  findWorkAttempt,
   findWorkUnit,
+  linkWorkUnitParent,
   upsertWorkUnit,
 } from './work-units';
 import { resolveHarnessRoot } from '../harness/manifest';
@@ -54,6 +56,7 @@ import { resolveWorktreeMode } from './worktree-mode';
 import { currentAgentSession, recordLaunchBinding, recordReleaseBindings } from './session-bindings';
 import {
   SessionContextLockError,
+  automaticWorkUnitId,
   endSlotOccupancySegments,
   recordLaunchSegment,
   slotRepositoryUrl,
@@ -65,6 +68,7 @@ import {
   publishFactoryRun,
   publishSessionSegmentsOf,
   publishSlotRecords,
+  publishWorkUnit,
   receiversTakeSlotlessAttempts,
 } from './ingest-publish';
 import {
@@ -119,6 +123,19 @@ export function describeLaunchTelemetry(
     return `Telemetry is not enabled for ${agent.agentTool} (otel-hook not registered, or HAR telemetry off): usage in this slot will have no cost. Run \`har telemetry on\`.`;
   }
   return undefined;
+}
+
+/** The units among `candidates` whose parent is `parentId`, each once, in order. */
+function linkedUnder(harnessRoot: string, parentId: string, candidates: Array<string | undefined>): string[] {
+  const ids = [...new Set(candidates.filter((id): id is string => id !== undefined && id !== parentId))];
+  return ids.filter((id) => findWorkUnit(harnessRoot, id)?.parentWorkUnitId === parentId);
+}
+
+/** `; ENG-1 and ENG-2 are linked under it` (empty when none is). */
+export function describeLinkedUnits(ids: readonly string[]): string {
+  if (ids.length === 0) return '';
+  const list = ids.length === 1 ? ids[0] : `${ids.slice(0, -1).join(', ')} and ${ids[ids.length - 1]}`;
+  return `; ${list} ${ids.length === 1 ? 'is' : 'are'} linked under it`;
 }
 
 function extractShellOutput(result: StageResult): { stdout: string; stderr: string; code: number } {
@@ -433,16 +450,48 @@ export class RunService {
           if (err instanceof SessionContextLockError) launchNotices.push(err.message);
         }
         if (launchSegment?.action === 'orchestrator') {
+          const automaticId = launchSegment.automatic.workUnitId;
+          // The slot the session already holds and the new one go under the automatic unit; a
+          // parent a unit already has (an explicit --parent-work-id included) is kept.
+          // Only a unit of this harness: a slot held in another repository keeps its records there.
+          const previousAttempt = launchSegment.previousAttemptId
+            ? findWorkAttempt(harnessRoot, launchSegment.previousAttemptId)
+            : undefined;
+          const held =
+            previousAttempt && previousAttempt.workUnitId === launchSegment.previousWorkUnitId
+              ? launchSegment.previousWorkUnitId
+              : undefined;
+          const heldLinked = held !== undefined && linkWorkUnitParent(harnessRoot, held, automaticId) === 'linked';
+          if (session.workUnitId) linkWorkUnitParent(harnessRoot, session.workUnitId, automaticId);
+          const linked = linkedUnder(harnessRoot, automaticId, [held, session.workUnitId]);
           launchNotices.push(
-            `This agent session already works in another slot, so it stays out of slot ${options.agentId}: its own work is booked on work unit ${launchSegment.automatic.workUnitId}. An agent started in the slot is attributed to the slot by its work context.`,
+            `This agent session already works in another slot, so it stays out of slot ${options.agentId}: its own work is booked on work unit ${automaticId}${describeLinkedUnits(linked)}. An agent started in the slot is attributed to the slot by its work context.`,
           );
+          const repositoryUrl = slotRepositoryUrl(session.workDir, harnessRoot) ?? null;
           await publishAutomaticAttemptRecords({
             harnessRoot,
-            workUnitId: launchSegment.automatic.workUnitId,
+            workUnitId: automaticId,
             attemptId: launchSegment.automatic.attemptId,
-            repositoryUrl: slotRepositoryUrl(session.workDir, harnessRoot) ?? null,
+            repositoryUrl,
             previousAttemptId: launchSegment.previousAttemptId,
           });
+          if (heldLinked && held !== session.workUnitId) {
+            // The held slot's unit is not republished by this launch otherwise: receivers get its parent now.
+            await publishWorkUnit({
+              harnessRoot,
+              workUnitId: held,
+              repositoryUrl: launchSegment.previousRepositoryUrl ?? repositoryUrl,
+            });
+          }
+        }
+        if (launchSegment?.action === 'automatic' && session.workUnitId) {
+          // A further slot of a session that already orchestrates goes under its automatic unit too.
+          const automaticId = automaticWorkUnitId(launchSegment.agent);
+          if (linkWorkUnitParent(harnessRoot, session.workUnitId, automaticId) === 'linked') {
+            launchNotices.push(
+              `This agent session already orchestrates other slots, so it stays out of slot ${options.agentId}: its own work stays booked on work unit ${automaticId}${describeLinkedUnits([session.workUnitId])}.`,
+            );
+          }
         }
         if (launchSegment?.action === 'released') {
           launchNotices.push(

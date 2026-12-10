@@ -48,6 +48,7 @@ import {
 } from '../src/core/session-context';
 import {
   automaticAttemptRecordsBatch,
+  buildWorkUnitRecord,
   publishAutomaticAttemptRecords,
 } from '../src/core/ingest-publish';
 import { buildMissionControlDestination, writeDestinations } from '../src/core/telemetry-destinations';
@@ -56,6 +57,7 @@ import { describeLaunchTelemetry, launchEnvironment } from '../src/core/run-serv
 import { bindWorkUnit } from '../src/core/work-bind';
 import {
   createWorkAttempt,
+  decideWorkUnitOutcome,
   findWorkAttempt,
   findWorkUnit,
   listWorkAttempts,
@@ -391,6 +393,102 @@ describe('launchedBy and telemetry on the Attempt', () => {
       receiver(false);
       await twoLaunches();
       expectReleased();
+    });
+
+    function sentWorkUnits(): Array<{ workUnitId: string; parentWorkUnitId: string | null }> {
+      return posted
+        .filter((call) => call.url.endsWith('/v2/records'))
+        .flatMap((call) => (call.body as { records: Array<{ type: string; workUnitId: string; parentWorkUnitId: string | null }> }).records)
+        .filter((record) => record.type === 'WorkUnit');
+    }
+
+    describe('the work units of an orchestrating session are linked under its automatic unit', () => {
+      beforeEach(() => {
+        installHook('0.16.0');
+        receiver(true);
+      });
+
+      it('the new slot and the slot it holds get the automatic unit as parent; the held one is republished', async () => {
+        const automaticId = automaticWorkUnitId(ORCHESTRATOR);
+        const first = await launchEnvironment({ repoPath: repo, agentId: 1, capture: true, workUnitId: 'ENG-1' });
+        expect(findWorkUnit(repo, 'ENG-1')!.parentWorkUnitId).toBeUndefined();
+        expect(first.warnings ?? []).not.toEqual(expect.arrayContaining([expect.stringContaining('linked under')]));
+        posted = [];
+
+        const second = await launchEnvironment({ repoPath: repo, agentId: 2, capture: true, workUnitId: 'ENG-2' });
+        expect(second.code).toBe(0);
+        expect(findWorkUnit(repo, 'ENG-1')!.parentWorkUnitId).toBe(automaticId);
+        expect(findWorkUnit(repo, 'ENG-2')!.parentWorkUnitId).toBe(automaticId);
+        expect(findWorkUnit(repo, automaticId)!.parentWorkUnitId).toBeUndefined();
+        expect(second.warnings).toEqual(
+          expect.arrayContaining([
+            `This agent session already works in another slot, so it stays out of slot 2: its own work is booked on work unit ${automaticId}; ENG-1 and ENG-2 are linked under it. An agent started in the slot is attributed to the slot by its work context.`,
+          ]),
+        );
+        const sent = sentWorkUnits();
+        expect(sent).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ workUnitId: 'ENG-1', parentWorkUnitId: automaticId }),
+            expect.objectContaining({ workUnitId: 'ENG-2', parentWorkUnitId: automaticId }),
+          ]),
+        );
+        for (const record of sent) IngestV2RecordSchema.parse(record);
+
+        // Stored locally: a later publish (an outcome at complete) still carries it.
+        decideWorkUnitOutcome(repo, 'ENG-1', { decision: 'abandoned', decidedAt: '2026-11-12T12:00:00.000Z' });
+        expect(buildWorkUnitRecord(repo, 'ENG-1', null)).toMatchObject({
+          parentWorkUnitId: automaticId,
+          outcome: expect.objectContaining({ decision: 'abandoned' }),
+        });
+      });
+
+      it('an explicit --parent-work-id on the new slot wins; the held slot is still linked', async () => {
+        const automaticId = automaticWorkUnitId(ORCHESTRATOR);
+        await launchEnvironment({ repoPath: repo, agentId: 1, capture: true, workUnitId: 'ENG-1' });
+        const second = await launchEnvironment({
+          repoPath: repo,
+          agentId: 2,
+          capture: true,
+          workUnitId: 'ENG-2',
+          parentWorkUnitId: 'ENG-100',
+        });
+        expect(findWorkUnit(repo, 'ENG-2')!.parentWorkUnitId).toBe('ENG-100');
+        expect(findWorkUnit(repo, 'ENG-1')!.parentWorkUnitId).toBe(automaticId);
+        expect(second.warnings).toEqual(expect.arrayContaining([expect.stringContaining(`${automaticId}; ENG-1 is linked under it.`)]));
+      });
+
+      it('a held slot whose unit already has a parent keeps it and is not republished', async () => {
+        const automaticId = automaticWorkUnitId(ORCHESTRATOR);
+        await launchEnvironment({ repoPath: repo, agentId: 1, capture: true, workUnitId: 'ENG-1', parentWorkUnitId: 'ENG-100' });
+        posted = [];
+        const second = await launchEnvironment({ repoPath: repo, agentId: 2, capture: true, workUnitId: 'ENG-2' });
+        expect(findWorkUnit(repo, 'ENG-1')!.parentWorkUnitId).toBe('ENG-100');
+        expect(findWorkUnit(repo, 'ENG-2')!.parentWorkUnitId).toBe(automaticId);
+        expect(sentWorkUnits().map((unit) => unit.workUnitId)).not.toContain('ENG-1');
+        expect(second.warnings).toEqual(expect.arrayContaining([expect.stringContaining(`${automaticId}; ENG-2 is linked under it.`)]));
+      });
+
+      it('a further slot of a session already on its automatic attempt is linked too', async () => {
+        const automaticId = automaticWorkUnitId(ORCHESTRATOR);
+        await launchEnvironment({ repoPath: repo, agentId: 1, capture: true, workUnitId: 'ENG-1' });
+        await launchEnvironment({ repoPath: repo, agentId: 2, capture: true, workUnitId: 'ENG-2' });
+        const third = await launchEnvironment({ repoPath: repo, agentId: 3, capture: true, workUnitId: 'ENG-3' });
+        expect(findWorkUnit(repo, 'ENG-3')!.parentWorkUnitId).toBe(automaticId);
+        expect(third.warnings).toEqual(
+          expect.arrayContaining([
+            `This agent session already orchestrates other slots, so it stays out of slot 3: its own work stays booked on work unit ${automaticId}; ENG-3 is linked under it.`,
+          ]),
+        );
+      });
+
+      it('released (orchestrator rule off) and session-less launches link nothing', async () => {
+        installHook('0.15.1');
+        await launchEnvironment({ repoPath: repo, agentId: 1, capture: true, workUnitId: 'ENG-1' });
+        await launchEnvironment({ repoPath: repo, agentId: 2, capture: true, workUnitId: 'ENG-2' });
+        delete process.env.CLAUDE_CODE_SESSION_ID;
+        await launchEnvironment({ repoPath: repo, agentId: 3, capture: true, workUnitId: 'ENG-3' });
+        for (const id of ['ENG-1', 'ENG-2', 'ENG-3']) expect(findWorkUnit(repo, id)!.parentWorkUnitId).toBeUndefined();
+      });
     });
 
     it('a receiver that never said it stores slotless attempts is never sent one', async () => {

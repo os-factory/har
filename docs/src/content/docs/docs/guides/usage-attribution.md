@@ -38,7 +38,10 @@ from:
   A session that launches a slot while it already works in another one is
   orchestrating: it does not move into the new slot. Its own usage goes to an
   automatic work unit for that session (`session-…`, source `session`), and the
-  agents started in the slots are attributed by each slot's work context. This
+  agents started in the slots are attributed by each slot's work context. The
+  work units of the slot it held and of every slot it launches are linked under
+  that automatic unit (`parentWorkUnitId`), unless they already have a parent,
+  such as one given with `--parent-work-id`. This
   needs every records receiver to advertise slotless attempts and an otel-hook
   that reads work contexts; until then the session is only released from its
   slot, and its own usage stays at session level. A launch without a work unit
