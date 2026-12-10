@@ -16,7 +16,7 @@ import { readSlotRegistry, isSlotResumable } from '../core/slot-registry';
 /** Runs `git -C <cwd> <args…>` and returns trimmed stdout. */
 export type GitRunner = (args: string[], cwd: string) => string;
 
-const defaultGit: GitRunner = (args, cwd) =>
+export const defaultGit: GitRunner = (args, cwd) =>
   execFileSync('git', ['-C', cwd, ...args], {
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],

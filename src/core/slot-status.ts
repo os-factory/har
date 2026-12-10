@@ -26,6 +26,7 @@ import { harnessUsesPm2 } from '../harness/capabilities';
 import { readGitRemote } from './git-remote';
 import { listDockerContainers, type DockerRow } from './control-port';
 import { snapshotMemo } from './status-snapshot';
+import { gitPrefix, resolveSlotWorktreePath } from './slot-worktree';
 
 const BYPASS_WARNING_MS = 15 * 60 * 1000;
 
@@ -43,29 +44,6 @@ function runGit(cwd: string, args: string): string | undefined {
 
 function readWorktreeBranch(worktreePath: string): string | undefined {
   return runGit(worktreePath, 'rev-parse --abbrev-ref HEAD');
-}
-
-function gitPrefix(cwd: string): string {
-  return snapshotMemo(`git-prefix\0${path.resolve(cwd)}`, () => runGit(cwd, 'rev-parse --show-prefix') ?? '');
-}
-
-function discoverSessionWorktreePath(harnessRoot: string, agentId: number): string | undefined {
-  const worktreesRoot = path.join(os.homedir(), 'worktrees');
-  if (!fs.existsSync(worktreesRoot)) return undefined;
-
-  const suffix = `-har-agent-${agentId}-`;
-  const relPrefix = gitPrefix(harnessRoot);
-  const matches = fs
-    .readdirSync(worktreesRoot, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && entry.name.includes(suffix))
-    .map((entry) => path.join(worktreesRoot, entry.name))
-    .filter(
-      (candidate) =>
-        fs.existsSync(path.join(candidate, relPrefix, `.env.agent.${agentId}`)) &&
-        sameGitCheckout(harnessRoot, candidate),
-    );
-
-  return matches.sort()[0];
 }
 
 /** "unknown" | "clean" | "dirty (N changed)" — mirrors the bash slot_dirty_summary. */
@@ -320,17 +298,7 @@ function collectSlotStatus(
   // Session registry is the source of truth; fallback discovery keeps partial
   // launches recoverable when a script failed after creating the worktree/env.
   const session = readSlotRegistry(harnessRoot, agentId);
-  const legacyWorktreePath = path.join(
-    os.homedir(),
-    'worktrees',
-    `${projectName}-agent-${agentId}`,
-  );
-  const worktreePath =
-    session?.worktreePath && fs.existsSync(session.worktreePath)
-      ? session.worktreePath
-      : fs.existsSync(legacyWorktreePath)
-        ? legacyWorktreePath
-        : discoverSessionWorktreePath(harnessRoot, agentId);
+  const worktreePath = resolveSlotWorktreePath(harnessRoot, agentId, session?.worktreePath);
 
   const workDir = resolveAgentWorkDir(harnessRoot, agentId);
   const envInWorkDir = workDir ? fs.existsSync(path.join(workDir, `.env.agent.${agentId}`)) : false;

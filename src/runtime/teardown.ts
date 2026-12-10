@@ -4,10 +4,11 @@ import * as os from 'os';
 import { readHarnessEnv } from '../harness/env';
 import { getHarnessDir, resolveHarnessRoot } from '../harness/manifest';
 import { readSlotRegistry, removeSlotRegistry } from '../core/slot-registry';
+import { resolveSlotWorktreePath } from '../core/slot-worktree';
 import { defaultExec, ExecFn, LogFn } from './exec';
 import { dropAgentDatabase, infraEnabled, infraPortDefault, removeMinioBucket, HttpRequestFn } from './infra';
 import { deleteAgentProcesses } from './process';
-import { GitRunner, removeSessionWorktree } from './worktree';
+import { defaultGit, GitRunner, removeSessionWorktree } from './worktree';
 import { detectProcessManager } from './launch';
 import { releaseSimulator } from './xcode-sim';
 import { loadInfraState } from '../core/slot-ports';
@@ -45,10 +46,31 @@ export async function teardownSession(options: TeardownSessionOptions): Promise<
 
   const session = readSlotRegistry(repoRoot, agentId);
   const homeDir = options.homeDir ?? os.homedir();
-  const worktreePath =
-    session?.worktreePath || path.join(homeDir, 'worktrees', `${projectName}-agent-${agentId}`);
+  const git = options.git ?? defaultGit;
+  const ownsWorktree = session?.mode === undefined || session.mode === 'worktree';
+  const recordedWorktree =
+    session?.worktreePath && fs.existsSync(session.worktreePath) ? session.worktreePath : undefined;
+  // Without a usable record, find the worktree the way status does (BE-3890):
+  // whatever status shows as holding the slot is what teardown frees.
+  const discoveredWorktree =
+    ownsWorktree && !recordedWorktree
+      ? resolveSlotWorktreePath(repoRoot, agentId, undefined, homeDir)
+      : undefined;
+  const worktreePath = discoveredWorktree ?? session?.worktreePath ?? '';
   const workDir = session?.workDir ?? '';
-  const branch = session?.branch ?? '';
+  // A discovered worktree is not the recorded one, so its own branch is the one kept or deleted.
+  const branch = discoveredWorktree
+    ? readWorktreeBranch(git, discoveredWorktree) ?? ''
+    : session?.branch ?? '';
+
+  // No record proves the uncommitted work in a discovered worktree is
+  // disposable, so it is never forced away.
+  if (discoveredWorktree && worktreeIsDirty(git, discoveredWorktree)) {
+    out(`ERROR: ${discoveredWorktree} holds slot ${agentId} and has uncommitted changes.`);
+    out('  No session record says HAR owns that work, so teardown leaves it in place.');
+    out(`  Commit or stash it, or remove it yourself: git worktree remove --force ${discoveredWorktree}`);
+    return { code: 1 };
+  }
 
   // ── pre-teardown hook (#238) — session resources still exist ────────────────
   const preHook = runLifecycleHook('pre-teardown', {
@@ -118,6 +140,18 @@ export async function teardownSession(options: TeardownSessionOptions): Promise<
     releaseSimulator({ env, harnessDir, repoRoot, agentId }, out);
   }
 
+  // Status must now see the slot free; anything it still finds was not torn
+  // down. The record stays on failure, so a rerun can finish the job and close
+  // the work unit's attempt.
+  const remaining = resolveSlotWorktreePath(repoRoot, agentId, undefined, homeDir);
+  const leftover =
+    removed.removedWorktree && fs.existsSync(removed.removedWorktree) ? removed.removedWorktree : remaining;
+  if (leftover) {
+    out(`ERROR: slot ${agentId} is still held by ${leftover} — it could not be removed.`);
+    out(`  Run teardown again, or remove it with: git worktree remove --force ${leftover}`);
+    return { code: 1 };
+  }
+
   removeSlotRegistry(repoRoot, agentId);
 
   // ── post-teardown hook (#238) — everything is gone; failure policy is config ─
@@ -138,6 +172,30 @@ export async function teardownSession(options: TeardownSessionOptions): Promise<
     );
   }
 
+  if (!session && !removed.removedWorktree) {
+    out(`Agent ${agentId}: no session record and no worktree found for ${repoRoot} — nothing to tear down.`);
+    out('  If the slot was launched from a sub-harness or another checkout, run teardown from there.');
+    return { code: 0 };
+  }
+
   out(`✓ Agent ${agentId} torn down`);
   return { code: 0 };
+}
+
+function readWorktreeBranch(git: GitRunner, worktreePath: string): string | undefined {
+  try {
+    const branch = git(['rev-parse', '--abbrev-ref', 'HEAD'], worktreePath);
+    return branch && branch !== 'HEAD' ? branch : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function worktreeIsDirty(git: GitRunner, worktreePath: string): boolean {
+  try {
+    return git(['status', '--porcelain'], worktreePath).length > 0;
+  } catch {
+    // Unreadable state is not proof of a clean tree.
+    return true;
+  }
 }
