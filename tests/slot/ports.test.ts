@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import * as net from 'net';
-import { computePreviewUrls } from '../src/core/local-executor';
+import { computePreviewUrls } from '../../src/core/local-executor';
 import {
   defaultAppPort,
   isPortInUse,
@@ -11,7 +11,7 @@ import {
   pickFreePort,
   portStep,
   slotPortLaneEnd,
-} from '../src/core/slot-ports';
+} from '../../src/core/slot-ports';
 
 async function listenOn(host: string, port: number): Promise<net.Server> {
   const server = net.createServer();
@@ -116,7 +116,7 @@ describe('computePreviewUrls', () => {
 });
 
 // PM2 slot naming formulas are TS-only since #234 (pm2SlotPrefix / pm2DeleteRegex
-// in src/runtime/process.ts, covered by tests/runtime-process.test.ts).
+// in src/runtime/process.ts, covered by tests/runtime/process.test.ts).
 
 describe('port formulas', () => {
   it('computes default app ports and lane ends (step 10)', () => {

@@ -1,4 +1,4 @@
-import { planSlotDatabaseSteps } from '../src/runtime/slot-database';
+import { planSlotDatabaseSteps } from '../../src/runtime/slot-database';
 
 /** #345: HARNESS_DB_SEED_CMD must run per slot when no shared db service seeds a template. */
 describe('planSlotDatabaseSteps (#345)', () => {

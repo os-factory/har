@@ -16,7 +16,7 @@ jest.mock('os', () => {
 });
 
 const finishCommand = jest.fn(async (_code: number) => undefined);
-jest.mock('../src/cli/finish-command', () => ({
+jest.mock('../../src/cli/finish-command', () => ({
   finishCommand: (code: number) => finishCommand(code),
   finishWithError: (err: unknown) => {
     throw err;
@@ -24,12 +24,12 @@ jest.mock('../src/cli/finish-command', () => ({
 }));
 
 // No clipboard, Docker probe, Mission Control, git-factory or browser from a test.
-jest.mock('../src/utils/clipboard', () => ({
-  ...jest.requireActual('../src/utils/clipboard'),
+jest.mock('../../src/utils/clipboard', () => ({
+  ...jest.requireActual('../../src/utils/clipboard'),
   copyTextToClipboard: jest.fn(() => ({ ok: false, detail: 'test' })),
 }));
-jest.mock('../src/core/docker-status', () => ({
-  ...jest.requireActual('../src/core/docker-status'),
+jest.mock('../../src/core/docker-status', () => ({
+  ...jest.requireActual('../../src/core/docker-status'),
   detectDockerStatus: jest.fn(() => ({
     cliInstalled: true,
     daemonRunning: true,
@@ -37,21 +37,21 @@ jest.mock('../src/core/docker-status', () => ({
   })),
   warnIfDockerUnavailable: jest.fn(() => null),
 }));
-jest.mock('../src/core/control-sync', () => ({
-  ...jest.requireActual('../src/core/control-sync'),
+jest.mock('../../src/core/control-sync', () => ({
+  ...jest.requireActual('../../src/core/control-sync'),
   isControlApiReachable: jest.fn(async () => false),
   ensureRepoRegisteredWithControl: jest.fn(async () => undefined),
 }));
-jest.mock('../src/core/proof', () => ({
-  ...jest.requireActual('../src/core/proof'),
+jest.mock('../../src/core/proof', () => ({
+  ...jest.requireActual('../../src/core/proof'),
   ensureFactoryProof: jest.fn(() => ({ status: 'skipped', reason: 'test' })),
 }));
-jest.mock('../src/core/otel-hooks', () => {
-  const actual = jest.requireActual('../src/core/otel-hooks');
+jest.mock('../../src/core/otel-hooks', () => {
+  const actual = jest.requireActual('../../src/core/otel-hooks');
   return {
     ...actual,
     ensureOtelHooks: jest.fn(() => {
-      const { readAgentHookConsent } = jest.requireActual('../src/core/agent-hook-consent');
+      const { readAgentHookConsent } = jest.requireActual('../../src/core/agent-hook-consent');
       const consent = readAgentHookConsent();
       return {
         ok: true,
@@ -67,13 +67,13 @@ jest.mock('../src/core/otel-hooks', () => {
 });
 // The browser sign-in of `har kerno connect`: stores a connection the way a completed login does.
 const signIns: string[] = [];
-jest.mock('../src/core/portal-connect', () => {
-  const actual = jest.requireActual('../src/core/portal-connect');
+jest.mock('../../src/core/portal-connect', () => {
+  const actual = jest.requireActual('../../src/core/portal-connect');
   return {
     ...actual,
     runPortalConnect: jest.fn(async (input: { portalUrl: string }) => {
       signIns.push(input.portalUrl);
-      const { connectPortal } = jest.requireActual('../src/core/portal-targets');
+      const { connectPortal } = jest.requireActual('../../src/core/portal-targets');
       return connectPortal({
         portalUrl: input.portalUrl,
         workspaceId: 'ws-1',
@@ -86,12 +86,12 @@ jest.mock('../src/core/portal-connect', () => {
   };
 });
 
-import { envCommand } from '../src/cli/commands/env';
-import { onboardCommand } from '../src/cli/commands/onboard';
-import { COMMIT_GATE_EXPLANATION, prompter } from '../src/cli/feature-questions';
-import { getHooksStatus } from '../src/core/hooks';
-import { copyTextToClipboard } from '../src/utils/clipboard';
-import { addTelemetryDestination, buildOtlpDestination } from '../src/core/telemetry-destinations';
+import { envCommand } from '../../src/cli/commands/env';
+import { onboardCommand } from '../../src/cli/commands/onboard';
+import { COMMIT_GATE_EXPLANATION, prompter } from '../../src/cli/feature-questions';
+import { getHooksStatus } from '../../src/core/hooks';
+import { copyTextToClipboard } from '../../src/utils/clipboard';
+import { addTelemetryDestination, buildOtlpDestination } from '../../src/core/telemetry-destinations';
 
 const ENV_KEYS = [
   'HOME',

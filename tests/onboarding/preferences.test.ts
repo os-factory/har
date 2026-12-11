@@ -5,7 +5,7 @@ import {
   getOnboardingPreferencesPath,
   readOnboardingPreferences,
   writeOnboardingPreferences,
-} from '../src/core/onboarding-preferences';
+} from '../../src/core/onboarding-preferences';
 
 describe('onboarding preferences', () => {
   let tmpDir: string;

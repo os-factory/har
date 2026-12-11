@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { ExecFn } from '../src/runtime/exec';
+import { ExecFn } from '../../src/runtime/exec';
 import {
   acquireSimulator,
   claimFile,
@@ -20,7 +20,7 @@ import {
   Simctl,
   simSlug,
   writeClaim,
-} from '../src/runtime/xcode-sim';
+} from '../../src/runtime/xcode-sim';
 
 function tmpDir(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'har-runtime-sim-'));

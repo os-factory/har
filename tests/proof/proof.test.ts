@@ -18,17 +18,17 @@ import {
   isSupportedFactoryProofVersion,
   isFactoryProofVersionAtLeast,
   FACTORY_PROOF_CARRY_MIN_VERSION,
-} from '../src/core/proof';
-import { findValidation, recordValidation } from '../src/core/validations';
-import { addDestination, buildGitNotesDestination, removeDestination } from '../src/core/telemetry-destinations';
-import { HarnessStageRegistrySchema, ValidationRecordSchema, VerificationResult } from '../src/harness/schema';
+} from '../../src/core/proof';
+import { findValidation, recordValidation } from '../../src/core/validations';
+import { addDestination, buildGitNotesDestination, removeDestination } from '../../src/core/telemetry-destinations';
+import { HarnessStageRegistrySchema, ValidationRecordSchema, VerificationResult } from '../../src/harness/schema';
 
 // Vendored from the Factory Commits repository (v0.1, factory-proof >= 0.2.0):
 // https://github.com/os-factory/factory-commits/blob/main/schemas/factory-run.predicate.schema.json
 const PREDICATE_SCHEMA = JSON.parse(
-  fs.readFileSync(path.join(__dirname, 'fixtures', 'factory-commits', 'factory-run.predicate.schema.json'), 'utf8'),
+  fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'factory-commits', 'factory-run.predicate.schema.json'), 'utf8'),
 );
-const FAKE_BIN = path.join(__dirname, 'fixtures', 'factory-commits', 'fake-git-factory');
+const FAKE_BIN = path.join(__dirname, '..', 'fixtures', 'factory-commits', 'fake-git-factory');
 
 const ajv = new Ajv2020({ strict: false, allErrors: true });
 addFormats(ajv);

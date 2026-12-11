@@ -4,29 +4,29 @@ import * as path from "path";
 import { execFileSync } from "child_process";
 
 // The ingest publisher and Mission Control are not under test here.
-jest.mock("../src/core/ingest-publish", () => ({
-  ...jest.requireActual("../src/core/ingest-publish"),
+jest.mock("../../src/core/ingest-publish", () => ({
+  ...jest.requireActual("../../src/core/ingest-publish"),
   publishFactoryRun: jest.fn(async () => ({ queued: [] })),
   publishSlotRecords: jest.fn(async () => ({ queued: [] })),
 }));
-jest.mock("../src/core/control-notify", () => ({
+jest.mock("../../src/core/control-notify", () => ({
   notifyControlSync: jest.fn(),
 }));
 
-import { scaffoldHarnessBoilerplate } from "../src/harness/generator";
-import { runVerification } from "../src/core/run-service";
-import { writeSlotRegistry } from "../src/core/slot-registry";
-import { bindWorkUnit } from "../src/core/work-bind";
-import { createWorkAttempt, upsertWorkUnit } from "../src/core/work-units";
+import { scaffoldHarnessBoilerplate } from "../../src/harness/generator";
+import { runVerification } from "../../src/core/run-service";
+import { writeSlotRegistry } from "../../src/core/slot-registry";
+import { bindWorkUnit } from "../../src/core/work-bind";
+import { createWorkAttempt, upsertWorkUnit } from "../../src/core/work-units";
 import {
   recordCommitAssociation,
   recordCommitTrailers,
-} from "../src/core/hooks";
+} from "../../src/core/hooks";
 import {
   describeUnboundSlotTrailers,
   factoryProofNoWorkUnitHint,
   verificationTraceId,
-} from "../src/core/proof";
+} from "../../src/core/proof";
 
 // #581: a Factory Commits proof names a work unit and its attempt only when the
 // slot is bound to one (`har env launch --work-id`, or `har env work-bind`). A
@@ -34,7 +34,7 @@ import {
 // full verify says, in one line, that its proof names no work unit.
 
 const FAKE_BIN = path.join(
-  __dirname,
+  __dirname, '..',
   "fixtures",
   "factory-commits",
   "fake-git-factory",
@@ -320,7 +320,7 @@ describe("an unbound slot (#581)", () => {
   it("the validation records the slot's attempt, so a backfill can send it without a work unit binding", async () => {
     const { main, slot } = makeSlot({ mode: "off", attemptOnly: true });
     fs.writeFileSync(path.join(slot, "change.txt"), "changed\n");
-    const publish = jest.requireMock("../src/core/ingest-publish")
+    const publish = jest.requireMock("../../src/core/ingest-publish")
       .publishFactoryRun as jest.Mock;
     publish.mockClear();
 

@@ -9,21 +9,21 @@ import {
   recordCommitTrailers,
   resolveHooksDir,
   uninstallHooks,
-} from '../src/core/hooks';
+} from '../../src/core/hooks';
 import {
   addFactoryNoteToVerifiedHead,
   produceValidationProof,
   resolveFactoryProofMode,
   verificationTraceId,
-} from '../src/core/proof';
-import { listCommitBindings } from '../src/core/commit-bindings';
-import { findPassingAttestation, readAttestationEntry } from '../src/core/proof';
-import { findValidation, recordValidation } from '../src/core/validations';
-import { addDestination, buildGitNotesDestination, removeDestination } from '../src/core/telemetry-destinations';
-import { bindValidationToAttempt, upsertWorkUnit } from '../src/core/work-units';
-import { VerificationResult } from '../src/harness/schema';
+} from '../../src/core/proof';
+import { listCommitBindings } from '../../src/core/commit-bindings';
+import { findPassingAttestation, readAttestationEntry } from '../../src/core/proof';
+import { findValidation, recordValidation } from '../../src/core/validations';
+import { addDestination, buildGitNotesDestination, removeDestination } from '../../src/core/telemetry-destinations';
+import { bindValidationToAttempt, upsertWorkUnit } from '../../src/core/work-units';
+import { VerificationResult } from '../../src/harness/schema';
 
-const FAKE_BIN = path.join(__dirname, 'fixtures', 'factory-commits', 'fake-git-factory');
+const FAKE_BIN = path.join(__dirname, '..', 'fixtures', 'factory-commits', 'fake-git-factory');
 
 const STAGES = {
   version: '1',
@@ -433,7 +433,7 @@ describe('one factory run per verify', () => {
 });
 
 describe('end-to-end git commit with factory proofs (built CLI)', () => {
-  const cli = path.resolve(__dirname, '..', 'dist', 'index.js');
+  const cli = path.resolve(__dirname, '..', '..', 'dist', 'index.js');
   const maybeIt = fs.existsSync(cli) ? it : it.skip;
 
   maybeIt('writes trailers in commit-msg and the note in post-commit; a failing git-factory never blocks', () => {

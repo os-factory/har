@@ -4,7 +4,7 @@ import * as os from "os";
 import * as path from "path";
 import { execSync } from "child_process";
 import yargs from "yargs";
-import { getSlotRegistryPath } from "../src/core/slot-registry";
+import { getSlotRegistryPath } from "../../src/core/slot-registry";
 
 // #643, at the level a user sees it: CLI output through yargs, git config and
 // files on disk. Proofs are on only when .har/harness.env sets
@@ -49,13 +49,13 @@ afterAll(() => {
 });
 
 const finishCommand = jest.fn(async (_code: number) => undefined);
-jest.mock("../src/cli/finish-command", () => ({
+jest.mock("../../src/cli/finish-command", () => ({
   finishCommand: (code: number) => finishCommand(code),
 }));
 
 // Stub the runtime pipeline: it only has to leave an active slot in the registry.
-jest.mock("../src/runtime", () => {
-  const actual = jest.requireActual("../src/runtime");
+jest.mock("../../src/runtime", () => {
+  const actual = jest.requireActual("../../src/runtime");
   return {
     ...actual,
     launchSession: jest.fn(
@@ -80,13 +80,13 @@ jest.mock("../src/runtime", () => {
   };
 });
 
-import { envCommand } from "../src/cli/commands/env";
-import { hooksCommand } from "../src/cli/commands/hooks";
-import { proofCommand } from "../src/cli/commands/proof";
+import { envCommand } from "../../src/cli/commands/env";
+import { hooksCommand } from "../../src/cli/commands/hooks";
+import { proofCommand } from "../../src/cli/commands/proof";
 
-const FIXTURE = path.join(__dirname, "fixtures/minimal-harness");
+const FIXTURE = path.join(__dirname, '..', "fixtures/minimal-harness");
 const FAKE_BIN = path.join(
-  __dirname,
+  __dirname, '..',
   "fixtures",
   "factory-commits",
   "fake-git-factory",

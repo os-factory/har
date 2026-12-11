@@ -1,14 +1,14 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { launchReadyLines } from '../src/runtime/launch';
-import { unadaptedHarnessHint } from '../src/cli/commands/env';
+import { launchReadyLines } from '../../src/runtime/launch';
+import { unadaptedHarnessHint } from '../../src/cli/commands/env';
 import {
   SCAFFOLD_ADAPTATION_NOTE,
   createManifest,
   isHarnessAwaitingAdaptation,
   writeManifest,
-} from '../src/harness/manifest';
+} from '../../src/harness/manifest';
 
 function harnessWithSummary(summary: string): string {
   const repo = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'har-first-run-'));

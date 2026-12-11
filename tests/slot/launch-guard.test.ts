@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { execSync } from 'child_process';
-import { checkLaunchGuard } from '../src/core/slot-launch-guard';
+import { checkLaunchGuard } from '../../src/core/slot-launch-guard';
 
 function initGitRepo(repoPath: string): void {
   execSync('git init -q', { cwd: repoPath });
@@ -45,11 +45,11 @@ function setupHarness(prefix: string): { repoPath: string; harDir: string } {
   const harDir = path.join(repoPath, '.har');
   fs.mkdirSync(harDir, { recursive: true });
   fs.copyFileSync(
-    path.join(__dirname, 'fixtures/minimal-harness/.har/harness.env'),
+    path.join(__dirname, '..', 'fixtures/minimal-harness/.har/harness.env'),
     path.join(harDir, 'harness.env'),
   );
   fs.copyFileSync(
-    path.join(__dirname, 'fixtures/minimal-harness/.har/stages.json'),
+    path.join(__dirname, '..', 'fixtures/minimal-harness/.har/stages.json'),
     path.join(harDir, 'stages.json'),
   );
   return { repoPath, harDir };

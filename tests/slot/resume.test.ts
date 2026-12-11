@@ -1,10 +1,10 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { checkLaunchGuard } from '../src/core/slot-launch-guard-occupied';
-import { isSlotResumable, readSlotRegistry } from '../src/core/slot-registry';
-import { collectEnvironmentStatus } from '../src/core/slot-status';
-import { inspectSlotReadiness } from '../src/core/slot-preflight';
+import { checkLaunchGuard } from '../../src/core/slot-launch-guard-occupied';
+import { isSlotResumable, readSlotRegistry } from '../../src/core/slot-registry';
+import { collectEnvironmentStatus } from '../../src/core/slot-status';
+import { inspectSlotReadiness } from '../../src/core/slot-preflight';
 
 function writeHarness(repoPath: string): string {
   const harDir = path.join(repoPath, '.har');
