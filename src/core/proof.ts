@@ -53,6 +53,11 @@ export const FACTORY_PROOF_EXECUTABLE = 'git-factory';
 export const FACTORY_RUN_PREDICATE_TYPE = 'https://os-factory.dev/factory-commits/factory-run/v0.1';
 /** Policy id recorded for `har env verify --full`: the stages in verificationStages. */
 export const FACTORY_PROOF_POLICY_ID = 'har-verify-full';
+/**
+ * The policy of a quick verify's factory run (no `--full`), as sent to the
+ * receivers. A quick verify gets no proof and never satisfies the commit gate.
+ */
+export const VERIFY_QUICK_POLICY_ID = 'har-verify-quick';
 
 /**
  * Policy id of a line run's proof (BE-3854): `line:<line>/<station>`. Neither
@@ -945,6 +950,7 @@ export function produceValidationProof(input: ProduceValidationProofInput): Prod
           env: input.env,
         })
       : undefined;
+    if (noteable) addLineProofsToVerifiedHead(input.checkoutDir, input.validation.treeHash, bin, input.env);
     return {
       outcome,
       validation: updated ?? input.validation,
@@ -983,8 +989,9 @@ export interface ProduceLineProofResult {
  * After a line gate run is recorded for a tree (BE-3854): attest it as its own
  * `factory-run` statement, policy `line:<line>/<station>`, and store the digest
  * on the line's result for the tree. A passing run's proof goes into the next
- * commit's note; a failing one is attested but never noted. Mode `off` touches
- * nothing. Never throws: a proof never blocks a gate.
+ * commit's note, next to the full verify's proof (never alone); a failing one is
+ * attested but never noted. Mode `off` touches nothing. Never throws: a proof
+ * never blocks a gate.
  */
 export function produceLineProof(input: ProduceLineProofInput): ProduceLineProofResult {
   try {
@@ -1011,8 +1018,13 @@ export function produceLineProof(input: ProduceLineProofInput): ProduceLineProof
       gateRunId: input.gateRunId,
       attestationDigest: outcome.digest,
     });
+    // Only next to the full verify's proof (see addFactoryNoteForCommit); when that
+    // comes later, produceValidationProof adds this one with it.
     const note =
-      writesFactoryNotes(mode) && predicate.verdict === 'pass' && outcome.attestationFile
+      writesFactoryNotes(mode) &&
+      predicate.verdict === 'pass' &&
+      outcome.attestationFile &&
+      noteHasPassingAttestationForTree(input.checkoutDir, 'HEAD', input.treeHash, FACTORY_PROOF_POLICY_ID)
         ? addFactoryNoteToVerifiedHead({
             checkoutDir: input.checkoutDir,
             treeHash: input.treeHash,
@@ -1105,9 +1117,11 @@ export function findPassingLineAttestations(checkoutDir: string, treeHash: strin
 /**
  * post-commit: `git factory note add HEAD --attestation <file>` for each proof of
  * HEAD's tree, when the repo opted in (mode ≥ notes): the passing attested full
- * validation, then every passing attested line run (BE-3854). Each proof is one
- * statement in the note. Returns a one-line message, or undefined when there was
- * nothing to do.
+ * validation, then every passing attested line run (BE-3854). Line proofs only
+ * go with the full validation's: a note's statements all count toward its level
+ * (L1 is any passing statement), so a note without `har-verify-full` would claim
+ * a full verify that never ran. Each proof is one statement in the note. Returns
+ * a one-line message, or undefined when there was nothing to do.
  */
 export function addFactoryNoteForCommit(
   checkoutDir: string,
@@ -1119,7 +1133,8 @@ export function addFactoryNoteForCommit(
     if (!writesFactoryNotes(mode)) return undefined;
     const proofs: Array<{ label: string; file: string; digest: string }> = [];
     const verified = findPassingAttestation(checkoutDir, treeHash);
-    if (verified) proofs.push({ label: FACTORY_PROOF_POLICY_ID, file: verified.file, digest: verified.digest });
+    if (!verified) return undefined;
+    proofs.push({ label: FACTORY_PROOF_POLICY_ID, file: verified.file, digest: verified.digest });
     for (const line of findPassingLineAttestations(checkoutDir, treeHash)) {
       if (proofs.some((proof) => proof.digest === line.digest)) continue;
       proofs.push({ label: linePolicyId(line.lineId, line.stationId), file: line.file, digest: line.digest });
@@ -1215,6 +1230,36 @@ export function noteHasPassingAttestationForTree(
     });
   } catch {
     return false;
+  }
+}
+
+/**
+ * Once HEAD's note holds the full verify's proof for its tree: add the passing
+ * line proofs of that tree a line gate made before it (produceLineProof leaves
+ * them out of a note without it). Each is skipped when the note already holds a
+ * passing statement of its policy. Never throws.
+ */
+function addLineProofsToVerifiedHead(
+  checkoutDir: string,
+  treeHash: string,
+  bin: string | undefined,
+  env: NodeJS.ProcessEnv | undefined,
+): void {
+  try {
+    if (!noteHasPassingAttestationForTree(checkoutDir, 'HEAD', treeHash, FACTORY_PROOF_POLICY_ID)) return;
+    for (const line of findPassingLineAttestations(checkoutDir, treeHash)) {
+      addFactoryNoteToVerifiedHead({
+        checkoutDir,
+        treeHash,
+        attestationFile: line.file,
+        digest: line.digest,
+        policyId: linePolicyId(line.lineId, line.stationId),
+        bin,
+        env,
+      });
+    }
+  } catch {
+    // a line proof never fails the verify
   }
 }
 

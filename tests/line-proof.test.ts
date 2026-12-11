@@ -80,6 +80,21 @@ function noteStatements(repoPath: string): Array<{ policy: string; verdict: stri
   });
 }
 
+/** A passing full verify of the working tree, with its proof (`har-verify-full`). */
+function verifyFull(repoPath: string) {
+  const validation = recordValidation({ checkoutDir: repoPath, harnessRoot: repoPath, status: 'pass', full: true });
+  return produceValidationProof({
+    harnessRoot: repoPath,
+    checkoutDir: repoPath,
+    validation,
+    verification: {
+      status: 'pass',
+      agent_id: 1,
+      stages: getVerifyStageIds(repoPath).map((name) => ({ name, pass: true, ms: 1 })),
+    },
+  });
+}
+
 function fakeCalls(log: string): string[][] {
   if (!fs.existsSync(log)) return [];
   return fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line).argv);
@@ -131,11 +146,25 @@ describe('a line run produces a proof (HAR_FACTORY_PROOF=notes)', () => {
     const stationResult = findLineTreeResults(repoPath, result.treeHash!)?.lines['alpha-line'].stations.S2;
     expect(stationResult?.attestationDigest).toBe(result.proof?.digest);
 
+    verifyFull(repoPath);
     const commit = await commitChange(repoPath);
     expect(commit.proof?.status).toBe('attested');
-    expect(noteStatements(repoPath)).toEqual([
+    expect(noteStatements(repoPath).filter((s) => s.policy !== 'har-verify-full')).toEqual([
       { policy: 'line:alpha-line/S2', verdict: 'pass', required: ['alpha-line-gate'] },
     ]);
+  });
+
+  it('a line proof is never noted alone: without a full verify the commit gets no note', async () => {
+    repoPath = makeRepo('notes');
+    fs.writeFileSync(path.join(repoPath, 'a.txt'), 'change\n');
+    const result = await runLineGate({ repoPath, lineId: 'alpha-line', station: 'S2' });
+    expect(result.proof?.status).toBe('attested');
+
+    const commit = await commitChange(repoPath);
+
+    // Every statement in a note counts toward its level: a line proof alone would read as L1.
+    expect(commit.proof).toBeUndefined();
+    expect(noteStatements(repoPath)).toEqual([]);
   });
 
   it('two lines: one statement each, and har proof show names both lines', async () => {
@@ -145,12 +174,19 @@ describe('a line run produces a proof (HAR_FACTORY_PROOF=notes)', () => {
     const result = await runLineGates({ repoPath, lineIds: ['alpha-line', 'beta-line'] });
     expect(result.lines.map((line) => line.proof?.status)).toEqual(['attested', 'attested']);
 
+    verifyFull(repoPath);
     const commit = await commitChange(repoPath);
-    expect(commit.proof?.message).toContain('2 proofs added to HEAD (line:alpha-line/S2, line:beta-line/S1)');
-    expect(noteStatements(repoPath).map((s) => s.policy)).toEqual(['line:alpha-line/S2', 'line:beta-line/S1']);
+    expect(commit.proof?.message).toContain(
+      '3 proofs added to HEAD (har-verify-full, line:alpha-line/S2, line:beta-line/S1)',
+    );
+    expect(noteStatements(repoPath).map((s) => s.policy)).toEqual([
+      'har-verify-full',
+      'line:alpha-line/S2',
+      'line:beta-line/S1',
+    ]);
 
     const shown = runFactoryProofQuery({ repoPath, command: 'show' });
-    expect(shown.proofs?.map((p) => [p.lineId, p.stationId, p.verdict])).toEqual([
+    expect(shown.proofs?.filter((p) => p.lineId).map((p) => [p.lineId, p.stationId, p.verdict])).toEqual([
       ['alpha-line', 'S2', 'pass'],
       ['beta-line', 'S1', 'pass'],
     ]);
@@ -182,22 +218,33 @@ describe('a line run produces a proof (HAR_FACTORY_PROOF=notes)', () => {
 
     expect(second.reusedFrom).toBe(first.gateRunId);
     expect(second.proof).toBeUndefined();
+    const lineAttests = fakeCalls(log).filter((argv) => argv[0] === 'attest');
+    expect(lineAttests).toHaveLength(1);
+    verifyFull(repoPath);
     await commitChange(repoPath);
-    expect(noteStatements(repoPath).map((s) => s.policy)).toEqual(['line:beta-line/S1']);
-    const attests = fakeCalls(log).filter((argv) => argv[0] === 'attest');
-    expect(attests).toHaveLength(1);
+    expect(noteStatements(repoPath).map((s) => s.policy)).toEqual(['har-verify-full', 'line:beta-line/S1']);
   });
 
-  it('a line run on a tree HEAD already has adds its proof to HEAD right away', async () => {
+  it('on a tree HEAD already has, a line proof joins the note of the full verify', async () => {
     repoPath = makeRepo('notes');
 
-    const result = await runLineGate({ repoPath, lineId: 'beta-line', station: 'S1' });
+    // HEAD's note has no full verify proof yet: the line proof waits.
+    const before = await runLineGate({ repoPath, lineId: 'beta-line', station: 'S1' });
+    expect(before.proofNote).toBeUndefined();
+    expect(noteStatements(repoPath)).toEqual([]);
 
-    expect(result.proofNote?.status).toBe('attested');
-    expect(noteStatements(repoPath).map((s) => s.policy)).toEqual(['line:beta-line/S1']);
-    // Another line's proof for the same tree is added too: each line has its own statement.
-    await runLineGate({ repoPath, lineId: 'alpha-line', station: 'S1' });
-    expect(noteStatements(repoPath).map((s) => s.policy)).toEqual(['line:beta-line/S1', 'line:alpha-line/S1']);
+    // The full verify's proof goes to HEAD, and takes the waiting line proof with it.
+    expect(verifyFull(repoPath).note?.status).toBe('attested');
+    expect(noteStatements(repoPath).map((s) => s.policy)).toEqual(['har-verify-full', 'line:beta-line/S1']);
+
+    // Now another line's proof for the same tree is added right away.
+    const after = await runLineGate({ repoPath, lineId: 'alpha-line', station: 'S1' });
+    expect(after.proofNote?.status).toBe('attested');
+    expect(noteStatements(repoPath).map((s) => s.policy)).toEqual([
+      'har-verify-full',
+      'line:beta-line/S1',
+      'line:alpha-line/S1',
+    ]);
   });
 });
 
@@ -205,18 +252,7 @@ describe('a full verify and a line on the same tree', () => {
   it('the commit note holds the verify proof (har-verify-full) and the line proof', async () => {
     repoPath = makeRepo('notes');
     fs.writeFileSync(path.join(repoPath, 'a.txt'), 'change\n');
-    const validation = recordValidation({ checkoutDir: repoPath, harnessRoot: repoPath, status: 'pass', full: true });
-    const verified = produceValidationProof({
-      harnessRoot: repoPath,
-      checkoutDir: repoPath,
-      validation,
-      verification: {
-        status: 'pass',
-        agent_id: 1,
-        stages: getVerifyStageIds(repoPath).map((name) => ({ name, pass: true, ms: 1 })),
-      },
-    });
-    expect(verified.outcome?.status).toBe('attested');
+    expect(verifyFull(repoPath).outcome?.status).toBe('attested');
     await runLineGate({ repoPath, lineId: 'beta-line', station: 'S1' });
 
     await commitChange(repoPath);
