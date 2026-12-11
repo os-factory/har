@@ -1,3 +1,9 @@
+## [2.8.0](https://github.com/os-factory/har/compare/v2.7.0...v2.8.0) (2026-12-11)
+
+### Features
+
+* add har env status --watch ([#696](https://github.com/os-factory/har/issues/696)) ([7b4dd6f](https://github.com/os-factory/har/commit/7b4dd6fe84c50c349aac9942bbd99f01e312f875))
+
 ## [2.7.0](https://github.com/os-factory/har/compare/v2.6.1...v2.7.0) (2026-12-09)
 
 ### Features
