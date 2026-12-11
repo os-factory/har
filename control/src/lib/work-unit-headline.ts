@@ -1,3 +1,5 @@
+import { isLineRunPolicy } from '@/lib/run-policy';
+
 /**
  * The three numbers at the top of a work unit: attempts, how many are verified, agent cost.
  *
@@ -14,14 +16,15 @@ export interface WorkUnitHeadline {
 export function workUnitHeadline(input: {
   legacy: WorkUnitHeadline;
   v2Attempts: Array<{
-    factoryRuns: Array<{ verdict: string | null; status: string | null }>;
+    factoryRuns: Array<{ verdict: string | null; status: string | null; policy?: { id: string | null } }>;
     usage: { costUsd: number | null };
   }>;
 }): WorkUnitHeadline {
   const { legacy, v2Attempts } = input;
   if (v2Attempts.length === 0) return legacy;
   const verified = v2Attempts.filter((attempt) =>
-    attempt.factoryRuns.some((run) => (run.verdict ?? run.status) === 'pass'),
+    // A factory line's run (BE-3855) is not a verify: it does not make an attempt verified.
+    attempt.factoryRuns.some((run) => !isLineRunPolicy(run.policy?.id) && (run.verdict ?? run.status) === 'pass'),
   ).length;
   const costs = v2Attempts.map((attempt) => attempt.usage.costUsd).filter((cost): cost is number => cost != null);
   const costUsd = costs.length > 0 ? Math.round(costs.reduce((sum, cost) => sum + cost, 0) * 1e6) / 1e6 : null;

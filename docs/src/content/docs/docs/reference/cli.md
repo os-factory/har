@@ -208,7 +208,8 @@ har env maintain [--yes] [--finalize] [--verify-line]
 
 `maintain` also moves a `verificationStages` list to the required
 `verify` line, and prints what it did: a line already called `verify` is renamed
-to `verify-team`, and a list that names an unregistered stage is left as it is
+to `verify-team`, a list next to HAR's own `verify` line is added to that line's
+gate, and a list that names an unregistered stage is left as it is
 ([Moving to the verify line](/docs/guides/upgrading/#moving-to-the-verify-line)).
 
 Besides validating `.har/`, `maintain` runs the steps of

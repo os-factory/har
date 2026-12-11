@@ -1,5 +1,6 @@
 import type { FactoryRun, StageResult } from '@prisma/client';
 import { toFactoryProof, type FactoryProof } from '@/lib/factory-proof';
+import { isLineRunPolicy } from '@/lib/run-policy';
 import { prisma } from '@/lib/db';
 
 /** Stage results of these factory runs, in run order (`stageIds`), then by start time. */
@@ -35,7 +36,8 @@ export async function factoryProofsOf(
       {
         runId: run.factoryRunId,
         traceId: run.traceId ?? '',
-        pipelineName: run.pipelineName ?? 'verify',
+        // A factory line's run (BE-3855) is labelled with its policy (`line:<line>/<station>`), not as a verify.
+        pipelineName: isLineRunPolicy(run.policyId) ? (run.policyId as string) : (run.pipelineName ?? 'verify'),
         result: run.status ?? run.verdict ?? 'unknown',
         verdict: run.verdict,
         treeHash: run.tree || null,
