@@ -46,7 +46,7 @@ import { publishLineGateRun, queueFactoryLines } from './ingest-publish';
 import { listLineGateRuns, recordLineGateRun } from './line-gates';
 import { findLineTreeResults, getLineStationResult, recordLineTreeResult } from './line-results';
 import { getHarnessDir, resolveHarnessRoot } from '../harness/manifest';
-import { resolveValidationCheckoutDir } from './validations';
+import { findValidation, resolveValidationCheckoutDir } from './validations';
 import { verifySessionRefs } from './session-context';
 import { listSlotRegistryEntries, readSlotRegistry, resolveStageDefinitionRoot } from './slot-registry';
 import { listRuns } from './runs';
@@ -358,6 +358,13 @@ function findPassOnTree(
     // fall through: run the gate
   }
   return undefined;
+}
+
+/** Whether the checkout's current tree has a passing validation, full when `full`. Fail-closed: no reuse. */
+function validationStands(checkoutDir: string, full: boolean): boolean {
+  const treeHash = treeHashOf(checkoutDir);
+  const validation = treeHash ? findValidation(checkoutDir, treeHash) : undefined;
+  return validation?.status === 'pass' && (!full || validation.full);
 }
 
 /** The checkout's working-tree hash, or undefined when it cannot be hashed. */
@@ -776,7 +783,17 @@ export async function runLineGate(options: RunLineGateOptions): Promise<RunLineG
     // without changing the tree. No record of it: run.
     const passedStages = new Set(earlier?.stages.filter((s) => s.status === 'pass').map((s) => s.stageId));
     const fresh = reusedFrom !== null && reusedFrom !== undefined && (options.freshGateRunIds ?? []).includes(reusedFrom);
-    if (earlier && required.every((stage) => passedStages.has(stage.id)) && (fresh || (!ciRerun && !readsOutsideTree))) {
+    // A verify line's pass is reused only while the tree's validation still says
+    // so: a quick verify after it replaced that record, and reusing would leave
+    // the commit gate blocked with nothing recorded.
+    const verifyStands =
+      !asVerify || fresh || validationStands(gateCheckoutDir(repoPath, slot), asVerify.full);
+    if (
+      earlier &&
+      required.every((stage) => passedStages.has(stage.id)) &&
+      (fresh || (!ciRerun && !readsOutsideTree)) &&
+      verifyStands
+    ) {
       return await persist({
         lineId,
         scope,
