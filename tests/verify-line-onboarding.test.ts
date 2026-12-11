@@ -130,7 +130,8 @@ describe("onboarding writes the repo's own ecosystem stages", () => {
   it.each([
     ['node', {}],
     ['python', { PYTHON_BIN: 'false' }],
-    ['java', { PATH: '/usr/bin:/bin' }],
+    // An empty PATH: CI runners ship Maven in /usr/bin.
+    ['java', { PATH: '/nonexistent' }],
     ['ruby', { BUNDLE_BIN: 'no-such-bundle' }],
   ] as const)('%s: unit-tests fails when nothing can run', (ecosystem, env) => {
     const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'har-no-tests-')));
