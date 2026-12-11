@@ -30,7 +30,7 @@ When the work id is only known after launch, call `har_bind_work_unit` from the 
 | `har_add_work_unit_link` | `workUnitId`, `source`, `url`, optional `label` | Append a related external link to an existing work unit |
 | `har_bind_work_unit` | `workUnitId`, `agentId` or `cwd` (path inside the slot work dir), optional `source`, `sourceUrl`, `title`, `parentWorkUnitId`, `relatedLinks` | Bind or change the work unit of a running slot (same as `har env work-bind`): a new attempt; a replaced unit keeps its attempt and evidence and is closed as abandoned |
 | `har_recover_environment` | `agentId` | Resumed failed or partial launch |
-| `har_get_status` | optional `agentId` | Structured slot status (same source as `har env status --json`): worktree, branch, dirty state, readiness, last run/verify. A pure read — writes no run records |
+| `har_get_status` | optional `agentId` | Structured slot status (same source as `har env status --json`): worktree, branch, dirty state, readiness, last run/verify, and the stage in progress (`running`). A pure read — writes no run records |
 | `har_get_logs` | `agentId`, optional `service` | Recent service output |
 | `har_complete_environment` | `agentId`, optional `verify` | Reuse last matching full validation (or re-run when `verify=true`), teardown, and retained branch |
 | `har_teardown_environment` | `agentId`, `deleteBranch` | Teardown result |

@@ -41,7 +41,7 @@
 import { spawn } from 'node:child_process';
 import { constants as osConstants } from 'node:os';
 import { lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { resolve, join, relative, sep } from 'node:path';
+import { dirname, resolve, join, relative, sep } from 'node:path';
 
 const RUNNABLE_KINDS = new Set(['test', 'custom']);
 
@@ -358,6 +358,17 @@ if (stageLogDir) {
   }
 }
 
+// What is running now, for `har env status`. Best effort; a reader ignores it once this pid is gone.
+const progressFile = join(harnessDir, 'logs', `verify-agent-${agentId}.json`);
+function writeProgress(stage, done) {
+  try {
+    mkdirSync(dirname(progressFile), { recursive: true });
+    writeFileSync(progressFile, JSON.stringify({ pid: process.pid, stage, done, total: plan.length }));
+  } catch {
+    // progress is informational
+  }
+}
+
 const results = [];
 let overallPass = true;
 const startTotal = Date.now();
@@ -372,6 +383,7 @@ for (const stage of plan) {
   }
 
   process.stderr.write(`  → ${`${stage.id}...`.padEnd(40)}`);
+  writeProgress(stage.id, results.length);
   const before = snapshotArtifacts();
   const start = Date.now();
   const timeoutMs = stageTimeoutMs(stage);

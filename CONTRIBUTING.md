@@ -115,7 +115,8 @@ Pick one of these approaches:
 
 ### `npm link` (recommended)
 
-Links the built CLI globally so you can run `har` from anywhere:
+`make install` builds and links this checkout as the global `har`; `make uninstall`
+removes it. To only link an existing build:
 
 ```bash
 npm link

@@ -1,9 +1,10 @@
 import * as crypto from 'crypto';
 import * as fs from 'fs';
+import { spawnSync } from 'child_process';
 import * as os from 'os';
 import * as path from 'path';
-import { collectEnvironmentStatus, renderEnvironmentStatusText } from '../src/core/slot-status';
-import { createRun } from '../src/core/runs';
+import { collectEnvironmentStatus, renderEnvironmentStatusText, slotBase, slotLocation } from '../src/core/slot-status';
+import { createRun, finishRun } from '../src/core/runs';
 import { writeSlotRegistry } from '../src/core/slot-registry';
 import type { HarSlotMode } from '../src/harness/schema';
 
@@ -109,6 +110,71 @@ describe('slot status', () => {
     expect(status.slots.length).toBe(2);
     expect(status.slots[0].agentId).toBe(1);
     expect(status.slots[0].harnessUsage).toBe('mcp');
+  });
+
+  it('shows the repo, and whether a slot is the main checkout or a worktree', () => {
+    const repoPath = makeRepo();
+    for (const args of [
+      ['init', '-q', '-b', 'feat/x'],
+      ['remote', 'add', 'origin', 'https://me:secret@github.com/os-factory/har.git'],
+      ['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '--allow-empty', '-m', 'init'],
+    ]) spawnSync('git', args, { cwd: repoPath });
+    writeSession(repoPath, { workDir: repoPath, mode: 'root', createdAt: new Date().toISOString() });
+    const text = renderEnvironmentStatusText(collectEnvironmentStatus(repoPath));
+    expect(text).toContain('Repo: os-factory/har\n');
+    expect(text).toContain('branch:      feat/x');
+    expect(text).toContain('location:    main checkout\n');
+    expect(text).not.toContain('secret');
+
+    const slot = { agentId: 1, active: true, harnessUsage: 'cli' as const, branch: 'main-1a2b', baseBranch: 'main' };
+    expect(slotLocation({ ...slot, mode: 'worktree' })).toBe('worktree');
+    expect(slotBase({ ...slot, mode: 'worktree' })).toBe('main');
+    expect(slotLocation({ ...slot, worktreePath: '/w' })).toBe('worktree');
+    expect(slotLocation({ ...slot, mode: 'external' })).toBe('external worktree');
+    expect(slotBase({ ...slot, mode: 'root' })).toBeUndefined();
+  });
+
+  describe('running stage', () => {
+    const started = (repoPath: string) =>
+      createRun({ repoPath, trigger: 'cli' }, { stageId: 'verify', kind: 'verify', agentId: 1 });
+    const running = (repoPath: string) => collectEnvironmentStatus(repoPath).slots[0].running;
+    const writeProgress = (repoPath: string, pid: number) => {
+      fs.mkdirSync(path.join(repoPath, '.har', 'logs'), { recursive: true });
+      fs.writeFileSync(
+        path.join(repoPath, '.har', 'logs', 'verify-agent-1.json'),
+        JSON.stringify({ pid, stage: 'lint', done: 2, total: 5 }),
+      );
+    };
+
+    it('is the unfinished run, until it finishes', () => {
+      const repoPath = makeRepo();
+      const run = started(repoPath);
+      expect(running(repoPath)).toEqual({ stageId: 'verify', startedAt: run.startedAt });
+      finishRun(repoPath, run.runId, { status: 'pass' });
+      expect(running(repoPath)).toBeUndefined();
+    });
+
+    it('carries verify progress only while the runner is alive', () => {
+      const repoPath = makeRepo();
+      const run = started(repoPath);
+      writeProgress(repoPath, process.pid);
+      expect(running(repoPath)).toMatchObject({ step: 'lint', done: 2, total: 5 });
+      writeProgress(repoPath, spawnSync('true').pid);
+      expect(running(repoPath)).toEqual({ stageId: 'verify', startedAt: run.startedAt });
+    });
+
+    it('drops an unfinished run left by a killed process', () => {
+      const repoPath = makeRepo();
+      started(repoPath);
+      jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 2 * 60 * 60 * 1000);
+      try {
+        expect(running(repoPath)).toBeUndefined();
+        writeProgress(repoPath, process.pid);
+        expect(running(repoPath)).toMatchObject({ step: 'lint' });
+      } finally {
+        jest.restoreAllMocks();
+      }
+    });
   });
 
   describe('last run of the current session only (#601)', () => {

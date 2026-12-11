@@ -110,6 +110,7 @@ import { EnvironmentStatusSchema, SlotReadinessSchema } from '../../harness/sche
 import { validateAgentId } from '../../utils/validation';
 import { slimVerificationResult } from '../../core/results';
 import { info, success, error, header, divider, warn, dim } from '../../utils/logging';
+import { watchStatus, watchUnavailable } from '../status-watch';
 import { summarizeRequiredLines, verifyLinesNextStep, type VerifyNextStepLine } from '../../core/verify-lines';
 import type { RunLineGatesResult } from '../../core/lines';
 import { printGateStages } from './line';
@@ -577,7 +578,8 @@ export const envCommand = {
         (y: Argv) =>
           y
             .option('repo', { type: 'string', default: '.' })
-            .option('json', { type: 'boolean', default: false, describe: 'Structured JSON output' }),
+            .option('json', { type: 'boolean', default: false, describe: 'Structured JSON output' })
+            .option('watch', { alias: 'w', type: 'boolean', default: false, describe: 'Keep refreshing in place until ^C' }),
         handleStatus,
       )
       .command(
@@ -1932,8 +1934,17 @@ export async function handleAdopt(argv: { repo: string }): Promise<void> {
   return finishCommand(0);
 }
 
-export async function handleStatus(argv: { repo: string; json?: boolean }): Promise<void> {
+export async function handleStatus(argv: { repo: string; json?: boolean; watch?: boolean }): Promise<void> {
   const repoPath = path.resolve(argv.repo);
+
+  if (argv.watch) {
+    const reason = argv.json ? '--watch cannot be combined with --json' : watchUnavailable();
+    if (reason) {
+      error(reason);
+      return finishCommand(1);
+    }
+    return watchStatus(repoPath);
+  }
 
   // One status implementation for text, --json, and MCP: the structured
   // collector inside getEnvironmentStatus. Status is a pure read (no run records).

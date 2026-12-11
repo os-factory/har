@@ -20,14 +20,18 @@ import { allocateAppPorts } from './slot-ports';
 import { inspectSlotReadiness, scanUntrackedWorktreePaths } from './slot-preflight';
 import { describeWorktreeMode, resolveWorktreeMode } from './worktree-mode';
 import { listUntrackedAbsentFromWorktree } from './worktree-untracked';
+import { pidAlive } from '../utils/file-lock';
 import { sameGitCheckout } from '../utils/git-checkout';
 import { listPm2Processes } from '../utils/pm2';
 import { harnessUsesPm2 } from '../harness/capabilities';
-import { readGitRemote } from './git-remote';
+import { readGitRemote, repoSlug } from './git-remote';
 import { listDockerContainers, type DockerRow } from './control-port';
 import { snapshotMemo } from './status-snapshot';
 
 const BYPASS_WARNING_MS = 15 * 60 * 1000;
+// ponytail: a killed run never gets finishedAt, so an old unfinished run is assumed dead;
+// record the pid in the run if stages outside verify ever run longer than this.
+const RUNNING_MAX_AGE_MS = 60 * 60 * 1000;
 
 function runGit(cwd: string, args: string): string | undefined {
   try {
@@ -277,6 +281,34 @@ function lastBuildPass(run: RunRecord | undefined): boolean | undefined {
   return build?.pass;
 }
 
+/** What verify-runner.mjs is running for the slot, or undefined when no runner is alive. */
+function readVerifyProgress(
+  harnessRoot: string,
+  agentId: number,
+): { step: string; done: number; total: number } | undefined {
+  try {
+    const file = path.join(getHarnessDir(harnessRoot), 'logs', `verify-agent-${agentId}.json`);
+    const { pid, stage, done, total } = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
+    if (!pidAlive(pid as number) || typeof stage !== 'string') return undefined;
+    if (!Number.isInteger(done) || !Number.isInteger(total)) return undefined;
+    return { step: stage, done: done as number, total: total as number };
+  } catch {
+    return undefined;
+  }
+}
+
+function runningStage(harnessRoot: string, agentId: number, runs: RunRecord[]): AgentSlotStatus['running'] {
+  const slotRuns = runs.filter((r) => r.agentId === agentId);
+  const progress = readVerifyProgress(harnessRoot, agentId);
+  const verify = progress && slotRuns.find((r) => r.kind === 'verify' && !r.finishedAt);
+  if (verify) return { stageId: verify.stageId, startedAt: verify.startedAt, ...progress };
+
+  const latest = slotRuns[0];
+  if (!latest || latest.finishedAt) return undefined;
+  if (Date.now() - Date.parse(latest.startedAt) > RUNNING_MAX_AGE_MS) return undefined;
+  return { stageId: latest.stageId, startedAt: latest.startedAt };
+}
+
 function detectPm2Issue(
   projectName: string,
   agentId: number,
@@ -382,7 +414,8 @@ function collectSlotStatus(
     active,
     workDir: workDir ?? worktreePath,
     worktreePath,
-    branch: session?.branch ?? (worktreePath ? readWorktreeBranch(worktreePath) : undefined),
+    // A slot in the checkout itself has no session branch: report what is checked out there.
+    branch: session?.branch ?? (worktreePath || (active && workDir) ? readWorktreeBranch((worktreePath ?? workDir)!) : undefined),
     previewUrls,
     ports: session?.ports,
     pm2Issue,
@@ -392,6 +425,7 @@ function collectSlotStatus(
     lastRunAt: latest?.startedAt,
     lastVerifyStatus: lastVerifyStatus(verifyRun),
     lastBuildPass: lastBuildPass(verifyRun),
+    running: runningStage(harnessRoot, agentId, runs),
     mode: session?.mode,
     suffix: session?.suffix,
     baseBranch: session?.baseBranch,
@@ -406,14 +440,31 @@ function collectSlotStatus(
   };
 }
 
+/** `user/repo`; the directory name stands in for a repo without a remote. */
+export function repoLabel(status: EnvironmentStatus): string {
+  return repoSlug(status.gitRemote) ?? path.basename(status.harnessRoot);
+}
+
+/** Where a slot's code lives: the checkout HAR runs from, its own worktree, or someone else's. */
+export function slotLocation(slot: AgentSlotStatus): 'main checkout' | 'worktree' | 'external worktree' {
+  if (slot.mode === 'external') return 'external worktree';
+  return slot.mode === 'worktree' || (!slot.mode && slot.worktreePath) ? 'worktree' : 'main checkout';
+}
+
+/** The branch a worktree slot was started from, unless it is on that branch. */
+export function slotBase(slot: AgentSlotStatus): string | undefined {
+  return slot.mode === 'worktree' && slot.baseBranch !== slot.branch ? slot.baseBranch : undefined;
+}
+
 /**
  * Text rendering over the structured status — the single status source for the
- * CLI text view, `--json`, and MCP. Deliberately omits gitRemote: remote URLs
- * can embed credentials and must never reach logs.
+ * CLI text view, `--json`, and MCP. Deliberately prints only gitRemote's
+ * `user/repo`: remote URLs can embed credentials and must never reach logs.
  */
 export function renderEnvironmentStatusText(status: EnvironmentStatus): string {
   const lines: string[] = [];
   lines.push(`Harness: ${status.harnessRoot}${status.profile ? ` (profile: ${status.profile})` : ''}`);
+  lines.push(`Repo: ${repoLabel(status)}`);
   if (status.worktreeMode) lines.push(describeWorktreeMode(status.worktreeMode));
 
   for (const slot of status.slots) {
@@ -427,6 +478,10 @@ export function renderEnvironmentStatusText(status: EnvironmentStatus): string {
         slot.detachedHead ? 'detached HEAD' : undefined,
       ].filter(Boolean);
       lines.push(`  branch:      ${slot.branch}${drift.length ? ` [${drift.join(', ')}]` : ''}`);
+    }
+    if (slot.active) {
+      const base = slotBase(slot);
+      lines.push(`  location:    ${slotLocation(slot)}${base ? ` (from ${base})` : ''}`);
     }
     if (slot.workDir) lines.push(`  work dir:    ${slot.workDir}`);
     if (slot.mode === 'external') {
