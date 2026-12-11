@@ -1139,7 +1139,6 @@ export function addFactoryNoteForCommit(
       if (proofs.some((proof) => proof.digest === line.digest)) continue;
       proofs.push({ label: linePolicyId(line.lineId, line.stationId), file: line.file, digest: line.digest });
     }
-    if (proofs.length === 0) return undefined;
     const bin = options.bin ?? resolveFactoryProofBin(options.env);
     if (!bin) return { status: 'skipped', message: `har: factory note skipped: ${FACTORY_PROOF_UNAVAILABLE_HINT}` };
     const failed: string[] = [];
@@ -1151,6 +1150,8 @@ export function addFactoryNoteForCommit(
       if (call.code !== 0) {
         const detail = firstLine(call.stderr);
         failed.push(`${proof.label}: git factory note add exited ${call.code}${detail ? `: ${detail}` : ''}`);
+        // Without the verify's statement, line proofs alone would make the note claim L1.
+        if (proof === proofs[0]) break;
       }
     }
     if (failed.length > 0) {
