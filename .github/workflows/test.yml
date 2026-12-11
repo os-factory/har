@@ -58,9 +58,7 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: node dist/index.js env launch 1
-      # The required lines, as the commit gate checks them: the verify line up
-      # to full (ci.lines in .har/stages.json decides how CI checks lines).
-      - run: node dist/index.js line gate --agent 1
+      - run: node dist/index.js env verify 1 --full
 
   usage-integrity:
     # Factory line usage-integrity up to S1 (FE-2058): its invariant tests, then
@@ -161,14 +159,13 @@ jobs:
         working-directory: control
         run: har env launch 1 --no-worktree
 
-      # The required lines: the verify line up to full, which includes
-      # docker-build: image build + smoke-boot (prisma db push and /api/health).
-      # Build-only checks miss first-boot CLI/runtime regressions.
-      - name: Mission Control required lines
+      # Full verify includes docker-build: image build + smoke-boot (prisma db push
+      # and /api/health). Build-only checks miss first-boot CLI/runtime regressions.
+      - name: Verify Mission Control (full)
         working-directory: control
         env:
           CI: true
-        run: har line gate --agent 1
+        run: har env verify 1 --full
 
       # The verify log only carries the stage summary; the Playwright report and
       # per-test traces/screenshots are what you need to see why browser-e2e failed.

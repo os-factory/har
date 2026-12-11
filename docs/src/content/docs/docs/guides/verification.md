@@ -32,9 +32,10 @@ and both reach Mission Control and every other receiver. The validation record o
 tree points at its **latest** run: that is the verify the commit gate checks, and
 the run a commit of that tree binds to, in its proof and trailers.
 
-`har line gate --agent <id>` running the `verify` line is a verify too: up to `full`
-it satisfies the commit gate exactly as `har env verify <id> --full` does, so a run
-of every required line (`har line gate --agent <id>`) is all a commit needs.
+`har env verify <id> --full` is the way to verify a change: it runs the `verify`
+line up to `full`, then every other required line. To run one line on its own, use
+`har line gate`; a run of the `verify` line with `--agent <id>` is recorded as a
+verify, exactly as `har env verify` records it.
 
 ## Install the commit gate
 
@@ -171,10 +172,9 @@ slot exists, so it has no proof yet. See
 
 ## Run HAR in CI
 
-CI checks what the commit gate checks: the required lines, each up to its
-required station. On a repository with the `verify` line that is the `verify`
-line up to `full`, plus any line you marked with `har line require`. One step
-runs them all and fails when any of them fails:
+CI runs the same full verify as a developer: `har env verify <id> --full` runs
+the `verify` line up to `full`, then every line you marked with
+`har line require`, and fails when any of them fails:
 
 ```yaml
 name: Verify
@@ -191,10 +191,10 @@ jobs:
       - run: npm install -g @osfactory/har
       # --no-worktree: run the stages in this checkout, where the dependencies are installed.
       - run: har env launch 1 --no-worktree
-      - run: har line gate --agent 1
+      - run: har env verify 1 --full
 ```
 
-Run a line that is not required by name, up to a station:
+To run one line that is not required, name it and the station to run up to:
 `har line gate S1 --line usage-integrity --agent 1`. Call `har line gate`
 rather than a station's script: HAR exports the slot environment the stages
 need, records the run, and applies the same rules as on a developer's machine.
@@ -207,8 +207,9 @@ How CI checks lines is a setting in `.har/stages.json`:
 }
 ```
 
-`rerun`, the default and for now the only value, runs every line in CI and
-never takes a pass recorded earlier for the same tree. HAR knows it is in CI
+`rerun`, the default and for now the only value, runs every line in CI (in
+`har env verify --full` and in `har line gate`) and never takes a pass recorded
+earlier for the same tree. HAR knows it is in CI
 from the `CI` environment variable, which GitHub Actions and most CI services
 set. A value that checks the lines' [proofs](#factory-commits-proofs) instead
 of running them again is planned.
