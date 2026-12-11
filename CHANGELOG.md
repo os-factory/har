@@ -1,3 +1,9 @@
+## [2.10.0](https://github.com/os-factory/har/compare/v2.9.0...v2.10.0) (2026-12-11)
+
+### Features
+
+* add har tui, a k9s-style terminal UI over every HAR project ([#703](https://github.com/os-factory/har/issues/703)) ([c72b7c2](https://github.com/os-factory/har/commit/c72b7c2624f5ee2f6343167da77dcce5d6d5012d))
+
 ## [2.9.0](https://github.com/os-factory/har/compare/v2.8.0...v2.9.0) (2026-12-11)
 
 ### Features
