@@ -1,3 +1,9 @@
+## [2.11.0](https://github.com/os-factory/har/compare/v2.10.0...v2.11.0) (2026-12-11)
+
+### Features
+
+* add Hadolint plugin ([#697](https://github.com/os-factory/har/issues/697)) ([7f87268](https://github.com/os-factory/har/commit/7f872686f17a11baa024276f0d00e0e9cf9fd6df))
+
 ## [2.10.0](https://github.com/os-factory/har/compare/v2.9.0...v2.10.0) (2026-12-11)
 
 ### Features
