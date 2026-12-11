@@ -93,6 +93,9 @@ Two cases need you:
   (or `verify-team-2`, …) and keeps it required if it was. It prints the
   rename: scripts and CI that run `--line verify` for that line must use the
   new id.
+  HAR's own `verify` line (stations `quick` and `full`) is never renamed: when a
+  list shows up next to it again, maintain adds the listed stages the line does
+  not have yet to its gate, and removes the list.
 - **The list names a stage that is not registered.** Maintain leaves the
   repository on its list and prints the ids. Register or remove them in
   `stages.json`, then run `har env maintain` again.

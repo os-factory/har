@@ -129,6 +129,24 @@ describe('migrateVerificationStagesToVerifyLine', () => {
     expect(gate(repo)).toEqual(['typecheck@quick', 'unit-tests@full', 'lint@full', 'readiness@full']);
   });
 
+  it("adds a list written back next to HAR's own verify line to that line, and never renames it", () => {
+    const repo = makeRepo();
+    migrateVerificationStagesToVerifyLine(repo);
+    // An agent following old docs writes the list back, with one new stage.
+    patchRegistry(repo, (registry) => {
+      registry.stages.push({ id: 'semgrep', kind: 'test', command: 'echo semgrep' });
+      registry.verificationStages = ['lint', 'semgrep'];
+    });
+
+    const result = migrateVerificationStagesToVerifyLine(repo);
+
+    expect(result).toMatchObject({ migrated: true, renamed: [], addedToVerifyLine: ['semgrep'] });
+    expect(listInstalledLineIds(repo)).toEqual(['verify']);
+    expect(gate(repo)).toEqual(['typecheck@quick', 'unit-tests@full', 'lint@full', 'readiness@full', 'semgrep@full']);
+    expect(readCommittedStageRegistry(repo).verificationStages).toBeUndefined();
+    expect(readLineLedger(repo, 'team')?.lines.find((line) => line.id === 'verify')?.required).toEqual({ station: 'full' });
+  });
+
   it('picks the next free name when verify-team is taken', () => {
     const repo = makeRepo();
     for (const id of ['verify', 'verify-team']) {

@@ -8,7 +8,9 @@ import { installedLineScopes, lineDirRel, lineProgramPathRel } from './lines';
 import { getStageRegistryPath, readCommittedStageRegistry } from './stages';
 import { findPhantomVerificationStageIds } from './verification';
 import {
+  addVerifyLineStages,
   hasVerificationStagesList,
+  readVerifyLineProgram,
   VERIFY_FULL_STATION,
   VERIFY_LINE_ID,
   VERIFY_QUICK_STATION,
@@ -31,6 +33,12 @@ export interface VerifyLineMigration {
   stageIds: string[];
   /** A line that was already called `verify`, renamed out of the way. */
   renamed: Array<{ from: string; to: string; scope: LineScope }>;
+  /**
+   * Set when the repo already had HAR's own `verify` line next to the list (a
+   * list written back by hand or by an older HAR): the listed stages the line's
+   * gate did not have yet, added to it. The line is kept, never renamed.
+   */
+  addedToVerifyLine?: string[];
   /**
    * Listed ids that resolve to no registered runnable stage. The repo is left
    * on its list until they are fixed: dropping them would quietly weaken the
@@ -107,6 +115,25 @@ export function renameInstalledLine(repoPath: string, from: string, to: string, 
   }
 }
 
+/** Remove `verificationStages` from `.har/stages.json`, leaving the rest of the file as written. */
+function removeVerificationStagesList(repoPath: string): void {
+  const registryPath = getStageRegistryPath(repoPath);
+  const raw = JSON.parse(fs.readFileSync(registryPath, 'utf8')) as Record<string, unknown>;
+  delete raw.verificationStages;
+  fs.writeFileSync(registryPath, `${JSON.stringify(raw, null, 2)}\n`);
+}
+
+/**
+ * Whether the team `verify` line is the one HAR writes (writeVerifyLine): its
+ * stations are exactly `quick` then `full`. A line a team named `verify` before
+ * HAR had one has stations of its own, and is renamed out of the way.
+ */
+function isHarVerifyLine(repoPath: string): boolean {
+  if (!installedLineScopes(repoPath, VERIFY_LINE_ID).includes('team')) return false;
+  const stations = readVerifyLineProgram(repoPath)?.stations.map((station) => station.id);
+  return stations?.length === 2 && stations[0] === VERIFY_QUICK_STATION && stations[1] === VERIFY_FULL_STATION;
+}
+
 /**
  * Convert `verificationStages` to the required `verify` line. Does nothing
  * when the repo has no list (running it twice changes nothing the second
@@ -120,24 +147,35 @@ export function migrateVerificationStagesToVerifyLine(repoPath: string): VerifyL
   const unknown = findPhantomVerificationStageIds(registry);
   if (unknown.length > 0) return { ...result, unknownStageIds: [...new Set(unknown)] };
 
+  const stageIds = [...new Set(registry.verificationStages ?? [])];
+  const quick = (id: string) => registry.stages.find((stage) => stage.id === id)?.tier === 'quick';
+
+  // HAR's own verify line already there: the list came back (an agent following
+  // old docs, an older HAR's add-plugin). Add its stages to the line, then drop
+  // the list; in that order, so an interrupted run finds the list again and
+  // adding is idempotent. The line is the repo's verify: never rename it.
+  if (isHarVerifyLine(repoPath)) {
+    const before = new Set(readVerifyLineProgram(repoPath)?.gate.stages.map((stage) => stage.id));
+    addVerifyLineStages(
+      repoPath,
+      stageIds.map((id) => ({ id, tier: quick(id) ? 'quick' : 'full' })),
+    );
+    removeVerificationStagesList(repoPath);
+    return { ...result, migrated: true, stageIds, addedToVerifyLine: stageIds.filter((id) => !before.has(id)) };
+  }
+
   for (const scope of installedLineScopes(repoPath, VERIFY_LINE_ID)) {
     const to = freeRenameId(repoPath);
     renameInstalledLine(repoPath, VERIFY_LINE_ID, to, scope);
     result.renamed.push({ from: VERIFY_LINE_ID, to, scope });
   }
 
-  const stageIds = [...new Set(registry.verificationStages ?? [])];
-  const quick = (id: string) => registry.stages.find((stage) => stage.id === id)?.tier === 'quick';
-
   // Remove the list before writing the line: if the write is interrupted, the
   // next maintain finds no list and creates the line (ensureVerifyLine) rather
   // than taking HAR's own half-written line for a user's and renaming it.
   // Only the key leaves the file as written, so the upgrade's diff is that one
   // key (writeStageRegistry would also add schema defaults and reorder).
-  const registryPath = getStageRegistryPath(repoPath);
-  const raw = JSON.parse(fs.readFileSync(registryPath, 'utf8')) as Record<string, unknown>;
-  delete raw.verificationStages;
-  fs.writeFileSync(registryPath, `${JSON.stringify(raw, null, 2)}\n`);
+  removeVerificationStagesList(repoPath);
 
   writeVerifyLine(
     repoPath,
@@ -171,7 +209,16 @@ export function describeVerifyLineMigration(
         `Scripts and CI that run \`--line ${rename.from}\` for it must now use \`--line ${rename.to}\`.`,
     });
   }
-  if (migration.migrated) {
+  if (migration.migrated && migration.addedToVerifyLine) {
+    const added = migration.addedToVerifyLine;
+    lines.push({
+      level: 'info',
+      text:
+        `stages.json listed verificationStages next to the verify line: ` +
+        (added.length > 0 ? `added ${added.join(', ')} to the verify line's gate, ` : 'the verify line already had them all, ') +
+        'and removed the list (a list overrides the line). Commit the .har/ changes.',
+    });
+  } else if (migration.migrated) {
     lines.push({
       level: 'info',
       text:
