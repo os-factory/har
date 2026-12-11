@@ -1630,15 +1630,27 @@ export function renderLinesNextStep(lines: VerifyNextStepLine[]): string[] {
   ];
 }
 
-/** One section per required line a full verify ran (BE-3858). */
-function printRequiredLines(result: RunLineGatesResult): void {
+/**
+ * One section per required line a full verify ran (BE-3858). `verifyGateRunId`
+ * is the `verify` line's run this verify just made: that line "passed (this
+ * run)", not "already passed".
+ */
+export function printRequiredLines(result: RunLineGatesResult, verifyGateRunId?: string): void {
   if (result.lines.length === 0 && result.errors.length === 0) return;
   console.error('');
   console.error('Required lines:');
   for (const line of result.lines) {
-    const verdict = line.skipped ? 'skipped' : line.pass ? 'passed' : 'FAILED';
+    const verdict = line.skipped
+      ? 'skipped'
+      : line.reusedFrom && line.reusedFrom === verifyGateRunId
+        ? 'passed (this run)'
+        : line.reusedFrom
+          ? 'already passed on this tree'
+          : line.pass
+            ? 'passed'
+            : 'FAILED';
     console.error(`  ${line.lineId} up to ${line.station}: ${verdict}`);
-    printGateStages(line);
+    printGateStages(line, { thisRun: verifyGateRunId });
   }
   for (const failure of result.errors) error(`  ${failure.lineId} (${failure.station}): ${failure.error}`);
   if (!result.pass) error('Required lines did not pass: the commit gate will refuse this change.');
@@ -1709,7 +1721,8 @@ export async function handleVerify(argv: {
     }
   }
   if (result.verifyLine) dim(`  ran line ${result.verifyLine.lineId} up to ${result.verifyLine.station}`);
-  if (result.requiredLines) printRequiredLines(result.requiredLines);
+  // The verify's own proof first, then the required lines: a line that failed
+  // ends the output with "Required lines did not pass", not with a passing proof.
   if (result.proof) {
     if (result.proof.status === 'attested') info(result.proof.message);
     else warn(result.proof.message);
@@ -1719,6 +1732,7 @@ export async function handleVerify(argv: {
     else warn(result.proofNote.message);
   }
   if (result.proofHint) warn(result.proofHint);
+  if (result.requiredLines) printRequiredLines(result.requiredLines, result.verifyLine?.gateRunId);
   if (result.spanExport && result.spanExport.failed.length > 0) {
     dim(`  verification trace not delivered to: ${result.spanExport.failed.join(', ')}`);
   }
