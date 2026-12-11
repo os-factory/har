@@ -8,7 +8,7 @@ import * as path from 'path';
 jest.mock('../src/core/stage-run', () => ({ runStage: jest.fn() }));
 
 import { scaffoldHarnessBoilerplate } from '../src/harness/generator';
-import { addLine, runLineGate } from '../src/core/lines';
+import { addLine, requireLine, runLineGate, unrequireLine } from '../src/core/lines';
 import { runStage } from '../src/core/stage-run';
 import {
   INGEST_QUEUE_MAX_AGE_MS,
@@ -218,6 +218,15 @@ describe('factory lines and line gate runs reach Kerno', () => {
           ],
         }).success,
       ).toBe(false);
+      const line = { id: 'l', title: 'L', programHash: 'a'.repeat(64), program: {} };
+      const linesWith = (required: unknown) =>
+        IngestV2ExtensionRecordSchema.safeParse({ type: 'FactoryLines', repositoryUrl: REPO_URL, lines: [{ ...line, required }] });
+      expect(linesWith({ station: 'S2' }).success).toBe(true);
+      expect(linesWith(null).success).toBe(true);
+      expect(linesWith(undefined).success).toBe(true);
+      expect(linesWith({ station: '' }).success).toBe(false);
+      expect(linesWith({ station: 'S 2' }).success).toBe(false);
+      expect(linesWith('S2').success).toBe(false);
     });
 
     it('capabilities: extensionRecordTypes is optional and may name types this CLI does not know', () => {
@@ -539,6 +548,29 @@ describe('factory lines and line gate runs reach Kerno', () => {
         ],
       });
       expect(JSON.stringify(entries)).not.toContain(path.join(tmp, 'repo', '.har'));
+    });
+
+    it("har line require and unrequire queue the line list with each line's policy", () => {
+      writeDestinations({ version: 2, destinations: [hqFor(repoPath, 'usage')] });
+      addLine(repoPath, 'example-line');
+      const queued = () =>
+        fs
+          .readdirSync(path.join(tmp, 'queue', 'hq'))
+          .filter((name) => name.endsWith('.json') && name !== 'state.json')
+          .sort()
+          .map((name) => JSON.parse(fs.readFileSync(path.join(tmp, 'queue', 'hq', name), 'utf8')))
+          .map((entry) => entry.body.records[0].lines[0].required);
+
+      const { station } = requireLine(repoPath, 'example-line');
+      const afterRequire = queued();
+      fs.rmSync(path.join(tmp, 'queue', 'hq'), { recursive: true, force: true });
+      unrequireLine(repoPath, 'example-line');
+      const afterUnrequire = queued();
+      unrequireLine(repoPath, 'example-line');
+
+      expect(afterRequire).toEqual([null, { station }]);
+      expect(afterUnrequire).toEqual([null]);
+      expect(queued()).toEqual([null]);
     });
 
     it('har line add --personal queues nothing', () => {

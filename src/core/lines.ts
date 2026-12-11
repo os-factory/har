@@ -859,12 +859,17 @@ export type { PromoteLineResult };
  * The policy is committed in `.har/lines.json`; CI checks it, nothing runs here.
  */
 export function requireLine(repoPath: string, lineId: string, station?: string): RequireLineResult {
-  return requireLineInRepo(repoPath, lineId, station);
+  const result = requireLineInRepo(repoPath, lineId, station);
+  // Kerno shows each line's gate (Required / Optional) from the line list.
+  queueFactoryLines(repoPath);
+  return result;
 }
 
 /** Drop a team line's required policy (no-op when it was not required). */
 export function unrequireLine(repoPath: string, lineId: string): UnrequireLineResult {
-  return unrequireLineInRepo(repoPath, lineId);
+  const result = unrequireLineInRepo(repoPath, lineId);
+  if (result.previousStation !== undefined) queueFactoryLines(repoPath);
+  return result;
 }
 
 export type { RequireLineResult, UnrequireLineResult };
