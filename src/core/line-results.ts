@@ -10,7 +10,7 @@ import {
 } from '../harness/schema';
 import { computeWorktreeSnapshot, isCheckoutRoot } from './change-batch';
 import { ensureValidationsIgnored, findValidation, VALIDATIONS_DIR } from './validations';
-import { VERIFY_FULL_STATION, VERIFY_LINE_ID } from '../harness/verify-line';
+import { resolveVerifyLinePlan, VERIFY_FULL_STATION, VERIFY_LINE_ID } from '../harness/verify-line';
 import { markDirty } from './sync-context';
 
 /**
@@ -133,9 +133,16 @@ export function checkRequiredLines(
     // Moving to the verify line (BE-3859): a tree that passed a full verify before the
     // repo moved to the verify line has a validation record but no line
     // result. The line runs what the list ran, so that full pass stands for
-    // the line passing up to `full` — never for a station after it.
+    // the line passing up to `full` — never for a station after it. Only while
+    // the line is the verify plan: next to a verificationStages list, verify
+    // runs the list, so its full pass says nothing about the line's stages.
     const fullIndex = stationIds.indexOf(VERIFY_FULL_STATION);
-    if (entry.id === VERIFY_LINE_ID && atOrAfter.length === 0 && fullIndex >= requiredIndex) {
+    if (
+      entry.id === VERIFY_LINE_ID &&
+      atOrAfter.length === 0 &&
+      fullIndex >= requiredIndex &&
+      resolveVerifyLinePlan(definitionRoot, { full: true }) !== undefined
+    ) {
       const validation = findValidation(recordCheckout, treeHash);
       if (validation?.status === 'pass' && validation.full) {
         return { ...base, state: 'passed', station: VERIFY_FULL_STATION };

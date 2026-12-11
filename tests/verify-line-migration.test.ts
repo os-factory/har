@@ -242,6 +242,23 @@ describe('a full verify recorded before the upgrade counts as verify@full', () =
     expect(checkRequiredLines(repo, repo, tree).lines[0]).toMatchObject({ requiredStation: 'e2e', state: 'not-run' });
   });
 
+  it('does not count while a verificationStages list is back next to the line', () => {
+    // An agent added a stage to the list after the move: verify runs the list,
+    // so its full pass says nothing about the verify line's own stages.
+    const repo = makeRepo(undefined, true);
+    migrateVerificationStagesToVerifyLine(repo);
+    const stagesFile = path.join(repo, '.har', 'stages.json');
+    const stages = JSON.parse(fs.readFileSync(stagesFile, 'utf8'));
+    fs.writeFileSync(stagesFile, JSON.stringify({ ...stages, verificationStages: ['typecheck'] }, null, 2) + '\n');
+    sh(repo, 'git add -A');
+    sh(repo, 'HAR_SKIP_GATE=1 git commit -q -m list-back');
+    fs.writeFileSync(path.join(repo, 'a.txt'), 'change\n');
+    const tree = computeWorktreeSnapshot(repo).treeHash;
+
+    recordValidation({ checkoutDir: repo, harnessRoot: repo, status: 'pass', full: true });
+    expect(checkRequiredLines(repo, repo, tree).lines[0]).toMatchObject({ lineId: 'verify', state: 'not-run' });
+  });
+
   it('does not count a quick verify or a failed one', () => {
     const repo = makeRepo(undefined, true);
     migrateVerificationStagesToVerifyLine(repo);
