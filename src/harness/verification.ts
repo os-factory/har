@@ -108,6 +108,8 @@ function nodeScriptOrSkip(repoPath: string, script: string): string {
   } catch {
     /* fall through to skip */
   }
+  // No tests is not a pass: say so and fail, so verify does not show green.
+  if (script === 'test') return `echo 'No test script in package.json; no tests ran.' >&2; exit 1`;
   return `echo 'No ${script} script configured; skipping.'`;
 }
 
@@ -155,7 +157,7 @@ export function deriveEcosystemDefaultStages(
           full({
             id: 'unit-tests',
             command:
-              'if ${PYTHON_BIN:-python3} -c "import pytest" >/dev/null 2>&1; then ${PYTHON_BIN:-python3} -m pytest -q; else echo "pytest not installed; adapt stages.json for this Python repo."; fi',
+              'if ${PYTHON_BIN:-python3} -c "import pytest" >/dev/null 2>&1; then ${PYTHON_BIN:-python3} -m pytest -q; else echo "pytest not installed in this slot, so no tests ran; add it to the dev dependencies or adapt stages.json." >&2; exit 1; fi',
             description: 'Unit tests (pytest)',
           }),
           readiness,
@@ -192,7 +194,7 @@ export function deriveEcosystemDefaultStages(
           full({
             id: 'unit-tests',
             command:
-              'if [ -x ./mvnw ]; then ./mvnw -q test; elif command -v mvn >/dev/null 2>&1; then mvn -q test; elif [ -x ./gradlew ]; then ./gradlew test; elif command -v gradle >/dev/null 2>&1; then gradle test; else echo "No Maven/Gradle command found; adapt stages.json for this Java repo."; fi',
+              'if [ -x ./mvnw ]; then ./mvnw -q test; elif command -v mvn >/dev/null 2>&1; then mvn -q test; elif [ -x ./gradlew ]; then ./gradlew test; elif command -v gradle >/dev/null 2>&1; then gradle test; else echo "No Maven/Gradle command found, so no tests ran; adapt stages.json for this Java repo." >&2; exit 1; fi',
             description: 'Unit tests',
           }),
           readiness,
@@ -210,7 +212,7 @@ export function deriveEcosystemDefaultStages(
           full({
             id: 'unit-tests',
             command:
-              'if command -v "${BUNDLE_BIN:-bundle}" >/dev/null 2>&1 && [ -f Gemfile ]; then "${BUNDLE_BIN:-bundle}" exec rake test 2>/dev/null || "${BUNDLE_BIN:-bundle}" exec rspec; else echo "No Ruby test command detected; adapt stages.json for this Ruby repo."; fi',
+              'if command -v "${BUNDLE_BIN:-bundle}" >/dev/null 2>&1 && [ -f Gemfile ]; then "${BUNDLE_BIN:-bundle}" exec rake test 2>/dev/null || "${BUNDLE_BIN:-bundle}" exec rspec; else echo "No Ruby test command detected, so no tests ran; adapt stages.json for this Ruby repo." >&2; exit 1; fi',
             description: 'Unit tests',
           }),
           readiness,
@@ -239,6 +241,13 @@ interface EcosystemPlan {
   changed: boolean;
 }
 
+const NPM_PLACEHOLDER_COMMANDS: Record<string, string> = {
+  typecheck: '${NPM_BIN:-npm} run typecheck',
+  'unit-tests': '${NPM_BIN:-npm} test',
+  lint: '${NPM_BIN:-npm} run lint',
+};
+const ECOSYSTEMS_WITH_DEFAULTS = new Set(['python', 'go', 'rust', 'java', 'ruby']);
+
 /**
  * The ecosystem defaults (from HARNESS_ECOSYSTEM) merged into a stage list:
  * missing default stages are registered and their ids inserted ahead of the
@@ -254,8 +263,16 @@ function mergeEcosystemDefaults(repoPath: string, registry: HarnessStageRegistry
   const defaults = deriveEcosystemDefaultStages(ecosystem, repoPath);
   const harnessDir = getHarnessDir(repoPath);
 
-  const stages = [...registry.stages];
-  let changed = false;
+  // The boilerplate ships npm stages for every repo. In an ecosystem with its
+  // own table they can only fail, so the untouched ones give way to its stages.
+  const placeholder = (stage: HarnessStage) =>
+    ECOSYSTEMS_WITH_DEFAULTS.has(ecosystem) &&
+    stage.command !== undefined &&
+    NPM_PLACEHOLDER_COMMANDS[stage.id] === stage.command;
+  const dropped = new Set(registry.stages.filter(placeholder).map((stage) => stage.id));
+  const stages = registry.stages.filter((stage) => !dropped.has(stage.id));
+  list = list.filter((id) => !dropped.has(id));
+  let changed = dropped.size > 0;
   const skipped = new Set<string>();
 
   for (const stage of defaults.stages) {
