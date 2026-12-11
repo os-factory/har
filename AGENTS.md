@@ -171,6 +171,8 @@ These are non-negotiable. Do not introduce imports that violate them.
 | Agent telemetry route: fan-out at the producer (otel-hook `exporter.destinations[]`, Mission Control one entry) | `src/core/telemetry-route.ts`, `src/core/otel-hooks.ts` |
 | Verification trace fan-out and CLI retry spool | `src/core/verification-spans.ts`, `src/core/telemetry-spool.ts` |
 | Destination health (doctor, telemetry status) | `src/core/telemetry-health.ts` |
+| `har env status --watch` dashboard: data (projects, usage, stage health) | `src/core/dashboard.ts` |
+| Dashboard tabs and layout (pure, tested) / Ink views / collector worker | `src/cli/tui/model.ts` / `App.tsx` / `collector-worker.ts` (bundled to `dist/tui.mjs` + `dist/tui-collector.js`) |
 | Generic shell/path/logging helper | `src/utils/` |
 
 When unsure: put domain logic in `harness/` or `core/`, never in an adapter.
@@ -237,6 +239,8 @@ Intentional holes (human-only, no MCP tool):
   login and the repositories Kerno receives (`har onboard`, `har preferences`,
   `har telemetry`, `har worktree`, `har kerno connect|repos|disconnect`) — account- and
   machine-level state. Only `har kerno status` has an MCP twin (read-only).
+- `har env status --watch` — the interactive terminal dashboard; agents read the same
+  data through `har_get_status`, `har_list_runs` and Mission Control.
 - `har upgrade` — replaces the globally installed package (and with it a running MCP
   server); a machine-level step for humans.
 - OTLP destinations (`har telemetry destination add|list|remove|test`) — machine-level

@@ -4,6 +4,11 @@
     "module": "commonjs",
     "moduleResolution": "node",
     "lib": ["ES2022"],
+    "jsx": "react-jsx",
+    // Ink publishes its types only through package exports, which "node" resolution skips.
+    "paths": {
+      "ink": ["./node_modules/ink/build/index.d.ts"]
+    },
     "outDir": "dist",
     "strict": true,
     "esModuleInterop": true,
