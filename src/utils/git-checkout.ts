@@ -80,6 +80,67 @@ export function gitCommonDir(cwd: string): string | undefined {
   return commonDirFromGit(cwd);
 }
 
+export interface CheckoutGitDirs {
+  /** Git dir of the working tree holding the path: `.git/`, or `<common>/worktrees/<name>` when linked. */
+  gitDir: string;
+  /** The repository's shared git dir (`git rev-parse --git-common-dir`). */
+  commonDir: string;
+  /** True only for a linked worktree, whose git dir is its own and not the common one. */
+  linked: boolean;
+}
+
+function gitDirsOf(gitDir: string, commonDir: string): CheckoutGitDirs {
+  const resolvedGitDir = realpathOrSelf(gitDir);
+  const resolvedCommonDir = realpathOrSelf(commonDir);
+  return { gitDir: resolvedGitDir, commonDir: resolvedCommonDir, linked: resolvedGitDir !== resolvedCommonDir };
+}
+
+function gitDirsFromGit(cwd: string): CheckoutGitDirs | undefined {
+  try {
+    const [gitDir, commonDir] = execSync('git rev-parse --absolute-git-dir --git-common-dir', {
+      cwd,
+      encoding: 'utf8',
+      stdio: ['pipe', 'pipe', 'ignore'],
+    })
+      .trim()
+      .split('\n')
+      .map((line) => line.trim());
+    return gitDir && commonDir ? gitDirsOf(path.resolve(cwd, gitDir), path.resolve(cwd, commonDir)) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The git dir and common dir of the working tree holding `p`, symlink-resolved.
+ * Read from the filesystem (a `.git` directory, or a `gitdir:` file whose
+ * target holds `commondir` for a linked worktree), with git as the fallback
+ * for unusual layouts. A submodule's `.git` file points at a git dir without
+ * `commondir`, so it is not `linked`. Undefined outside a git checkout.
+ */
+export function checkoutGitDirs(p: string): CheckoutGitDirs | undefined {
+  try {
+    const dotGit = findDotGit(p);
+    if (!dotGit) return process.env.GIT_DIR ? gitDirsFromGit(p) : undefined;
+    let gitDir: string;
+    if (fs.statSync(dotGit).isDirectory()) {
+      gitDir = dotGit;
+    } else {
+      const match = /^gitdir:\s*(.+?)\s*$/m.exec(fs.readFileSync(dotGit, 'utf8'));
+      if (!match) return gitDirsFromGit(p);
+      gitDir = path.resolve(path.dirname(dotGit), match[1]);
+    }
+    if (!fs.existsSync(gitDir)) return undefined;
+    const commonDirFile = path.join(gitDir, 'commondir');
+    const commonDir = fs.existsSync(commonDirFile)
+      ? path.resolve(gitDir, fs.readFileSync(commonDirFile, 'utf8').trim())
+      : gitDir;
+    return gitDirsOf(gitDir, commonDir);
+  } catch {
+    return gitDirsFromGit(p);
+  }
+}
+
 /** True when both paths belong to the same repository (main checkout or linked worktree). */
 export function sameGitCheckout(a: string, b: string): boolean {
   const left = gitCommonDir(a);

@@ -38,7 +38,7 @@ import {
   type AgentTelemetryRoute,
   type AgentTelemetryRouteDecision,
 } from './telemetry-route';
-import { LOCAL_ATTR_PREFIX, type OtelHookScope } from '../harness/schema';
+import { LOCAL_ATTR_PREFIX, type AgentTool, type AttemptTelemetry, type OtelHookScope } from '../harness/schema';
 import { sessionContextRoot } from './session-context';
 import { renderJsonLike } from '../utils/json-document';
 import {
@@ -56,7 +56,11 @@ import {
 } from './prefix-package';
 
 /**
- * The otel-hook version HAR installs: the one place to change it. 0.15.1 stops a
+ * The otel-hook version HAR installs: the one place to change it. 0.17.0 puts
+ * the prompt id on the prompt-submitted record, so a turn's prompt can be joined
+ * to the work its generation was booked on; 0.16.0 reads
+ * `work-context.json` from a worktree's git dir and stamps the work it declares
+ * (ADR 0004 section 2a); 0.15.1 stops a
  * forked Claude Code session (`claude --resume --fork-session`) from counting
  * the history it copied a second time; 0.15.0 exports Claude Code transcript
  * usage per model request, at the time it ran, so a run that ends mid-turn
@@ -71,14 +75,14 @@ import {
  * 0004 section 3), 0.11.0 per-destination metrics, 0.10.0 Claude Code
  * transcript usage.
  */
-export const OTEL_HOOKS_VERSION = '0.15.1';
+export const OTEL_HOOKS_VERSION = '0.17.0';
 
 /** Pinned npm package for reproducible installs (replaces Python opentelemetry-hooks). */
 export const OTEL_HOOKS_PACKAGE = `@osfactory/otel-hook@${OTEL_HOOKS_VERSION}`;
 
 /**
  * Environment override for the package spec HAR installs: any spec the package
- * manager accepts (`@osfactory/otel-hook@0.15.1`, a local `.tgz`, a directory).
+ * manager accepts (`@osfactory/otel-hook@0.16.0`, a local `.tgz`, a directory).
  * For testing an unreleased otel-hook build; unset, HAR installs the pin.
  */
 export const OTEL_HOOKS_PACKAGE_ENV = 'HAR_OTEL_HOOKS_PACKAGE';
@@ -192,6 +196,14 @@ export interface OtelHookFeatures {
   sessionContext: boolean;
   /** Per-destination repository `scopes` (0.14.0). */
   scopes: boolean;
+  /**
+   * Reads `work-context.json` from a worktree's git dir and stamps the work it
+   * declares ({@link OTEL_HOOK_WORKTREE_CONTEXT_MIN_VERSION}, by version only).
+   * Not written to the config: it decides whether a launch may book an
+   * orchestrating session on its automatic attempt (ADR 0004 section 2a).
+   * Absent: no.
+   */
+  worktreeContext?: boolean;
 }
 
 /** Every feature: the pinned version, and what a config is built for when no hook is installed yet. */
@@ -201,6 +213,7 @@ export const ALL_OTEL_HOOK_FEATURES: OtelHookFeatures = Object.freeze({
   metrics: true,
   sessionContext: true,
   scopes: true,
+  worktreeContext: true,
 });
 
 /** npm name of the package {@link OTEL_HOOKS_PACKAGE} pins. */
@@ -253,6 +266,8 @@ export interface EnsureOtelHooksResult {
  */
 export const OTEL_HOOK_SCOPES_MIN_VERSION = '0.14.0';
 export const OTEL_HOOK_SCOPES_MARKER = 'scope_count';
+/** First otel-hook that reads worktree work contexts. Gated on the version alone, with no bundle-content fallback. */
+export const OTEL_HOOK_WORKTREE_CONTEXT_MIN_VERSION = '0.16.0';
 
 export function getOtelHooksHome(): string {
   if (process.env.HAR_OTEL_HOOKS_HOME) {
@@ -321,7 +336,8 @@ function versionAtLeast(version: string, min: string): boolean {
 /**
  * What the otel-hook installed in the hooks home understands, by version, or
  * (for an unreleased build installed through `HAR_OTEL_HOOKS_PACKAGE`) by what
- * its CLI bundle contains. Null when none is installed.
+ * its CLI bundle contains. Worktree work contexts go by version alone. Null
+ * when none is installed.
  */
 export function detectOtelHookFeatures(hooksHome = getOtelHooksHome()): OtelHookFeatures | null {
   const pkgDir = path.join(hooksHome, 'node_modules', '@osfactory', 'otel-hook');
@@ -346,7 +362,13 @@ export function detectOtelHookFeatures(hooksHome = getOtelHooksHome()): OtelHook
     metrics: has('0.11.0', 'metricsEndpoint'),
     sessionContext: has('0.12.0', 'session-context-dir'),
     scopes: has(OTEL_HOOK_SCOPES_MIN_VERSION, OTEL_HOOK_SCOPES_MARKER),
+    worktreeContext: versionAtLeast(version, OTEL_HOOK_WORKTREE_CONTEXT_MIN_VERSION),
   };
+}
+
+/** Whether the installed otel-hook stamps from worktree work contexts. Not installed: no. */
+export function otelHookReadsWorktreeContext(hooksHome = getOtelHooksHome()): boolean {
+  return detectOtelHookFeatures(hooksHome)?.worktreeContext === true;
 }
 
 /** Build HAR-managed otel-hook config from current telemetry signals and the destination route. */
@@ -534,7 +556,7 @@ function tryInstallPackage(hooksHome: string, spec: string): PrefixInstallResult
 }
 
 /**
- * `otel-hook: 0.15.1 (current | installed | upgraded from 0.14.2)` for a
+ * `otel-hook: 0.16.0 (current | installed | upgraded from 0.15.1)` for a
  * launch banner, or null when the package is not in place.
  */
 export function describeOtelHookVersion(result: Pick<EnsureOtelHooksResult, 'install'>): string | null {
@@ -667,6 +689,61 @@ export function buildProviderHookCommand(providerId: OtelHooksProviderId, wrappe
   return `${wrapperPath} --provider ${providerId}${flags.length > 0 ? ` ${flags.join(' ')}` : ''}`;
 }
 
+/** The otel-hook commands registered in an agent's hook settings file; undefined when it cannot be read. */
+function registeredOtelHookCommands(filePath: string): string[] | undefined {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  } catch {
+    return undefined;
+  }
+  const commands: string[] = [];
+  const walk = (node: unknown): void => {
+    if (Array.isArray(node)) {
+      for (const item of node) walk(item);
+      return;
+    }
+    if (!node || typeof node !== 'object') return;
+    const command = (node as { command?: unknown }).command;
+    if (typeof command === 'string' && isOtelHookCommand(command)) commands.push(command);
+    for (const value of Object.values(node as Record<string, unknown>)) walk(value);
+  };
+  walk((parsed as { hooks?: unknown } | null)?.hooks ?? parsed);
+  return commands;
+}
+
+const AGENT_HOOK_SETTINGS: Readonly<Record<AgentTool, readonly string[]>> = {
+  claude_code: ['.claude', 'settings.json'],
+  codex: ['.codex', 'hooks.json'],
+  cursor: ['.cursor', 'hooks.json'],
+};
+
+/**
+ * Whether otel-hook is registered with an agent tool's global hooks, so the
+ * usage of its sessions is recorded. A missing or unreadable settings file
+ * counts as not registered.
+ */
+export function isOtelHookRegistered(agentTool: AgentTool, home = agentHome()): boolean {
+  const segments = AGENT_HOOK_SETTINGS[agentTool];
+  if (!segments) return false;
+  return (registeredOtelHookCommands(path.join(home, ...segments))?.length ?? 0) > 0;
+}
+
+/**
+ * Whether the usage of the agent session running a launch can be recorded
+ * (`telemetry` on its Attempt): `unknown` without a detected session,
+ * `enabled` when HAR telemetry is on and otel-hook is registered for its agent
+ * tool, `disabled` otherwise.
+ */
+export function launchTelemetryState(
+  agent: { agentTool: string } | null,
+  home = agentHome(),
+): AttemptTelemetry {
+  if (!agent) return 'unknown';
+  if (!isTelemetryEnabled()) return 'disabled';
+  return isOtelHookRegistered(agent.agentTool as AgentTool, home) ? 'enabled' : 'disabled';
+}
+
 /**
  * Registered hook commands that miss a flag HAR passes today (e.g. hooks
  * registered by HAR 1.x, before `--codex-rollout-usage`): one line each.
@@ -678,24 +755,8 @@ export function inspectHookCommandFlags(home = agentHome()): string[] {
   ];
   const out: string[] = [];
   for (const [providerId, filePath] of files) {
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-    } catch {
-      continue;
-    }
-    const commands: string[] = [];
-    const walk = (node: unknown): void => {
-      if (Array.isArray(node)) {
-        for (const item of node) walk(item);
-        return;
-      }
-      if (!node || typeof node !== 'object') return;
-      const command = (node as { command?: unknown }).command;
-      if (typeof command === 'string' && isOtelHookCommand(command)) commands.push(command);
-      for (const value of Object.values(node as Record<string, unknown>)) walk(value);
-    };
-    walk((parsed as { hooks?: unknown } | null)?.hooks ?? parsed);
+    const commands = registeredOtelHookCommands(filePath);
+    if (!commands) continue;
     const missing = new Set<string>();
     for (const command of commands) {
       const words = command.split(/\s+/);

@@ -34,8 +34,15 @@ export const SessionContextSessionIdSchema = z
   .regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$/)
   .refine((id) => !id.includes('..'), { message: 'session id must not contain ".."' });
 
-/** Why a segment was opened. HAR 2.0 writes `launch`; readers accept any non-empty token. */
-export const SESSION_SEGMENT_REASONS = ['launch'] as const;
+/**
+ * Why a segment was opened, as HAR writes it; readers accept any token the schema allows.
+ *
+ * - `launch`: the session launched the slot (or was moved to a slot's new attempt by `work-bind`);
+ * - `join`: `work-bind` of the slot's own work unit, from a session not yet working under its attempt;
+ * - `orchestrator`: a launch from a session already working in another slot moved it to its
+ *   automatic attempt (ADR 0004 section 2a).
+ */
+export const SESSION_SEGMENT_REASONS = ['launch', 'join', 'orchestrator'] as const;
 export type SessionSegmentReason = (typeof SESSION_SEGMENT_REASONS)[number];
 
 /** Attribute key prefixes a session context must never hold (local paths). */

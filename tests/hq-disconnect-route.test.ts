@@ -48,7 +48,7 @@ beforeEach(() => {
   // otel-hook installed in the hooks home (what `har telemetry on` leaves behind).
   const pkgDir = path.join(hooksHome, 'node_modules', '@osfactory', 'otel-hook');
   fs.mkdirSync(path.join(pkgDir, 'dist'), { recursive: true });
-  fs.writeFileSync(path.join(pkgDir, 'package.json'), JSON.stringify({ version: '0.15.1', bin: { 'otel-hook': 'dist/cli.js' } }));
+  fs.writeFileSync(path.join(pkgDir, 'package.json'), JSON.stringify({ version: '0.16.0', bin: { 'otel-hook': 'dist/cli.js' } }));
   fs.writeFileSync(path.join(pkgDir, 'dist', 'cli.js'), '// cli\n');
   fs.mkdirSync(path.join(hooksHome, 'node_modules', '.bin'), { recursive: true });
   fs.symlinkSync(path.join(pkgDir, 'dist', 'cli.js'), path.join(hooksHome, 'node_modules', '.bin', 'otel-hook'));

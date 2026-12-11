@@ -402,15 +402,49 @@ describe('one destination list, direct fan-out (ADR 0005 sections 2, 4, 6)', () 
       expect(summarizeIngestQueues().find((q) => q.destination === 'hq')).toMatchObject({ depth: 0, dead: 1 });
     });
 
-    it('drops invalid records before queueing (validated against the ingest v2 schemas)', async () => {
+    it('never sends invalid records, and keeps them in dead/ where status reports them', async () => {
       const receivers = fakeReceivers();
+      const destinations = [buildMissionControlDestination()];
       const result = await publishIngest(
         { records: [{ type: 'Attempt', attemptId: 'a b' }, ingestV2FixtureRecords()[0]] },
-        { destinations: [buildMissionControlDestination()], fetchImpl: receivers.fetchImpl, repoPath: tmp },
+        { destinations, fetchImpl: receivers.fetchImpl, repoPath: tmp },
       );
       expect(result.queued).toEqual(['mission-control']);
       const body = JSON.parse(String(receivers.sent('mc.test:3847', '/api/v2/records')[0].body)) as { records: unknown[] };
       expect(body.records).toHaveLength(1);
+
+      const dead = path.join(tmp, 'queue', 'mission-control', 'dead');
+      const [entry] = fs.readdirSync(dead).map((name) => JSON.parse(fs.readFileSync(path.join(dead, name), 'utf8')));
+      expect(entry.body.records).toEqual([{ type: 'Attempt', attemptId: 'a b' }]);
+      expect(entry.lastError).toMatch(/^invalid record, not sent: Attempt: /);
+      writeDestinations({ version: 2, destinations });
+      const status = await collectIngestHealth({ controlAvailable: true });
+      expect(status.destinations[0]).toMatchObject({ status: 'warn', summary: expect.stringContaining('1 rejected in dead/') });
+    });
+
+    it('a 4xx validation rejection goes to dead/ once and is reported; a 5xx is retried until accepted', async () => {
+      const receivers = fakeReceivers();
+      let reply = 422;
+      const fetchImpl = (async (input: string | URL, init?: RequestInit) =>
+        String(input).endsWith('/v2/records') && reply !== 200
+          ? new Response('{}', { status: reply })
+          : receivers.fetchImpl(input, init)) as typeof fetch;
+      const destinations = [buildMissionControlDestination()];
+      writeDestinations({ version: 2, destinations });
+      const records = ingestV2FixtureRecords().slice(0, 1);
+
+      await publishIngest({ records }, { destinations, fetchImpl, repoPath: tmp });
+      expect(summarizeIngestQueues()[0]).toMatchObject({ depth: 0, dead: 1 });
+      const later = () => Date.now() + 60 * 60_000;
+      expect(await drainIngestQueues({ fetchImpl, now: later })).toMatchObject({ sent: 0, dead: 0, pending: 0 });
+
+      reply = 503;
+      await publishIngest({ records: ingestV2FixtureRecords().slice(1, 2) }, { destinations, fetchImpl, repoPath: tmp });
+      expect(summarizeIngestQueues()[0]).toMatchObject({ depth: 1, lastError: 'HTTP 503' });
+      expect((await collectIngestHealth({ controlAvailable: true })).destinations[0].status).toBe('warn');
+      reply = 200;
+      expect(await drainIngestQueues({ fetchImpl, now: later })).toMatchObject({ sent: 1, pending: 0 });
+      expect(summarizeIngestQueues()[0]).toMatchObject({ depth: 0, dead: 1 });
     });
   });
 

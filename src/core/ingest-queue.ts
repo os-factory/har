@@ -139,6 +139,8 @@ export interface IngestQueueState {
     evidence?: boolean;
     /** The receiver's `extensionRecordTypes` (empty: it listed none). Absent: not known. */
     extensionRecordTypes?: string[];
+    /** The receiver's `slotlessAttempts` (false when it did not say). Absent: not known. */
+    slotlessAttempts?: boolean;
   };
   /** The receiver answered 501 on an evidence endpoint: it stores no evidence. */
   evidenceRefused?: { at: number; detail: string };
@@ -177,6 +179,18 @@ export function receiverTakesExtensionTypes(
   if (!capabilities?.ok || !capabilities.extensionRecordTypes) return undefined;
   if (now - capabilities.checkedAt >= CAPABILITIES_TTL_MS) return undefined;
   return types.every((type) => capabilities.extensionRecordTypes!.includes(type));
+}
+
+/**
+ * Whether the receiver stores slotless (automatic) attempts, from its last
+ * capability check: undefined when that check is missing, failed, or older
+ * than {@link CAPABILITIES_TTL_MS}.
+ */
+export function receiverTakesSlotlessAttempts(state: IngestQueueState, now: number): boolean | undefined {
+  const capabilities = state.capabilities;
+  if (!capabilities?.ok || capabilities.slotlessAttempts === undefined) return undefined;
+  if (now - capabilities.checkedAt >= CAPABILITIES_TTL_MS) return undefined;
+  return capabilities.slotlessAttempts;
 }
 
 /**
@@ -543,6 +557,47 @@ function moveToDead(dir: string, name: string, entry: IngestQueueEntry, reason: 
     fs.rmSync(path.join(dir, name), { force: true });
   } catch {
     // stays queued
+  }
+}
+
+/**
+ * Keep a send that will never be accepted in a destination's `dead/`, without
+ * queueing it: records HAR built but that fail the ingest schema. They are
+ * counted with the receiver's rejections, so `har env doctor` and `har
+ * telemetry status` report them instead of their being dropped silently.
+ * Returns false when nothing was written. Never throws.
+ */
+export function deadLetterIngest(
+  destination: string,
+  kind: IngestQueueKind,
+  body: IngestQueueBody,
+  reason: string,
+  options: Pick<EnqueueOptions, 'env' | 'now'> = {},
+): boolean {
+  try {
+    const root = getIngestQueueRoot(options.env);
+    if (!root) return false;
+    const now = (options.now ?? Date.now)();
+    const dead = path.join(destinationDir(root, destination), DEAD_DIR);
+    fs.mkdirSync(dead, { recursive: true, mode: 0o700 });
+    const key = entryKey(kind, body);
+    sequence = (sequence + 1) % 10_000;
+    const name = `${String(now).padStart(15, '0')}-${String(process.pid % 100_000).padStart(5, '0')}${String(sequence).padStart(4, '0')}-${key.slice(0, 16)}${ENTRY_SUFFIX}`;
+    const entry: IngestQueueEntry = {
+      version: 1,
+      kind,
+      key,
+      createdAt: now,
+      attempts: 0,
+      nextAttemptAt: now,
+      lastFailureAt: now,
+      lastError: reason,
+      body,
+    };
+    writeJsonAtomic(path.join(dead, name), entry);
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -1018,6 +1073,7 @@ export async function checkReceiverCapabilities(
           ? {
               evidence: check.capabilities.evidence,
               extensionRecordTypes: check.capabilities.extensionRecordTypes ?? [],
+              slotlessAttempts: check.capabilities.slotlessAttempts === true,
             }
           : {}),
       },
