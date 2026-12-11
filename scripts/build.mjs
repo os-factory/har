@@ -6,7 +6,7 @@
  * so the published package reports crashes to the HAR maintainers; a source build without it
  * reports nowhere, and one with your own DSN reports to your Sentry project.
  *
- * The `har env status --watch` dashboard is two more files, loaded only when it opens:
+ * `har tui` is two more files, loaded only when it runs:
  * dist/tui.mjs (Ink is ESM-only and its layout engine uses top-level await, which a
  * CommonJS bundle cannot hold) and dist/tui-collector.js (the worker thread that reads
  * project status off the UI thread).

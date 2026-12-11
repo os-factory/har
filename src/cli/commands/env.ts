@@ -579,7 +579,7 @@ export const envCommand = {
           y
             .option('repo', { type: 'string', default: '.' })
             .option('json', { type: 'boolean', default: false, describe: 'Structured JSON output' })
-            .option('watch', { alias: 'w', type: 'boolean', default: false, describe: 'Open the live dashboard (slots, work, runs, health, cost across projects) until q' }),
+            .option('watch', { alias: 'w', type: 'boolean', default: false, describe: 'Keep refreshing in place until ^C' }),
         handleStatus,
       )
       .command(

@@ -506,41 +506,19 @@ behind `--json` is the source, the text view is rendered on top, and MCP
 run records. For each slot in use it says where the code lives: the `main checkout`,
 a `worktree` HAR created (and the branch it started from), or an `external worktree`.
 
-`status --watch` (`-w`) opens a live dashboard in the terminal, in the style of
-k9s, until `q`. It lists every HAR project on the machine (`~/.har/repos.json`,
-the current repo first) in seven tabs:
-
-| Tab | Shows |
-|-----|-------|
-| `1` Now | Slots in use across projects, running stages first, with cost |
-| `2` Projects | Each project: slots running, in use and free, cost, last run |
-| `3` Slots | Every slot of one project: state, stage progress, branch, git, work unit, cost, preview |
-| `4` Work | Work units: slot, state, attempts, cost |
-| `5` Runs | Run history |
-| `6` Health | Per stage: the last 16 runs, pass rate, median duration, flaky stages |
-| `7` Cost | Agent cost and tokens per project, or per slot within one project |
+`status --watch` (`-w`) keeps one row per slot up to date in place, without taking
+over the screen, until ^C:
 
 ```text
-HAR 2.9.0  ctx: os-factory/har  ·  12 projects · 1 running · 4 in use  ·  $726 total   <?> help  <q> quit
- 1 Now  2 Projects  3 Slots  4 Work  5 Runs  6 Health  7 Cost
-╭──────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Slots(os-factory/har)[3]                                                                     │
-│ ID  STATE     DETAIL                        WHERE          BRANCH                  COST      │
-│  1  ⠹ verify  <=====-------> 4/9 unit-tests worktree       main-1a2b-har-agent-1…  $3.25     │
-│  2  ✓ active  verify pass                   main checkout  fix/bar                 $1.10     │
-│  3  · free                                                                                   │
-╰──────────────────────────────────────────────────────────────────────────────────────────────╯
-<os-factory/har> <Slots>
+os-factory/har · 1 running · 1 active · 1 free  ^C to stop
+ 1  ⠹ verify  <=====-------> 4/9 unit-tests 42s  worktree       main-1a2b-har-agent-1-x7k2 from main  dirty
+ 2  ✓ active  verify pass · last run 5m 0s ago   main checkout  fix/bar
+ 3  · free
 ```
 
-Enter opens the selected row: a project scopes the tabs to it, and a slot, run or
-work unit shows its details. `Esc` goes back, `/` filters, `:` takes a command
-(`:cost`, `:all`, a project name), `0` shows all projects, `v` / `V` start
-`har env verify` / `verify --full` on the selected slot after a confirmation, and
-`?` lists the keys. Cost comes from Mission Control (`har control up`); without it
-the other tabs still work. A running verify shows the stage it is on; `--json` and
-`har_get_status` carry the same as `running`. It needs an interactive terminal, so
-scripts should use `--json` instead. The dashboard is for people: it has no MCP twin.
+A running verify shows the stage it is on; `--json` and `har_get_status` carry the
+same as `running`. It needs an interactive terminal, so scripts should use `--json`
+instead. Colors follow the terminal and `NO_COLOR`.
 
 `run-stage` executes any stage registered in `.har/stages.json`
 (the CLI twin of MCP `har_run_stage`). On a launched slot it runs a project
@@ -1189,6 +1167,54 @@ destinations you configure (Mission Control, Kerno, your own OTLP endpoints).
 - **Source builds:** the Sentry DSN is set at build time. `npm run build` without
   `HAR_SENTRY_DSN` reports nothing, and `HAR_SENTRY_DSN=<your DSN> npm run build` reports to your
   own Sentry project.
+
+## `har tui`
+
+```bash
+har tui [path]
+```
+
+A terminal UI over every HAR project on this computer, in the style of k9s,
+until `q`. Without a path it shows all projects (`~/.har/repos.json`, the project
+the shell is in listed first). With a path it opens on that project, or on every
+project found under that folder (four folders deep), and that is the starting scope:
+`har tui .`, `har tui ~/code`.
+
+| Tab | Shows |
+|-----|-------|
+| `1` Now | Slots in use, running stages first, with cost |
+| `2` Projects | Each project: slots running, in use and free, cost, last run |
+| `3` Slots | Every slot of one project: state, stage progress, branch, git, work unit, cost, preview |
+| `4` Work | Work units: slot, state, attempts, cost |
+| `5` Runs | Run history; Enter shows each stage of a verify |
+| `6` Health | Per stage: the last 16 runs, pass rate, median duration, flaky stages |
+| `7` Cost | Agent cost and tokens per project, or per slot within one project |
+
+```text
+HAR 2.9.0  ctx: os-factory/har  ·  12 projects · 1 running · 4 in use  ·  $726 total   <p> pick  <?> help  <q> quit
+ 1 Now  2 Projects  3 Slots  4 Work  5 Runs  6 Health  7 Cost
+╭──────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Slots(os-factory/har)[3]                                                                     │
+│ ID  STATE     DETAIL                        WHERE          BRANCH                  COST      │
+│  1  ⠹ verify  <=====-------> 4/9 unit-tests worktree       main-1a2b-har-agent-1…  $3.25     │
+│  2  ✓ active  verify pass                   main checkout  fix/bar                 $1.10     │
+│  3  · free                                                                                   │
+╰──────────────────────────────────────────────────────────────────────────────────────────────╯
+<all projects> <os-factory/har> <Slots>
+```
+
+`p` picks what the tabs show: all projects, one project, or a folder that holds
+several. Type a path (`~/code`, `/srv/repos`) to open any folder, registered or
+not. Enter on a project scopes the tabs to it, and on a slot, run or work unit
+shows its details. `Esc` goes back (details, filter, then the previous scope), `/`
+filters, `:` takes a command (`:cost`, `:all`, `:open <path>`, a project name),
+`0` shows all projects, `v` / `V` start `har env verify` / `verify --full` on the
+selected slot after a confirmation, and `?` lists the keys.
+
+Cost comes from Mission Control (`har control up`); without it the other tabs
+still work. It needs an interactive terminal; scripts use `har env status --json`.
+`har env status --watch` stays the one-repo view that redraws in place. There is
+no MCP tool: agents read the same data with `har_get_status` and `har_list_runs`.
 
 ## `har upgrade`
 

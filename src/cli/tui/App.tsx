@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Box, Text, useApp, useInput, useStdout } from 'ink';
-import type { DashboardProject, DashboardUsage } from '../../core/dashboard';
+import { scopeForPath, type DashboardProject, type DashboardScope, type DashboardUsage } from '../../core/dashboard';
 import { startVerify } from './actions';
 import {
   buildView,
@@ -16,7 +16,10 @@ import {
   focusProject,
   formatCost,
   PROJECT_TABS,
+  type PickItem,
+  pickerItems,
   type RowRef,
+  scopeLabel,
   TABS,
   type TabId,
   type TableView,
@@ -25,15 +28,23 @@ import {
 
 export interface AppProps {
   version: string;
-  /** The repo the dashboard was opened in, or null for all projects. */
-  initialScope: string | null;
+  initialScope: DashboardScope;
   initialTab: TabId;
+  home: string;
   /** `dist/index.js`, to start `har env verify` in the background. */
   cliEntry: string;
-  /** Subscribe to projects as the collector reads them; returns an unsubscribe. */
-  subscribe: (handlers: { repos: (repoPaths: string[]) => void; project: (p: DashboardProject) => void }) => () => void;
+  /** Subscribe to what the collector reads; returns an unsubscribe. */
+  subscribe: (handlers: {
+    repos: (repoPaths: string[]) => void;
+    project: (p: DashboardProject) => void;
+    discovered: (dir: string, repoPaths: string[]) => void;
+  }) => () => void;
   setFocus: (repoPath: string | null) => void;
   refresh: () => void;
+  /** Scan a folder for HAR projects. */
+  discover: (dir: string) => void;
+  /** List a project the registry does not know. */
+  addProject: (repoPath: string) => void;
   loadUsage: () => Promise<DashboardUsage>;
 }
 
@@ -59,6 +70,7 @@ type Mode =
   | { kind: 'normal' }
   | { kind: 'filter'; text: string }
   | { kind: 'command'; text: string }
+  | { kind: 'pick'; text: string; sel: number }
   | { kind: 'confirm'; question: string; run: () => void }
   | { kind: 'help' };
 
@@ -68,17 +80,20 @@ interface Flash {
 }
 
 const HELP: Array<[string, string]> = [
+  ['p', 'pick what to show: all projects, one project, a folder (type a path to open any folder)'],
   ['1-7, Tab, Shift-Tab', 'switch tab'],
   ['j/k, ↑/↓, g/G, PgUp/PgDn', 'move'],
   ['Enter', 'open: a project scopes the tabs to it; a slot, run or work unit shows its details'],
-  ['Esc', 'back, or clear the filter'],
+  ['Esc', 'back: close details, clear the filter, then go back to the previous scope'],
   ['/', 'filter rows'],
-  [':', 'command: now projects slots work runs health cost, all, q'],
+  [':', 'command: now projects slots work runs health cost · all · open <path> · a project name · q'],
   ['0', 'all projects'],
   ['v / V', 'run har env verify / verify --full on the selected slot'],
   ['r', 'refresh now'],
   ['q, Ctrl-C', 'quit'],
 ];
+
+const sameScope = (a: DashboardScope, b: DashboardScope) => JSON.stringify(a) === JSON.stringify(b);
 
 export function App(props: AppProps) {
   const { exit } = useApp();
@@ -88,13 +103,16 @@ export function App(props: AppProps) {
   const [projects, setProjects] = useState<ReadonlyMap<string, DashboardProject>>(new Map());
   const [usage, setUsage] = useState<DashboardUsage>();
   const [tab, setTab] = useState<TabId>(props.initialTab);
-  const [scope, setScope] = useState<string | null>(props.initialScope);
+  const [scopes, setScopes] = useState<DashboardScope[]>([props.initialScope]);
   const [detail, setDetail] = useState<RowRef | null>(null);
   const [selected, setSelected] = useState<Record<string, number>>({});
   const [filter, setFilter] = useState('');
   const [mode, setMode] = useState<Mode>({ kind: 'normal' });
   const [flash, setFlash] = useState<Flash>();
   const [tick, setTick] = useState(0);
+  const scope = scopes[scopes.length - 1];
+
+  const say = (text: string, tone: Tone = 'normal') => setFlash({ text, tone });
 
   useEffect(() => {
     const onResize = () => setSize({ columns: stdout.columns, rows: stdout.rows });
@@ -109,6 +127,13 @@ export function App(props: AppProps) {
       props.subscribe({
         repos: (repoPaths) => setOrder(repoPaths),
         project: (project) => setProjects((prev) => new Map(prev).set(project.repoPath, project)),
+        discovered: (dir, repoPaths) =>
+          say(
+            repoPaths.length
+              ? `${repoPaths.length} HAR project${repoPaths.length === 1 ? '' : 's'} under ${dir}`
+              : `No HAR project under ${dir} (4 folders deep)`,
+            repoPaths.length ? 'dim' : 'yellow',
+          ),
       }),
     [],
   );
@@ -131,12 +156,12 @@ export function App(props: AppProps) {
 
   const data: DashboardData = useMemo(() => ({ order, projects, usage }), [order, projects, usage]);
   const now = Date.now();
-  const focus = PROJECT_TABS.has(tab) ? focusProject(data, scope) ?? null : scope;
+  const focus = scope.kind === 'project' || PROJECT_TABS.has(tab) ? focusProject(data, scope) ?? null : null;
   useEffect(() => props.setFocus(focus), [focus]);
 
   const view: TableView = buildView(tab, data, scope, now, tick);
   const rows = filterRows(view.rows, filter);
-  const selKey = `${tab}:${scope ?? '*'}`;
+  const selKey = `${tab}:${JSON.stringify(scope)}`;
   const sel = Math.min(selected[selKey] ?? 0, Math.max(0, rows.length - 1));
   const setSel = (n: number) => setSelected((prev) => ({ ...prev, [selKey]: Math.max(0, Math.min(n, rows.length - 1)) }));
   const current = rows[sel]?.ref;
@@ -151,7 +176,7 @@ export function App(props: AppProps) {
           : undefined
     : undefined;
 
-  const say = (text: string, tone: Tone = 'normal') => setFlash({ text, tone });
+  const pickItems: PickItem[] = mode.kind === 'pick' ? pickerItems(data, mode.text, props.home) : [];
 
   const switchTab = (next: TabId) => {
     setTab(next);
@@ -159,13 +184,33 @@ export function App(props: AppProps) {
     setFilter('');
   };
 
+  const enterScope = (next: DashboardScope, nextTab?: TabId) => {
+    if (!sameScope(next, scope)) setScopes((prev) => [...prev, next]);
+    setDetail(null);
+    setFilter('');
+    if (next.kind === 'folder') props.discover(next.dir);
+    if (nextTab) setTab(nextTab);
+  };
+
+  /** A path typed in the picker or after `:open`. */
+  const openPath = (input: string) => {
+    const target = scopeForPath(input);
+    if ('error' in target) return say(target.error, 'yellow');
+    if (target.kind === 'project' && !order.includes(target.repoPath)) props.addProject(target.repoPath);
+    enterScope(target, target.kind === 'project' ? 'slots' : 'projects');
+  };
+
+  const pick = (item: PickItem | undefined) => {
+    setMode({ kind: 'normal' });
+    if (!item) return;
+    if (item.target.kind === 'path') return openPath(item.target.path);
+    if (item.target.kind === 'all') return setScopes([{ kind: 'all' }]);
+    enterScope(item.target, item.target.kind === 'project' ? 'slots' : 'projects');
+  };
+
   const open = (ref: RowRef | undefined) => {
     if (!ref || ref.kind === 'none') return;
-    if (ref.kind === 'project') {
-      setScope(ref.repoPath);
-      switchTab('slots');
-      return;
-    }
+    if (ref.kind === 'project') return enterScope({ kind: 'project', repoPath: ref.repoPath }, 'slots');
     setDetail(ref);
   };
 
@@ -199,22 +244,16 @@ export function App(props: AppProps) {
   };
 
   const runCommand = (text: string) => {
-    const cmd = text.trim().toLowerCase();
+    const raw = text.trim();
+    const cmd = raw.toLowerCase();
     if (cmd === 'q' || cmd === 'quit') return exit();
-    if (cmd === 'all' || cmd === '0') {
-      setScope(null);
-      return;
-    }
+    if (cmd === 'all' || cmd === '0') return setScopes([{ kind: 'all' }]);
+    if (cmd.startsWith('open ')) return openPath(raw.slice(5));
+    if (cmd === 'pick' || cmd === 'p') return setMode({ kind: 'pick', text: '', sel: 0 });
     const target = TABS.find((t) => t.id === cmd || t.label.toLowerCase() === cmd);
     if (target) return switchTab(target.id);
-    const project = order.find((repo) => {
-      const p = projects.get(repo);
-      return p?.label.toLowerCase().includes(cmd) || repo.toLowerCase().endsWith(cmd);
-    });
-    if (cmd && project) {
-      setScope(project);
-      return;
-    }
+    const match = pickerItems(data, raw, props.home).find((item) => item.target.kind === 'project');
+    if (cmd && match) return pick(match);
     say(`Unknown command: ${text}`, 'yellow');
   };
 
@@ -226,6 +265,15 @@ export function App(props: AppProps) {
     }
     if (mode.kind === 'help') {
       setMode({ kind: 'normal' });
+      return;
+    }
+    if (mode.kind === 'pick') {
+      if (key.escape) setMode({ kind: 'normal' });
+      else if (key.return) pick(pickItems[mode.sel]);
+      else if (key.downArrow || (key.ctrl && input === 'n')) setMode({ ...mode, sel: Math.min(mode.sel + 1, pickItems.length - 1) });
+      else if (key.upArrow || (key.ctrl && input === 'p')) setMode({ ...mode, sel: Math.max(mode.sel - 1, 0) });
+      else if (key.backspace || key.delete) setMode({ ...mode, text: mode.text.slice(0, -1), sel: 0 });
+      else if (input && !key.ctrl && !key.meta && !key.tab) setMode({ ...mode, text: mode.text + input, sel: 0 });
       return;
     }
     if (mode.kind === 'filter' || mode.kind === 'command') {
@@ -253,12 +301,14 @@ export function App(props: AppProps) {
     if (key.escape) {
       if (detail) setDetail(null);
       else if (filter) setFilter('');
+      else if (scopes.length > 1) setScopes((prev) => prev.slice(0, -1));
       return;
     }
     if (input === '?') return setMode({ kind: 'help' });
+    if (input === 'p') return setMode({ kind: 'pick', text: '', sel: 0 });
     if (input === '/') return setMode({ kind: 'filter', text: filter });
     if (input === ':') return setMode({ kind: 'command', text: '' });
-    if (input === '0') return setScope(null);
+    if (input === '0') return setScopes([{ kind: 'all' }]);
     if (input === 'r') {
       props.refresh();
       void props.loadUsage().then(setUsage);
@@ -283,9 +333,10 @@ export function App(props: AppProps) {
 
   const width = size.columns;
   const inner = Math.max(20, width - 4);
-  const scopeLabel = scope ? projects.get(scope)?.label ?? scope : 'all projects';
-  const running = [...projects.values()].reduce((n, p) => n + (p.status?.slots.filter((s) => s.running).length ?? 0), 0);
-  const active = [...projects.values()].reduce((n, p) => n + (p.status?.slots.filter((s) => s.active).length ?? 0), 0);
+  const ctx = scopeLabel(data, scope, props.home);
+  const all = [...projects.values()];
+  const running = all.reduce((n, p) => n + (p.status?.slots.filter((s) => s.running).length ?? 0), 0);
+  const active = all.reduce((n, p) => n + (p.status?.slots.filter((s) => s.active).length ?? 0), 0);
   const totalCost = usage && !usage.error ? [...usage.rows, ...usage.unassigned].reduce((a, r) => a + (r.costUsd ?? 0), 0) : undefined;
 
   // Header 2 + box border 2 + title 1 + summary 1 + column header 1 + footer 1.
@@ -304,7 +355,10 @@ export function App(props: AppProps) {
     </Text>
   );
 
-  const crumbs = [scopeLabel, TABS.find((t) => t.id === tab)!.label, detailView?.title].filter(Boolean);
+  const pickRows = Math.max(3, size.rows - 8);
+  const pickOffset = mode.kind === 'pick' ? Math.max(0, Math.min(mode.sel - Math.floor(pickRows / 2), pickItems.length - pickRows)) : 0;
+  const labelWidth = Math.min(40, Math.max(12, ...pickItems.map((i) => i.label.length)));
+  const crumbs = [...scopes.map((s) => scopeLabel(data, s, props.home)), TABS.find((t) => t.id === tab)!.label, detailView?.title].filter(Boolean);
 
   return (
     <Box flexDirection="column" width={width} height={size.rows}>
@@ -314,7 +368,7 @@ export function App(props: AppProps) {
             HAR {props.version}
           </Text>
           <Text>{`  ctx: `}</Text>
-          <Text color="blue">{scopeLabel}</Text>
+          <Text color="blue">{ctx}</Text>
           <Text dimColor>{`  ·  ${order.length} projects · ${running} running · ${active} in use`}</Text>
           {usage?.error ? (
             <Text color="yellow">{'  ·  cost: Mission Control offline'}</Text>
@@ -323,7 +377,7 @@ export function App(props: AppProps) {
           ) : null}
         </Text>
         <Text dimColor wrap="truncate">
-          {'<?> help  <q> quit'}
+          {'<p> pick  <?> help  <q> quit'}
         </Text>
       </Box>
       <Text wrap="truncate">
@@ -333,8 +387,24 @@ export function App(props: AppProps) {
           </Text>
         ))}
       </Text>
-      <Box flexDirection="column" borderStyle="round" borderColor="cyan" paddingX={1} flexGrow={1}>
-        {mode.kind === 'help' ? (
+      <Box flexDirection="column" borderStyle="round" borderColor={mode.kind === 'pick' ? 'yellow' : 'cyan'} paddingX={1} flexGrow={1}>
+        {mode.kind === 'pick' ? (
+          <>
+            <Text bold color="yellow" wrap="truncate">
+              {'Show: all projects, a project or a folder '}
+              <Text dimColor>{'  type to filter, a path (~/…, /…) to open any folder · ↑/↓ · Enter · Esc'}</Text>
+            </Text>
+            <Text color="yellow">{`> ${mode.text}█`}</Text>
+            {pickItems.slice(pickOffset, pickOffset + pickRows).map((item, i) => (
+              <Text key={item.key} inverse={pickOffset + i === mode.sel} wrap="truncate">
+                <Text color={item.target.kind === 'project' ? 'blue' : item.target.kind === 'folder' ? 'magenta' : 'green'}>
+                  {fit(item.label, labelWidth)}
+                </Text>
+                <Text dimColor>{`  ${item.detail}`}</Text>
+              </Text>
+            ))}
+          </>
+        ) : mode.kind === 'help' ? (
           <>
             <Text bold color="cyan">
               Keys

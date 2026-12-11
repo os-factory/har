@@ -1,12 +1,14 @@
 /**
- * Data behind the `har env status --watch` dashboard: every HAR project on this
+ * Data behind `har tui`: every HAR project on this
  * machine, their slots, run history, work units, and the agents' cost from
  * Mission Control. Reads only — like `har env status`, nothing here writes a
  * run record or rewrites the repo registry.
  */
+import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import { z } from 'zod';
-import { resolveHarnessRoot } from '../harness/manifest';
+import { getManifestPath, resolveHarnessRoot } from '../harness/manifest';
 import type { AgentSlotStatus, EnvironmentStatus, RunRecord, WorkUnitRecord } from '../harness/schema';
 import { getControlApiUrl } from './control-config';
 import { canonicalizeControlRepoPath, resolveMainWorkingTree } from './control-repo-path';
@@ -41,11 +43,99 @@ export interface DashboardProject {
   error?: string;
 }
 
-/** The repos the dashboard lists: `first` (the repo it was opened in) then every registered one. */
-export function dashboardRepoPaths(first?: string): string[] {
+/** What the dashboard shows: the whole computer, one HAR project, or the projects under a folder. */
+export type DashboardScope =
+  | { kind: 'all' }
+  | { kind: 'project'; repoPath: string }
+  | { kind: 'folder'; dir: string };
+
+/** A folder with a HAR harness (`.har/manifest.json`); the file is not parsed, so any version counts. */
+export function isHarProject(dir: string): boolean {
+  try {
+    return fs.statSync(getManifestPath(dir)).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/** `~/x` → `/home/me/x`, then absolute. */
+export function expandHome(input: string, home: string = os.homedir()): string {
+  const trimmed = input.trim();
+  if (trimmed === '~') return home;
+  if (trimmed.startsWith('~/')) return path.join(home, trimmed.slice(2));
+  return path.resolve(trimmed);
+}
+
+/**
+ * What a folder the user names shows: the HAR project it is in (its own
+ * harness or the nearest one above it, inside the same git checkout), else
+ * every project under it.
+ */
+export function scopeForPath(input: string): DashboardScope | { error: string } {
+  const dir = expandHome(input);
+  let stat: fs.Stats;
+  try {
+    stat = fs.statSync(dir);
+  } catch {
+    return { error: `No such folder: ${dir}` };
+  }
+  if (!stat.isDirectory()) return { error: `Not a folder: ${dir}` };
+  const top = resolveMainWorkingTree(dir);
+  for (let cur = dir; ; cur = path.dirname(cur)) {
+    if (isHarProject(cur)) return { kind: 'project', repoPath: cur };
+    // Stop at the checkout root: a folder outside any project is a folder, not the project above it.
+    if (!top || cur === top || cur === path.dirname(cur)) break;
+  }
+  return { kind: 'folder', dir };
+}
+
+const SKIP_DIRS = new Set(['node_modules', 'dist', 'build', 'target', 'vendor', '__pycache__']);
+
+/**
+ * HAR projects under `dir` (itself included), breadth first, at most
+ * `maxDepth` folders down and `limit` projects. Hidden folders and
+ * dependency folders are skipped; nested harnesses (`repo/docs`) are found.
+ */
+export function findHarProjects(dir: string, options: { maxDepth?: number; limit?: number } = {}): string[] {
+  const maxDepth = options.maxDepth ?? 4;
+  const limit = options.limit ?? 100;
+  const found: string[] = [];
+  let level = [path.resolve(dir)];
+  for (let depth = 0; depth <= maxDepth && level.length && found.length < limit; depth++) {
+    const next: string[] = [];
+    for (const cur of level) {
+      if (isHarProject(cur)) {
+        found.push(cur);
+        if (found.length >= limit) break;
+      }
+      if (depth === maxDepth) continue;
+      let entries: fs.Dirent[];
+      try {
+        entries = fs.readdirSync(cur, { withFileTypes: true });
+      } catch {
+        continue;
+      }
+      for (const entry of entries) {
+        if (!entry.isDirectory() || entry.name.startsWith('.') || SKIP_DIRS.has(entry.name)) continue;
+        next.push(path.join(cur, entry.name));
+      }
+    }
+    level = next;
+  }
+  return found;
+}
+
+/** Whether `repoPath` is `dir` or inside it. */
+export function isUnder(repoPath: string, dir: string): boolean {
+  const rel = path.relative(dir, repoPath);
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+
+/** The repos the dashboard lists: `first` (opened or found in a folder) then every registered one. */
+export function dashboardRepoPaths(first: readonly string[] = []): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
-  for (const repo of [...(first ? [first] : []), ...readRegisteredRepoPaths()]) {
+  for (const repo of [...first, ...readRegisteredRepoPaths()]) {
     let key: string;
     try {
       key = canonicalizeControlRepoPath(repo);

@@ -18,6 +18,7 @@ import { proofCommand } from './commands/proof';
 import { preferencesCommand } from './commands/preferences';
 import { telemetryCommand } from './commands/telemetry';
 import { worktreeCommand } from './commands/worktree';
+import { tuiCommand } from './commands/tui';
 import { upgradeCommand } from './commands/upgrade';
 import { HAR_ROOT_EPILOG } from './help-text';
 import { runHqUpgradeMigration } from '../core/hq-upgrade';
@@ -48,6 +49,7 @@ export async function runCli(): Promise<void> {
     .command(preferencesCommand)
     .command(telemetryCommand)
     .command(worktreeCommand)
+    .command(tuiCommand)
     .command(upgradeCommand)
     .command(errorReportingCommand)
     .demandCommand(1, 'Please specify a command. Try: har onboard   or   har env --help')

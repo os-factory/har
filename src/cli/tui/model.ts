@@ -6,6 +6,8 @@
 import * as path from 'path';
 import {
   type DashboardProject,
+  type DashboardScope,
+  isUnder,
   type DashboardUsage,
   type DashboardUsageRow,
   HEALTH_WINDOW,
@@ -165,14 +167,39 @@ function gitCell(slot: AgentSlotStatus): Cell {
   return { text: parts.join(' '), tone: slot.dirty || slot.stale || slot.detachedHead ? 'yellow' : 'normal' };
 }
 
-function projectsInScope(data: DashboardData, scope: string | null): DashboardProject[] {
-  const repos = scope ? [scope] : data.order;
-  return repos.map((repo) => data.projects.get(repo)).filter((p): p is DashboardProject => Boolean(p));
+/** Repo paths the scope covers, in display order. */
+export function reposInScope(data: DashboardData, scope: DashboardScope): string[] {
+  if (scope.kind === 'project') return [scope.repoPath];
+  if (scope.kind === 'folder') return data.order.filter((repo) => isUnder(repo, scope.dir));
+  return data.order;
 }
 
-/** The project a single-project tab shows: the scoped one, else the first listed. */
-export function focusProject(data: DashboardData, scope: string | null): string | undefined {
-  return scope ?? data.order[0];
+function projectsInScope(data: DashboardData, scope: DashboardScope): DashboardProject[] {
+  return reposInScope(data, scope)
+    .map((repo) => data.projects.get(repo))
+    .filter((p): p is DashboardProject => Boolean(p));
+}
+
+/** The project a single-project tab shows: the scoped one, else the first in scope. */
+export function focusProject(data: DashboardData, scope: DashboardScope): string | undefined {
+  return reposInScope(data, scope)[0];
+}
+
+/** `all projects`, `os-factory/har`, `~/Documents/kerno/`. */
+export function scopeLabel(data: DashboardData, scope: DashboardScope, home?: string): string {
+  if (scope.kind === 'all') return 'all projects';
+  if (scope.kind === 'project') return data.projects.get(scope.repoPath)?.label ?? path.basename(scope.repoPath);
+  const dir = home && isUnder(scope.dir, home) ? `~${scope.dir.slice(home.length)}` : scope.dir;
+  return `${dir}/`;
+}
+
+function usageInScope(data: DashboardData, scope: DashboardScope): DashboardUsageRow[] {
+  const usage = data.usage;
+  if (!usage) return [];
+  const all = [...usage.rows, ...usage.unassigned];
+  if (scope.kind === 'all') return all;
+  const repos = reposInScope(data, scope);
+  return all.filter((row) => repos.some((repo) => path.resolve(repo) === path.resolve(row.repoPath)));
 }
 
 function slotCounts(project: DashboardProject): { running: number; active: number; free: number } {
@@ -184,7 +211,7 @@ function slotCounts(project: DashboardProject): { running: number; active: numbe
 
 // ---- tabs ------------------------------------------------------------------
 
-function nowView(data: DashboardData, scope: string | null, now: number, tick: number): TableView {
+function nowView(data: DashboardData, scope: DashboardScope, now: number, tick: number): TableView {
   const rows: Array<TableRow & { rank: number; at: string }> = [];
   for (const project of projectsInScope(data, scope)) {
     for (const slot of project.status?.slots ?? []) {
@@ -224,12 +251,13 @@ function nowView(data: DashboardData, scope: string | null, now: number, tick: n
       { title: 'AGE', align: 'right' },
     ],
     rows,
-    summary: rows.length ? undefined : [{ text: 'No slot is in use. Launch one with har env launch <id>.', tone: 'dim' }],
+    summary: rows.length ? undefined : [{ text: 'No slot is in use here. Launch one with har env launch <id>.', tone: 'dim' }],
   };
 }
 
-function projectsView(data: DashboardData, now: number): TableView {
-  const rows = data.order.map((repoPath): TableRow => {
+function projectsView(data: DashboardData, scope: DashboardScope, now: number): TableView {
+  const repos = scope.kind === 'project' ? data.order : reposInScope(data, scope);
+  const rows = repos.map((repoPath): TableRow => {
     const project = data.projects.get(repoPath);
     const ref: RowRef = { kind: 'project', repoPath };
     if (!project) {
@@ -265,10 +293,14 @@ function projectsView(data: DashboardData, now: number): TableView {
       { title: 'LAST RUN', align: 'right' },
     ],
     rows,
+    summary:
+      scope.kind === 'folder' && !rows.length
+        ? [{ text: `No HAR project found under ${scope.dir} (yet: the folder is still being scanned).`, tone: 'dim' }]
+        : undefined,
   };
 }
 
-function slotsView(data: DashboardData, scope: string | null, now: number, tick: number): TableView {
+function slotsView(data: DashboardData, scope: DashboardScope, now: number, tick: number): TableView {
   const repoPath = focusProject(data, scope);
   const project = repoPath ? data.projects.get(repoPath) : undefined;
   const rows = (project?.status?.slots ?? []).map((slot): TableRow => {
@@ -308,7 +340,7 @@ function slotsView(data: DashboardData, scope: string | null, now: number, tick:
   };
 }
 
-function workView(data: DashboardData, scope: string | null, now: number): TableView {
+function workView(data: DashboardData, scope: DashboardScope, now: number): TableView {
   const rows: Array<TableRow & { at: string }> = [];
   for (const project of projectsInScope(data, scope)) {
     const usage = projectUsage(data.usage, project.repoPath);
@@ -350,7 +382,7 @@ function workView(data: DashboardData, scope: string | null, now: number): Table
   };
 }
 
-function runsView(data: DashboardData, scope: string | null, now: number): TableView {
+function runsView(data: DashboardData, scope: DashboardScope, now: number): TableView {
   const runs: Array<{ project: DashboardProject; run: RunRecord }> = [];
   for (const project of projectsInScope(data, scope)) for (const run of project.runs) runs.push({ project, run });
   runs.sort((a, b) => b.run.startedAt.localeCompare(a.run.startedAt));
@@ -387,7 +419,7 @@ function runsView(data: DashboardData, scope: string | null, now: number): Table
   };
 }
 
-function healthView(data: DashboardData, scope: string | null, now: number): TableView {
+function healthView(data: DashboardData, scope: DashboardScope, now: number): TableView {
   const repoPath = focusProject(data, scope);
   const project = repoPath ? data.projects.get(repoPath) : undefined;
   const rows = stageHealth(project?.runs ?? []).map((h): TableRow => ({
@@ -419,11 +451,12 @@ function healthView(data: DashboardData, scope: string | null, now: number): Tab
   };
 }
 
-function costView(data: DashboardData, scope: string | null, now: number): TableView {
+function costView(data: DashboardData, scope: DashboardScope, now: number): TableView {
   const usage = data.usage;
   if (!usage) return { title: 'Cost', columns: [], rows: [], summary: [{ text: 'Loading usage from Mission Control…', tone: 'dim' }] };
   if (usage.error) return { title: 'Cost', columns: [], rows: [], summary: [{ text: usage.error, tone: 'yellow' }] };
-  const all = scope ? projectUsage(usage, scope) : [...usage.rows, ...usage.unassigned];
+  const one = scope.kind === 'project' ? scope.repoPath : undefined;
+  const all = usageInScope(data, scope);
   const total = usageTotals(all);
   const label = (repo: string) => data.projects.get(repo)?.label ?? path.basename(repo);
   const summary: Cell[] = [
@@ -431,15 +464,15 @@ function costView(data: DashboardData, scope: string | null, now: number): Table
     { text: ` · ${formatTokens(total.tokens)} tokens · ${total.sessions} sessions` },
     ...usageBy(all, (r) => r.agentTool ?? undefined).map((g) => ({ text: ` · ${g.key} ${formatCost(g.totals.costUsd)}`, tone: 'dim' as Tone })),
   ];
-  // All projects: one row per project. One project: one row per slot session and the main checkout.
-  const groups = scope
+  // Several projects: one row per project. One project: one row per slot session and the main checkout.
+  const groups = one
     ? usageBy(all, (r) => (r.agentId != null ? `#${r.agentId}${r.workUnitId ? ` ${r.workUnitId}` : ''}` : 'main checkout'))
     : usageBy(all, (r) => r.repoPath);
   const rows = groups.map(({ key, totals }): TableRow => ({
     key,
-    ref: scope ? { kind: 'none' } : { kind: 'project', repoPath: key },
+    ref: one ? { kind: 'none' } : { kind: 'project', repoPath: key },
     cells: [
-      { text: scope ? key : label(key), tone: 'blue' },
+      { text: one ? key : label(key), tone: 'blue' },
       { text: formatCost(totals.costUsd, totals.unpriced), tone: 'green' },
       { text: formatTokens(totals.tokens) },
       { text: String(totals.sessions) },
@@ -447,9 +480,9 @@ function costView(data: DashboardData, scope: string | null, now: number): Table
     ],
   }));
   return {
-    title: scope ? `Cost(${label(scope)})` : 'Cost',
+    title: one ? `Cost(${label(one)})` : 'Cost',
     columns: [
-      { title: scope ? 'SLOT / WORK' : 'PROJECT', flex: true },
+      { title: one ? 'SLOT / WORK' : 'PROJECT', flex: true },
       { title: 'COST', align: 'right' },
       { title: 'TOKENS', align: 'right' },
       { title: 'SESSIONS', align: 'right' },
@@ -460,12 +493,12 @@ function costView(data: DashboardData, scope: string | null, now: number): Table
   };
 }
 
-export function buildView(tab: TabId, data: DashboardData, scope: string | null, now: number, tick: number): TableView {
+export function buildView(tab: TabId, data: DashboardData, scope: DashboardScope, now: number, tick: number): TableView {
   switch (tab) {
     case 'now':
       return nowView(data, scope, now, tick);
     case 'projects':
-      return projectsView(data, now);
+      return projectsView(data, scope, now);
     case 'slots':
       return slotsView(data, scope, now, tick);
     case 'work':
@@ -642,4 +675,56 @@ export function fit(text: string, width: number, align?: 'right'): string {
   if (width <= 0) return '';
   const cut = text.length > width ? `${text.slice(0, Math.max(0, width - 1))}…` : text;
   return align === 'right' ? cut.padStart(width) : cut.padEnd(width);
+}
+
+// ---- project / folder picker ----------------------------------------------
+
+export type PickTarget = DashboardScope | { kind: 'path'; path: string };
+
+export interface PickItem {
+  key: string;
+  label: string;
+  detail: string;
+  target: PickTarget;
+}
+
+const tilde = (p: string, home?: string) => (home && isUnder(p, home) ? `~${p.slice(home.length)}` : p);
+
+/** Whether picker input is a path to open rather than words to match. */
+export function looksLikePath(query: string): boolean {
+  return /^(~|\/|\.)/.test(query.trim());
+}
+
+/**
+ * Choices for the picker (`p`): the whole computer, each project, and each
+ * folder that holds more than one project; filtered by the words typed.
+ * Input that looks like a path offers to open that folder first.
+ */
+export function pickerItems(data: DashboardData, query: string, home?: string): PickItem[] {
+  const items: PickItem[] = [];
+  const q = query.trim();
+  if (looksLikePath(q)) {
+    items.push({ key: `path:${q}`, label: `Open ${q}`, detail: 'a HAR project, or every project under a folder', target: { kind: 'path', path: q } });
+  }
+  items.push({ key: 'all', label: 'All projects', detail: `this computer · ${data.order.length} projects`, target: { kind: 'all' } });
+
+  const folders = new Map<string, number>();
+  for (const repo of data.order) {
+    // Every ancestor folder below home (or /) that holds the project.
+    for (let dir = path.dirname(repo); dir !== path.dirname(dir) && dir !== home; dir = path.dirname(dir)) {
+      folders.set(dir, (folders.get(dir) ?? 0) + 1);
+    }
+  }
+  for (const repo of data.order) {
+    const project = data.projects.get(repo);
+    items.push({ key: repo, label: project?.label ?? path.basename(repo), detail: tilde(repo, home), target: { kind: 'project', repoPath: repo } });
+  }
+  for (const [dir, count] of [...folders.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+    if (count < 2) continue;
+    items.push({ key: `dir:${dir}`, label: `${tilde(dir, home)}/`, detail: `folder · ${count} projects`, target: { kind: 'folder', dir } });
+  }
+
+  if (!q || looksLikePath(q)) return items;
+  const words = q.toLowerCase().split(/\s+/);
+  return items.filter((item) => words.every((w) => `${item.label} ${item.detail}`.toLowerCase().includes(w)));
 }

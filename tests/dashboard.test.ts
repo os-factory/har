@@ -101,3 +101,47 @@ describe('pipeline health', () => {
     expect(stageHealth(runs, 16)[0].recent).toHaveLength(16);
   });
 });
+
+describe('dashboard scope', () => {
+  const fs = jest.requireActual<typeof import('fs')>('fs');
+  const os = jest.requireActual<typeof import('os')>('os');
+  const path = jest.requireActual<typeof import('path')>('path');
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { expandHome, findHarProjects, isUnder, scopeForPath } = require('../src/core/dashboard') as typeof import('../src/core/dashboard');
+  let tmp: string;
+  const project = (dir: string) => {
+    fs.mkdirSync(path.join(dir, '.har'), { recursive: true });
+    fs.writeFileSync(path.join(dir, '.har', 'manifest.json'), JSON.stringify({ version: '1', profile: 'default' }));
+  };
+  beforeEach(() => {
+    tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'har-dash-')));
+  });
+  afterEach(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+  it('finds projects under a folder, nested harnesses too, skipping hidden and dependency folders', () => {
+    project(path.join(tmp, 'a'));
+    project(path.join(tmp, 'a', 'docs'));
+    project(path.join(tmp, 'b', 'deep'));
+    project(path.join(tmp, 'node_modules', 'x'));
+    project(path.join(tmp, '.cache', 'y'));
+    expect(findHarProjects(tmp).sort()).toEqual([path.join(tmp, 'a'), path.join(tmp, 'a', 'docs'), path.join(tmp, 'b', 'deep')]);
+    expect(findHarProjects(tmp, { maxDepth: 1 })).toEqual([path.join(tmp, 'a')]);
+    expect(findHarProjects(tmp, { limit: 1 })).toHaveLength(1);
+  });
+
+  it('a path names its project, or the folder when no project holds it', () => {
+    project(path.join(tmp, 'a'));
+    fs.mkdirSync(path.join(tmp, 'a', 'src'), { recursive: true });
+    expect(scopeForPath(path.join(tmp, 'a'))).toEqual({ kind: 'project', repoPath: path.join(tmp, 'a') });
+    expect(scopeForPath(tmp)).toEqual({ kind: 'folder', dir: tmp });
+    expect(scopeForPath(path.join(tmp, 'nope'))).toEqual({ error: `No such folder: ${path.join(tmp, 'nope')}` });
+  });
+
+  it('expands ~ and tells what is under a folder', () => {
+    expect(expandHome('~/x', '/home/me')).toBe('/home/me/x');
+    expect(expandHome('~', '/home/me')).toBe('/home/me');
+    expect(isUnder('/a/b', '/a')).toBe(true);
+    expect(isUnder('/a', '/a')).toBe(true);
+    expect(isUnder('/ab', '/a')).toBe(false);
+  });
+});

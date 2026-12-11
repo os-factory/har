@@ -1,4 +1,4 @@
-import type { DashboardProject } from '../src/core/dashboard';
+import type { DashboardProject, DashboardScope } from '../src/core/dashboard';
 import {
   buildView,
   columnWidths,
@@ -9,12 +9,16 @@ import {
   fit,
   formatCost,
   formatTokens,
+  pickerItems,
   progressBar,
+  scopeLabel,
   slotState,
 } from '../src/cli/tui/model';
 import type { AgentSlotStatus, RunRecord } from '../src/harness/schema';
 
 const NOW = Date.parse('2026-12-10T10:00:00.000Z');
+const ALL: DashboardScope = { kind: 'all' };
+const HAR: DashboardScope = { kind: 'project', repoPath: '/r/har' };
 
 const slot = (over: Partial<AgentSlotStatus>): AgentSlotStatus => ({ agentId: 1, active: false, harnessUsage: 'none', ...over }) as AgentSlotStatus;
 
@@ -124,20 +128,20 @@ describe('dashboard model', () => {
   });
 
   it('Now lists slots in use across projects, running first, with their cost', () => {
-    const view = buildView('now', data(), null, NOW, 0);
+    const view = buildView('now', data(), ALL, NOW, 0);
     expect(view.rows.map((r) => r.key)).toEqual(['/r/har#1', '/r/har#2', '/r/other#1']);
     expect(texts(view.rows[0].cells)).toEqual(['os-factory/har', '#1', '⠋ verify', '<======------> 3/6 lint 1m 0s', 'feat/x', '↑2 dirty', 'BE-1', '$3.25', '']);
-    expect(buildView('now', data(), '/r/other', NOW, 0).rows).toHaveLength(1);
+    expect(buildView('now', data(), { kind: 'project', repoPath: '/r/other' }, NOW, 0).rows).toHaveLength(1);
   });
 
   it('Projects counts slots and adds up cost, the main checkout included', () => {
-    const view = buildView('projects', data(), null, NOW, 0);
+    const view = buildView('projects', data(), ALL, NOW, 0);
     expect(texts(view.rows[0].cells)).toEqual(['os-factory/har', '/r/har', '1', '1', '1', '$4.25', '2m 0s ago']);
     expect(view.rows[0].ref).toEqual({ kind: 'project', repoPath: '/r/har' });
   });
 
   it('Slots shows every slot of the scoped project, free ones too', () => {
-    const view = buildView('slots', data(), '/r/har', NOW, 0);
+    const view = buildView('slots', data(), HAR, NOW, 0);
     expect(view.title).toBe('Slots(os-factory/har)');
     expect(view.rows).toHaveLength(3);
     expect(texts(view.rows[1].cells).slice(3, 5)).toEqual(['main checkout', 'main']);
@@ -145,32 +149,32 @@ describe('dashboard model', () => {
   });
 
   it('Work shows units with their slot, state, attempts and cost', () => {
-    const view = buildView('work', data(), null, NOW, 0);
+    const view = buildView('work', data(), ALL, NOW, 0);
     expect(texts(view.rows[0].cells)).toEqual(['BE-1', 'Fix it', 'os-factory/har', '#1', 'in progress', '2', '$3.25', '1h 0m ago']);
   });
 
   it('Runs and Health read the run history', () => {
-    expect(texts(buildView('runs', data(), null, NOW, 0).rows[0].cells).slice(2, 6)).toEqual(['verify', '#1', '✗ fail', '1m 0s']);
-    const health = buildView('health', data(), null, NOW, 0);
+    expect(texts(buildView('runs', data(), ALL, NOW, 0).rows[0].cells).slice(2, 6)).toEqual(['verify', '#1', '✗ fail', '1m 0s']);
+    const health = buildView('health', data(), ALL, NOW, 0);
     expect(health.title).toBe('Health(os-factory/har)');
     expect(texts(health.rows[0].cells).slice(0, 3)).toEqual(['verify', '✗'.padEnd(16), '0%']);
   });
 
   it('Cost totals all projects, and splits one project by slot', () => {
-    const all = buildView('cost', data(), null, NOW, 0);
+    const all = buildView('cost', data(), ALL, NOW, 0);
     expect(texts(all.summary!).slice(0, 2)).toEqual(['$4.75', ' · 2.0M tokens · 3 sessions']);
     expect(all.rows.map((r) => r.cells[0].text)).toEqual(['os-factory/har', 'me/other']);
-    const one = buildView('cost', data(), '/r/har', NOW, 0);
+    const one = buildView('cost', data(), HAR, NOW, 0);
     expect(one.rows.map((r) => r.cells[0].text)).toEqual(['#1 BE-1', 'main checkout']);
   });
 
   it('Cost says why it is empty when Mission Control is offline', () => {
     const d = { ...data(), usage: { fetchedAt: '', rows: [], unassigned: [], error: 'Mission Control is not reachable' } };
-    expect(buildView('cost', d, null, NOW, 0).summary).toEqual([{ text: 'Mission Control is not reachable', tone: 'yellow' }]);
+    expect(buildView('cost', d, ALL, NOW, 0).summary).toEqual([{ text: 'Mission Control is not reachable', tone: 'yellow' }]);
   });
 
   it('filters rows on every word', () => {
-    const rows = buildView('now', data(), null, NOW, 0).rows;
+    const rows = buildView('now', data(), ALL, NOW, 0).rows;
     expect(filterRows(rows, 'HAR main').map((r) => r.key)).toEqual(['/r/har#2']);
     expect(filterRows(rows, '  ')).toBe(rows);
   });
@@ -198,5 +202,28 @@ describe('dashboard model', () => {
     expect(columnWidths(columns, rows, 20)).toEqual([2, 9, 5]);
     expect(fit('a-very-long', 6)).toBe('a-ver…');
     expect(fit('$1', 4, 'right')).toBe('  $1');
+  });
+
+  it('a folder scope covers the projects under it', () => {
+    const d = data();
+    const folder: DashboardScope = { kind: 'folder', dir: '/r' };
+    expect(buildView('projects', d, folder, NOW, 0).rows).toHaveLength(2);
+    expect(buildView('now', d, { kind: 'folder', dir: '/r/other' }, NOW, 0).rows.map((r) => r.key)).toEqual(['/r/other#1']);
+    const cost = buildView('cost', d, { kind: 'folder', dir: '/r/other' }, NOW, 0);
+    expect(cost.rows.map((r) => r.cells[0].text)).toEqual(['me/other']);
+    expect(buildView('projects', d, { kind: 'folder', dir: '/elsewhere' }, NOW, 0).summary?.[0].text).toContain('No HAR project');
+    expect(scopeLabel(d, { kind: 'folder', dir: '/home/me/src' }, '/home/me')).toBe('~/src/');
+    expect(scopeLabel(d, HAR)).toBe('os-factory/har');
+    expect(scopeLabel(d, ALL)).toBe('all projects');
+  });
+
+  it('the picker offers all projects, each project and folders holding several', () => {
+    const d = data();
+    const items = pickerItems(d, '', '/home');
+    expect(items.map((i) => i.label)).toEqual(['All projects', 'os-factory/har', 'me/other', '/r/']);
+    expect(items[3].target).toEqual({ kind: 'folder', dir: '/r' });
+    expect(pickerItems(d, 'other', '/home').map((i) => i.label)).toEqual(['me/other']);
+    const typed = pickerItems(d, '~/code', '/home');
+    expect(typed[0]).toMatchObject({ label: 'Open ~/code', target: { kind: 'path', path: '~/code' } });
   });
 });
