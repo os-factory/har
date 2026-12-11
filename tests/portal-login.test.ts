@@ -18,6 +18,7 @@ function answerOf(loginUrl: string, params: Record<string, string>): Promise<Cal
   const url = new URL(loginUrl, 'http://no-portal.invalid');
   const callback = url.searchParams.get('callback') as string;
   const query = new URLSearchParams({ state: url.searchParams.get('state') as string, ...params });
+  if (params.state === '') query.delete('state'); // '' stands for "no state parameter at all"
   return new Promise((resolve, reject) => {
     http
       .get(`${callback}?${query.toString()}`, (res) => {
@@ -236,10 +237,15 @@ describe('loginViaBrowser — machine name (FE-2239)', () => {
 describe('cliMachineName', () => {
   const host = (name: string) => () => name;
 
-  it('uses the host name without a trailing .local', () => {
+  it('sends only the first label of the host name', () => {
     expect(cliMachineName({}, host('Maxis-MacBook-Pro.local'))).toBe('Maxis-MacBook-Pro');
     expect(cliMachineName({}, host('build-01.LOCAL'))).toBe('build-01');
-    expect(cliMachineName({}, host('ci.example.com'))).toBe('ci.example.com');
+    expect(cliMachineName({}, host('runner-12.build.internal.corp.com'))).toBe('runner-12');
+    expect(cliMachineName({}, host('plainhost'))).toBe('plainhost');
+  });
+
+  it('keeps HAR_MACHINE_NAME whole, dots included', () => {
+    expect(cliMachineName({ HAR_MACHINE_NAME: 'ci.example.com' }, host('x'))).toBe('ci.example.com');
   });
 
   it('prefers HAR_MACHINE_NAME, and an empty one sends nothing', () => {
@@ -265,7 +271,68 @@ describe('cliMachineName', () => {
   });
 });
 
+describe('loginViaBrowser — machine name notice (FE-2239)', () => {
+  async function stderrOf(machineName: string | null): Promise<string> {
+    const writes: string[] = [];
+    const spy = jest.spyOn(process.stderr, 'write').mockImplementation((chunk: string | Uint8Array) => {
+      writes.push(String(chunk));
+      return true;
+    });
+    try {
+      await loginViaBrowser('https://portal.example.com', {
+        machineName,
+        openUrl: (url) => hitCallback(url, { token: 'har_ingest_abc' }),
+      });
+    } finally {
+      spy.mockRestore();
+    }
+    return writes.join('');
+  }
+
+  it('says which machine name is sent and how to change or empty it', async () => {
+    const out = await stderrOf('runner-12');
+    expect(out).toContain('Machine name sent to Kerno: runner-12');
+    expect(out).toContain('HAR_MACHINE_NAME=');
+  });
+
+  it('says when no machine name is sent', async () => {
+    expect(await stderrOf(null)).toContain('No machine name sent to Kerno');
+  });
+});
+
 describe('loginViaBrowser — browser answer and Cancel (FE-2239)', () => {
+  it('redirects to a punycoded done URL for a non-Latin-1 portal host', async () => {
+    const { outcome, answer } = await loginWith('https://例え.jp/har', { token: 'har_ingest_abc' });
+    expect(outcome.status).toBe('fulfilled');
+    expect(answer).toMatchObject({ status: 302, location: 'https://xn--r8jz45g.jp/har/cli/login/done' });
+  });
+
+  it('answers access_denied with the HTML page when no portal URL is usable', async () => {
+    const { outcome, answer } = await loginWith('', { error: 'access_denied' });
+    expect((outcome as PromiseRejectedResult).reason).toBeInstanceOf(PortalLoginDeniedError);
+    expect(answer.status).toBe(200);
+    expect(answer.location).toBeUndefined();
+    expect(answer.body).toContain('Authorization cancelled');
+  });
+
+  it('fails with "missing token" when the state matches but no token comes back', async () => {
+    const { outcome, answer } = await loginWith('https://portal.example.com', {});
+    expect(((outcome as PromiseRejectedResult).reason as Error).message).toBe('missing token');
+    expect(answer.status).toBe(400);
+    expect(answer.location).toBeUndefined();
+  });
+
+  it('fails as a state mismatch when the state parameter is missing', async () => {
+    const { outcome, answer } = await loginWith('https://portal.example.com', {
+      state: '',
+      token: 'har_ingest_abc',
+      error: 'access_denied',
+    });
+    expect(((outcome as PromiseRejectedResult).reason as Error).message).toBe('state mismatch');
+    expect(answer.status).toBe(400);
+    expect(answer.location).toBeUndefined();
+  });
+
   it('redirects the browser to the portal done page on success', async () => {
     const { outcome, answer } = await loginWith('https://portal.example.com/har/', { token: 'har_ingest_abc' });
     expect(outcome.status).toBe('fulfilled');
@@ -325,6 +392,7 @@ describe('cliLoginDoneUrl', () => {
     expect(cliLoginDoneUrl('', 'ok')).toBeNull();
     expect(cliLoginDoneUrl('not a url', 'ok')).toBeNull();
     expect(cliLoginDoneUrl('javascript:alert(1)', 'ok')).toBeNull();
+    expect(cliLoginDoneUrl('https://例え.jp/har', 'denied')).toBe('https://xn--r8jz45g.jp/har/cli/login/done?status=denied');
   });
 });
 

@@ -40,7 +40,8 @@ const MACHINE_NAME_MAX = 64;
 
 /**
  * The name the portal's Authorize page shows for this machine: `HAR_MACHINE_NAME`
- * when set (empty sends none), else the host name without a trailing `.local`.
+ * when set (empty sends none), else the first label of the host name, so
+ * `runner-12.build.corp.example` sends `runner-12` (and `Maxis-Mac.local` sends `Maxis-Mac`).
  * Kept to what the portal accepts — letters, digits, space and `._()'-`, at most
  * 64 characters; null when nothing is left.
  */
@@ -54,7 +55,7 @@ export function cliMachineName(
     raw = override;
   } else {
     try {
-      raw = hostname().replace(/\.local\.?$/i, '');
+      raw = hostname().split('.')[0] ?? '';
     } catch {
       return null;
     }
@@ -74,16 +75,20 @@ export function cliLoginDoneUrl(portalUrl: string, outcome: 'ok' | 'denied'): st
   if (!base) return null;
   let parsed: URL;
   try {
-    parsed = new URL(base);
+    parsed = new URL(`${base}/cli/login/done`);
   } catch {
     return null;
   }
   if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
-  return `${base}/cli/login/done${outcome === 'denied' ? '?status=denied' : ''}`;
+  parsed.search = outcome === 'denied' ? '?status=denied' : '';
+  parsed.hash = '';
+  // href, not the raw string: it punycodes the host and escapes the path, so the
+  // Location header never carries a character writeHead rejects.
+  return parsed.href;
 }
 
 function answerHtml(res: http.ServerResponse, status: number, html: string): void {
-  res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8' });
+  res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', Connection: 'close' });
   res.end(html);
 }
 
@@ -95,9 +100,13 @@ function answerDone(
 ): void {
   const location = cliLoginDoneUrl(portalUrl, outcome);
   if (location) {
-    res.writeHead(302, { Location: location });
-    res.end();
-    return;
+    try {
+      res.writeHead(302, { Location: location, Connection: 'close' });
+      res.end();
+      return;
+    } catch {
+      // A header writeHead refuses: nothing was sent yet, so answer with the page instead.
+    }
   }
   answerHtml(res, 200, fallbackHtml);
 }
@@ -151,7 +160,7 @@ export async function loginViaBrowser(
       if (returnedState !== state) {
         answerHtml(res, 400, renderLoginPage({ outcome: 'failure' }));
         cleanup();
-        reject(new Error('state mismatch or missing token'));
+        reject(new Error('state mismatch'));
         return;
       }
 
@@ -166,7 +175,7 @@ export async function loginViaBrowser(
         answerHtml(res, 400, renderLoginPage({ outcome: 'failure' }));
         cleanup();
         reject(
-          new Error(loginError !== null ? `the portal returned error ${loginError.slice(0, 100)}` : 'state mismatch or missing token'),
+          new Error(loginError !== null ? `the portal returned error ${loginError.slice(0, 100)}` : 'missing token'),
         );
         return;
       }
@@ -196,6 +205,8 @@ export async function loginViaBrowser(
     const cleanup = () => {
       clearTimeout(timer);
       server.close();
+      // Answers say Connection: close; this drops any keep-alive or half-open socket left behind.
+      server.closeIdleConnections?.();
     };
 
     server.on('error', (err) => {
@@ -212,9 +223,16 @@ export async function loginViaBrowser(
         reposQuery ? `&repos=${reposQuery}` : ''
       }${machine ? `&machine=${encodeURIComponent(machine)}` : ''}`;
       openUrl(loginUrl);
-      process.stderr.write(`Opening ${loginUrl}\nIf your browser did not open, paste that URL.\n`);
+      process.stderr.write(
+        `${
+          machine
+            ? `Machine name sent to Kerno: ${machine} (change it with HAR_MACHINE_NAME=<name>; HAR_MACHINE_NAME= sends none)`
+            : 'No machine name sent to Kerno (set one with HAR_MACHINE_NAME=<name>)'
+        }\nOpening ${loginUrl}\nIf your browser did not open, paste that URL.\n`,
+      );
       timer = setTimeout(() => {
         cleanup();
+        server.closeAllConnections?.();
         reject(new Error('timed out'));
       }, LOGIN_TIMEOUT_MS);
     });
