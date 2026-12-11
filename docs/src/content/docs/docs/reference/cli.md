@@ -417,7 +417,11 @@ a section for each line, and `--json` and MCP `har_run_verification` add `line`
 `station`, `pass`, `skipped`, `reusedFrom`, `failed`). Each run is also recorded
 as the `verify` line's gate run and its result for the tree, so a later
 `har line gate` reuses it. The validation record, factory run, proof and trace are
-the same as before. In a repository that still lists `verificationStages`,
+the same as before. It works the other way too: `har line gate --agent <id>` running
+the `verify` line is a verify. Up to `full` it records the full verification the
+commit gate reads, the `har-verify-full` proof and a verify factory run, as
+`har env verify <id> --full` would; up to `quick`, a quick verify (factory run
+policy `har-verify-quick`). In a repository that still lists `verificationStages`,
 verify runs that list as it always has. When `--line` is left out, commands
 that pick "the only installed line" skip `verify` unless it is the only one.
 
@@ -596,8 +600,10 @@ share still runs once per call. See
 
 With [Factory Commits proofs](/docs/guides/factory-commits/#proofs-for-factory-lines) on,
 each line that runs stages also gets its own proof, policy `line:<line>/<station>`,
-and the next commit of that tree carries it in its note. A failed line is attested
-but not noted; a reused pass keeps the proof of the run it reused.
+and the next commit of that tree carries it in its note, next to the full verify's
+proof (never alone). A failed line is attested but not noted; a reused pass keeps
+the proof of the run it reused. The `verify` line gets the verify's proof
+(`har-verify-full`), not one of its own.
 
 `har line list` is the inventory: each installed line's title, first sentence
 of its description, stations, progress and the command that runs every

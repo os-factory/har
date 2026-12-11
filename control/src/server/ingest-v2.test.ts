@@ -482,6 +482,18 @@ describe('work unit view', () => {
       expect(trees).not.toContain('run-line-gate');
     });
 
+    it('stores a quick verify (har-verify-quick) as a verify that is not full', async () => {
+      const quick = {
+        ...run('run-quick-verify', { attemptId: null, repositoryUrl: 'https://github.com/acme/solo' }),
+        policy: { id: 'har-verify-quick', required: [] },
+        factoryLine: 'verify',
+        station: 'quick',
+      };
+      expect((await post([quick])).status).toBe(200);
+      expect(await prisma.factoryRun.findUniqueOrThrow({ where: { factoryRunId: 'run-quick-verify' }, select: { full: true } })).toEqual({ full: false });
+      expect((await listRuns({ repositoryIds: ['repo-solo'], take: 50 })).map((row) => row.runId)).toContain('run-quick-verify');
+    });
+
     it('keeps the stored attempt and repository when the same run is sent again without them', async () => {
       await post([run('run-resent', { attemptId: 'attempt-ended-without-url', repositoryUrl: 'https://github.com/acme/ended' })]);
       await post([run('run-resent', { attemptId: null, repositoryUrl: null })]);

@@ -32,6 +32,10 @@ and both reach Mission Control and every other receiver. The validation record o
 tree points at its **latest** run: that is the verify the commit gate checks, and
 the run a commit of that tree binds to, in its proof and trailers.
 
+`har line gate --agent <id>` running the `verify` line is a verify too: up to `full`
+it satisfies the commit gate exactly as `har env verify <id> --full` does, so a run
+of every required line (`har line gate --agent <id>`) is all a commit needs.
+
 ## Install the commit gate
 
 The gate's choice (`off`, `warn` or `block`) lives in `.har/stages.json`, which

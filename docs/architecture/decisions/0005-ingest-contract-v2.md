@@ -235,6 +235,18 @@ open. Where the ADR was silent, Mission Control's behavior decided.
 - `FactoryRun.stages` is the ordered list of stage ids; status and evidence live
   in `StageResult`. `policy` is `{ id, digest?, required[] }`. A `FactoryRun`
   holds the latest verify of its tree; session refs accumulate across verifies.
+- `policy.id` says what kind of run a `FactoryRun` is, and receivers rely on it:
+  - `har-verify-full`: a full verify, the run the commit gate accepts. Only these
+    (and runs from before policies were sent) count as full verifications.
+  - `har-verify-quick`: a quick verify (no `--full`). It is a verify, but not a
+    full one. HAR 2.8 and older sent `har-verify-full` for quick verifies too.
+  - `line:<line>/<station>`: a factory line's run (below). It is not a verify:
+    receivers keep it out of verify history and verified trees.
+
+  The `verify` factory line's runs are verifies, whichever command ran them, so
+  they always carry a `har-verify-*` policy, never `line:verify/…`. `digest` is
+  the hash of `.har/stages.json` for a verify policy and of the line's
+  `line.json` for a line policy.
 - A `StageResult` record wins over the verification span for the same stage. A
   verification trace that arrives after its records joins the existing factory
   run.

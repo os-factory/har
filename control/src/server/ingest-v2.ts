@@ -18,7 +18,7 @@ import { prisma } from '@/lib/db';
 import { MAX_EVIDENCE_BYTES } from '@/server/evidence-store';
 import { backfillAttemptRepository } from '@/server/attempt-repository';
 import { recordRepositoryKey, registeredRepositoryFor } from '@/server/repository-key';
-import { isLineRunPolicy } from '@/server/run-history';
+import { isFullVerifyPolicy } from '@/server/run-history';
 
 /**
  * Mission Control as an ingest v2 receiver (ADR 0005): the reference
@@ -291,8 +291,8 @@ async function writeFactoryRun(db: Db, record: IngestV2RecordOf<'FactoryRun'>): 
     tree: record.tree,
     verdict: record.verdict,
     status: record.verdict,
-    // A factory line's run (BE-3855) is not a full verify.
-    full: !isLineRunPolicy(record.policy.id),
+    // A factory line's run (BE-3855) and a quick verify are not full verifies.
+    full: isFullVerifyPolicy(record.policy.id),
     policyId: record.policy.id,
     policyDigest: record.policy.digest ?? null,
     policyRequired: json(record.policy.required),

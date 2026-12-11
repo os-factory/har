@@ -13,7 +13,13 @@ import {
   type ApplyLineResult,
 } from '../harness/lines';
 
-import { getVerifyStageIds, hasVerificationStagesList, listImplicitLineIds, VERIFY_LINE_ID } from '../harness/verify-line';
+import {
+  getVerifyStageIds,
+  hasVerificationStagesList,
+  listImplicitLineIds,
+  resolveVerifyLinePlan,
+  VERIFY_LINE_ID,
+} from '../harness/verify-line';
 
 import { createLine, type CreateLineOptions, type CreateLineResult } from '../harness/line-create';
 import { readAllLineLedgerEntries, readLineLedger } from '../harness/line-ledger';
@@ -47,10 +53,11 @@ import { listRuns } from './runs';
 import { HarUsageError } from './expected-errors';
 import { multipleLinesError, toolArgumentLineHint, type LineHint } from './line-programs';
 import { runStage } from './stage-run';
+import { recordVerifyOutcome } from './verify-record';
 import { produceLineProof, type FactoryProofOutcome } from './proof';
 import { findWorkUnit } from './work-units';
 import { markDirty } from './sync-context';
-import type { FactoryRunSessionRef, StageResult, VerificationResult } from '../harness/schema';
+import type { FactoryRunSessionRef, SlotRegistryEntry, StageResult, VerificationResult } from '../harness/schema';
 
 /**
  * Factory-line orchestration (#304).
@@ -493,6 +500,72 @@ export async function recordVerifyLineRun(input: RecordVerifyLineRunInput): Prom
 }
 
 /**
+ * When a gate run of `lineId` at `station` is a verify: the team's `verify` line
+ * (while it is what verify runs, not a `verificationStages` list) at the station
+ * `har env verify` runs up to, in a slot. `full` at the station `--full` runs.
+ */
+function verifyRunOf(
+  definitionRoot: string,
+  lineId: string,
+  scope: LineScope,
+  station: string,
+  agentId: number | undefined,
+): { full: boolean; agentId: number } | undefined {
+  if (lineId !== VERIFY_LINE_ID || scope !== 'team' || agentId === undefined) return undefined;
+  if (resolveVerifyLinePlan(definitionRoot, { full: true })?.station === station) return { full: true, agentId };
+  if (resolveVerifyLinePlan(definitionRoot, { full: false })?.station === station) return { full: false, agentId };
+  return undefined;
+}
+
+/**
+ * Record a gate run of the `verify` line as the verify it is (recordVerifyOutcome):
+ * the validation the commit gate reads, the verify's factory run and, at full,
+ * its `har-verify-full` proof. Never throws: undefined when it could not record.
+ */
+async function recordGateAsVerify(input: {
+  harnessRoot: string;
+  definitionRoot: string;
+  checkoutDir: string;
+  agentId: number;
+  full: boolean;
+  slot: SlotRegistryEntry | null | undefined;
+  lineId: string;
+  station: string;
+  stages: LineGateStageResult[];
+  pass: boolean;
+  run: { startedAt: string; finishedAt: string };
+}): Promise<{ proof?: FactoryProofOutcome; proofNote?: FactoryProofOutcome } | undefined> {
+  try {
+    const verification: VerificationResult = {
+      status: input.pass ? 'pass' : 'fail',
+      agent_id: input.agentId,
+      stages: input.stages
+        .filter((stage) => stage.status !== 'skipped')
+        .map((stage) => ({
+          name: stage.stageId,
+          pass: stage.status === 'pass',
+          ...(typeof stage.durationMs === 'number' ? { ms: stage.durationMs } : {}),
+          ...(stage.reason ? { output: stage.reason } : {}),
+        })),
+    };
+    const recorded = await recordVerifyOutcome({
+      harnessRoot: input.harnessRoot,
+      definitionRoot: input.definitionRoot,
+      checkoutDir: input.checkoutDir,
+      verification,
+      full: input.full,
+      agentId: input.agentId,
+      session: input.slot ?? undefined,
+      run: input.run,
+      lineStation: { factoryLine: input.lineId, station: input.station },
+    });
+    return { proof: recorded.proof, proofNote: recorded.proofNote };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * Why a gate stage failed, so a caller need not open the run record: the
  * `output` field of the stage's JSON result (the stage script contract), else
  * the end of its stderr, where scripts print errors.
@@ -544,6 +617,10 @@ export async function runLineGate(options: RunLineGateOptions): Promise<RunLineG
   }
 
   const required = cumulativeGateStages(program, options.station);
+  // The team's `verify` line at one of verify's stations is a verify, whichever
+  // command runs it: recorded like `har env verify` (validation, factory run,
+  // `har-verify-full` proof at full), not as a line run with its own proof.
+  const asVerify = verifyRunOf(definitionRoot, lineId, scope, options.station, options.agentId);
   const gateRunId = crypto.randomUUID();
   const startedAt = new Date().toISOString();
   const lineContext = { lineId, stationId: options.station, gateRunId };
@@ -598,6 +675,29 @@ export async function runLineGate(options: RunLineGateOptions): Promise<RunLineG
     });
     // Factory Commits proof of a run that ran something (BE-3854); off by default, never throws.
     const ran = treeHash && !result.skipped && !result.reusedFrom ? treeHash : undefined;
+    if (ran && asVerify) {
+      const verified = await recordGateAsVerify({
+        harnessRoot,
+        definitionRoot,
+        checkoutDir,
+        agentId: asVerify.agentId,
+        full: asVerify.full,
+        slot,
+        lineId,
+        station: options.station,
+        stages: result.stages,
+        pass: result.pass,
+        run: { startedAt, finishedAt },
+      });
+      await publishLineGateRun(record);
+      return {
+        gateRunId,
+        ...result,
+        treeHash: ran,
+        ...(verified?.proof ? { proof: verified.proof } : {}),
+        ...(verified?.proofNote ? { proofNote: verified.proofNote } : {}),
+      };
+    }
     const kindById = new Map(registry.stages.map((stage) => [stage.id, stage.kind]));
     const policyDigest = ran ? readLinePolicyDigest(definitionRoot, lineId, scope) : undefined;
     const proof =

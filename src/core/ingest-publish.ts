@@ -36,6 +36,7 @@ import {
 } from './ingest-queue';
 import {
   FACTORY_PROOF_POLICY_ID,
+  VERIFY_QUICK_POLICY_ID,
   attestationFilePath,
   lineAttestationFilePath,
   linePolicyId,
@@ -395,7 +396,7 @@ export function buildFactoryRunRecords(validation: ValidationRecord, options: {
     tree: validation.treeHash,
     verdict: validation.status === 'pass' ? 'pass' : 'fail',
     policy: {
-      id: FACTORY_PROOF_POLICY_ID,
+      id: validation.full ? FACTORY_PROOF_POLICY_ID : VERIFY_QUICK_POLICY_ID,
       digest: digest ?? null,
       required: stages.filter((stage) => stage.addedBy === 'policy').map((stage) => stage.stageId),
     },
