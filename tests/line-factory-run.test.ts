@@ -22,6 +22,17 @@ import {
 import { writeTelemetryLevel } from '../src/core/telemetry-config';
 import { IngestV2RecordSchema } from '../src/harness/schema';
 
+// Reuse of an earlier pass is under test, which happens outside CI only
+// (ci.lines: rerun makes CI run every line): run as on a developer's machine.
+const savedCi = process.env.CI;
+beforeAll(() => {
+  delete process.env.CI;
+});
+afterAll(() => {
+  if (savedCi === undefined) delete process.env.CI;
+  else process.env.CI = savedCi;
+});
+
 // BE-3855: every team line run that ran stages reaches Mission Control and
 // HQ as its own FactoryRun, with its line, station and line policy.
 

@@ -17,6 +17,17 @@ import { lineAttestationFilePath } from '../src/core/proof';
 import { buildMissionControlDestination, writeDestinations } from '../src/core/telemetry-destinations';
 import { writeTelemetryLevel } from '../src/core/telemetry-config';
 
+// Reuse of an earlier pass is under test, which happens outside CI only
+// (ci.lines: rerun makes CI run every line): run as on a developer's machine.
+const savedCi = process.env.CI;
+beforeAll(() => {
+  delete process.env.CI;
+});
+afterAll(() => {
+  if (savedCi === undefined) delete process.env.CI;
+  else process.env.CI = savedCi;
+});
+
 // A run of the team's `verify` line is a verify, whichever command runs it:
 // `har line gate` leaves the records `har env verify` leaves (the validation
 // the commit gate reads, the `har-verify-full` proof, a verify factory run).
