@@ -139,6 +139,11 @@ These are non-negotiable. Do not introduce imports that violate them.
 | `core/` | `harness/`, `utils/` | `cli/`, `mcp/` |
 | `harness/` | `utils/` | `core/`, `cli/`, `mcp/` |
 | `utils/` | other `utils/` | anything with HAR domain concepts |
+| `runtime/` | `core/`, `harness/`, `utils/` | `cli/`, `mcp/` — the local `StageExecutor` implementation, imported by `core/` |
+
+`npm run lint` enforces this table (`no-restricted-imports` overrides in `.eslintrc.json`).
+Files that already break it are listed in the last override as a baseline: remove a file
+from that list when you fix it, never add one.
 
 ## Where to put changes
 
