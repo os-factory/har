@@ -1,7 +1,16 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Box, Text, useApp, useInput, useStdout } from 'ink';
 import { scopeForPath, type DashboardProject, type DashboardScope, type DashboardUsage } from '../../core/dashboard';
-import { startVerify } from './actions';
+import { checkoutHead, jobOutcomeLine, readLogTail, startHarJob, worktreeDirty } from './actions';
+import {
+  ACTION_NAMES,
+  type ActionPlan,
+  type ActionTarget,
+  type LaunchWork,
+  planAction,
+  type SlotAction,
+  slotActionHints,
+} from './slot-actions';
 import {
   buildView,
   columnWidths,
@@ -71,13 +80,47 @@ type Mode =
   | { kind: 'filter'; text: string }
   | { kind: 'command'; text: string }
   | { kind: 'pick'; text: string; sel: number }
-  | { kind: 'confirm'; question: string; run: () => void }
+  | { kind: 'confirm'; plan: ActionPlan; typed: string }
+  | { kind: 'prompt'; question: string; hint: string; text: string; submit: (text: string) => void }
+  | { kind: 'jobs'; sel: number }
   | { kind: 'help' };
 
 interface Flash {
   text: string;
   tone: Tone;
 }
+
+/** A `har env …` command the TUI started. */
+interface Job {
+  id: number;
+  plan: ActionPlan;
+  logPath: string;
+  startedAt: number;
+  endedAt?: number;
+  code?: number | null;
+}
+
+const ACTION_KEY_MAP: Record<string, SlotAction> = {
+  n: 'launch',
+  v: 'verify',
+  V: 'verify-full',
+  c: 'complete',
+  C: 'complete-verify',
+  x: 'teardown',
+  R: 'recover',
+};
+
+const JOB_SPINNER = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
+
+function jobMark(job: Job, tick: number): { text: string; tone: Tone } {
+  if (job.endedAt === undefined) return { text: JOB_SPINNER[tick % JOB_SPINNER.length], tone: 'cyan' };
+  return job.code === 0 ? { text: '✓', tone: 'green' } : { text: '✗', tone: 'red' };
+}
+
+const elapsed = (ms: number) => {
+  const s = Math.max(0, Math.round(ms / 1000));
+  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`;
+};
 
 const HELP: Array<[string, string]> = [
   ['p', 'pick what to show: all projects, one project, a folder (type a path to open any folder)'],
@@ -88,7 +131,12 @@ const HELP: Array<[string, string]> = [
   ['/', 'filter rows'],
   [':', 'command: now projects slots work runs health cost · all · open <path> · a project name · q'],
   ['0', 'all projects'],
-  ['v / V', 'run har env verify / verify --full on the selected slot'],
+  ['n', 'launch a slot: the selected free slot, else the project’s lowest free one'],
+  ['v / V', 'har env verify / verify --full on the selected slot'],
+  ['c / C', 'complete the slot (C runs a full verify first)'],
+  ['x', 'tear the slot down without recording the work as done (branch kept)'],
+  ['R', 'resume a failed or partial launch (har env recover)'],
+  ['L', 'jobs: the commands started here, with their output'],
   ['r', 'refresh now'],
   ['q, Ctrl-C', 'quit'],
 ];
@@ -110,6 +158,7 @@ export function App(props: AppProps) {
   const [mode, setMode] = useState<Mode>({ kind: 'normal' });
   const [flash, setFlash] = useState<Flash>();
   const [tick, setTick] = useState(0);
+  const [jobs, setJobs] = useState<Job[]>([]);
   const scope = scopes[scopes.length - 1];
 
   const say = (text: string, tone: Tone = 'normal') => setFlash({ text, tone });
@@ -214,31 +263,86 @@ export function App(props: AppProps) {
     setDetail(ref);
   };
 
-  const verify = (full: boolean) => {
+  const busy = (repoPath: string, agentId: number) =>
+    jobs.some((j) => j.endedAt === undefined && j.plan.repoPath === repoPath && j.plan.agentId === agentId);
+
+  /** What a key acts on: the open slot, the selected row, else the project in scope. */
+  const actionTarget = (): ActionTarget | undefined => {
     const ref = detail ?? current;
-    if (ref?.kind !== 'slot') return say('Select a slot to verify', 'yellow');
-    const project = projects.get(ref.repoPath);
-    const slot = project?.status?.slots.find((s) => s.agentId === ref.agentId);
-    if (!project?.status || !slot?.active) return say(`Slot #${ref.agentId} is free: launch it first`, 'yellow');
-    if (slot.running) return say(`Slot #${ref.agentId} is already running ${slot.running.stageId}`, 'yellow');
-    const label = `${project.label}#${ref.agentId}`;
+    if (ref?.kind === 'slot') return ref;
+    if (ref && ref.kind !== 'none') return { kind: 'project', repoPath: ref.repoPath };
+    const repoPath = focusProject(data, scope);
+    return repoPath ? { kind: 'project', repoPath } : undefined;
+  };
+
+  /** The project with the target slot's dirty flag read now: what is shown can be seconds old. */
+  const withLiveGit = (project: DashboardProject | undefined, target: ActionTarget): DashboardProject | undefined => {
+    if (!project?.status || target.kind !== 'slot') return project;
+    const slots = project.status.slots.map((s) => {
+      if (s.agentId !== target.agentId || !s.active) return s;
+      const dirty = worktreeDirty(s.worktreePath ?? s.workDir);
+      return dirty === undefined ? s : { ...s, dirty };
+    });
+    return { ...project, status: { ...project.status, slots } };
+  };
+
+  const runPlan = (plan: ActionPlan) => {
+    try {
+      const started = startHarJob({
+        cliEntry: props.cliEntry,
+        harnessRoot: plan.harnessRoot,
+        args: plan.args,
+        name: `${plan.action}-agent-${plan.agentId}`,
+      });
+      const id = Date.now();
+      setJobs((prev) => [{ id, plan, logPath: started.logPath, startedAt: Date.now() }, ...prev].slice(0, 30));
+      say(`${ACTION_NAMES[plan.action]} started on ${plan.label} · L to follow it`, 'cyan');
+      props.refresh();
+      void started.done.then((code) => {
+        setJobs((prev) => prev.map((j) => (j.id === id ? { ...j, endedAt: Date.now(), code } : j)));
+        const last = jobOutcomeLine(readLogTail(started.logPath, 40));
+        say(
+          code === 0
+            ? `✓ ${ACTION_NAMES[plan.action]} ${plan.label} done`
+            : `✗ ${ACTION_NAMES[plan.action]} ${plan.label} failed (exit ${code ?? 'signal'}): ${last} · L for the log`,
+          code === 0 ? 'green' : 'red',
+        );
+        props.refresh();
+      });
+    } catch (err) {
+      say(`Could not start ${ACTION_NAMES[plan.action]}: ${err instanceof Error ? err.message : String(err)}`, 'red');
+    }
+  };
+
+  const confirm = (result: ReturnType<typeof planAction>) => {
+    if ('error' in result) return say(result.error, 'yellow');
+    setMode({ kind: 'confirm', plan: result, typed: '' });
+  };
+
+  const act = (action: SlotAction) => {
+    const target = actionTarget();
+    if (!target) return say(`Select a project or a slot to ${ACTION_NAMES[action]} (p to pick one)`, 'yellow');
+    const project = projects.get(target.repoPath);
+    if (action !== 'launch') return confirm(planAction(action, target, withLiveGit(project, target), { busy }));
+    // A launch asks what it is for first: the work id binds the slot to a tracker item.
+    const check = planAction(action, target, project, { busy });
+    if ('error' in check) return say(check.error, 'yellow');
+    const finish = (work: LaunchWork) =>
+      confirm(planAction(action, target, project, { busy, work, head: checkoutHead(check.repoPath) }));
     setMode({
-      kind: 'confirm',
-      question: `Run har env verify ${ref.agentId}${full ? ' --full' : ''} on ${label}?`,
-      run: () => {
-        try {
-          const launched = startVerify({
-            cliEntry: props.cliEntry,
-            harnessRoot: project.status!.harnessRoot,
-            repoPath: project.repoPath,
-            agentId: ref.agentId,
-            full,
-          });
-          say(`Verify started on ${label} · log: ${launched.logPath}`, 'cyan');
-          props.refresh();
-        } catch (err) {
-          say(`Could not start verify: ${err instanceof Error ? err.message : String(err)}`, 'red');
-        }
+      kind: 'prompt',
+      question: `Launch ${check.label} — work id`,
+      hint: 'optional, e.g. ENG-123 or fix-login · Enter to go on, Esc to cancel',
+      text: '',
+      submit: (workId) => {
+        if (!workId) return finish({});
+        setMode({
+          kind: 'prompt',
+          question: `Launch ${check.label} for ${workId} — title`,
+          hint: 'optional · Enter to go on, Esc to cancel',
+          text: '',
+          submit: (workTitle) => finish({ workId, workTitle: workTitle || undefined }),
+        });
       },
     });
   };
@@ -259,8 +363,42 @@ export function App(props: AppProps) {
 
   useInput((input, key) => {
     if (mode.kind === 'confirm') {
-      if (input === 'y' || input === 'Y') mode.run();
-      setMode({ kind: 'normal' });
+      const word = mode.plan.typeToConfirm;
+      if (!word) {
+        setMode({ kind: 'normal' });
+        if (input === 'y' || input === 'Y') runPlan(mode.plan);
+      } else if (key.escape) {
+        setMode({ kind: 'normal' });
+        say('Cancelled', 'dim');
+      } else if (key.return) {
+        setMode({ kind: 'normal' });
+        if (mode.typed.trim() === word) runPlan(mode.plan);
+        else say('Cancelled', 'dim');
+      } else if (key.backspace || key.delete) {
+        setMode({ ...mode, typed: mode.typed.slice(0, -1) });
+      } else if (input && !key.ctrl && !key.meta) {
+        setMode({ ...mode, typed: mode.typed + input });
+      }
+      return;
+    }
+    if (mode.kind === 'prompt') {
+      if (key.escape) {
+        setMode({ kind: 'normal' });
+        say('Cancelled', 'dim');
+      } else if (key.return) {
+        setMode({ kind: 'normal' });
+        mode.submit(mode.text.trim());
+      } else if (key.backspace || key.delete) {
+        setMode({ ...mode, text: mode.text.slice(0, -1) });
+      } else if (input && !key.ctrl && !key.meta && !key.tab) {
+        setMode({ ...mode, text: mode.text + input });
+      }
+      return;
+    }
+    if (mode.kind === 'jobs') {
+      if (key.escape || input === 'L' || input === 'q') setMode({ kind: 'normal' });
+      else if (input === 'j' || key.downArrow) setMode({ ...mode, sel: Math.min(mode.sel + 1, jobs.length - 1) });
+      else if (input === 'k' || key.upArrow) setMode({ ...mode, sel: Math.max(mode.sel - 1, 0) });
       return;
     }
     if (mode.kind === 'help') {
@@ -314,7 +452,11 @@ export function App(props: AppProps) {
       void props.loadUsage().then(setUsage);
       return say('Refreshing…', 'dim');
     }
-    if (input === 'v' || input === 'V') return verify(input === 'V');
+    if (ACTION_KEY_MAP[input]) return act(ACTION_KEY_MAP[input]);
+    if (input === 'L') {
+      if (!jobs.length) return say('No job yet: n, v, c, x or R on a slot starts one', 'dim');
+      return setMode({ kind: 'jobs', sel: 0 });
+    }
     const digit = Number(input);
     if (Number.isInteger(digit) && digit >= 1 && digit <= TABS.length) return switchTab(TABS[digit - 1].id);
     if (key.tab) {
@@ -338,6 +480,15 @@ export function App(props: AppProps) {
   const running = all.reduce((n, p) => n + (p.status?.slots.filter((s) => s.running).length ?? 0), 0);
   const active = all.reduce((n, p) => n + (p.status?.slots.filter((s) => s.active).length ?? 0), 0);
   const totalCost = usage && !usage.error ? [...usage.rows, ...usage.unassigned].reduce((a, r) => a + (r.costUsd ?? 0), 0) : undefined;
+  const jobsRunning = jobs.filter((j) => j.endedAt === undefined).length;
+  const detailSlot =
+    detail?.kind === 'slot' ? projects.get(detail.repoPath)?.status?.slots.find((s) => s.agentId === detail.agentId) : undefined;
+  const jobSel = mode.kind === 'jobs' ? Math.min(mode.sel, jobs.length - 1) : 0;
+  const shownJob = mode.kind === 'jobs' ? jobs[jobSel] : undefined;
+  const jobListRows = Math.min(jobs.length, 6);
+  // Box border 2 + title 1 + job rows + gap 1 + log title 1, inside the 4 rows of header and footer.
+  const logRows = Math.max(3, size.rows - 9 - jobListRows);
+  const logLines = shownJob ? readLogTail(shownJob.logPath, logRows) : [];
 
   // Header 2 + box border 2 + title 1 + summary 1 + column header 1 + footer 1.
   const bodyRows = Math.max(3, size.rows - 9);
@@ -370,6 +521,7 @@ export function App(props: AppProps) {
           <Text>{`  ctx: `}</Text>
           <Text color="blue">{ctx}</Text>
           <Text dimColor>{`  ·  ${order.length} projects · ${running} running · ${active} in use`}</Text>
+          {jobsRunning ? <Text color="cyan">{`  ·  ${jobsRunning} job${jobsRunning === 1 ? '' : 's'} (L)`}</Text> : null}
           {usage?.error ? (
             <Text color="yellow">{'  ·  cost: Mission Control offline'}</Text>
           ) : totalCost !== undefined ? (
@@ -387,8 +539,59 @@ export function App(props: AppProps) {
           </Text>
         ))}
       </Text>
-      <Box flexDirection="column" borderStyle="round" borderColor={mode.kind === 'pick' ? 'yellow' : 'cyan'} paddingX={1} flexGrow={1}>
-        {mode.kind === 'pick' ? (
+      <Box flexDirection="column" borderStyle="round" borderColor={mode.kind === 'pick' || mode.kind === 'confirm' || mode.kind === 'prompt' ? 'yellow' : 'cyan'} paddingX={1} flexGrow={1}>
+        {mode.kind === 'confirm' ? (
+          <>
+            <Text bold color="yellow" wrap="wrap">
+              {mode.plan.question}
+            </Text>
+            <Text> </Text>
+            {mode.plan.warnings.map((w) => (
+              <Text key={w} color="yellow" wrap="wrap">
+                {`! ${w}`}
+              </Text>
+            ))}
+            {mode.plan.warnings.length ? <Text> </Text> : null}
+            <Text dimColor wrap="truncate">{`$ har ${mode.plan.args.join(' ')}`}</Text>
+            <Text dimColor wrap="truncate">{`  in ${mode.plan.harnessRoot}`}</Text>
+            <Text> </Text>
+            {mode.plan.typeToConfirm ? (
+              <Text color="yellow">
+                {`Type ${mode.plan.typeToConfirm} and Enter to go on, Esc to cancel: `}
+                <Text bold>{`${mode.typed}█`}</Text>
+              </Text>
+            ) : (
+              <Text color="yellow">{'y to go on, any other key to cancel'}</Text>
+            )}
+          </>
+        ) : mode.kind === 'jobs' ? (
+          <>
+            <Text bold color="cyan" wrap="truncate">
+              {`Jobs[${jobs.length}]`}
+              <Text dimColor>{'   started here · j/k · Esc back · they keep running if you quit'}</Text>
+            </Text>
+            {jobs.slice(0, jobListRows).map((job, i) => {
+              const mark = jobMark(job, tick);
+              return (
+                <Text key={job.id} inverse={i === jobSel} wrap="truncate">
+                  <Text color={i === jobSel ? undefined : mark.tone}>{`${mark.text} `}</Text>
+                  {fit(ACTION_NAMES[job.plan.action], 18)}
+                  <Text color={i === jobSel ? undefined : 'blue'}>{fit(job.plan.label, 28)}</Text>
+                  <Text dimColor={i !== jobSel}>
+                    {`  ${elapsed((job.endedAt ?? now) - job.startedAt)}${job.endedAt !== undefined && job.code !== 0 ? `  exit ${job.code ?? 'signal'}` : ''}`}
+                  </Text>
+                </Text>
+              );
+            })}
+            <Text> </Text>
+            <Text dimColor wrap="truncate">{shownJob ? shownJob.logPath : ''}</Text>
+            {logLines.map((ln, i) => (
+              <Text key={i} wrap="truncate">
+                {ln}
+              </Text>
+            ))}
+          </>
+        ) : mode.kind === 'pick' ? (
           <>
             <Text bold color="yellow" wrap="truncate">
               {'Show: all projects, a project or a folder '}
@@ -421,7 +624,7 @@ export function App(props: AppProps) {
           <>
             <Text bold color="cyan" wrap="truncate">
               {detailView.title}
-              <Text dimColor>{'   <esc> back  <v> verify  <V> verify --full'}</Text>
+              <Text dimColor>{`   <esc> back  ${slotActionHints(detailSlot)}`}</Text>
             </Text>
             {detailView.lines.slice(0, size.rows - 7).map((ln, i) => (
               <Text key={i} wrap="truncate">
@@ -458,7 +661,12 @@ export function App(props: AppProps) {
         ) : mode.kind === 'command' ? (
           <Text color="yellow">{`:${mode.text}█`}</Text>
         ) : mode.kind === 'confirm' ? (
-          <Text color="yellow">{`${mode.question} (y/N)`}</Text>
+          <Text color="yellow">{mode.plan.typeToConfirm ? `type ${mode.plan.typeToConfirm} to confirm` : `${mode.plan.question} (y/N)`}</Text>
+        ) : mode.kind === 'prompt' ? (
+          <Text color="yellow">
+            {`${mode.question}: ${mode.text}█`}
+            <Text dimColor>{`   ${mode.hint}`}</Text>
+          </Text>
         ) : flash ? (
           <Text color={color(flash.tone)} dimColor={flash.tone === 'dim'}>
             {flash.text}

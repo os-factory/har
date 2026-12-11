@@ -251,7 +251,7 @@ function nowView(data: DashboardData, scope: DashboardScope, now: number, tick: 
       { title: 'AGE', align: 'right' },
     ],
     rows,
-    summary: rows.length ? undefined : [{ text: 'No slot is in use here. Launch one with har env launch <id>.', tone: 'dim' }],
+    summary: rows.length ? undefined : [{ text: 'No slot is in use here. Open a project and press n to launch one.', tone: 'dim' }],
   };
 }
 
