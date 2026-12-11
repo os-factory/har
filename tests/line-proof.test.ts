@@ -25,6 +25,17 @@ import { recordValidation } from '../src/core/validations';
 import { getVerifyStageIds } from '../src/harness/verify-line';
 import { runStage } from '../src/core/stage-run';
 
+// Reuse of an earlier pass is under test, which happens outside CI only
+// (ci.lines: rerun makes CI run every line): run as on a developer's machine.
+const savedCi = process.env.CI;
+beforeAll(() => {
+  delete process.env.CI;
+});
+afterAll(() => {
+  if (savedCi === undefined) delete process.env.CI;
+  else process.env.CI = savedCi;
+});
+
 const FAKE_BIN = path.join(__dirname, 'fixtures', 'factory-commits', 'fake-git-factory');
 const runStageMock = runStage as jest.Mock;
 
