@@ -860,7 +860,6 @@ export type { PromoteLineResult };
  */
 export function requireLine(repoPath: string, lineId: string, station?: string): RequireLineResult {
   const result = requireLineInRepo(repoPath, lineId, station);
-  // Kerno shows each line's gate (Required / Optional) from the line list.
   queueFactoryLines(repoPath);
   return result;
 }

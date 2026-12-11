@@ -364,7 +364,6 @@ export const IngestV2FactoryLineSchema = z.object({
   /** sha256 of the program JSON, so a receiver can tell when it changed. */
   programHash: Sha256HexSchema,
   program: z.record(z.string(), z.unknown()),
-  /** `har line require`: the line's gate must be green up to `station` for a change to be done. Absent or null: optional. */
   required: z.object({ station: IngestV2IdSchema }).nullable().optional(),
 });
 
