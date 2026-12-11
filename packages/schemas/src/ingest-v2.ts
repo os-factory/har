@@ -225,7 +225,7 @@ export const IngestV2FactoryRunRecordSchema = z.object({
      * `line:<line>/<station>` a factory line's run, which is not a verify.
      */
     id: IngestV2IdSchema,
-    /** sha256 hex of the policy source: `.har/stages.json` for a verify, the line's `line.json` for a line run. */
+    /** sha256 hex of the policy: of `.har/stages.json` for a verify; for a line run, the line's `programHash` (its program as parsed). */
     digest: Sha256HexSchema.nullable().optional(),
     required: z.array(IngestV2IdSchema),
   }),

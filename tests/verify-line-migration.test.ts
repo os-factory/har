@@ -259,6 +259,27 @@ describe('a full verify recorded before the upgrade counts as verify@full', () =
     expect(checkRequiredLines(repo, repo, tree).lines[0]).toMatchObject({ lineId: 'verify', state: 'not-run' });
   });
 
+  it("does not count in a slot whose branch put a list back next to the line", () => {
+    const repo = makeRepo(undefined, true);
+    migrateVerificationStagesToVerifyLine(repo);
+    sh(repo, 'git add -A');
+    sh(repo, 'HAR_SKIP_GATE=1 git commit -q -m upgrade');
+    const worktree = path.join(fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'har-verify-list-wt-')), 'wt');
+    tempDirs.push(path.dirname(worktree));
+    sh(repo, `git worktree add -q "${worktree}" -b har-agent-1`);
+    const stagesFile = path.join(worktree, '.har', 'stages.json');
+    const stages = JSON.parse(fs.readFileSync(stagesFile, 'utf8'));
+    fs.writeFileSync(stagesFile, JSON.stringify({ ...stages, verificationStages: ['typecheck'] }, null, 2) + '\n');
+    fs.writeFileSync(path.join(worktree, 'a.txt'), 'change\n');
+    sh(worktree, 'git add -A');
+    const tree = sh(worktree, 'git write-tree');
+
+    recordValidation({ checkoutDir: worktree, harnessRoot: repo, status: 'pass', full: true });
+
+    expect(checkRequiredLines(worktree, worktree, tree).lines[0]).toMatchObject({ lineId: 'verify', state: 'not-run' });
+    expect(checkCommitGate(worktree).exitCode).toBe(1);
+  });
+
   it('does not count a quick verify or a failed one', () => {
     const repo = makeRepo(undefined, true);
     migrateVerificationStagesToVerifyLine(repo);

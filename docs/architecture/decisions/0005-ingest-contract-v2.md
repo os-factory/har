@@ -248,8 +248,10 @@ open. Where the ADR was silent, Mission Control's behavior decided.
   carries a `har-verify-*` policy. Any other run of that line (no slot, a station
   after `full`, or a repo still on a `verificationStages` list) is a line run and
   carries `line:verify/<station>`. `digest` is
-  the hash of `.har/stages.json` for a verify policy and of the line's
-  `line.json` for a line policy.
+  the sha256 of `.har/stages.json` for a verify policy and, for a line policy,
+  the sha256 of the line's program as HAR parsed it: the same value as the
+  line's `programHash` in `FactoryLines`, so a receiver can tell which program
+  a run ran under.
 - A `StageResult` record wins over the verification span for the same stage. A
   verification trace that arrives after its records joins the existing factory
   run.
@@ -284,9 +286,11 @@ open. Where the ADR was silent, Mission Control's behavior decided.
   HAR HQ took them reaches it once it does; they never hold up the records
   queued after them, and no receiver that does not list them is sent them. Two exist, for factory lines (HAR HQ takes both):
   `FactoryLines`, keyed by `repositoryUrl`, the repository's full list of
-  installed team lines with each program (a line missing from it was removed),
-  sent on `har line create|add|promote` and when the repository is chosen for
-  HAR HQ; and `LineGateRun`, keyed by `gateRunId`, one `har line gate` run of a
+  installed team lines with each program, its `programHash` and its
+  `required` station (`null` when the line is not required; a line missing
+  from the list was removed), sent on `har line create|add|promote|require`,
+  on an `unrequire` that drops a required station, ahead of every
+  `LineGateRun`, and when the repository is chosen for HAR HQ; and `LineGateRun`, keyed by `gateRunId`, one `har line gate` run of a
   team line. Personal lines and their gates stay local, records carry the
   repository URL and never a local path, and a gate stage's failure output
   (`reason`) goes only where the scope takes stage logs. A team line's gate run

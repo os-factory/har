@@ -136,6 +136,8 @@ export function checkRequiredLines(
     // the line passing up to `full` — never for a station after it. Only while
     // the line is the verify plan: next to a verificationStages list, verify
     // runs the list, so its full pass says nothing about the line's stages.
+    // Read from `definitionRoot`'s working files, as verify reads them: a slot's
+    // own `.har/` when its branch has one, else the launching checkout's.
     const fullIndex = stationIds.indexOf(VERIFY_FULL_STATION);
     if (
       entry.id === VERIFY_LINE_ID &&

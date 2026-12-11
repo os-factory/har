@@ -1,8 +1,7 @@
-import * as crypto from 'crypto';
 import * as path from 'path';
 import { readLineLedger } from '../harness/line-ledger';
 import { listLocalLineIds } from '../harness/line-resolve';
-import { readInstalledLineProgram } from '../harness/lines';
+import { lineProgramHash, readInstalledLineProgram } from '../harness/lines';
 import {
   DsseEnvelopeSchema,
   INGEST_V2_MAX_FACTORY_LINES,
@@ -646,7 +645,7 @@ export function buildFactoryLinesRecord(repoPath: string): unknown {
       installedAt: entry?.installedAt && !Number.isNaN(Date.parse(entry.installedAt)) ? new Date(entry.installedAt).toISOString() : null,
       programPath,
       stageIds: entry?.stageIds ?? [],
-      programHash: crypto.createHash('sha256').update(JSON.stringify(program)).digest('hex'),
+      programHash: lineProgramHash(program),
       program,
       required: entry?.required ? { station: entry.required.station } : null,
     });
@@ -692,7 +691,8 @@ export function buildLineGateRunRecord(gate: LineGateRun, repositoryUrl: string 
 }
 
 /**
- * `har line create|add|promote`, `har kerno connect`, `har kerno repos add`: queue the
+ * `har line create|add|promote|require`, an `unrequire` that drops a required
+ * station, `har kerno connect`, `har kerno repos add`: queue the
  * repository's full team line list for Kerno when it takes records for it
  * (sent once Kerno lists `FactoryLines`, kept queued until then); the command's
  * final drain sends it. Never throws.
@@ -718,7 +718,7 @@ export interface LineFactoryRunInput {
   /** Every stage the station's cumulative gate needs: the policy. */
   required: readonly string[];
   kindById?: ReadonlyMap<string, string>;
-  /** sha256 hex of the line's `line.json`. */
+  /** The line's `lineProgramHash` (its `programHash` in `FactoryLines`). */
   policyDigest?: string;
   /** The run's proof, when one was attested. */
   attestationDigest?: string;

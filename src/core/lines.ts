@@ -5,6 +5,7 @@ import {
   applyLine,
   cumulativeGateStages as cumulativeGateStagesInProgram,
   installedLineScopes,
+  lineProgramHash,
   lineProgramPathRel,
   listInstalledLineIds,
   locateInstalledLine,
@@ -391,16 +392,6 @@ function gateSessionRefs(
   }
 }
 
-/** sha256 hex of the line's `line.json`: the policy a line run's proof names. */
-function readLinePolicyDigest(definitionRoot: string, lineId: string, scope: LineScope): string | undefined {
-  try {
-    const bytes = fs.readFileSync(path.join(definitionRoot, lineProgramPathRel(lineId, scope)));
-    return crypto.createHash('sha256').update(bytes).digest('hex');
-  } catch {
-    return undefined;
-  }
-}
-
 /**
  * Record a gate result against the tree of the checkout it ran in, so the
  * commit gate and `complete` can find it. Fail-open: a checkout that cannot
@@ -706,7 +697,7 @@ export async function runLineGate(options: RunLineGateOptions): Promise<RunLineG
       };
     }
     const kindById = new Map(registry.stages.map((stage) => [stage.id, stage.kind]));
-    const policyDigest = ran ? readLinePolicyDigest(definitionRoot, lineId, scope) : undefined;
+    const policyDigest = ran ? lineProgramHash(program) : undefined;
     const proof =
       ran
         ? produceLineProof({

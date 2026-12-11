@@ -195,7 +195,7 @@ with the same fail-open rules as a verify:
 
 - its policy is `line:<line>/<station>` (for example `line:security/scan`), and the
   policy's required stages are every stage the station's gate needs. The policy hash
-  is a hash of the line's `line.json`;
+  is a hash of the line's program, the same hash HAR sends Kerno for the line;
 - its run id is the gate run's id (`.har/line-gates/`);
 - the attestation is stored next to the line's result for the tree, in
   `.har/validations/<tree>.<line>@<station>.attestation.json`.
@@ -428,7 +428,7 @@ History is permanent and often public. A HAR proof contains:
 - when the slot is bound to a work unit: the work unit id and tracker (for example
   `github`), and the attempt id;
 - the verify policy (`har-verify-full`) and a hash of `.har/stages.json`, or for a line
-  run its policy (`line:<line>/<station>`) and a hash of its `line.json`; and each
+  run its policy (`line:<line>/<station>`) and a hash of its program; and each
   stage's id, kind, status and duration;
 - the HAR version and whether it ran locally or in CI.
 

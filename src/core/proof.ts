@@ -624,7 +624,7 @@ export interface BuildLineRunPredicateInput {
   stages: LineRunStage[];
   /** Stage kind by id, from the registry. */
   kindById?: ReadonlyMap<string, string>;
-  /** sha256 hex of the line's `line.json`, when known. */
+  /** The line's `lineProgramHash`, when known (its `programHash` in `FactoryLines`). */
   policyDigest?: string;
   run?: { startedAt?: string; finishedAt?: string };
   workUnit?: { id: string; source?: string; attemptId?: string };
