@@ -12,7 +12,7 @@ import { ensureVerifyLine } from '../src/harness/verification';
 import { runLineGate } from '../src/core/lines';
 import { runStage } from '../src/core/stage-run';
 import { checkCommitGate, recordCommitAssociation } from '../src/core/hooks';
-import { findValidation } from '../src/core/validations';
+import { findValidation, recordValidation } from '../src/core/validations';
 import { lineAttestationFilePath } from '../src/core/proof';
 import { buildMissionControlDestination, writeDestinations } from '../src/core/telemetry-destinations';
 import { writeTelemetryLevel } from '../src/core/telemetry-config';
@@ -187,6 +187,25 @@ describe('har line gate on the verify line records a verify', () => {
     const gate = checkCommitGate(repoPath);
     expect(gate.exitCode).toBe(1);
     expect(gate.messages.join('\n')).toContain('FAILED');
+  });
+
+  it('reuses its pass while the full verify stands, and runs again after a quick verify replaced it', async () => {
+    fs.writeFileSync(path.join(repoPath, 'a.txt'), 'change\n');
+    sh(repoPath, 'git add -A');
+    const first = await runLineGate({ repoPath, lineId: 'verify', station: 'full', agentId: 1 });
+    expect(first.pass).toBe(true);
+
+    const again = await runLineGate({ repoPath, lineId: 'verify', station: 'full', agentId: 1 });
+    expect(again.reusedFrom).toBe(first.gateRunId);
+
+    // A quick verify of the same tree replaces the full record: the gate blocks again.
+    recordValidation({ checkoutDir: repoPath, harnessRoot: repoPath, status: 'pass', full: false });
+    expect(checkCommitGate(repoPath).exitCode).toBe(1);
+
+    const rerun = await runLineGate({ repoPath, lineId: 'verify', station: 'full', agentId: 1 });
+    expect(rerun.reusedFrom).toBeUndefined();
+    expect(findValidation(repoPath, rerun.treeHash!)).toMatchObject({ status: 'pass', full: true });
+    expect(checkCommitGate(repoPath).exitCode).toBe(0);
   });
 
   it('without a slot (no --agent) it stays a line run', async () => {
