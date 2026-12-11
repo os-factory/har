@@ -243,8 +243,11 @@ open. Where the ADR was silent, Mission Control's behavior decided.
   - `line:<line>/<station>`: a factory line's run (below). It is not a verify:
     receivers keep it out of verify history and verified trees.
 
-  The `verify` factory line's runs are verifies, whichever command ran them, so
-  they always carry a `har-verify-*` policy, never `line:verify/…`. `digest` is
+  A run of the `verify` factory line in a slot, at the station `har env verify`
+  runs up to (`quick` or `full`), is a verify, whichever command ran it, so it
+  carries a `har-verify-*` policy. Any other run of that line (no slot, a station
+  after `full`, or a repo still on a `verificationStages` list) is a line run and
+  carries `line:verify/<station>`. `digest` is
   the hash of `.har/stages.json` for a verify policy and of the line's
   `line.json` for a line policy.
 - A `StageResult` record wins over the verification span for the same stage. A

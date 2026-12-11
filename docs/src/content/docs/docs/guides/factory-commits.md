@@ -200,10 +200,14 @@ with the same fail-open rules as a verify:
 - the attestation is stored next to the line's result for the tree, in
   `.har/validations/<tree>.<line>@<station>.attestation.json`.
 
-The `verify` line is the exception: a run of it is a verify, whichever command runs
-it. `har line gate --agent <id>` up to `full` records what `har env verify <id> --full`
-records (the full verification the commit gate reads, and the `har-verify-full`
-proof); up to `quick`, a quick verify. It never gets a `line:verify/…` proof.
+The `verify` line is the exception: in a slot, a run of it is a verify, whichever
+command runs it. `har line gate --agent <id>` up to `full` records what
+`har env verify <id> --full` records (the full verification the commit gate reads,
+and the `har-verify-full` proof); up to `quick`, a quick verify. Such a run gets no
+`line:verify/…` proof. Any other run of the line is an ordinary line run, with a
+`line:verify/<station>` proof: one without `--agent`, one at a station after `full`,
+or one in a repo that still has a `verificationStages` list (verify runs the list
+there, not the line).
 
 The `post-commit` hook adds one statement to the commit's note for each proof of its
 tree: the full verify's (`har-verify-full`), then each team line that passed a station
