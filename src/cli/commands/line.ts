@@ -15,7 +15,7 @@ import {
   type LineDescription,
   type RunLineGateResult,
 } from '../../core/lines';
-import { divider, error, header, info, success, warn } from '../../utils/logging';
+import { dim, divider, error, header, info, success, warn } from '../../utils/logging';
 import { LINE_SCOPES, lineScopeAudience, type LineScope } from '../../harness/line-scope';
 import { noteSessionWorktreeRedirect } from '../session-worktree-note';
 import { cliLineHint, shellArg } from '../../core/line-programs';
@@ -144,9 +144,16 @@ function handleLinePromote(argv: { id?: string; repo: string; json: boolean }): 
   }
 }
 
-export function printGateStages(result: RunLineGateResult): void {
+/**
+ * A gate run's stages and proof, under its one-line verdict. A reused pass ran
+ * nothing: one line saying which run it reused, or nothing at all when that run
+ * is `thisRun` (the verify that just ran the `verify` line).
+ */
+export function printGateStages(result: RunLineGateResult, options: { thisRun?: string } = {}): void {
   if (result.reusedFrom) {
-    info(`Already passed on this tree (gate run ${result.reusedFrom.slice(0, 8)}): nothing ran. --rerun runs it again.`);
+    if (result.reusedFrom !== options.thisRun) {
+      dim(`  nothing ran: reuses gate run ${result.reusedFrom.slice(0, 8)} (--rerun runs it again)`);
+    }
     return;
   }
   if (result.skipped) {
