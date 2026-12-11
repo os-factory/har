@@ -1175,7 +1175,8 @@ har tui [path]
 ```
 
 A terminal UI over every HAR project on this computer, in the style of k9s,
-until `q`. Without a path it shows all projects (`~/.har/repos.json`, the project
+until `q`. The [Terminal UI guide](/docs/guides/terminal-ui/) walks through it
+with screenshots and a demo. Without a path it shows all projects (`~/.har/repos.json`, the project
 the shell is in listed first). With a path it opens on that project, or on every
 project found under that folder (four folders deep), and that is the starting scope:
 `har tui .`, `har tui ~/code`.

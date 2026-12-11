@@ -480,6 +480,7 @@ export function App(props: AppProps) {
   const running = all.reduce((n, p) => n + (p.status?.slots.filter((s) => s.running).length ?? 0), 0);
   const active = all.reduce((n, p) => n + (p.status?.slots.filter((s) => s.active).length ?? 0), 0);
   const totalCost = usage && !usage.error ? [...usage.rows, ...usage.unassigned].reduce((a, r) => a + (r.costUsd ?? 0), 0) : undefined;
+  const labelCol = Math.max(15, ...(detailView?.lines.map((l) => l.label?.length ?? 0) ?? []));
   const jobsRunning = jobs.filter((j) => j.endedAt === undefined).length;
   const detailSlot =
     detail?.kind === 'slot' ? projects.get(detail.repoPath)?.status?.slots.find((s) => s.agentId === detail.agentId) : undefined;
@@ -628,7 +629,7 @@ export function App(props: AppProps) {
             </Text>
             {detailView.lines.slice(0, size.rows - 7).map((ln, i) => (
               <Text key={i} wrap="truncate">
-                {ln.label !== undefined ? <Text dimColor>{`${ln.label.padEnd(15)} `}</Text> : null}
+                {ln.label !== undefined ? <Text dimColor>{`${ln.label.padEnd(labelCol)} `}</Text> : null}
                 <Cells cells={ln.cells} />
               </Text>
             ))}
