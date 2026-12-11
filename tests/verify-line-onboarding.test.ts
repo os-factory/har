@@ -8,7 +8,8 @@ import { applyLine, listInstalledLineIds } from '../src/harness/lines';
 import { readLineLedger } from '../src/harness/line-ledger';
 import { applyPlugin } from '../src/harness/plugins';
 import { readCommittedStageRegistry } from '../src/harness/stages';
-import { ensureVerifyLine } from '../src/harness/verification';
+import { deriveEcosystemDefaultStages, ensureVerifyLine } from '../src/harness/verification';
+import { spawnSync } from 'child_process';
 import { readVerifyLineProgram, resolveVerifyLinePlan } from '../src/harness/verify-line';
 
 // BE-3857: onboarding creates a required `verify` line instead of writing a
@@ -102,6 +103,51 @@ describe('onboarding creates the verify line (BE-3857)', () => {
     fs.writeFileSync(registryFile, JSON.stringify(registry, null, 2));
     expect(ensureVerifyLine(legacy)).toBe(false);
     expect(readVerifyLineProgram(legacy)).toBeNull();
+  });
+});
+
+describe("onboarding writes the repo's own ecosystem stages", () => {
+  const command = (repo: string, id: string) =>
+    readCommittedStageRegistry(repo).stages.find((stage) => stage.id === id)?.command;
+
+  it('a Python repo gets pytest instead of the npm placeholders, and no npm lint', async () => {
+    const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'har-verify-line-py-')));
+    tempDirs.push(repo);
+    fs.writeFileSync(path.join(repo, 'pyproject.toml'), '[project]\nname = "app"\nversion = "0.1"\n');
+    await initHarness({ repoPath: repo, profile: 'cli' });
+
+    expect(gate(repo)).toEqual(['typecheck@quick', 'unit-tests@full', 'readiness@full']);
+    expect(command(repo, 'unit-tests')).toContain('-m pytest');
+    expect(command(repo, 'typecheck')).toContain('compileall');
+    expect(command(repo, 'lint')).toBeUndefined();
+    // Lifecycle stages carry no command and stay.
+    expect(readCommittedStageRegistry(repo).stages.map((stage) => stage.id)).toEqual(
+      expect.arrayContaining(['launch', 'verify', 'teardown']),
+    );
+  });
+
+  // No tests is not a pass: the stage fails and says why.
+  it.each([
+    ['node', {}],
+    ['python', { PYTHON_BIN: 'false' }],
+    // An empty PATH: CI runners ship Maven in /usr/bin.
+    ['java', { PATH: '/nonexistent' }],
+    ['ruby', { BUNDLE_BIN: 'no-such-bundle' }],
+  ] as const)('%s: unit-tests fails when nothing can run', (ecosystem, env) => {
+    const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'har-no-tests-')));
+    tempDirs.push(repo);
+    fs.writeFileSync(path.join(repo, 'package.json'), '{"name":"app","version":"1.0.0"}\n');
+    const stage = deriveEcosystemDefaultStages(ecosystem, repo).stages.find((s) => s.id === 'unit-tests');
+    const run = spawnSync('/bin/bash', ['-c', stage!.command!], { cwd: repo, env: { ...process.env, ...env }, encoding: 'utf8' });
+    expect(run.status).toBe(1);
+    expect(run.stderr).toMatch(/no tests ran/i);
+  });
+
+  it('a Node repo keeps the npm stages', async () => {
+    const repo = makeRepo();
+    await initHarness({ repoPath: repo, profile: 'cli' });
+    expect(command(repo, 'unit-tests')).toBe('${NPM_BIN:-npm} test');
+    expect(command(repo, 'lint')).toBe('${NPM_BIN:-npm} run lint');
   });
 });
 
