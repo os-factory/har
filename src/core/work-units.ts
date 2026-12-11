@@ -2,6 +2,7 @@ import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import {
+  WORK_UNIT_SOURCE_SESSION,
   ValidationBindingRecord,
   ValidationBindingRecordSchema,
   ValidationRecord,
@@ -188,6 +189,32 @@ export function linkWorkUnitParent(
   writeRecord(hashedRecordPath(harnessRoot, WORK_UNITS_DIR, workUnitId), record);
   markDirty(harnessRoot);
   return 'linked';
+}
+
+/**
+ * Record a unit linked under a session's automatic unit, and give the automatic
+ * unit the title `titleFor` makes of its children. Only a session-source unit
+ * is retitled: any other unit's title is immutable (see {@link upsertWorkUnit}).
+ */
+export function addSessionWorkUnitChild(
+  harnessRoot: string,
+  workUnitId: string,
+  childWorkUnitId: string,
+  titleFor: (childWorkUnitIds: readonly string[]) => string,
+): WorkUnitRecord | undefined {
+  const existing = findWorkUnit(harnessRoot, workUnitId);
+  if (!existing || existing.source !== WORK_UNIT_SOURCE_SESSION) return undefined;
+  const children = existing.childWorkUnitIds ?? [];
+  const childWorkUnitIds = children.includes(childWorkUnitId) ? children : [...children, childWorkUnitId];
+  const record = WorkUnitRecordSchema.parse({
+    ...existing,
+    childWorkUnitIds,
+    title: titleFor(childWorkUnitIds),
+    updatedAt: new Date().toISOString(),
+  });
+  writeRecord(hashedRecordPath(harnessRoot, WORK_UNITS_DIR, workUnitId), record);
+  markDirty(harnessRoot);
+  return record;
 }
 
 export function addWorkUnitLinks(

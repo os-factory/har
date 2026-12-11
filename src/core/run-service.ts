@@ -38,7 +38,6 @@ import {
   decideWorkUnitOutcome,
   findWorkAttempt,
   findWorkUnit,
-  linkWorkUnitParent,
   upsertWorkUnit,
 } from './work-units';
 import { resolveHarnessRoot } from '../harness/manifest';
@@ -58,6 +57,7 @@ import {
   SessionContextLockError,
   automaticWorkUnitId,
   endSlotOccupancySegments,
+  linkUnderAutomaticUnit,
   recordLaunchSegment,
   slotRepositoryUrl,
   verifySessionRefs,
@@ -461,8 +461,10 @@ export class RunService {
             previousAttempt && previousAttempt.workUnitId === launchSegment.previousWorkUnitId
               ? launchSegment.previousWorkUnitId
               : undefined;
-          const heldLinked = held !== undefined && linkWorkUnitParent(harnessRoot, held, automaticId) === 'linked';
-          if (session.workUnitId) linkWorkUnitParent(harnessRoot, session.workUnitId, automaticId);
+          // Each unit linked is named in the automatic unit's title, in link order.
+          const heldLinked =
+            held !== undefined && linkUnderAutomaticUnit(harnessRoot, launchSegment.agent, held) === 'linked';
+          if (session.workUnitId) linkUnderAutomaticUnit(harnessRoot, launchSegment.agent, session.workUnitId);
           const linked = linkedUnder(harnessRoot, automaticId, [held, session.workUnitId]);
           launchNotices.push(
             `This agent session already works in another slot, so it stays out of slot ${options.agentId}: its own work is booked on work unit ${automaticId}${describeLinkedUnits(linked)}. An agent started in the slot is attributed to the slot by its work context.`,
@@ -487,10 +489,16 @@ export class RunService {
         if (launchSegment?.action === 'automatic' && session.workUnitId) {
           // A further slot of a session that already orchestrates goes under its automatic unit too.
           const automaticId = automaticWorkUnitId(launchSegment.agent);
-          if (linkWorkUnitParent(harnessRoot, session.workUnitId, automaticId) === 'linked') {
+          if (linkUnderAutomaticUnit(harnessRoot, launchSegment.agent, session.workUnitId) === 'linked') {
             launchNotices.push(
               `This agent session already orchestrates other slots, so it stays out of slot ${options.agentId}: its own work stays booked on work unit ${automaticId}${describeLinkedUnits([session.workUnitId])}.`,
             );
+            // Its title now names the new unit: receivers get it.
+            await publishWorkUnit({
+              harnessRoot,
+              workUnitId: automaticId,
+              repositoryUrl: slotRepositoryUrl(session.workDir, harnessRoot) ?? null,
+            });
           }
         }
         if (launchSegment?.action === 'released') {

@@ -252,8 +252,11 @@ somewhere:
   nothing.
 
 The automatic work unit has `source: "session"`, the id `session-` + the first
-16 hex chars of sha256(`<agentTool>:<sessionId>`), and a title naming it as that
-session's orchestration. Its attempt has no slot, branch or base commit. It is
+16 hex chars of sha256(`<agentTool>:<sessionId>`), and a title naming the agent
+and the work units linked under it, in link order: `Claude Code session` before
+any is linked, then `Claude Code session · ENG-1, ENG-2`, at most three listed and
+` +N` for the rest. It is the only title HAR changes: each link retitles it and
+republishes it. Its attempt has no slot, branch or base commit. It is
 created on the first launch that needs it, in the repository of that launch,
 and reused while it is live. HAR never ends it: it stands for the session, and
 HAR cannot see a session end. Its segment is closed by the session's next

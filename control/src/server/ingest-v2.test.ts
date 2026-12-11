@@ -395,7 +395,7 @@ describe('work unit view', () => {
             workUnitId: 'session-0123456789abcdef',
             repositoryUrl: 'https://github.com/acme/orchestrated',
             source: 'session',
-            title: 'Orchestration by a claude_code session',
+            title: 'Claude Code session · ENG-1, ENG-2',
             links: [],
           },
           {

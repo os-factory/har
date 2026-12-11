@@ -41,7 +41,9 @@ from:
   agents started in the slots are attributed by each slot's work context. The
   work units of the slot it held and of every slot it launches are linked under
   that automatic unit (`parentWorkUnitId`), unless they already have a parent,
-  such as one given with `--parent-work-id`. This
+  such as one given with `--parent-work-id`. The automatic unit's title names
+  the agent and the units linked under it (`Claude Code session · ENG-1, ENG-2`,
+  at most three, then ` +N`). This
   needs every records receiver to advertise slotless attempts and an otel-hook
   that reads work contexts; until then the session is only released from its
   slot, and its own usage stays at session level. A launch without a work unit

@@ -433,6 +433,8 @@ export const WorkUnitRecordSchema = WorkUnitMetadataSchema.extend({
   outcome: WorkUnitOutcomeSchema.optional(),
   /** Outcomes cleared by a later `launch --work-id` on the same unit (#352), oldest first. */
   previousOutcomes: z.array(WorkUnitOutcomeSchema).optional(),
+  /** A session-source unit only: the units linked under it, in link order (its title names them). */
+  childWorkUnitIds: z.array(WorkUnitIdSchema).optional(),
 }).passthrough();
 
 export type WorkUnitRecord = z.infer<typeof WorkUnitRecordSchema>;

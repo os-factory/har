@@ -21,9 +21,11 @@ import { FileLockTimeoutError, withFileLock, type FileLockOptions } from '../uti
 import { readGitRemote, sanitizeGitRemoteUrl } from './git-remote';
 import { currentAgentSession, type InnermostAgentResolver } from './session-bindings';
 import {
+  addSessionWorkUnitChild,
   createWorkAttempt,
   findWorkAttempt,
   findWorkUnit,
+  linkWorkUnitParent,
   listWorkAttempts,
   markWorkAttemptEnded,
   upsertWorkUnit,
@@ -704,6 +706,47 @@ export function automaticWorkUnitId(agent: AgentSessionRef): string {
   return `session-${digest.slice(0, 16)}`;
 }
 
+const AGENT_TOOL_NAMES: Readonly<Record<string, string>> = {
+  claude_code: 'Claude Code',
+  codex: 'Codex',
+  cursor: 'Cursor',
+};
+const TITLE_MAX_LENGTH = 256;
+const TITLE_LISTED_UNITS = 3;
+
+/**
+ * The title of a session's automatic work unit: the agent, then the units it
+ * launched, in link order (`Claude Code session · ENG-1, ENG-2, ENG-3 +2`).
+ */
+export function automaticWorkUnitTitle(agentTool: string, childWorkUnitIds: readonly string[] = []): string {
+  const session = `${AGENT_TOOL_NAMES[agentTool] ?? agentTool} session`;
+  for (let listed = Math.min(TITLE_LISTED_UNITS, childWorkUnitIds.length); listed > 0; listed--) {
+    const rest = childWorkUnitIds.length - listed;
+    const title = `${session} · ${childWorkUnitIds.slice(0, listed).join(', ')}${rest > 0 ? ` +${rest}` : ''}`;
+    if (title.length <= TITLE_MAX_LENGTH) return title;
+  }
+  return childWorkUnitIds.length > 0 ? `${session} +${childWorkUnitIds.length}` : session;
+}
+
+/**
+ * Give a work unit the session's automatic unit as parent (see
+ * {@link linkWorkUnitParent}); a unit linked is named in the automatic unit's title.
+ */
+export function linkUnderAutomaticUnit(
+  harnessRoot: string,
+  agent: AgentSessionRef,
+  workUnitId: string,
+): ReturnType<typeof linkWorkUnitParent> {
+  const automaticId = automaticWorkUnitId(agent);
+  const result = linkWorkUnitParent(harnessRoot, workUnitId, automaticId);
+  if (result === 'linked') {
+    addSessionWorkUnitChild(harnessRoot, automaticId, workUnitId, (children) =>
+      automaticWorkUnitTitle(agent.agentTool, children),
+    );
+  }
+  return result;
+}
+
 export interface AutomaticAttempt {
   workUnitId: string;
   attemptId: string;
@@ -729,7 +772,7 @@ export function ensureAutomaticAttempt(options: {
     upsertWorkUnit(options.harnessRoot, {
       workUnitId,
       source: WORK_UNIT_SOURCE_SESSION,
-      title: `Orchestration by a ${options.agent.agentTool} session`,
+      title: automaticWorkUnitTitle(options.agent.agentTool),
     });
   }
   const live = listWorkAttempts(options.harnessRoot).find(

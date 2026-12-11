@@ -42,6 +42,7 @@ jest.mock('../src/runtime', () => {
 import { IngestV2RecordSchema } from '../packages/schemas/src/index';
 import {
   automaticWorkUnitId,
+  automaticWorkUnitTitle,
   readSessionContextFile,
   recordLaunchSegment,
   sessionContextFile,
@@ -56,6 +57,7 @@ import { launchTelemetryState } from '../src/core/otel-hooks';
 import { describeLaunchTelemetry, launchEnvironment } from '../src/core/run-service';
 import { bindWorkUnit } from '../src/core/work-bind';
 import {
+  addSessionWorkUnitChild,
   createWorkAttempt,
   decideWorkUnitOutcome,
   findWorkAttempt,
@@ -129,6 +131,22 @@ function launch(session: ReturnType<typeof slot>, at: string, env: Record<string
   return recordLaunchSegment({ harnessRoot: repo, session, env, at, home, telemetry: 'enabled', orchestrator });
 }
 
+describe('automatic work unit title', () => {
+  it('names the agent, then at most three units in link order and a count of the rest', () => {
+    expect(automaticWorkUnitTitle('claude_code')).toBe('Claude Code session');
+    expect(automaticWorkUnitTitle('codex', ['ENG-1'])).toBe('Codex session · ENG-1');
+    expect(automaticWorkUnitTitle('cursor', ['ENG-2', 'ENG-1'])).toBe('Cursor session · ENG-2, ENG-1');
+    expect(automaticWorkUnitTitle('other_agent', ['A', 'B', 'C', 'D'])).toBe('other_agent session · A, B, C +1');
+  });
+
+  it('lists fewer units when long ids would overflow the title', () => {
+    const long = (n: number) => `${n}${'x'.repeat(127)}`;
+    const title = automaticWorkUnitTitle('claude_code', [long(1), long(2), long(3)]);
+    expect(title).toBe(`Claude Code session · ${long(1)} +2`);
+    expect(title.length).toBeLessThanOrEqual(256);
+  });
+});
+
 describe('launch rule', () => {
   it('a session with no live segment moves into the slot it launched (unchanged)', () => {
     const result = launch(slot(1, SLOT_1, 'W-1'), '2026-11-12T10:00:00.000Z');
@@ -150,7 +168,7 @@ describe('launch rule', () => {
     expect(result.previousAttemptId).toBe(SLOT_1);
     expect(findWorkUnit(repo, result.automatic.workUnitId)).toMatchObject({
       source: 'session',
-      title: 'Orchestration by a claude_code session',
+      title: 'Claude Code session',
     });
     expect(findWorkAttempt(repo, result.automatic.attemptId)).toMatchObject({
       workUnitId: result.automatic.workUnitId,
@@ -425,11 +443,14 @@ describe('launchedBy and telemetry on the Attempt', () => {
             `This agent session already works in another slot, so it stays out of slot 2: its own work is booked on work unit ${automaticId}; ENG-1 and ENG-2 are linked under it. An agent started in the slot is attributed to the slot by its work context.`,
           ]),
         );
+        // The automatic unit names the units it launched, in link order (the held one first).
+        expect(findWorkUnit(repo, automaticId)!.title).toBe('Claude Code session · ENG-1, ENG-2');
         const sent = sentWorkUnits();
         expect(sent).toEqual(
           expect.arrayContaining([
             expect.objectContaining({ workUnitId: 'ENG-1', parentWorkUnitId: automaticId }),
             expect.objectContaining({ workUnitId: 'ENG-2', parentWorkUnitId: automaticId }),
+            expect.objectContaining({ workUnitId: automaticId, title: 'Claude Code session · ENG-1, ENG-2' }),
           ]),
         );
         for (const record of sent) IngestV2RecordSchema.parse(record);
@@ -465,6 +486,8 @@ describe('launchedBy and telemetry on the Attempt', () => {
         expect(findWorkUnit(repo, 'ENG-1')!.parentWorkUnitId).toBe('ENG-100');
         expect(findWorkUnit(repo, 'ENG-2')!.parentWorkUnitId).toBe(automaticId);
         expect(sentWorkUnits().map((unit) => unit.workUnitId)).not.toContain('ENG-1');
+        // A unit it did not link is not named.
+        expect(findWorkUnit(repo, automaticId)!.title).toBe('Claude Code session · ENG-2');
         expect(second.warnings).toEqual(expect.arrayContaining([expect.stringContaining(`${automaticId}; ENG-2 is linked under it.`)]));
       });
 
@@ -479,6 +502,27 @@ describe('launchedBy and telemetry on the Attempt', () => {
             `This agent session already orchestrates other slots, so it stays out of slot 3: its own work stays booked on work unit ${automaticId}; ENG-3 is linked under it.`,
           ]),
         );
+        // The automatic unit is retitled and republished with the new unit.
+        expect(sentWorkUnits()).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ workUnitId: automaticId, title: 'Claude Code session · ENG-1, ENG-2, ENG-3' }),
+          ]),
+        );
+      });
+
+      it('names at most three units, then counts the rest; a ticket-backed parent is never retitled', async () => {
+        const automaticId = automaticWorkUnitId(ORCHESTRATOR);
+        for (const [agentId, id] of [[1, 'ENG-1'], [2, 'ENG-2'], [3, 'ENG-3'], [4, 'ENG-4'], [5, 'ENG-5']] as const) {
+          await launchEnvironment({ repoPath: repo, agentId, capture: true, workUnitId: id });
+        }
+        expect(findWorkUnit(repo, automaticId)).toMatchObject({
+          title: 'Claude Code session · ENG-1, ENG-2, ENG-3 +2',
+          childWorkUnitIds: ['ENG-1', 'ENG-2', 'ENG-3', 'ENG-4', 'ENG-5'],
+        });
+
+        upsertWorkUnit(repo, { workUnitId: 'ENG-100', source: 'github', title: 'Ticket title' });
+        expect(addSessionWorkUnitChild(repo, 'ENG-100', 'ENG-6', () => 'renamed')).toBeUndefined();
+        expect(findWorkUnit(repo, 'ENG-100')!.title).toBe('Ticket title');
       });
 
       it('released (orchestrator rule off) and session-less launches link nothing', async () => {
