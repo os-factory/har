@@ -210,7 +210,7 @@ export type CommitGateConfig = z.infer<typeof CommitGateConfigSchema>;
 
 /**
  * How CI checks the required lines (BE-3860). `rerun`, the default and for now
- * the only value: CI runs them (`har line gate`) and never takes a pass
+ * the only value: CI runs them (`har env verify --full`, `har line gate`) and never takes a pass
  * recorded earlier for the tree. Checking their proofs instead comes later.
  */
 export const CiConfigSchema = z.object({
