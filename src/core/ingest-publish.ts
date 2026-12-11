@@ -648,6 +648,7 @@ export function buildFactoryLinesRecord(repoPath: string): unknown {
       stageIds: entry?.stageIds ?? [],
       programHash: crypto.createHash('sha256').update(JSON.stringify(program)).digest('hex'),
       program,
+      required: entry?.required ? { station: entry.required.station } : null,
     });
   }
   return { type: 'FactoryLines', repositoryUrl, lines: lines.slice(0, INGEST_V2_MAX_FACTORY_LINES) };

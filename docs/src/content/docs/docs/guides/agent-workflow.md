@@ -23,7 +23,7 @@ har env launch 2
 ```
 
 Use one slot per task. Separate parallel tasks use separate slots; follow them all
-from one terminal with `har env status --watch`.
+from one terminal with `har env status --watch`, or across every project with `har tui`.
 With telemetry on (the default, including prompts), Mission Control fills the
 session purpose from the first captured user prompt.
 
