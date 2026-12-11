@@ -2,13 +2,13 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { execFileSync } from 'child_process';
-import { scaffoldHarnessBoilerplate } from '../src/harness/generator';
-import { personalHarRoot } from '../src/harness/line-scope';
-import { findLaunchingCheckout, owningCheckout } from '../src/harness/slot-owner';
-import { getSlotRegistryPath, resolveSlotRegistryContext } from '../src/core/slot-registry';
-import { createRun, listRuns } from '../src/core/runs';
-import { resolveHarnessRoot } from '../src/harness/manifest';
-import { listWorkingTrees } from '../src/utils/git-checkout';
+import { scaffoldHarnessBoilerplate } from '../../src/harness/generator';
+import { personalHarRoot } from '../../src/harness/line-scope';
+import { findLaunchingCheckout, owningCheckout } from '../../src/harness/slot-owner';
+import { getSlotRegistryPath, resolveSlotRegistryContext } from '../../src/core/slot-registry';
+import { createRun, listRuns } from '../../src/core/runs';
+import { resolveHarnessRoot } from '../../src/harness/manifest';
+import { listWorkingTrees } from '../../src/utils/git-checkout';
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync('git', args, { cwd, encoding: 'utf8' });

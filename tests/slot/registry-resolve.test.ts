@@ -5,9 +5,9 @@ import { execSync } from 'child_process';
 import {
   getSlotRegistryPath,
   resolveSlotRegistryContext,
-} from '../src/core/slot-registry';
+} from '../../src/core/slot-registry';
 
-const FIXTURE = path.join(__dirname, 'fixtures/minimal-harness');
+const FIXTURE = path.join(__dirname, '..', 'fixtures/minimal-harness');
 
 function sh(cwd: string, command: string): string {
   return execSync(command, { cwd, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }).trim();

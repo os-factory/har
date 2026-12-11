@@ -3,10 +3,10 @@ import * as fs from 'fs';
 import { spawnSync } from 'child_process';
 import * as os from 'os';
 import * as path from 'path';
-import { collectEnvironmentStatus, renderEnvironmentStatusText, slotBase, slotLocation } from '../src/core/slot-status';
-import { createRun, finishRun } from '../src/core/runs';
-import { writeSlotRegistry } from '../src/core/slot-registry';
-import type { HarSlotMode } from '../src/harness/schema';
+import { collectEnvironmentStatus, renderEnvironmentStatusText, slotBase, slotLocation } from '../../src/core/slot-status';
+import { createRun, finishRun } from '../../src/core/runs';
+import { writeSlotRegistry } from '../../src/core/slot-registry';
+import type { HarSlotMode } from '../../src/harness/schema';
 
 function makeRepo(): string {
   const repoPath = fs.mkdtempSync(path.join(os.tmpdir(), 'har-slot-status-'));

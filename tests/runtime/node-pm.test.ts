@@ -1,14 +1,14 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { ExecResult, SystemOps } from '../src/runtime/exec';
+import { ExecResult, SystemOps } from '../../src/runtime/exec';
 import {
   declaredNodePackageManager,
   nodeInstall,
   nodeLockfile,
   nodePackageManager,
   pkgExec,
-} from '../src/runtime/node-pm';
+} from '../../src/runtime/node-pm';
 
 interface FakeCall {
   cmd: string;

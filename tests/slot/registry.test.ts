@@ -2,9 +2,9 @@ import { execSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { listSlotRegistryEntries, readSlotRegistry } from '../src/core/slot-registry';
-import { resolveAgentWorkDir } from '../src/core/runs';
-import { collectEnvironmentStatus } from '../src/core/slot-status';
+import { listSlotRegistryEntries, readSlotRegistry } from '../../src/core/slot-registry';
+import { resolveAgentWorkDir } from '../../src/core/runs';
+import { collectEnvironmentStatus } from '../../src/core/slot-status';
 
 function writeHarness(repoPath: string): string {
   const harDir = path.join(repoPath, '.har');

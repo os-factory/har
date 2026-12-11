@@ -9,10 +9,10 @@ import {
   lifecycleHookPath,
   postHookFailureMode,
   runLifecycleHook,
-} from '../src/runtime/hooks';
-import { buildVerifyPlan, resolveVerifyRunner } from '../src/runtime/verify';
-import { packagedVerifyRunner } from '../src/harness/stage-runner';
-import { teardownSession } from '../src/runtime/teardown';
+} from '../../src/runtime/hooks';
+import { buildVerifyPlan, resolveVerifyRunner } from '../../src/runtime/verify';
+import { packagedVerifyRunner } from '../../src/harness/stage-runner';
+import { teardownSession } from '../../src/runtime/teardown';
 
 function makeRepo(): { repo: string; harnessDir: string } {
   const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'har-hooks-'));

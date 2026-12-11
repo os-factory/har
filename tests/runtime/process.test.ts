@@ -2,7 +2,7 @@ import { execSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { ExecFn } from '../src/runtime/exec';
+import { ExecFn } from '../../src/runtime/exec';
 import {
   deleteAgentProcesses,
   generateEcosystemConfig,
@@ -13,7 +13,7 @@ import {
   startAgentProcesses,
   tmuxSessionName,
   waitForHealthCheck,
-} from '../src/runtime/process';
+} from '../../src/runtime/process';
 
 function tmpDir(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'har-runtime-process-'));

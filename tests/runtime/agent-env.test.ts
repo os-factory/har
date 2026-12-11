@@ -8,7 +8,7 @@ import {
   findUnsubstitutedTemplateVars,
   generateAgentEnvFile,
   substituteEnvTemplate,
-} from '../src/runtime/agent-env';
+} from '../../src/runtime/agent-env';
 
 const tmpDirs: string[] = [];
 
@@ -94,7 +94,7 @@ describe('substituteEnvTemplate', () => {
       return;
     }
     const template = fs.readFileSync(
-      path.join(__dirname, '..', 'src', 'templates', 'runtime-bundles', 'pm2-runtime', 'env.template'),
+      path.join(__dirname, '..', '..', 'src', 'templates', 'runtime-bundles', 'pm2-runtime', 'env.template'),
       'utf8',
     );
     expect(substituteEnvTemplate(template, VALUES)).toBe(runEnvsubst(template));
@@ -111,7 +111,7 @@ describe('substituteEnvTemplate', () => {
 
 describe('findUnsubstitutedTemplateVars (#361)', () => {
   const PM2_TEMPLATE = fs.readFileSync(
-    path.join(__dirname, '..', 'src', 'templates', 'runtime-bundles', 'pm2-runtime', 'env.template'),
+    path.join(__dirname, '..', '..', 'src', 'templates', 'runtime-bundles', 'pm2-runtime', 'env.template'),
     'utf8',
   );
 

@@ -6,13 +6,13 @@ import {
   readSlotRegistry,
   removeSlotRegistry,
   writeSlotRegistry,
-} from '../src/core/slot-registry';
-import { controlSyncLockPath, notifyControlSync } from '../src/core/control-notify';
+} from '../../src/core/slot-registry';
+import { controlSyncLockPath, notifyControlSync } from '../../src/core/control-notify';
 import {
   loadAgentPorts,
   resolveAgentEnvFile,
   slotDirtySummary,
-} from '../src/core/slot-status';
+} from '../../src/core/slot-status';
 
 function makeRepo(prefix: string): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -153,7 +153,7 @@ describe('notifyControlSync', () => {
       jest.doMock('child_process', () => ({ ...jest.requireActual('child_process'), spawn }));
       jest.doMock('os', () => ({ ...jest.requireActual('os'), tmpdir: () => tmp }));
       // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded after jest.doMock
-      notify = require('../src/core/control-notify').notifyControlSync;
+      notify = require('../../src/core/control-notify').notifyControlSync;
     });
     jest.dontMock('child_process');
     jest.dontMock('os');

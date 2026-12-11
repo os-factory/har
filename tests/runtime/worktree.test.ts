@@ -13,7 +13,7 @@ import {
   resolveResumeSession,
   sanitizeSessionBranch,
   seedGitExclude,
-} from '../src/runtime/worktree';
+} from '../../src/runtime/worktree';
 
 const tmpDirs: string[] = [];
 

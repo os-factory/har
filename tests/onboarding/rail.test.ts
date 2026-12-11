@@ -8,8 +8,8 @@ import {
   stepProgress,
   telemetryLevelPreview,
   telemetryRouteLines,
-} from '../src/cli/onboarding-rail';
-import { getLinePrefix, setLinePrefix } from '../src/utils/logging';
+} from '../../src/cli/onboarding-rail';
+import { getLinePrefix, setLinePrefix } from '../../src/utils/logging';
 
 describe('onboarding rail', () => {
   afterEach(() => {

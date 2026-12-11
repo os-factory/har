@@ -5,9 +5,9 @@ import {
   formatPreflightReport,
   inspectSlotReadiness,
   runLaunchPreflight,
-} from '../src/core/slot-preflight';
-import type { SlotReadiness } from '../src/harness/schema';
-import { allocateAppPorts, isPortInUse } from '../src/core/slot-ports';
+} from '../../src/core/slot-preflight';
+import type { SlotReadiness } from '../../src/harness/schema';
+import { allocateAppPorts, isPortInUse } from '../../src/core/slot-ports';
 
 const tmpDirs: string[] = [];
 const TEST_PORT_OFFSET = (process.pid % 400) * 10;

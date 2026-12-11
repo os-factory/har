@@ -2,12 +2,12 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { execSync, spawnSync } from 'child_process';
-import { installHooks, uninstallHooks } from '../src/core/hooks';
-import { produceValidationProof, runFactoryProofCarry, runFactoryProofQuery, verificationTraceId } from '../src/core/proof';
-import { recordValidation } from '../src/core/validations';
-import { handleMcpToolCall } from '../src/mcp/server';
+import { installHooks, uninstallHooks } from '../../src/core/hooks';
+import { produceValidationProof, runFactoryProofCarry, runFactoryProofQuery, verificationTraceId } from '../../src/core/proof';
+import { recordValidation } from '../../src/core/validations';
+import { handleMcpToolCall } from '../../src/mcp/server';
 
-const FAKE_BIN = path.join(__dirname, 'fixtures', 'factory-commits', 'fake-git-factory');
+const FAKE_BIN = path.join(__dirname, '..', 'fixtures', 'factory-commits', 'fake-git-factory');
 
 function initRepo(): string {
   const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'har-proof-cli-'));
@@ -202,7 +202,7 @@ describe('MCP har_proof_show / har_proof_verify', () => {
 });
 
 describe('har proof (built CLI)', () => {
-  const cli = path.resolve(__dirname, '..', 'dist', 'index.js');
+  const cli = path.resolve(__dirname, '..', '..', 'dist', 'index.js');
   const maybeIt = fs.existsSync(cli) ? it : it.skip;
 
   function har(dir: string, args: string[], env: NodeJS.ProcessEnv = {}) {
@@ -252,7 +252,7 @@ describe('har proof (built CLI)', () => {
 // End-to-end against a real `git-factory` (factory-proof). Skipped unless
 // HAR_FACTORY_PROOF_BIN points at one and the CLI is built.
 const realBin = process.env.HAR_FACTORY_PROOF_BIN;
-const builtCli = path.resolve(__dirname, '..', 'dist', 'index.js');
+const builtCli = path.resolve(__dirname, '..', '..', 'dist', 'index.js');
 (realBin && fs.existsSync(builtCli) ? describe : describe.skip)('real git-factory end to end', () => {
   it('attests, writes trailers and the note on commit, and verifies at L1', () => {
     const dir = initRepo();

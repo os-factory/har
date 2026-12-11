@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { ExecResult, SystemOps } from '../src/runtime/exec';
+import { ExecResult, SystemOps } from '../../src/runtime/exec';
 import {
   detectEcosystem,
   iosFindProjectFile,
@@ -13,7 +13,7 @@ import {
   pythonVersionGe,
   quoteEnvValue,
   toolchainReady,
-} from '../src/runtime/provision';
+} from '../../src/runtime/provision';
 
 interface FakeCall {
   cmd: string;
