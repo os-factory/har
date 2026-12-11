@@ -1,0 +1,9 @@
+# Hadolint config, read by the HAR dockerfile-lint stage and the CI workflow.
+# Rules: https://github.com/hadolint/hadolint#rules
+#
+# Fail on warnings and errors; info and style findings stay in the report.
+failure-threshold: warning
+# ignored:
+#   - DL3008   # pin versions in apt-get install
+# trustedRegistries:
+#   - docker.io
