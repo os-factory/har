@@ -600,7 +600,7 @@ export const lineCommand = {
       )
       .command(
         'gate [station]',
-        'Run line gates (does NOT run verify and does not widen it): every required line by default, the lines named with --line (repeatable), or every team line with --all',
+        'Run line gates (never widens the verify plan; a run of the verify line with --agent is a verify): every required line by default, the lines named with --line (repeatable), or every team line with --all',
         (y: Argv) =>
           y
             .positional('station', {
