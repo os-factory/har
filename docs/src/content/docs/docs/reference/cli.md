@@ -1175,7 +1175,8 @@ har tui [path]
 ```
 
 A terminal UI over every HAR project on this computer, in the style of k9s,
-until `q`. Without a path it shows all projects (`~/.har/repos.json`, the project
+until `q`. The [Terminal UI guide](/docs/guides/terminal-ui/) walks through it
+with screenshots and a demo. Without a path it shows all projects (`~/.har/repos.json`, the project
 the shell is in listed first). With a path it opens on that project, or on every
 project found under that folder (four folders deep), and that is the starting scope:
 `har tui .`, `har tui ~/code`.
@@ -1208,8 +1209,24 @@ several. Type a path (`~/code`, `/srv/repos`) to open any folder, registered or
 not. Enter on a project scopes the tabs to it, and on a slot, run or work unit
 shows its details. `Esc` goes back (details, filter, then the previous scope), `/`
 filters, `:` takes a command (`:cost`, `:all`, `:open <path>`, a project name),
-`0` shows all projects, `v` / `V` start `har env verify` / `verify --full` on the
-selected slot after a confirmation, and `?` lists the keys.
+`0` shows all projects, and `?` lists the keys.
+
+Keys on the selected slot (in Slots, Now or a slot's details) run the same
+`har env` command you would type, from the project's harness root, after a
+confirmation that shows the command:
+
+| Key | Runs |
+|-----|------|
+| `n` | `launch <id>`: the selected free slot, else the project's lowest free one (also on a project row). Asks for an optional work id and title |
+| `v` / `V` | `verify <id>` / `verify <id> --full` |
+| `c` / `C` | `complete <id>` / `complete <id> --verify` |
+| `x` | `teardown <id>` (the branch is kept). When the worktree has uncommitted changes, you type `teardown` to confirm |
+| `R` | `recover <id>`, for a failed or partial launch |
+| `L` | Jobs: the commands started here, with the tail of each log (`.har/logs/tui-<action>-agent-<id>.log`) |
+
+The CLI's own guards still apply: `complete` refuses without a passing full
+verify of the current tree, `launch` refuses an occupied slot. Jobs keep running
+when you quit.
 
 Cost comes from Mission Control (`har control up`); without it the other tabs
 still work. It needs an interactive terminal; scripts use `har env status --json`.

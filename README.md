@@ -38,6 +38,7 @@ Works with **Claude Code** · **Cursor** · **Codex** · any MCP agent.
 
 - **HAR.** The core harness, available as both a CLI and an MCP server. It turns any repository into isolated worktrees with deterministic launch, verify, and teardown stages for coding agents to work in.
 - **Mission Control.** HAR's open-source local dashboard. It gives you one place to keep track of every repository, worktree, run, validation, and artifact across your projects.
+- **Terminal UI.** `har tui` watches every HAR project on this computer from one terminal, k9s-style: slots, runs, stage health and agent cost, and it launches, verifies, completes and tears down slots for you.
 - **Plugins.** A growing ecosystem of open source plugins that further expand HAR's customizability and functionality.
 
 Optional, installed separately: **[herdr-har-ui](https://github.com/os-factory/herdr-har-ui)**, a layout for the [herdr](https://herdr.dev) desktop app that puts your HAR projects, their slots, the agents running in them, verification health and OTel cost next to your terminals. It can start a slot with Claude Code or Codex in one click, or chat with an agent in a repo without taking a slot.
@@ -130,6 +131,7 @@ Everything beyond install and first commands lives at [harproject.dev](https://h
 - **[CLI reference](https://harproject.dev/docs/reference/cli/).** Every command and option the `har` executable exposes.
 - **[MCP tools](https://harproject.dev/docs/reference/mcp/).** The structured tools an MCP-connected agent calls directly, for discovery, session control, verification, and evidence.
 - **[Mission Control](https://harproject.dev/docs/guides/mission-control/).** How to run the local dashboard that tracks repositories, worktrees, runs, validations, and artifacts.
+- **[Terminal UI](https://harproject.dev/docs/guides/terminal-ui/).** How to watch every project and run slot commands from `har tui`.
 - **[Docker Sandboxes](https://harproject.dev/docs/guides/docker-sandboxes/).** How to run a coding agent with HAR inside an isolated Docker Sandbox microVM.
 - **[Architecture](https://harproject.dev/docs/project/architecture/).** HAR's internal layers, contracts, and extension points, for anyone building a plugin or contributing to the core.
 
