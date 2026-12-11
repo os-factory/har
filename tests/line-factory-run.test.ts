@@ -211,6 +211,13 @@ describe('a line run is sent as its own factory run (BE-3855)', () => {
     }
     // HQ still gets the gate run itself until the UIs read factory runs only.
     expect(receivers.records('hq.test').map((record) => record.type)).toContain('LineGateRun');
+    // The run names its program by the hash HQ already has for the line (FactoryLines programHash).
+    const hq = receivers.records('hq.test');
+    const factoryLines = hq.find((record) => record.type === 'FactoryLines') as
+      | { lines: Array<{ id: string; programHash: string }> }
+      | undefined;
+    const run = hq.find((record) => record.type === 'FactoryRun') as { policy: { digest: string } } | undefined;
+    expect(run?.policy.digest).toBe(factoryLines?.lines.find((line) => line.id === 'alpha-line')?.programHash);
     expect(summarizeIngestQueues().every((queue) => queue.depth === 0)).toBe(true);
   });
 
