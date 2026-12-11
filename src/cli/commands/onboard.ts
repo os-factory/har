@@ -668,7 +668,8 @@ export const onboardCommand = {
       })
       .option('control', {
         type: 'boolean',
-        describe: 'Start Mission Control — requires Docker (use --no-control to skip)',
+        describe:
+          'Start Mission Control, the local dashboard on this machine — requires Docker. --no-control skips it (no server, this repository is not added); interactively, step 4 then offers the hosted Kerno portal instead',
       })
       .option('plugins', {
         type: 'string',

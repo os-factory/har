@@ -136,8 +136,9 @@ This is the first-run command for a new repository — do not substitute `har en
 init` in user-facing copy.
 
 Opting into Mission Control during onboarding adds the repository to a saved
-sync selection. `--no-control` does not start a server and does not add the
-repository; the summary still says `already running` when one is up, and
+sync selection. `--no-control` skips Mission Control, the local dashboard: it
+does not start a server and does not add the repository (interactively, step 4
+then offers the hosted Kerno portal instead, signing in in the browser); the summary still says `already running` when one is up, and
 `not started` when none is.
 Commit `.har/` in this checkout before the first `har env launch` — a worktree
 is cut from HEAD, and that setup commit has proof level `none` until a full
@@ -903,7 +904,11 @@ has a read-only `har_kerno_status`; logging in and choosing are human-only.
 
 There are two ways to log in:
 
-- **Browser login** (the default) is for a person at their own machine.
+- **Browser login** (the default) is for a person at their own machine. The
+  portal's Authorize page names the machine asking: its host name without
+  `.local`, or `HAR_MACHINE_NAME` (empty sends none). Cancel there ends the login
+  with "Authorization cancelled in the browser"; either way the browser lands on
+  the portal's done page.
 - **A portal API key** is for CI, a server, or any machine without a browser.
   Create the key on the portal's API key page; the key decides the org.
   `har kerno connect --api-key <key>` checks the key with the portal, prints the

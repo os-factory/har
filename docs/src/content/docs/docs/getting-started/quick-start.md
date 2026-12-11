@@ -54,7 +54,8 @@ written to `.har/ADAPT-PROMPT.md`, and onboarding offers to copy it to the clipb
 
 Opting into Mission Control during onboarding adds this repository to a saved
 sync selection, even when the server is not up yet. With no saved selection,
-every repository already syncs. `--no-control` does not add this repository.
+every repository already syncs. `--no-control` skips Mission Control, the local
+dashboard: no server is started and this repository is not added.
 If you skipped Mission Control, start it and register when you want the dashboard:
 
 ```bash
