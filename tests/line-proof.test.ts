@@ -264,6 +264,35 @@ describe('a full verify and a line on the same tree', () => {
   });
 });
 
+describe('when the verify proof cannot be noted', () => {
+  it('adds no line proof: the note never holds line proofs alone', async () => {
+    repoPath = makeRepo('notes');
+    fs.writeFileSync(path.join(repoPath, 'a.txt'), 'change\n');
+    expect(verifyFull(repoPath).outcome?.status).toBe('attested');
+    await runLineGate({ repoPath, lineId: 'beta-line', station: 'S1' });
+    // A git-factory whose `note add` fails for the verify's proof (the one file without `@`).
+    const bin = path.join(path.dirname(log), 'fail-verify-note');
+    fs.writeFileSync(
+      bin,
+      `#!/usr/bin/env node
+const argv = process.argv.slice(2);
+const file = argv[argv.indexOf('--attestation') + 1] || '';
+if (argv[0] === 'note' && !require('path').basename(file).includes('@')) { process.stderr.write('refused\\n'); process.exit(1); }
+const r = require('child_process').spawnSync(${JSON.stringify(FAKE_BIN)}, argv, { stdio: 'inherit' });
+process.exit(r.status ?? 1);
+`,
+      { mode: 0o755 },
+    );
+    process.env.HAR_FACTORY_PROOF_BIN = bin;
+
+    const outcome = await commitChange(repoPath);
+
+    expect(noteStatements(repoPath)).toEqual([]);
+    expect(fakeCalls(log).filter((argv) => argv[0] === 'note')).toEqual([]);
+    expect(JSON.stringify(outcome)).toContain('har-verify-full: git factory note add exited 1');
+  });
+});
+
 describe('with proofs off', () => {
   it('a line run attests nothing and calls no git-factory', async () => {
     repoPath = makeRepo();
