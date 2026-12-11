@@ -1168,6 +1168,54 @@ destinations you configure (Mission Control, Kerno, your own OTLP endpoints).
   `HAR_SENTRY_DSN` reports nothing, and `HAR_SENTRY_DSN=<your DSN> npm run build` reports to your
   own Sentry project.
 
+## `har tui`
+
+```bash
+har tui [path]
+```
+
+A terminal UI over every HAR project on this computer, in the style of k9s,
+until `q`. Without a path it shows all projects (`~/.har/repos.json`, the project
+the shell is in listed first). With a path it opens on that project, or on every
+project found under that folder (four folders deep), and that is the starting scope:
+`har tui .`, `har tui ~/code`.
+
+| Tab | Shows |
+|-----|-------|
+| `1` Now | Slots in use, running stages first, with cost |
+| `2` Projects | Each project: slots running, in use and free, cost, last run |
+| `3` Slots | Every slot of one project: state, stage progress, branch, git, work unit, cost, preview |
+| `4` Work | Work units: slot, state, attempts, cost |
+| `5` Runs | Run history; Enter shows each stage of a verify |
+| `6` Health | Per stage: the last 16 runs, pass rate, median duration, flaky stages |
+| `7` Cost | Agent cost and tokens per project, or per slot within one project |
+
+```text
+HAR 2.9.0  ctx: os-factory/har  ·  12 projects · 1 running · 4 in use  ·  $726 total   <p> pick  <?> help  <q> quit
+ 1 Now  2 Projects  3 Slots  4 Work  5 Runs  6 Health  7 Cost
+╭──────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Slots(os-factory/har)[3]                                                                     │
+│ ID  STATE     DETAIL                        WHERE          BRANCH                  COST      │
+│  1  ⠹ verify  <=====-------> 4/9 unit-tests worktree       main-1a2b-har-agent-1…  $3.25     │
+│  2  ✓ active  verify pass                   main checkout  fix/bar                 $1.10     │
+│  3  · free                                                                                   │
+╰──────────────────────────────────────────────────────────────────────────────────────────────╯
+<all projects> <os-factory/har> <Slots>
+```
+
+`p` picks what the tabs show: all projects, one project, or a folder that holds
+several. Type a path (`~/code`, `/srv/repos`) to open any folder, registered or
+not. Enter on a project scopes the tabs to it, and on a slot, run or work unit
+shows its details. `Esc` goes back (details, filter, then the previous scope), `/`
+filters, `:` takes a command (`:cost`, `:all`, `:open <path>`, a project name),
+`0` shows all projects, `v` / `V` start `har env verify` / `verify --full` on the
+selected slot after a confirmation, and `?` lists the keys.
+
+Cost comes from Mission Control (`har control up`); without it the other tabs
+still work. It needs an interactive terminal; scripts use `har env status --json`.
+`har env status --watch` stays the one-repo view that redraws in place. There is
+no MCP tool: agents read the same data with `har_get_status` and `har_list_runs`.
+
 ## `har upgrade`
 
 ```bash
