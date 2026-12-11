@@ -1,3 +1,9 @@
+## [2.9.0](https://github.com/os-factory/har/compare/v2.8.0...v2.9.0) (2026-12-11)
+
+### Features
+
+* **lines:** send each team line's required policy to Kerno (BE-3925) ([#701](https://github.com/os-factory/har/issues/701)) ([be42155](https://github.com/os-factory/har/commit/be42155025cbc0a6feba53d29a3ab49db09cbaca))
+
 ## [2.8.0](https://github.com/os-factory/har/compare/v2.7.0...v2.8.0) (2026-12-11)
 
 ### Features
