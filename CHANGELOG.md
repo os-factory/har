@@ -1,3 +1,10 @@
+## [2.13.1](https://github.com/os-factory/har/compare/v2.13.0...v2.13.1) (2026-12-12)
+
+### Bug Fixes
+
+* **kerno:** default portal URL drops /har ([#516](https://github.com/os-factory/har/issues/516)) ([15321e6](https://github.com/os-factory/har/commit/15321e62a6bc5a77deb4f6471bee3f2ffd16762e))
+* **zap:** scan only the slot's app ([#709](https://github.com/os-factory/har/issues/709)) ([56c1b3f](https://github.com/os-factory/har/commit/56c1b3fe8965f0839d3d4470ce975a0b6fc8d5c6)), closes [#708](https://github.com/os-factory/har/issues/708) [#708](https://github.com/os-factory/har/issues/708)
+
 ## [2.13.0](https://github.com/os-factory/har/compare/v2.12.0...v2.13.0) (2026-12-12)
 
 ### Features
