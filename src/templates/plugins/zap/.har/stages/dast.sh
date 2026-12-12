@@ -2,8 +2,10 @@
 # OWASP ZAP baseline scan of the agent slot's running app.
 # Spiders the app for a minute and runs ZAP's passive rules on every response
 # (headers, cookies, error pages, information leaks). Passive only: it sends no
-# attack payloads. Rules marked FAIL in .zap/rules.tsv fail the stage; the rest
-# are reported. Outputs JSON to stdout, human-readable progress to stderr.
+# attack payloads. The crawl submits the app's forms, so it only scans an app on
+# this machine (localhost), never a shared environment. Rules marked FAIL in
+# .zap/rules.tsv fail the stage; the rest are reported. Outputs JSON to stdout,
+# human-readable progress to stderr.
 #
 # Usage: ./.har/stages/dast.sh <agent-id>
 #
@@ -90,6 +92,14 @@ process.exit(status === 'pass' ? 0 : 1);
   exit 1
 }
 
+# ── Scope: the slot's app on this machine, never a shared environment ─────────
+# The crawlers request every page they find (the browser crawler also clicks
+# buttons), so a scan writes to the app it targets.
+is_local() { printf '%s' "$1" | grep -Eq '^https?://(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?(/|$)'; }
+if [ -n "${ZAP_TARGET:-}" ] && ! is_local "$ZAP_TARGET"; then
+  result error "ZAP_TARGET ${ZAP_TARGET} is not on this machine. The dast stage only scans the slot's app (http://localhost:<port>); scan shared environments from your own pipeline"
+fi
+
 # ── Preflight ─────────────────────────────────────────────────────────────────
 if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
   echo "Error: Docker is not running. The dast stage runs ZAP from ${ZAP_IMAGE}." >&2
@@ -126,7 +136,7 @@ DOCKER_NET=(--network host)
 SCAN_TARGET="$TARGET"
 if [ "$(uname -s)" != Linux ]; then
   DOCKER_NET=(--add-host=host.docker.internal:host-gateway)
-  SCAN_TARGET="$(printf '%s' "$TARGET" | sed -E 's#://(localhost|127\.0\.0\.1)([:/]|$)#://host.docker.internal\2#')"
+  SCAN_TARGET="$(printf '%s' "$TARGET" | sed -E 's#://(localhost|127\.0\.0\.1|\[::1\])([:/]|$)#://host.docker.internal\2#')"
 fi
 
 RULE_ARGS=()
