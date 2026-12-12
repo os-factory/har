@@ -2,8 +2,15 @@
 
 The `dast` stage runs the [ZAP baseline scan](https://www.zaproxy.org/docs/docker/baseline-scan/)
 against the agent slot's running app. ZAP spiders the app for `ZAP_MINUTES`
-(default 1) and runs its passive rules on every response. Passive means it only
-reads responses: no attack payloads, no forms submitted with test data.
+(default 1) and runs its passive rules on every response. Passive means no
+attack payloads: ZAP judges the responses the crawl gets.
+
+The crawl itself still requests every page it finds. The spider follows links and
+GET forms (a search box, for example) but submits no POST form: the stage sets
+`spider.postform=false`, where ZAP's default fills in and posts every form. With
+`ZAP_AJAX=1` the browser crawler also clicks buttons and types into fields, so it
+can create or change data in the app. That is why the stage only scans the app in
+the slot (see below).
 
 ## Requirements
 
@@ -25,6 +32,11 @@ Or via `har env verify <agent-id> --full`.
 `ZAP_TARGET` when set (in `.har/harness.env` or the slot env), otherwise the first
 of `http://localhost:$FE_PORT` and `http://localhost:$API_PORT` that answers. With
 no app up the stage reports an error naming the ports it tried.
+
+`ZAP_TARGET` must be on this machine: `http://localhost`, `127.0.0.1` or `[::1]`,
+with any port and path. Any other host is an `error`, so a scan never reaches a
+staging or production environment from an agent session. Scan those from your
+own pipeline.
 
 ZAP runs in a container. On Linux it uses the host network; elsewhere (Docker
 Desktop) `localhost` is rewritten to `host.docker.internal`.
@@ -81,7 +93,7 @@ Stage JSON: `status` (`pass`, `fail`, `error`), `target`, `fail_count`,
 
 ## Network
 
-The scan only talks to the target's host. Requests to any other host, such as an
+The scan only talks to the target's host, which is always this machine. Requests to any other host, such as an
 outside link the browser crawler follows or a CDN script, go to an upstream proxy
 that does not exist, so ZAP answers them with a 502 itself (`zap_hooks.py` in the
 artifacts folder). ZAP runs with `-silent`, so it makes no update, add-on or news
