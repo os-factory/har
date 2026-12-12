@@ -1,5 +1,6 @@
 import { Prisma, type Attempt, type WorkUnit } from '@prisma/client';
 import { listRuns } from '@/server/run-history';
+import { isLineRunPolicy } from '@/lib/run-policy';
 import { prisma } from '@/lib/db';
 import { attributeWorkUnitUsage } from '@/server/work-unit-usage';
 import { changeBatchView } from '@/server/change-batches';
@@ -94,9 +95,11 @@ async function factoryWorkUnit(unit: WorkUnit, live: Set<string>) {
       usage: { costUsd: v2Usage[index].costUsd },
     })),
   });
-  const validations = factoryRuns.filter((run) => run.status != null && run.tree !== '').map(changeBatchView);
+  // Verifies only: a factory line's run (BE-3855) is neither a validation nor a validation binding.
+  const verifies = factoryRuns.filter((run) => !isLineRunPolicy(run.policyId));
+  const validations = verifies.filter((run) => run.status != null && run.tree !== '').map(changeBatchView);
   // Factory runs bound to one of the unit's attempts (1.x: its validation bindings).
-  const validationBindings = factoryRuns.filter((run) => run.attemptId != null);
+  const validationBindings = verifies.filter((run) => run.attemptId != null);
   return { ...unit, repository, attempts, factoryRuns, validationBindings, slot, runs, usage, totals, validations };
 }
 

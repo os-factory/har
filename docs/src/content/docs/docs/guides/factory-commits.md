@@ -188,6 +188,49 @@ that tree.
 Only a passing full validation of the exact committed tree gets a note or trailers.
 Commit a different tree, or commit after a failed verify, and nothing is added.
 
+## Proofs for factory lines
+
+Each `har line gate` run that runs stages gets its own proof, in the same modes and
+with the same fail-open rules as a verify:
+
+- its policy is `line:<line>/<station>` (for example `line:security/scan`), and the
+  policy's required stages are every stage the station's gate needs. The policy hash
+  is a hash of the line's program, the same hash HAR sends Kerno for the line;
+- its run id is the gate run's id (`.har/line-gates/`);
+- the attestation is stored next to the line's result for the tree, in
+  `.har/validations/<tree>.<line>@<station>.attestation.json`.
+
+The `verify` line is the exception: in a slot, a run of it is a verify, whichever
+command runs it. `har line gate --agent <id>` up to `full` records what
+`har env verify <id> --full` records (the full verification the commit gate reads,
+and the `har-verify-full` proof); up to `quick`, a quick verify. Such a run gets no
+`line:verify/…` proof. Any other run of the line is an ordinary line run, with a
+`line:verify/<station>` proof: one without `--agent`, one at a station after `full`,
+or one in a repo that still has a `verificationStages` list (verify runs the list
+there, not the line).
+
+The `post-commit` hook adds one statement to the commit's note for each proof of its
+tree: the full verify's (`har-verify-full`), then each team line that passed a station
+on that tree. Line proofs only go **with** the full verify's: every statement in a
+note counts toward its [level](#levels), so a note holding only a line proof
+would read as L1 for a commit no full verify ever passed. A tree that only passed
+other lines gets no note.
+
+A failed line run is attested, but never added to a note. A line run that reused an
+earlier pass on the same tree (`already passed on this tree`) makes no new proof: the
+commit gets the proof of the run it reused. Personal lines are never added to a note.
+As with verify, a run on a tree that HEAD already has adds its proof to HEAD's note
+right away, once that note holds the full verify's proof (a line proof made before it
+goes in together with it), unless the note already holds a passing proof of the same
+line and station for that tree.
+
+Trailers come from the full verify only.
+
+Each team line run is also sent to Mission Control and HAR HQ as its own factory run,
+with its line, station and policy, and carries its proof when one was attested. A
+`verify` line run is sent as the verify it is: policy `har-verify-full`, or
+`har-verify-quick` up to `quick`.
+
 ## Bind a work unit
 
 A proof names a work unit, and the attempt that worked on it, **only when the slot
@@ -260,6 +303,13 @@ environment error, including a missing `git-factory`. HAR always passes
 `--min-level`, L1 unless you choose another level, for one commit and for a range
 alike. A range with one unproven commit fails. (`git factory verify` on its own applies
 no minimum to a range.) The lowest level you can pass is `L0`.
+
+For one commit, both commands also list the proofs in its note and what each one
+is for: the verify (`har-verify-full`) or a line and station (`line security/scan`),
+with its verdict and run id. HAR reads that list from the note itself. It is not part
+of `--json`, which stays `git factory`'s output; MCP returns it as `proofs`. Whether
+the proofs hold is still `git factory verify`'s call, and it does not check each
+proof's verdict: a commit whose note also holds a failed proof can still reach L1.
 
 MCP agents use `har_proof_show` and `har_proof_verify`.
 
@@ -377,8 +427,9 @@ History is permanent and often public. A HAR proof contains:
 - the tree hash, the HAR validation id and its start and end times;
 - when the slot is bound to a work unit: the work unit id and tracker (for example
   `github`), and the attempt id;
-- the verify policy (`har-verify-full`), a hash of `.har/stages.json`, and each stage's
-  id, kind, status and duration;
+- the verify policy (`har-verify-full`) and a hash of `.har/stages.json`, or for a line
+  run its policy (`line:<line>/<station>`) and a hash of its program; and each
+  stage's id, kind, status and duration;
 - the HAR version and whether it ran locally or in CI.
 
 It never contains prompts, agent output, stage logs, file contents, absolute

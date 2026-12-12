@@ -378,6 +378,19 @@ export const ProofQueryOutputSchema = z.object({
   available: z.boolean(),
   result: z.unknown(),
   stderr: z.string(),
+  /** show/verify of one commit: what each proof in its note is for (a line and station, or the verify). */
+  proofs: z
+    .array(
+      z.object({
+        digest: z.string(),
+        policyId: z.string().optional(),
+        lineId: z.string().optional(),
+        stationId: z.string().optional(),
+        verdict: z.string().optional(),
+        runId: z.string().optional(),
+      }),
+    )
+    .optional(),
 });
 
 export const ControlUpInputSchema = z.object({

@@ -235,6 +235,23 @@ open. Where the ADR was silent, Mission Control's behavior decided.
 - `FactoryRun.stages` is the ordered list of stage ids; status and evidence live
   in `StageResult`. `policy` is `{ id, digest?, required[] }`. A `FactoryRun`
   holds the latest verify of its tree; session refs accumulate across verifies.
+- `policy.id` says what kind of run a `FactoryRun` is, and receivers rely on it:
+  - `har-verify-full`: a full verify, the run the commit gate accepts. Only these
+    (and runs from before policies were sent) count as full verifications.
+  - `har-verify-quick`: a quick verify (no `--full`). It is a verify, but not a
+    full one. HAR 2.8 and older sent `har-verify-full` for quick verifies too.
+  - `line:<line>/<station>`: a factory line's run (below). It is not a verify:
+    receivers keep it out of verify history and verified trees.
+
+  A run of the `verify` factory line in a slot, at the station `har env verify`
+  runs up to (`quick` or `full`), is a verify, whichever command ran it, so it
+  carries a `har-verify-*` policy. Any other run of that line (no slot, a station
+  after `full`, or a repo still on a `verificationStages` list) is a line run and
+  carries `line:verify/<station>`. `digest` is
+  the sha256 of `.har/stages.json` for a verify policy and, for a line policy,
+  the sha256 of the line's program as HAR parsed it: the same value as the
+  line's `programHash` in `FactoryLines`, so a receiver can tell which program
+  a run ran under.
 - A `StageResult` record wins over the verification span for the same stage. A
   verification trace that arrives after its records joins the existing factory
   run.
@@ -269,12 +286,18 @@ open. Where the ADR was silent, Mission Control's behavior decided.
   HAR HQ took them reaches it once it does; they never hold up the records
   queued after them, and no receiver that does not list them is sent them. Two exist, for factory lines (HAR HQ takes both):
   `FactoryLines`, keyed by `repositoryUrl`, the repository's full list of
-  installed team lines with each program (a line missing from it was removed),
-  sent on `har line create|add|promote` and when the repository is chosen for
-  HAR HQ; and `LineGateRun`, keyed by `gateRunId`, one `har line gate` run of a
+  installed team lines with each program, its `programHash` and its
+  `required` station (`null` when the line is not required; a line missing
+  from the list was removed), sent on `har line create|add|promote|require`,
+  on an `unrequire` that drops a required station, ahead of every
+  `LineGateRun`, and when the repository is chosen for HAR HQ; and `LineGateRun`, keyed by `gateRunId`, one `har line gate` run of a
   team line. Personal lines and their gates stay local, records carry the
   repository URL and never a local path, and a gate stage's failure output
-  (`reason`) goes only where the scope takes stage logs.
+  (`reason`) goes only where the scope takes stage logs. A team line's gate run
+  that ran stages is also sent to every receiver as a contract `FactoryRun`
+  (keyed by its `gateRunId`, with `factoryLine`, `station` and the policy
+  `line:<line>/<station>`), its `StageResult`s (no stage logs) and its proof;
+  a skipped gate, or one that reused an earlier pass, sends none.
 - Read APIs (work unit view, factory run, proof by digest, evidence by digest)
   are not part of the ingest contract. Mission Control serves them under
   `/api/v2/`, and each receiver picks its own paths and authentication.

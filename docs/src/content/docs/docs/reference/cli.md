@@ -206,6 +206,12 @@ har env maintain [--yes] [--finalize] [--verify-line]
                  [--error-reporting on|off]
 ```
 
+`maintain` also moves a `verificationStages` list to the required
+`verify` line, and prints what it did: a line already called `verify` is renamed
+to `verify-team`, a list next to HAR's own `verify` line is added to that line's
+gate, and a list that names an unregistered stage is left as it is
+([Moving to the verify line](/docs/guides/upgrading/#moving-to-the-verify-line)).
+
 Besides validating `.har/`, `maintain` runs the steps of
 [`har onboard`](#har-onboard) whose answer is not recorded yet, in the same order and
 with the same screens, and skips the rest: your agents (only the installed agents this
@@ -413,7 +419,11 @@ a section for each line, and `--json` and MCP `har_run_verification` add `line`
 `station`, `pass`, `skipped`, `reusedFrom`, `failed`). Each run is also recorded
 as the `verify` line's gate run and its result for the tree, so a later
 `har line gate` reuses it. The validation record, factory run, proof and trace are
-the same as before. In a repository that still lists `verificationStages`,
+the same as before. It works the other way too: `har line gate --agent <id>` running
+the `verify` line is a verify. Up to `full` it records the full verification the
+commit gate reads, the `har-verify-full` proof and a verify factory run, as
+`har env verify <id> --full` would; up to `quick`, a quick verify (factory run
+policy `har-verify-quick`). In a repository that still lists `verificationStages`,
 verify runs that list as it always has. When `--line` is left out, commands
 that pick "the only installed line" skip `verify` unless it is the only one.
 
@@ -584,6 +594,19 @@ it runs a line whose opt-in env var is not set). A line that needs a stage with
 `"reuse": false` (it reads input outside the files, such as a ticket or a
 server's analysis) is never reused across calls: it always runs.
 
+In CI (the `CI` environment variable is set), `ci.lines` in `.har/stages.json`
+decides how lines are checked. Its default and for now only value, `rerun`, never
+takes a pass recorded earlier for the tree: every line runs. A stage several lines
+share still runs once per call. See
+[Run HAR in CI](/docs/guides/verification/#run-har-in-ci).
+
+With [Factory Commits proofs](/docs/guides/factory-commits/#proofs-for-factory-lines) on,
+each line that runs stages also gets its own proof, policy `line:<line>/<station>`,
+and the next commit of that tree carries it in its note, next to the full verify's
+proof (never alone). A failed line is attested but not noted; a reused pass keeps
+the proof of the run it reused. The `verify` line gets the verify's proof
+(`har-verify-full`), not one of its own.
+
 `har line list` is the inventory: each installed line's title, first sentence
 of its description, stations, progress and the command that runs every
 station, plus the lines available to install. `har line describe <id>` shows
@@ -653,7 +676,7 @@ The policy is a `required` block on the line's entry in the committed
 `har line add --force` keeps it. `har line list` and `describe` show it. The
 commit gate and `har env complete` refuse a tree on which a required line has
 not passed, at its required station or a later one; `har line gate` with no
-line runs every required line. (Up to HAR 2.5, `required` was only recorded
+line runs every required line. (Up to HAR 2.6, `required` was only recorded
 and checked by `har env doctor`: it did not block commits or `complete`.) Only
 team lines can be required: `har env doctor` fails on a required personal
 line, on a required station the program does not have, and on a gate stage up
@@ -737,7 +760,8 @@ har proof disable [--repo .]
 `show` and `verify` are read-only wrappers around the `git-factory` executable (`HAR_FACTORY_PROOF_BIN`,
 else the copy HAR installs in `~/.har/factory-proof`, else `PATH`) for [Factory Commits](https://github.com/os-factory/factory-commits)
 proofs. `--json` passes `git factory`'s JSON through. Otherwise HAR prints the
-level and problems for each commit. `--min-level` defaults to L1, for a range
+level and problems for each commit, and for one commit the proofs in its note: the
+verify's (`har-verify-full`) and each line's (`line <line>/<station>`), with verdict and run id. `--min-level` defaults to L1, for a range
 too. Exit codes come from `git factory`: `0` ok,
 `1` verification failed (a commit below `--min-level`, or problems), `2` usage or environment error (including a missing
 `git-factory`). See [Record Factory Commits proofs](/docs/guides/factory-commits/).
@@ -1082,7 +1106,9 @@ receiver in the list (ADR 0005, ingest contract v2):
 after `launch` (work unit, attempt, session segments), on `teardown` / `complete`
 (closed segments, the attempt's end), on `verify` (factory run, stage results, then the
 proof's DSSE envelope, then — after a full verify, passing or failing — the stage logs and
-artifacts the receiver lacks, via `v2/evidence/missing`), and from the post-commit hook (the
+artifacts the receiver lacks, via `v2/evidence/missing`), on each team line's `har line gate`
+run that ran stages (its own factory run, with its line, station and `line:<line>/<station>`
+policy, its stage results and its proof; no stage logs), and from the post-commit hook (the
 commit binding). Choosing a repository for Kerno also queues its last 14 days of these
 records (see [`har kerno`](#har-kerno); `--no-backfill` skips it). Factory lines go on `har line create|add|promote` and when a repository is
 chosen for Kerno, and each team line's `har line gate` run after it finishes — only to

@@ -16,6 +16,18 @@ describe('workUnitHeadline', () => {
     ).toEqual({ attempts: 2, verified: 1, costUsd: 0.72 });
   });
 
+  it('does not count an attempt whose only passing run is a factory line run as verified', () => {
+    expect(
+      workUnitHeadline({
+        legacy: { attempts: 0, verified: 0, costUsd: null },
+        v2Attempts: [
+          { factoryRuns: [{ ...run('pass'), policy: { id: 'line:security/scan' } }, run('fail')], usage: { costUsd: null } },
+          { factoryRuns: [{ ...run('pass'), policy: { id: 'har-verify-full' } }], usage: { costUsd: null } },
+        ],
+      }),
+    ).toEqual({ attempts: 2, verified: 1, costUsd: null });
+  });
+
   it('falls back to legacy records when no v2 attempt exists (1.x data)', () => {
     expect(
       workUnitHeadline({ legacy: { attempts: 3, verified: 2, costUsd: 1.5 }, v2Attempts: [] }),

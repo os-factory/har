@@ -54,8 +54,11 @@ afterEach(() => {
 });
 
 describe('runLineGates: required lines by default', () => {
-  it('runs nothing and passes when no line is required', async () => {
+  it('runs nothing and passes when no line is required (outside CI)', async () => {
+    const savedCi = process.env.CI;
+    delete process.env.CI;
     const result = await runLineGates({ repoPath });
+    if (savedCi !== undefined) process.env.CI = savedCi;
     expect(result).toMatchObject({ selection: 'required', targets: [], lines: [], pass: true });
     expect(result.message).toContain('No required lines');
     expect(runStageMock).not.toHaveBeenCalled();

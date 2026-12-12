@@ -1,12 +1,12 @@
 {
   "version": "1",
-  "runtimeVersion": "1.0.0",
-  "cliVersion": "1.10.0",
   "outputDir": ".har",
   "createdAt": "2026-08-27T13:49:53.152Z",
-  "updatedAt": "2026-08-27T13:49:53.152Z",
+  "updatedAt": "2026-12-08T11:25:27.752Z",
   "adaptationSummary": "Instruction surface collapsed to AGENTS.md (#301): CLAUDE.agent.md lifted into this README, CLAUDE.md is @AGENTS.md",
   "profile": "default",
+  "runtimeVersion": "1.0.0",
+  "cliVersion": "2.2.1",
   "fileChecksums": {
     ".gitignore": "5680c3bbc936f369",
     "README.md": "db6100f8b271cae1",

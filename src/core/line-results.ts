@@ -9,7 +9,8 @@ import {
   type LineTreeStationResult,
 } from '../harness/schema';
 import { computeWorktreeSnapshot, isCheckoutRoot } from './change-batch';
-import { ensureValidationsIgnored, VALIDATIONS_DIR } from './validations';
+import { ensureValidationsIgnored, findValidation, VALIDATIONS_DIR } from './validations';
+import { resolveVerifyLinePlan, VERIFY_FULL_STATION, VERIFY_LINE_ID } from '../harness/verify-line';
 import { markDirty } from './sync-context';
 
 /**
@@ -129,6 +130,26 @@ export function checkRequiredLines(
     const atOrAfter = recorded(stationIds.slice(requiredIndex));
     const pass = atOrAfter.find((r) => r.result.status === 'pass');
     if (pass) return decide('passed', pass);
+    // Moving to the verify line (BE-3859): a tree that passed a full verify before the
+    // repo moved to the verify line has a validation record but no line
+    // result. The line runs what the list ran, so that full pass stands for
+    // the line passing up to `full` — never for a station after it. Only while
+    // the line is the verify plan: next to a verificationStages list, verify
+    // runs the list, so its full pass says nothing about the line's stages.
+    // Read from `definitionRoot`'s working files, as verify reads them: a slot's
+    // own `.har/` when its branch has one, else the launching checkout's.
+    const fullIndex = stationIds.indexOf(VERIFY_FULL_STATION);
+    if (
+      entry.id === VERIFY_LINE_ID &&
+      atOrAfter.length === 0 &&
+      fullIndex >= requiredIndex &&
+      resolveVerifyLinePlan(definitionRoot, { full: true }) !== undefined
+    ) {
+      const validation = findValidation(recordCheckout, treeHash);
+      if (validation?.status === 'pass' && validation.full) {
+        return { ...base, state: 'passed', station: VERIFY_FULL_STATION };
+      }
+    }
     const fail = atOrAfter.find((r) => r.result.status === 'fail');
     if (fail) return decide('failed', fail);
     const skipped = atOrAfter.find((r) => r.result.status === 'skipped');
@@ -200,4 +221,46 @@ export function recordLineTreeResult(input: RecordLineTreeResultInput): LineTree
   }
   markDirty(input.checkoutDir);
   return results;
+}
+
+export interface SetLineStationAttestationInput {
+  checkoutDir: string;
+  harnessRoot: string;
+  treeHash: string;
+  lineId: string;
+  stationId: string;
+  /** Only the result this gate run recorded gets the digest. */
+  gateRunId: string;
+  attestationDigest: string;
+}
+
+/**
+ * Store the digest of a line run's Factory Commits proof on the result it
+ * recorded for the tree (BE-3854), in the checkout's record and its mirror.
+ * Does nothing when a later run replaced that result. Never throws.
+ */
+export function setLineStationAttestationDigest(input: SetLineStationAttestationInput): void {
+  try {
+    const existing = findLineTreeResults(input.checkoutDir, input.treeHash);
+    const current = existing?.lines[input.lineId]?.stations[input.stationId];
+    if (!existing || !current || current.gateRunId !== input.gateRunId) return;
+    const results = LineTreeResultsSchema.parse({
+      ...existing,
+      lines: {
+        ...existing.lines,
+        [input.lineId]: {
+          stations: {
+            ...existing.lines[input.lineId].stations,
+            [input.stationId]: { ...current, attestationDigest: input.attestationDigest },
+          },
+        },
+      },
+    });
+    writeResults(input.checkoutDir, results);
+    if (path.resolve(input.harnessRoot) !== path.resolve(resolveRecordCheckout(input.checkoutDir))) {
+      writeResults(input.harnessRoot, results);
+    }
+  } catch {
+    // the proof file is still there; only the commit note will miss it
+  }
 }

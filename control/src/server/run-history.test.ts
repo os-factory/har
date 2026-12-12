@@ -80,6 +80,11 @@ describe('listRuns', () => {
     expect((await listRuns({ repositoryIds: ['repo-1'], take: 10 })).map((run) => run.runId)).toEqual(['verify-1']);
   });
 
+  it('leaves out a factory line run: it is no verify (BE-3855)', async () => {
+    db.factoryRuns = [factoryRun(), factoryRun({ factoryRunId: 'fr-line', policyId: 'line:security/scan', full: false })];
+    expect((await listRuns({ repositoryIds: ['repo-1'], take: 10 })).map((run) => run.runId)).toEqual(['fr-1']);
+  });
+
   it('contributes no v2 run to a non-verify stage', async () => {
     db.factoryRuns = [factoryRun()];
     expect(await listRuns({ repositoryIds: ['repo-1'], stageIds: ['launch'], take: 10 })).toEqual([]);

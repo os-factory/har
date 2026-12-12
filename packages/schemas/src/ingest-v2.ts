@@ -219,8 +219,13 @@ export const IngestV2FactoryRunRecordSchema = z.object({
   tree: GitObjectIdSchema,
   verdict: z.enum(INGEST_V2_VERDICTS),
   policy: z.object({
+    /**
+     * What kind of run this is (ADR 0005): `har-verify-full` a full verify, the only
+     * kind that counts as a full verification; `har-verify-quick` a quick verify;
+     * `line:<line>/<station>` a factory line's run, which is not a verify.
+     */
     id: IngestV2IdSchema,
-    /** sha256 hex of the policy source (`.har/stages.json`). */
+    /** sha256 hex of the policy: of `.har/stages.json` for a verify; for a line run, the line's `programHash` (its program as parsed). */
     digest: Sha256HexSchema.nullable().optional(),
     required: z.array(IngestV2IdSchema),
   }),

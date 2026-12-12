@@ -27,6 +27,7 @@ import {
   resolveFactoryProofMode,
   runFactoryProofSetup,
 } from './proof';
+import { resolveVerifyLinePlan } from '../harness/verify-line';
 
 const MARKER_START = '# >>> har commit gate (managed by `har hooks`) >>>';
 const MARKER_END = '# <<< har commit gate <<<';
@@ -751,8 +752,12 @@ export function checkCommitGate(cwd: string): GateCheckResult {
     );
   } else if (record && !record.full) {
     messages.push(
-      `  This batch only passed a partial verify${record.runId ? ` (run ${record.runId.slice(0, 8)})` : ''}; the gate requires --full.`,
+      `  This batch only passed a partial verify${record.runId ? ` (run ${record.runId.slice(0, 8)})` : ''}; the gate needs a full one.`,
     );
+    // Only where the verify line is the verify plan: next to a verificationStages list it is no verify.
+    if (resolveVerifyLinePlan(harnessCheckout, { full: true })) {
+      messages.push('  A full run of the verify line counts too: har line gate full --line verify --agent <agentId>');
+    }
   }
   messages.push('  Run the full pipeline:   har env verify <agentId> --full');
   if (!lines.satisfied) {

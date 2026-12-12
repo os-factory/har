@@ -49,6 +49,17 @@
       ],
       "programPath": ".har/lines/usage-integrity/line.json",
       "installedAt": "2026-11-13T23:00:00.000Z"
+    },
+    {
+      "id": "verify",
+      "source": "local",
+      "spec": "verify",
+      "stageIds": [],
+      "programPath": ".har/lines/verify/line.json",
+      "installedAt": "2026-12-08T11:25:26.509Z",
+      "required": {
+        "station": "full"
+      }
     }
   ]
 }

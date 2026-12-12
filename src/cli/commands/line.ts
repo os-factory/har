@@ -15,7 +15,7 @@ import {
   type LineDescription,
   type RunLineGateResult,
 } from '../../core/lines';
-import { divider, error, header, info, success, warn } from '../../utils/logging';
+import { dim, divider, error, header, info, success, warn } from '../../utils/logging';
 import { LINE_SCOPES, lineScopeAudience, type LineScope } from '../../harness/line-scope';
 import { noteSessionWorktreeRedirect } from '../session-worktree-note';
 import { cliLineHint, shellArg } from '../../core/line-programs';
@@ -144,9 +144,16 @@ function handleLinePromote(argv: { id?: string; repo: string; json: boolean }): 
   }
 }
 
-export function printGateStages(result: RunLineGateResult): void {
+/**
+ * A gate run's stages and proof, under its one-line verdict. A reused pass ran
+ * nothing: one line saying which run it reused, or nothing at all when that run
+ * is `thisRun` (the verify that just ran the `verify` line).
+ */
+export function printGateStages(result: RunLineGateResult, options: { thisRun?: string } = {}): void {
   if (result.reusedFrom) {
-    info(`Already passed on this tree (gate run ${result.reusedFrom.slice(0, 8)}): nothing ran. --rerun runs it again.`);
+    if (result.reusedFrom !== options.thisRun) {
+      dim(`  nothing ran: reuses gate run ${result.reusedFrom.slice(0, 8)} (--rerun runs it again)`);
+    }
     return;
   }
   if (result.skipped) {
@@ -165,6 +172,11 @@ export function printGateStages(result: RunLineGateResult): void {
         ? ` (${Math.round(stage.durationMs / 100) / 10}s)`
         : '';
     console.error(`  ${mark} ${stage.stageId}  from ${stage.fromStation}  ${stage.status}${ms}${detail}`);
+  }
+  for (const outcome of [result.proof, result.proofNote]) {
+    if (!outcome) continue;
+    if (outcome.status === 'attested') info(`  ${outcome.message}`);
+    else warn(`  ${outcome.message}`);
   }
 }
 
@@ -187,6 +199,7 @@ async function handleLineGates(argv: {
     agentId: argv.agent,
     force: argv.force,
     rerun: argv.rerun,
+    requireLinesInCi: true,
   });
 
   if (argv.json) {
@@ -195,9 +208,13 @@ async function handleLineGates(argv: {
   }
 
   header(`har line gate (${result.selection === 'required' ? 'required lines' : result.selection === 'all' ? 'all team lines' : 'named lines'})`);
+  if (result.ciLines === 'rerun') {
+    info('CI (ci.lines: rerun): running every line, never taking a pass recorded earlier for this tree');
+  }
   if (result.message) {
-    info(result.message);
-    return finishCommand(0);
+    if (result.pass) info(result.message);
+    else error(result.message);
+    return finishCommand(result.pass ? 0 : 1);
   }
   for (const line of result.lines) {
     const required = result.targets.find((t) => t.lineId === line.lineId)?.required ? ', required' : '';
@@ -583,7 +600,7 @@ export const lineCommand = {
       )
       .command(
         'gate [station]',
-        'Run line gates (does NOT run verify and does not widen it): every required line by default, the lines named with --line (repeatable), or every team line with --all',
+        'Run line gates (never widens the verify plan; a run of the verify line with --agent is a verify): every required line by default, the lines named with --line (repeatable), or every team line with --all',
         (y: Argv) =>
           y
             .positional('station', {

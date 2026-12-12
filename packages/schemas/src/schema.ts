@@ -208,6 +208,17 @@ export const CommitGateConfigSchema = z.object({
 
 export type CommitGateConfig = z.infer<typeof CommitGateConfigSchema>;
 
+/**
+ * How CI checks the required lines (BE-3860). `rerun`, the default and for now
+ * the only value: CI runs them (`har env verify --full`, `har line gate`) and never takes a pass
+ * recorded earlier for the tree. Checking their proofs instead comes later.
+ */
+export const CiConfigSchema = z.object({
+  lines: z.enum(['rerun']).default('rerun'),
+});
+
+export type CiConfig = z.infer<typeof CiConfigSchema>;
+
 /** User-level defaults applied when init/maintain flags are omitted. */
 export const OnboardingPreferencesSchema = z.object({
   version: z.literal(1).default(1),
@@ -258,6 +269,7 @@ export const HarnessStageRegistrySchema = z
     verificationStages: z.array(z.string()).optional(),
     stages: z.array(HarnessStageSchema).default([]),
     commitGate: CommitGateConfigSchema.optional(),
+    ci: CiConfigSchema.optional(),
   })
   .passthrough();
 
