@@ -1,3 +1,14 @@
+## [2.13.0](https://github.com/os-factory/har/compare/v2.12.0...v2.13.0) (2026-12-12)
+
+### Features
+
+* add OWASP ZAP plugin ([#708](https://github.com/os-factory/har/issues/708)) ([e513352](https://github.com/os-factory/har/commit/e5133528783ac125863dcbc5e0d51165810b4459))
+* **kerno:** styled login confirmation page for har kerno connect (BE-3895) ([#692](https://github.com/os-factory/har/issues/692)) ([b2e2db1](https://github.com/os-factory/har/commit/b2e2db17fdc3b7b54d084d4354696685897c3ace))
+
+### Bug Fixes
+
+* teardown frees the worktree status sees (BE-3890) ([#694](https://github.com/os-factory/har/issues/694)) ([43eab9a](https://github.com/os-factory/har/commit/43eab9afc7741c0aedcb4098aa645a72ab92cbe7))
+
 ## [2.12.0](https://github.com/os-factory/har/compare/v2.11.0...v2.12.0) (2026-12-12)
 
 ### Features
