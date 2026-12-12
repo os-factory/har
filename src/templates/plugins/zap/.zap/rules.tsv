@@ -1,0 +1,11 @@
+# ZAP baseline rules for the dast stage (same format as zaproxy/action-baseline).
+# One rule per line: <rule id><TAB><FAIL|WARN|INFO|IGNORE><TAB>(name).
+# FAIL fails the stage. WARN and INFO are reported and pass. IGNORE hides a rule.
+# Rules not listed are WARN, or INFO for informational findings.
+# Rule ids and names: https://www.zaproxy.org/docs/alerts/ (the baseline uses the passive ones).
+90022	FAIL	(Application Error Disclosure)
+10023	FAIL	(Information Disclosure - Debug Error Messages)
+10024	FAIL	(Information Disclosure - Sensitive Information in URL)
+10062	FAIL	(PII Disclosure)
+10115	FAIL	(Script Served From Malicious Domain (polyfill))
+10116	IGNORE	(ZAP is Out of Date)

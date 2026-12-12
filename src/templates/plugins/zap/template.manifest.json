@@ -1,0 +1,57 @@
+{
+  "id": "zap",
+  "verificationStages": [
+    "dast"
+  ],
+  "stages": [
+    {
+      "id": "dast",
+      "kind": "test",
+      "description": "OWASP ZAP baseline scan of the slot's running app (passive, no attacks)",
+      "script": "stages/dast.sh",
+      "requiresAgentId": true,
+      "artifacts": [
+        {
+          "path": ".har/artifacts/dast",
+          "kind": "directory",
+          "description": "ZAP HTML and JSON reports, scan log and the rules used"
+        },
+        {
+          "path": ".har/artifacts/dast/report.html",
+          "kind": "report"
+        }
+      ],
+      "tier": "full"
+    }
+  ],
+  "files": [
+    {
+      "src": ".har/stages/dast.sh",
+      "dest": ".har/stages/dast.sh",
+      "executable": true
+    },
+    {
+      "src": ".har/stages/ZAP.md",
+      "dest": ".har/stages/ZAP.md"
+    }
+  ],
+  "optionalFiles": [
+    {
+      "src": ".zap/rules.tsv",
+      "dest": ".zap/rules.tsv"
+    }
+  ],
+  "nextSteps": [
+    "Keep Docker running. The first run pulls the ghcr.io/zaproxy/zaproxy image (about 3.4 GB)",
+    "har env launch 1",
+    "./.har/stages/dast.sh 1",
+    "Open .har/artifacts/dast/report.html for findings",
+    "Choose which rules fail the stage in .zap/rules.tsv. Read .har/stages/ZAP.md for the adaptation guide"
+  ],
+  "docsPath": ".har/stages/ZAP.md",
+  "detect": {
+    "paths": [
+      ".zap/rules.tsv"
+    ]
+  }
+}

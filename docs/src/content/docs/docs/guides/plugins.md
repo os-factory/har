@@ -308,6 +308,33 @@ Unlike the other security plugins, this stage is not offline: the scanner
 uploads the analyzed code to SonarQube Cloud. `har onboard` adds it when the
 repository already has a `sonar-project.properties`.
 
+## OWASP ZAP
+
+```bash
+har env add-plugin zap
+```
+
+This adds:
+
+- a `dast` test stage that runs the [OWASP ZAP](https://www.zaproxy.org/) baseline
+  scan against the slot's running app. ZAP spiders the app for a minute and checks
+  every response passively (headers, cookies, error pages, information leaks). It
+  sends no attack payloads. It joins the `verify` line at `full`;
+- a `.zap/rules.tsv` that fails the stage on stack traces and debug errors,
+  sensitive data in URLs, PII and known-malicious script hosts, and reports every
+  other rule as a warning (skipped if the repo already has one).
+
+ZAP's default crawler does not run JavaScript. For single-page apps set
+`ZAP_AJAX=1` in `.har/harness.env` to crawl with a headless browser (slower); the
+stage warns when it detects such an app without it.
+
+The stage runs the official `ghcr.io/zaproxy/zaproxy` image, so it needs Docker
+running. It scans `ZAP_TARGET` when set, otherwise the first slot port that
+answers (`FE_PORT`, then `API_PORT`), and fails with a clear error when no app is
+up. ZAP runs with `-silent`, so it makes no update or add-on calls. Reports land in
+`.har/artifacts/dast/`. See `.har/stages/ZAP.md` after install for choosing which
+rules fail.
+
 ## Ticket review
 
 ```bash
