@@ -112,6 +112,7 @@ export default defineConfig({
 						{ label: 'Factory lines', slug: 'docs/guides/factory-lines' },
 						{ label: 'Verification & commit gate', slug: 'docs/guides/verification' },
 						{ label: 'Mission Control', slug: 'docs/guides/mission-control' },
+						{ label: 'Terminal UI (har tui)', slug: 'docs/guides/terminal-ui' },
 						{ label: 'Usage attribution', slug: 'docs/guides/usage-attribution' },
 						{ label: 'Langfuse', slug: 'docs/guides/langfuse' },
 						{ label: 'Any OTLP backend', slug: 'docs/guides/otlp-backends' },
