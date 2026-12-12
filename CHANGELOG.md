@@ -1,3 +1,9 @@
+## [2.12.0](https://github.com/os-factory/har/compare/v2.11.0...v2.12.0) (2026-12-12)
+
+### Features
+
+* run slot actions from har tui (launch, verify, complete, teardown) ([#707](https://github.com/os-factory/har/issues/707)) ([7364740](https://github.com/os-factory/har/commit/736474010567f83876bc3eb94c66bc0086a7dc23))
+
 ## [2.11.0](https://github.com/os-factory/har/compare/v2.10.0...v2.11.0) (2026-12-11)
 
 ### Features
