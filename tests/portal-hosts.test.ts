@@ -6,8 +6,10 @@ describe('kernoApiUrlFor', () => {
   });
 
   it("maps Kerno's har portals, old and new, to their portal-api", () => {
+    expect(kernoApiUrlFor('https://portal.kerno.io')).toBe('https://api.kerno.io');
     expect(kernoApiUrlFor('https://portal.kerno.io/har')).toBe('https://api.kerno.io');
     expect(kernoApiUrlFor('https://app.harhq.com')).toBe('https://api.kerno.io');
+    expect(kernoApiUrlFor('https://portal.dev.kerno.io')).toBe('https://api.dev.kerno.io');
     expect(kernoApiUrlFor('https://portal.dev.kerno.io/har/')).toBe('https://api.dev.kerno.io');
     expect(kernoApiUrlFor('https://app.dev.harhq.com')).toBe('https://api.dev.kerno.io');
   });
