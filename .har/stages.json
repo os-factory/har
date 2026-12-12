@@ -105,8 +105,8 @@
     {
       "id": "unit-tests",
       "kind": "test",
-      "description": "Unit tests",
-      "command": "${NPM_BIN:-npm} test -- --coverage --coverageReporters=text-summary",
+      "description": "Unit tests (jest capped at 25% of CPUs per slot so 5 concurrent slots share the machine; override with HAR_JEST_MAX_WORKERS)",
+      "command": "${NPM_BIN:-npm} test -- --coverage --coverageReporters=text-summary --maxWorkers=${HAR_JEST_MAX_WORKERS:-25%}",
       "artifacts": [],
       "requiresAgentId": true,
       "tier": "full"

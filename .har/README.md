@@ -65,6 +65,8 @@ Verification is adapted for **@osfactory/har** — typecheck, build, docs site c
 | Quick | `har env verify <id>` | Typecheck, build, docs check/build |
 | Full | `har env verify <id> --full` | + unit tests, lint, readiness, `docs-drift` |
 
+Full verify caps jest at `--maxWorkers=25%` so five slots verifying at once share the CPUs instead of each starting one worker per core. Set `HAR_JEST_MAX_WORKERS` (a count or a percentage) to change it, for example `HAR_JEST_MAX_WORKERS=100% har env verify 1 --full` when only one slot is running.
+
 This CLI harness has no runtime server — full verify is static analysis and tests only. A slot is **agent usable** when typecheck, build, docs check/build, unit tests, lint, and `docs-drift` pass. Mission Control dogfooding uses `control/.har/`; the docs site uses `docs/.har/`.
 
 Use `har env launch 1 --no-worktree` only when working in the repo root.
