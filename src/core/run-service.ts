@@ -83,6 +83,7 @@ import {
   StageResult,
   ValidationRecord,
   VerificationResult,
+  WorkUnitOutcome,
 } from '../harness/schema';
 import {
   collectVerificationTraceInput,
@@ -761,6 +762,12 @@ export class RunService {
     deleteBranch?: boolean;
     capture?: boolean;
     trigger?: ExecutionContext['trigger'];
+    /**
+     * The outcome to record once teardown succeeds, in place of 'abandoned'.
+     * `complete` passes 'completed' here so the work unit never reads
+     * completed while its slot is still held.
+     */
+    outcome?: WorkUnitOutcome;
   }): Promise<EnvironmentRunResult> {
     // Captured before teardown clears the slot registry — the attempt binding
     // is gone afterwards.
@@ -779,11 +786,14 @@ export class RunService {
     const envResult = toEnvironmentRunResult(result);
 
     // Teardown is the only exit besides `complete`; close the open attempt so
-    // work units don't linger as in-flight forever. `complete` records its
-    // 'completed' outcome before tearing down, so an existing outcome wins.
-    // Decided before the slot records are published below, so receivers get
-    // the outcome in the same WorkUnit record.
-    if (envResult.code === 0 && session?.workUnitId) {
+    // work units don't linger as in-flight forever. Only a successful teardown
+    // decides: a failed one keeps the slot and its record, and a rerun decides.
+    // `complete` hands its 'completed' outcome in; otherwise an existing outcome
+    // wins over 'abandoned'. Decided before the slot records are published
+    // below, so receivers get the outcome in the same WorkUnit record.
+    if (envResult.code === 0 && session?.workUnitId && options.outcome) {
+      decideWorkUnitOutcome(harnessRoot, session.workUnitId, options.outcome);
+    } else if (envResult.code === 0 && session?.workUnitId) {
       try {
         const workUnit = findWorkUnit(harnessRoot, session.workUnitId);
         if (workUnit && !workUnit.outcome) {
@@ -947,14 +957,21 @@ export class RunService {
       };
     }
 
+    // Recorded by teardown only once it succeeds, so the work unit never reads
+    // 'completed' while the slot is still held. The work unit is checked here,
+    // so an unknown one still fails before anything is torn down.
+    let completedOutcome: WorkUnitOutcome | undefined;
     if (session.workUnitId && session.attemptId && validation) {
-      decideWorkUnitOutcome(harnessRoot, session.workUnitId, {
+      if (!findWorkUnit(harnessRoot, session.workUnitId)) {
+        throw new Error(`Unknown work unit: ${session.workUnitId}`);
+      }
+      completedOutcome = {
         decision: 'completed',
         decidedAt: new Date().toISOString(),
         attemptId: session.attemptId,
         validationId: validation.validationId,
         treeHash: validation.treeHash,
-      });
+      };
     }
 
     const teardown = await this.teardownEnvironment({
@@ -962,6 +979,7 @@ export class RunService {
       agentId: options.agentId,
       capture: options.capture ?? true,
       trigger: options.trigger,
+      outcome: completedOutcome,
     });
     if (teardown.code !== 0) return { ...teardown, verification };
 
