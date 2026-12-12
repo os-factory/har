@@ -319,16 +319,16 @@ This adds:
 - a `dast` test stage that runs the [OWASP ZAP](https://www.zaproxy.org/) baseline
   scan against the slot's running app. ZAP spiders the app for a minute and checks
   every response passively (headers, cookies, error pages, information leaks). It
-  sends no attack payloads and submits no POST forms. It joins the `verify` line
-  at `full`;
+  sends no attack payloads, but it submits the app's forms, so it changes the
+  slot's data. It joins the `verify` line at `full`;
 - a `.zap/rules.tsv` that fails the stage on stack traces and debug errors,
   sensitive data in URLs, PII and known-malicious script hosts, and reports every
   other rule as a warning (skipped if the repo already has one).
 
 ZAP's default crawler does not run JavaScript. For single-page apps set
 `ZAP_AJAX=1` in `.har/harness.env` to crawl with a headless browser (slower); the
-stage warns when it detects such an app without it. The browser crawler clicks
-buttons, so it can change the slot's data.
+stage warns when it detects such an app without it. The browser crawler also
+clicks buttons.
 
 The stage runs the official `ghcr.io/zaproxy/zaproxy` image, so it needs Docker
 running. It scans `ZAP_TARGET` when set, otherwise the first slot port that

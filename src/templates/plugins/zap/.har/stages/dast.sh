@@ -2,7 +2,7 @@
 # OWASP ZAP baseline scan of the agent slot's running app.
 # Spiders the app for a minute and runs ZAP's passive rules on every response
 # (headers, cookies, error pages, information leaks). Passive only: it sends no
-# attack payloads, and the spider submits no POST forms. It only scans an app on
+# attack payloads. The crawl submits the app's forms, so it only scans an app on
 # this machine (localhost), never a shared environment. Rules marked FAIL in
 # .zap/rules.tsv fail the stage; the rest are reported. Outputs JSON to stdout,
 # human-readable progress to stderr.
@@ -166,14 +166,12 @@ log "ZAP baseline on $TARGET (${ZAP_MINUTES} min spider$([ "$ZAP_AJAX" = 1 ] && 
 START=$(now_ms)
 set +e
 # -silent: ZAP makes no calls home (no update or add-on checks).
-# spider.postform=false: the spider follows links and GET forms but submits no
-# POST form (ZAP's default fills and posts every form it finds).
 # --autooff: the script waits on ZAP's passive scan queue itself. In the default
 # automation-framework mode ZAP 2.17.1 sometimes writes its report before every
 # finding is recorded (4 of 10 scans missed a stack trace on the sample app).
 docker run --rm "${DOCKER_NET[@]}" -v "$ARTIFACT_DIR:/zap/wrk:rw" "$ZAP_IMAGE" \
   zap-baseline.py -t "$SCAN_TARGET" -m "$ZAP_MINUTES" --autooff -s ${SPIDER_ARGS[@]+"${SPIDER_ARGS[@]}"} \
-  -r report.html -J report.json ${RULE_ARGS[@]+"${RULE_ARGS[@]}"} --hook=/zap/wrk/zap_hooks.py -z "-silent -config spider.postform=false" >"$SCAN_LOG" 2>&1
+  -r report.html -J report.json ${RULE_ARGS[@]+"${RULE_ARGS[@]}"} --hook=/zap/wrk/zap_hooks.py -z "-silent" >"$SCAN_LOG" 2>&1
 ZAP_EXIT=$?
 set -e
 TOTAL_MS=$(( $(now_ms) - START ))

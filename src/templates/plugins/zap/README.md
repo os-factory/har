@@ -23,5 +23,5 @@ Full verify (`verify --full`) runs the stage. Reports land in
 External requirement: Docker. The first run pulls `ghcr.io/zaproxy/zaproxy`
 (about 3.4 GB). The scan is passive and ZAP runs with `-silent`, so it sends no
 attack traffic and makes no calls home. It only scans an app on this machine
-(`localhost`) and submits no POST forms; with `ZAP_AJAX=1` the browser crawler
-clicks through the app, which can change the slot's data.
+(`localhost`): the crawl submits the app's forms (and with `ZAP_AJAX=1` clicks
+through it), so it changes the slot's data.

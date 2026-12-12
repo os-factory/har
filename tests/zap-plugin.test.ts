@@ -1,5 +1,4 @@
 import { spawnSync } from 'child_process';
-import * as fs from 'fs';
 import * as path from 'path';
 
 const SCRIPT = path.join(__dirname, '..', 'src', 'templates', 'plugins', 'zap', '.har', 'stages', 'dast.sh');
@@ -40,8 +39,4 @@ describe('zap dast stage: scans only the app on this machine', () => {
       expect(json.error ?? '').not.toContain('is not on this machine');
     },
   );
-
-  it('keeps the spider from posting forms', () => {
-    expect(fs.readFileSync(SCRIPT, 'utf8')).toMatch(/-z "[^"]*-config spider\.postform=false/);
-  });
 });

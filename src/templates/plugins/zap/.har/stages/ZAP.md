@@ -5,12 +5,12 @@ against the agent slot's running app. ZAP spiders the app for `ZAP_MINUTES`
 (default 1) and runs its passive rules on every response. Passive means no
 attack payloads: ZAP judges the responses the crawl gets.
 
-The crawl itself still requests every page it finds. The spider follows links and
-GET forms (a search box, for example) but submits no POST form: the stage sets
-`spider.postform=false`, where ZAP's default fills in and posts every form. With
-`ZAP_AJAX=1` the browser crawler also clicks buttons and types into fields, so it
-can create or change data in the app. That is why the stage only scans the app in
-the slot (see below).
+The crawl itself requests every page it finds and submits every form, filled with
+sample values. That is how ZAP reaches the error pages a bad input produces, where
+stack traces and debug messages leak. With `ZAP_AJAX=1` the browser crawler also
+clicks buttons and types into fields. So a scan creates and changes data in the
+app: fine for the slot's own throwaway data, which is why the stage only scans the
+app in the slot (see below).
 
 ## Requirements
 
