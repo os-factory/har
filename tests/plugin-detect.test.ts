@@ -34,7 +34,7 @@ describe('plugin detect rules (#661)', () => {
   it('every bundled plugin manifest with a detect rule parses, and the file-marker tools all have one', () => {
     const withDetect = listPluginIds().filter((id) => readPluginManifest(id).detect !== undefined);
     expect(withDetect).toEqual(
-      expect.arrayContaining(['cypress', 'gitleaks', 'hadolint', 'kerno', 'playwright', 'semgrep', 'sonarcloud', 'trivy']),
+      expect.arrayContaining(['cypress', 'gitleaks', 'hadolint', 'kerno', 'playwright', 'semgrep', 'sonarcloud', 'trivy', 'zap']),
     );
   });
 
