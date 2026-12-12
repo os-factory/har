@@ -12,6 +12,7 @@ describe('stage scripts use portable timing', () => {
     'src/templates/plugins/trivy/.har/stages/vuln-scan.sh',
     'src/templates/plugins/semgrep/.har/stages/sast.sh',
     'src/templates/plugins/sonarcloud/.har/stages/code-quality.sh',
+    'src/templates/plugins/zap/.har/stages/dast.sh',
     'src/templates/plugins/cypress/.har/stages/cypress-e2e.sh',
     'src/templates/plugins/ticket-review/.har/stages/ticket-review.sh',
     'control/.har/stages/browser-e2e.sh',
@@ -49,6 +50,7 @@ describe('plugin template stage scripts follow the 1.0 stage surface', () => {
     'src/templates/plugins/trivy/.har/stages/vuln-scan.sh',
     'src/templates/plugins/semgrep/.har/stages/sast.sh',
     'src/templates/plugins/sonarcloud/.har/stages/code-quality.sh',
+    'src/templates/plugins/zap/.har/stages/dast.sh',
     'src/templates/plugins/cypress/.har/stages/cypress-e2e.sh',
     'src/templates/plugins/custom-stage-skeleton.sh',
   ];
