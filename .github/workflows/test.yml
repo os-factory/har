@@ -20,6 +20,7 @@ jobs:
     outputs:
       cli: ${{ steps.filter.outputs.cli }}
       control: ${{ steps.filter.outputs.control }}
+      plugins: ${{ steps.filter.outputs.plugins }}
     steps:
       - uses: actions/checkout@v7
       - uses: dorny/paths-filter@v4
@@ -43,6 +44,11 @@ jobs:
               - 'control/**'
               - 'packages/schemas/**'
               - '.github/workflows/test.yml'
+            plugins:
+              - 'src/templates/plugins/**'
+              - 'tests/fixtures/plugin-samples/**'
+              - '.har/lines/plugin-ready/**'
+              - 'scripts/plugin-ready.sh'
 
   test:
     name: CLI harness
@@ -89,6 +95,32 @@ jobs:
           HAR_HARNESS_DIR: ${{ github.workspace }}/.har
           WORK_DIR: ${{ github.workspace }}
         run: ./.har/stages/usage-integrity-e2e.sh 1
+
+  plugin-ready:
+    # Factory line plugin-ready: every bundled plugin this PR changes passes its four
+    # stations (static, install, behaviour in a real slot, verify). Docker is needed
+    # for plugins whose stage runs a container.
+    name: Plugin ready
+    needs: changes
+    if: needs.changes.outputs.plugins == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - run: npm ci
+      - run: npm run build
+      - name: Git identity for the fixture repos
+        run: |
+          git config --global user.name "har-ci"
+          git config --global user.email "har-ci@users.noreply.github.com"
+      - name: Changed plugins
+        run: scripts/plugin-ready.sh --changed origin/${{ github.base_ref }}
 
   control:
     name: Mission Control

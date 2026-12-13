@@ -432,6 +432,14 @@ When you open a PR, include .har/artifacts/ticket-review/report.md in its descri
 HAR's tests check every bundled plugin's `nextSteps`, `sessionNotes` and stage
 scripts for publishing wording and commands (`tests/plugin-contract.test.ts`).
 
+**Proving a bundled plugin works.** Each plugin in `src/templates/plugins/` ships
+samples in `tests/fixtures/plugin-samples/<id>/`: a starting repo and a list of
+cases, with at least one that passes, one that fails and one where the tool is
+missing. The `plugin-ready` factory line installs the plugin into throwaway repos
+and runs every case in a real slot, then checks that `har env verify` passes and
+fails with it. Run it with `scripts/plugin-ready.sh <id>`; CI runs it for every
+plugin a pull request changes. Details are in `.har/lines/plugin-ready/README.md`.
+
 ## Your own checks
 
 Two paths — pick based on whether the check is project-private or reusable.

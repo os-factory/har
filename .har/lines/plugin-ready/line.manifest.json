@@ -1,0 +1,98 @@
+{
+  "kind": "line",
+  "id": "plugin-ready",
+  "title": "Plugin ready",
+  "program": "line.json",
+  "files": [
+    {
+      "src": "stages/plugin-ready.mjs",
+      "dest": ".har/stages/plugin-ready.mjs"
+    },
+    {
+      "src": "stages/plugin-static.sh",
+      "dest": ".har/stages/plugin-static.sh",
+      "executable": true
+    },
+    {
+      "src": "stages/plugin-install.sh",
+      "dest": ".har/stages/plugin-install.sh",
+      "executable": true
+    },
+    {
+      "src": "stages/plugin-behaviour.sh",
+      "dest": ".har/stages/plugin-behaviour.sh",
+      "executable": true
+    },
+    {
+      "src": "stages/plugin-verify.sh",
+      "dest": ".har/stages/plugin-verify.sh",
+      "executable": true
+    }
+  ],
+  "stages": [
+    {
+      "id": "plugin-static",
+      "kind": "test",
+      "description": "S1 Static",
+      "script": "stages/plugin-static.sh",
+      "artifacts": [
+        {
+          "path": ".har/artifacts/plugin-ready",
+          "kind": "directory",
+          "description": "Per-plugin logs and fixtures"
+        }
+      ],
+      "requiresAgentId": false,
+      "tier": "full"
+    },
+    {
+      "id": "plugin-install",
+      "kind": "test",
+      "description": "S2 Install",
+      "script": "stages/plugin-install.sh",
+      "artifacts": [
+        {
+          "path": ".har/artifacts/plugin-ready",
+          "kind": "directory",
+          "description": "Per-plugin logs and fixtures"
+        }
+      ],
+      "requiresAgentId": false,
+      "tier": "full"
+    },
+    {
+      "id": "plugin-behaviour",
+      "kind": "test",
+      "description": "S3 Behaviour",
+      "script": "stages/plugin-behaviour.sh",
+      "artifacts": [
+        {
+          "path": ".har/artifacts/plugin-ready",
+          "kind": "directory",
+          "description": "Per-plugin logs and fixtures"
+        }
+      ],
+      "requiresAgentId": false,
+      "tier": "full"
+    },
+    {
+      "id": "plugin-verify",
+      "kind": "test",
+      "description": "S4 Verify",
+      "script": "stages/plugin-verify.sh",
+      "artifacts": [
+        {
+          "path": ".har/artifacts/plugin-ready",
+          "kind": "directory",
+          "description": "Per-plugin logs and fixtures"
+        }
+      ],
+      "requiresAgentId": false,
+      "tier": "full"
+    }
+  ],
+  "nextSteps": [
+    "scripts/plugin-ready.sh <plugin-id>"
+  ],
+  "docsPath": ".har/lines/plugin-ready/README.md"
+}

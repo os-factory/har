@@ -1,0 +1,24 @@
+{
+  "profile": "default",
+  "cases": [
+    { "kind": "pass", "name": "clean Dockerfile passes",
+      "expect": { "exit": 0, "status": "pass", "match": ["\"files_checked\": 1", "\"findings_count\": 0"] } },
+    { "kind": "fail", "name": "new untracked Dockerfiles fail, gitignored ones skipped",
+      "setup": "printf 'FROM ubuntu\\nRUN cd /tmp\\n' > Dockerfile.prod && mkdir -p services/api node_modules/x && printf 'FROM node\\n' > services/api/app.dockerfile && printf 'FROM ubuntu\\n' > node_modules/x/Dockerfile",
+      "cleanup": "rm -rf node_modules",
+      "expect": { "exit": 1, "status": "fail", "match": ["\"files_checked\": 3", "DL3003", "DL3006", "services/api/app.dockerfile"] } },
+    { "kind": "pass", "name": "threshold error in .hadolint.yaml passes with warnings listed",
+      "setup": "printf 'FROM alpine:3.20\\nRUN cd /tmp\\n' > Dockerfile && printf 'failure-threshold: error\\n' > .hadolint.yaml",
+      "expect": { "exit": 0, "status": "pass", "match": ["\"findings_count\": [1-9]", "DL3003"] } },
+    { "kind": "fail", "name": "broken .hadolint.yaml falls back to defaults with a warning",
+      "setup": "printf 'FROM alpine:3.20\\nRUN cd /tmp\\n' > Dockerfile && printf 'failure-threshold: [oops\\n' > .hadolint.yaml",
+      "expect": { "exit": 1, "status": "fail", "match": ["could not be parsed"] } },
+    { "kind": "pass", "name": "no Dockerfiles passes with nothing checked",
+      "setup": "git rm -q Dockerfile",
+      "expect": { "exit": 0, "status": "pass", "match": ["\"files_checked\": 0"] } },
+    { "kind": "tool-missing", "name": "no hadolint and Docker down",
+      "run": "direct",
+      "setup": "printf '#!/bin/sh\\nexit 1\\n' > \"$SHIM/docker\" && chmod +x \"$SHIM/docker\"",
+      "expect": { "exit": 1, "match": ["Docker is not running", "releases"] } }
+  ]
+}

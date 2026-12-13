@@ -1,0 +1,155 @@
+{
+  "profile": "default",
+  "cases": [
+    {
+      "kind": "pass",
+      "name": "clean app passes",
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"fail_count\": 0",
+          "\"target\": \"http://localhost:\\d+\""
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "stack trace on an error page fails",
+      "setup": "echo leak > .sample-mode",
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"rule\": \"90022\"",
+          "Application Error Disclosure",
+          "\"level\": \"FAIL\""
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "email address in a URL fails (informational rule set to FAIL)",
+      "setup": "echo email > .sample-mode",
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"rule\": \"10024\"",
+          "\"risk\": \"Informational\"",
+          "\"level\": \"FAIL\""
+        ]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "cookie warnings are reported and pass",
+      "setup": "echo cookie > .sample-mode",
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"fail_count\": 0",
+          "\"rule\": \"10010\"",
+          "\"level\": \"WARN\""
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "a rule moved to FAIL in .zap/rules.tsv fails",
+      "setup": "echo cookie > .sample-mode && printf '10010\\tFAIL\\t(Cookie No HttpOnly Flag)\\n' >> .zap/rules.tsv",
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"rule\": \"10010\"",
+          "\"level\": \"FAIL\""
+        ]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "JavaScript app without ZAP_AJAX passes with a warning",
+      "setup": "echo spa > .sample-mode",
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"fail_count\": 0",
+          "Set ZAP_AJAX=1"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "ZAP_AJAX=1 crawls the JavaScript app and finds the leak",
+      "setup": "echo spa > .sample-mode",
+      "env": {
+        "ZAP_AJAX": "1"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"rule\": \"90022\"",
+          "browser crawler"
+        ]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "ZAP_TARGET overrides the slot ports",
+      "env": {
+        "ZAP_TARGET": "http://127.0.0.1:8010"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"target\": \"http://127.0.0.1:8010\""
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "ZAP_TARGET that does not answer is an error",
+      "env": {
+        "ZAP_TARGET": "http://localhost:18099"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "error",
+        "match": [
+          "ZAP_TARGET http://localhost:18099 does not answer"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "app not answering is an error naming the ports",
+      "setup": "echo down > .sample-mode",
+      "expect": {
+        "exit": 1,
+        "status": "error",
+        "match": [
+          "No app answers on the slot's ports",
+          "har env launch 1"
+        ]
+      }
+    },
+    {
+      "kind": "tool-missing",
+      "name": "Docker down",
+      "run": "direct",
+      "setup": "printf '#!/bin/sh\\nexit 1\\n' > \"$SHIM/docker\" && chmod +x \"$SHIM/docker\"",
+      "expect": {
+        "exit": 1,
+        "match": [
+          "Docker is not running",
+          "ghcr.io/zaproxy/zaproxy"
+        ]
+      }
+    }
+  ]
+}
