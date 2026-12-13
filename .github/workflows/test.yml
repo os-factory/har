@@ -121,6 +121,13 @@ jobs:
           git config --global user.email "har-ci@users.noreply.github.com"
       - name: Changed plugins
         run: scripts/plugin-ready.sh --changed origin/${{ github.base_ref }}
+      - name: Upload plugin-ready logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: plugin-ready
+          path: .har/artifacts/plugin-ready/
+          include-hidden-files: true
 
   control:
     name: Mission Control
