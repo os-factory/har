@@ -15,7 +15,7 @@ import { IngestV2RecordSchema } from '../packages/schemas/src/index';
 
 // #234: launch/teardown/setup/verify/agent ops run in the package runtime.
 // Stub the pipelines: these suites assert the run-service surface (records,
-// triggers, work units), not the runtime internals (covered in tests/runtime-*).
+// triggers, work units), not the runtime internals (covered in tests/runtime/).
 jest.mock('../src/runtime', () => {
   const actual = jest.requireActual('../src/runtime');
   return {

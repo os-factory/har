@@ -36,6 +36,21 @@ describe('env CLI delegation', () => {
     exitSpy.mockRestore();
   });
 
+  it('refuses status --watch with --json, or without a terminal', async () => {
+    const err = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const tty = process.stdout.isTTY;
+    process.stdout.isTTY = false;
+    try {
+      await expect(handleStatus({ repo: FIXTURE, watch: true, json: true })).rejects.toThrow('exit:1');
+      expect(err.mock.calls.join()).toContain('cannot be combined with --json');
+      await expect(handleStatus({ repo: FIXTURE, watch: true })).rejects.toThrow('exit:1');
+      expect(err.mock.calls.join()).toContain('interactive terminal');
+    } finally {
+      process.stdout.isTTY = tty;
+      err.mockRestore();
+    }
+  });
+
   it('delegates launch to the core environment runner', async () => {
     await expect(
       handleLaunch({

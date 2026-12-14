@@ -37,9 +37,24 @@ updates:
       # yargs 18 is ESM-only and crashes the CJS bundle — closed in #436.
       - dependency-name: yargs
         update-types: [version-update:semver-major]
-    # A dependency joins the FIRST group it matches, so the risky families
-    # come before minor-and-patch: one breaking package must not hold the
-    # routine bumps hostage (#432).
+      # inquirer 13+ is ESM-only (35 jest suites fail to import it); 14 also
+      # drops the `list` prompt type HAR uses and needs Node >=20.17 — closed
+      # in #544 for the consolidated deps PR.
+      - dependency-name: inquirer
+        update-types: [version-update:semver-major]
+      # Mission Control decodes OTLP with the protobuf root that 0.57 ships at
+      # build/src/generated/root.js; 0.300+ removed it (and needs Node
+      # >=22.15, the image runs node:20). Moving on means a new OTLP decoder,
+      # not a bump — closed in #704 for the consolidated deps PR. 0.x "minor"
+      # here is a breaking jump.
+      - dependency-name: '@opentelemetry/otlp-transformer'
+        update-types: [version-update:semver-minor, version-update:semver-major]
+    # A dependency joins EVERY group it matches, not only the first: group
+    # order does not isolate anything. #704 put @opentelemetry/otlp-transformer
+    # 0.57 → 0.302 and astro into minor-and-patch despite their own groups,
+    # and the one breaking package held 28 routine bumps hostage, which is
+    # what #432 set out to prevent. So the catch-all groups exclude the
+    # families that have their own group.
     groups:
       # All non-breaking security fixes in one PR. A fix that needs a major
       # bump of a parent (e.g. postcss → next 16) stays a PR of its own, so it
@@ -54,13 +69,18 @@ updates:
         patterns: ['@opentelemetry/*']
       astro:
         patterns: [astro, '@astrojs/*']
+      # Everything else that is not a major: one PR per week for all four
+      # directories.
       minor-and-patch:
         update-types: [minor, patch]
+        exclude-patterns: ['@opentelemetry/*', astro, '@astrojs/*']
       # Majors land as one PR per dependency across every directory, so a
-      # shared package (zod in / + /control + /packages/schemas) moves in step.
+      # shared package (zod in / + /control + /packages/schemas) moves in step,
+      # and one incompatible major cannot block the others.
       majors:
         update-types: [major]
         group-by: dependency-name
+        exclude-patterns: ['@opentelemetry/*', astro, '@astrojs/*']
 
   # Internal benchmark tooling and examples: not part of the published
   # package or the Mission Control image. Ignore everything (version and

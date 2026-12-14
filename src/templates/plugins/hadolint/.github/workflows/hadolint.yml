@@ -1,0 +1,22 @@
+# Dockerfile lint with the official Hadolint action.
+# Installed by `har env add-plugin hadolint --with-ci` (CI files are skipped by default).
+# hadolint reads .hadolint.yaml at the repo root, like the local stage.
+# recursive + dockerfile lints every file named Dockerfile; widen the glob
+# (e.g. "*Dockerfile*") for Dockerfile.prod and similar names.
+name: hadolint
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  lint:
+    name: hadolint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hadolint/hadolint-action@v3.5.0
+        with:
+          recursive: true
+          dockerfile: Dockerfile

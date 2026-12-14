@@ -198,6 +198,38 @@ describe('completeEnvironment (#324)', () => {
     });
   });
 
+  it('records completed only once teardown succeeds, and a rerun finishes (BE-3890)', async () => {
+    const dir = initRepo();
+    const attemptId = '00000000-0000-4000-8000-000000003890';
+    upsertWorkUnit(dir, { workUnitId: '3890', source: 'linear' });
+    createWorkAttempt(dir, { attemptId, workUnitId: '3890', agentId: 1 });
+    writeActiveSlot(dir, { workUnitId: '3890', attemptId });
+    const validation = recordValidation({
+      checkoutDir: dir,
+      harnessRoot: dir,
+      status: 'pass',
+      full: true,
+      agentId: 1,
+    });
+    mockedTeardown.mockResolvedValueOnce({ code: 1 });
+
+    const failed = await completeEnvironment({ repoPath: dir, agentId: 1, capture: true });
+
+    expect(failed.code).toBe(1);
+    expect(findWorkUnit(dir, '3890')?.outcome).toBeUndefined();
+    expect(fs.existsSync(getSlotRegistryPath(dir, 1))).toBe(true);
+
+    const rerun = await completeEnvironment({ repoPath: dir, agentId: 1, capture: true });
+
+    expect(rerun.code).toBe(0);
+    expect(mockedTeardown).toHaveBeenCalledTimes(2);
+    expect(findWorkUnit(dir, '3890')?.outcome).toMatchObject({
+      decision: 'completed',
+      attemptId,
+      validationId: validation.validationId,
+    });
+  });
+
   it('finds the slot registry when cwd is a session worktree (#331)', async () => {
     const main = initRepo();
     const worktree = path.join(path.dirname(main), `${path.basename(main)}-wt`);

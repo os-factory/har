@@ -43,7 +43,7 @@ har onboard [--repo .] [--yes] [--skip-guide] [--skip-init]
             [--profile default|cli|ios]
             [--telemetry full|outline|usage|off] [--kerno-trajectory|--no-kerno-trajectory]
             [--control|--no-control]
-            [--plugins playwright,cypress,rocketsim,kerno,gitleaks,trivy,semgrep,sonarcloud,ticket-review|--no-plugins]
+            [--plugins playwright,cypress,rocketsim,kerno,gitleaks,hadolint,trivy,semgrep,sonarcloud,zap,ticket-review|--no-plugins]
             [--agent-slots <n>]
             [--error-reporting on|off]
             [--force]
@@ -262,9 +262,11 @@ har env add-plugin cypress [--force] [--with-ci]
 har env add-plugin rocketsim [--force]
 har env add-plugin kerno [--force] [--with-ci]
 har env add-plugin gitleaks [--force] [--with-ci]
+har env add-plugin hadolint [--force] [--with-ci]
 har env add-plugin trivy [--force] [--with-ci]
 har env add-plugin semgrep [--force] [--with-ci]
 har env add-plugin sonarcloud [--force] [--with-ci]
+har env add-plugin zap [--force]
 har env add-plugin ticket-review [--force]
 har env add-plugin ./my-plugin [--force]
 har env add-plugin @org/har-cypress [--force]
@@ -489,7 +491,7 @@ confirmation (`--yes` for automation).
 ### Status and runs
 
 ```bash
-har env status [--json]
+har env status [--json | --watch]
 har env logs 1 [service]
 har env run-stage 1 <stage> [args..] [--json]
 har env artifacts [--stage <id>] [--json]
@@ -503,7 +505,24 @@ har env runs get <uuid> [--json]
 `status` has one implementation on every surface: the structured collector
 behind `--json` is the source, the text view is rendered on top, and MCP
 `har_get_status` returns the same object. Status is a pure read — it writes no
-run records. `run-stage` executes any stage registered in `.har/stages.json`
+run records. For each slot in use it says where the code lives: the `main checkout`,
+a `worktree` HAR created (and the branch it started from), or an `external worktree`.
+
+`status --watch` (`-w`) keeps one row per slot up to date in place, without taking
+over the screen, until ^C:
+
+```text
+os-factory/har · 1 running · 1 active · 1 free  ^C to stop
+ 1  ⠹ verify  <=====-------> 4/9 unit-tests 42s  worktree       main-1a2b-har-agent-1-x7k2 from main  dirty
+ 2  ✓ active  verify pass · last run 5m 0s ago   main checkout  fix/bar
+ 3  · free
+```
+
+A running verify shows the stage it is on; `--json` and `har_get_status` carry the
+same as `running`. It needs an interactive terminal, so scripts should use `--json`
+instead. Colors follow the terminal and `NO_COLOR`.
+
+`run-stage` executes any stage registered in `.har/stages.json`
 (the CLI twin of MCP `har_run_stage`). On a launched slot it runs a project
 stage the way verify does: from the slot's work dir with `.env.agent.<id>`
 sourced (pinned Node, ports) and `WORK_DIR` / `AGENT_ID` / `ENV_FILE` exported.
@@ -1150,6 +1169,71 @@ destinations you configure (Mission Control, Kerno, your own OTLP endpoints).
 - **Source builds:** the Sentry DSN is set at build time. `npm run build` without
   `HAR_SENTRY_DSN` reports nothing, and `HAR_SENTRY_DSN=<your DSN> npm run build` reports to your
   own Sentry project.
+
+## `har tui`
+
+```bash
+har tui [path]
+```
+
+A terminal UI over every HAR project on this computer, in the style of k9s,
+until `q`. The [Terminal UI guide](/docs/guides/terminal-ui/) walks through it
+with screenshots and a demo. Without a path it shows all projects (`~/.har/repos.json`, the project
+the shell is in listed first). With a path it opens on that project, or on every
+project found under that folder (four folders deep), and that is the starting scope:
+`har tui .`, `har tui ~/code`.
+
+| Tab | Shows |
+|-----|-------|
+| `1` Now | Slots in use, running stages first, with cost |
+| `2` Projects | Each project: slots running, in use and free, cost, last run |
+| `3` Slots | Every slot of one project: state, stage progress, branch, git, work unit, cost, preview |
+| `4` Work | Work units: slot, state, attempts, cost |
+| `5` Runs | Run history; Enter shows each stage of a verify |
+| `6` Health | Per stage: the last 16 runs, pass rate, median duration, flaky stages |
+| `7` Cost | Agent cost and tokens per project, or per slot within one project |
+
+```text
+HAR 2.9.0  ctx: os-factory/har  ·  12 projects · 1 running · 4 in use  ·  $726 total   <p> pick  <?> help  <q> quit
+ 1 Now  2 Projects  3 Slots  4 Work  5 Runs  6 Health  7 Cost
+╭──────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Slots(os-factory/har)[3]                                                                     │
+│ ID  STATE     DETAIL                        WHERE          BRANCH                  COST      │
+│  1  ⠹ verify  <=====-------> 4/9 unit-tests worktree       main-1a2b-har-agent-1…  $3.25     │
+│  2  ✓ active  verify pass                   main checkout  fix/bar                 $1.10     │
+│  3  · free                                                                                   │
+╰──────────────────────────────────────────────────────────────────────────────────────────────╯
+<all projects> <os-factory/har> <Slots>
+```
+
+`p` picks what the tabs show: all projects, one project, or a folder that holds
+several. Type a path (`~/code`, `/srv/repos`) to open any folder, registered or
+not. Enter on a project scopes the tabs to it, and on a slot, run or work unit
+shows its details. `Esc` goes back (details, filter, then the previous scope), `/`
+filters, `:` takes a command (`:cost`, `:all`, `:open <path>`, a project name),
+`0` shows all projects, and `?` lists the keys.
+
+Keys on the selected slot (in Slots, Now or a slot's details) run the same
+`har env` command you would type, from the project's harness root, after a
+confirmation that shows the command:
+
+| Key | Runs |
+|-----|------|
+| `n` | `launch <id>`: the selected free slot, else the project's lowest free one (also on a project row). Asks for an optional work id and title |
+| `v` / `V` | `verify <id>` / `verify <id> --full` |
+| `c` / `C` | `complete <id>` / `complete <id> --verify` |
+| `x` | `teardown <id>` (the branch is kept). When the worktree has uncommitted changes, you type `teardown` to confirm |
+| `R` | `recover <id>`, for a failed or partial launch |
+| `L` | Jobs: the commands started here, with the tail of each log (`.har/logs/tui-<action>-agent-<id>.log`) |
+
+The CLI's own guards still apply: `complete` refuses without a passing full
+verify of the current tree, `launch` refuses an occupied slot. Jobs keep running
+when you quit.
+
+Cost comes from Mission Control (`har control up`); without it the other tabs
+still work. It needs an interactive terminal; scripts use `har env status --json`.
+`har env status --watch` stays the one-repo view that redraws in place. There is
+no MCP tool: agents read the same data with `har_get_status` and `har_list_runs`.
 
 ## `har upgrade`
 

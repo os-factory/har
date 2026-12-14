@@ -1,12 +1,222 @@
 {
   "parser": "@typescript-eslint/parser",
-  "extends": ["eslint:recommended", "plugin:@typescript-eslint/recommended"],
-  "plugins": ["@typescript-eslint"],
-  "env": { "node": true, "es2022": true },
-  "globals": { "NodeJS": "readonly" },
+  "extends": [
+    "eslint:recommended",
+    "plugin:@typescript-eslint/recommended"
+  ],
+  "plugins": [
+    "@typescript-eslint"
+  ],
+  "env": {
+    "node": true,
+    "es2022": true
+  },
+  "globals": {
+    "NodeJS": "readonly"
+  },
   "rules": {
     "no-unused-vars": "off",
-    "@typescript-eslint/no-unused-vars": ["error", { "argsIgnorePattern": "^_" }],
+    "@typescript-eslint/no-unused-vars": [
+      "error",
+      {
+        "argsIgnorePattern": "^_"
+      }
+    ],
     "@typescript-eslint/no-explicit-any": "error"
-  }
+  },
+  "overrides": [
+    {
+      "files": [
+        "src/utils/**/*.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "../harness",
+                  "../harness/*",
+                  "../../harness",
+                  "../../harness/*",
+                  "../../../harness",
+                  "../../../harness/*",
+                  "../core",
+                  "../core/*",
+                  "../../core",
+                  "../../core/*",
+                  "../../../core",
+                  "../../../core/*",
+                  "../runtime",
+                  "../runtime/*",
+                  "../../runtime",
+                  "../../runtime/*",
+                  "../../../runtime",
+                  "../../../runtime/*",
+                  "../cli",
+                  "../cli/*",
+                  "../../cli",
+                  "../../cli/*",
+                  "../../../cli",
+                  "../../../cli/*",
+                  "../mcp",
+                  "../mcp/*",
+                  "../../mcp",
+                  "../../mcp/*",
+                  "../../../mcp",
+                  "../../../mcp/*"
+                ],
+                "message": "Layer boundary (AGENTS.md \u2192 Dependency rules): cli/mcp \u2192 core \u2192 harness \u2192 utils; runtime is core's local executor."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "src/harness/**/*.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "../core",
+                  "../core/*",
+                  "../../core",
+                  "../../core/*",
+                  "../../../core",
+                  "../../../core/*",
+                  "../runtime",
+                  "../runtime/*",
+                  "../../runtime",
+                  "../../runtime/*",
+                  "../../../runtime",
+                  "../../../runtime/*",
+                  "../cli",
+                  "../cli/*",
+                  "../../cli",
+                  "../../cli/*",
+                  "../../../cli",
+                  "../../../cli/*",
+                  "../mcp",
+                  "../mcp/*",
+                  "../../mcp",
+                  "../../mcp/*",
+                  "../../../mcp",
+                  "../../../mcp/*"
+                ],
+                "message": "Layer boundary (AGENTS.md \u2192 Dependency rules): cli/mcp \u2192 core \u2192 harness \u2192 utils; runtime is core's local executor."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "src/core/**/*.ts",
+        "src/runtime/**/*.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "../cli",
+                  "../cli/*",
+                  "../../cli",
+                  "../../cli/*",
+                  "../../../cli",
+                  "../../../cli/*",
+                  "../mcp",
+                  "../mcp/*",
+                  "../../mcp",
+                  "../../mcp/*",
+                  "../../../mcp",
+                  "../../../mcp/*"
+                ],
+                "message": "Layer boundary (AGENTS.md \u2192 Dependency rules): cli/mcp \u2192 core \u2192 harness \u2192 utils; runtime is core's local executor."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "src/cli/**/*.ts",
+        "src/cli/**/*.tsx"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "../mcp",
+                  "../mcp/*",
+                  "../../mcp",
+                  "../../mcp/*",
+                  "../../../mcp",
+                  "../../../mcp/*"
+                ],
+                "message": "Layer boundary (AGENTS.md \u2192 Dependency rules): cli/mcp \u2192 core \u2192 harness \u2192 utils; runtime is core's local executor."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "src/mcp/**/*.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "../cli",
+                  "../cli/*",
+                  "../../cli",
+                  "../../cli/*",
+                  "../../../cli",
+                  "../../../cli/*"
+                ],
+                "message": "Layer boundary (AGENTS.md \u2192 Dependency rules): cli/mcp \u2192 core \u2192 harness \u2192 utils; runtime is core's local executor."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "src/cli/commands/mcp.ts",
+        "src/harness/agent-skills.ts",
+        "src/harness/doctor.ts",
+        "src/harness/eject.ts",
+        "src/harness/generator.ts",
+        "src/harness/instruction-files.ts",
+        "src/harness/manifest.ts",
+        "src/harness/plugin-prompt.ts",
+        "src/harness/template-tokens.ts",
+        "src/harness/verification.ts",
+        "src/utils/validation.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": "off"
+      }
+    }
+  ]
 }

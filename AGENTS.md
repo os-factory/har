@@ -139,6 +139,11 @@ These are non-negotiable. Do not introduce imports that violate them.
 | `core/` | `harness/`, `utils/` | `cli/`, `mcp/` |
 | `harness/` | `utils/` | `core/`, `cli/`, `mcp/` |
 | `utils/` | other `utils/` | anything with HAR domain concepts |
+| `runtime/` | `core/`, `harness/`, `utils/` | `cli/`, `mcp/` — the local `StageExecutor` implementation, imported by `core/` |
+
+`npm run lint` enforces this table (`no-restricted-imports` overrides in `.eslintrc.json`).
+Files that already break it are listed in the last override as a baseline: remove a file
+from that list when you fix it, never add one.
 
 ## Where to put changes
 
@@ -171,6 +176,9 @@ These are non-negotiable. Do not introduce imports that violate them.
 | Agent telemetry route: fan-out at the producer (otel-hook `exporter.destinations[]`, Mission Control one entry) | `src/core/telemetry-route.ts`, `src/core/otel-hooks.ts` |
 | Verification trace fan-out and CLI retry spool | `src/core/verification-spans.ts`, `src/core/telemetry-spool.ts` |
 | Destination health (doctor, telemetry status) | `src/core/telemetry-health.ts` |
+| `har tui` data: projects, scope (all / project / folder), project discovery, usage, stage health | `src/core/dashboard.ts` |
+| `har tui` command / tabs and picker (pure, tested) / Ink views / collector worker | `src/cli/commands/tui.ts` / `src/cli/tui/model.ts` / `App.tsx` / `collector-worker.ts` (bundled to `dist/tui.mjs` + `dist/tui-collector.js`) |
+| `har tui` slot actions: which `har env` command a key runs and what it must confirm (pure, tested) / background jobs and their logs | `src/cli/tui/slot-actions.ts` / `src/cli/tui/actions.ts` |
 | Generic shell/path/logging helper | `src/utils/` |
 
 When unsure: put domain logic in `harness/` or `core/`, never in an adapter.
@@ -237,6 +245,10 @@ Intentional holes (human-only, no MCP tool):
   login and the repositories Kerno receives (`har onboard`, `har preferences`,
   `har telemetry`, `har worktree`, `har kerno connect|repos|disconnect`) — account- and
   machine-level state. Only `har kerno status` has an MCP twin (read-only).
+- `har tui` — the interactive terminal UI; agents read the same data through
+  `har_get_status`, `har_list_runs` and Mission Control, and its slot keys run
+  `har env launch|verify|complete|teardown|recover`, which agents reach through
+  their own MCP tools.
 - `har upgrade` — replaces the globally installed package (and with it a running MCP
   server); a machine-level step for humans.
 - OTLP destinations (`har telemetry destination add|list|remove|test`) — machine-level

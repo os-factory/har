@@ -2,7 +2,7 @@ import { execSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { sanitizeGitRemoteUrl } from '../src/core/git-remote';
+import { repoSlug, sanitizeGitRemoteUrl } from '../src/core/git-remote';
 import { parseResourceAttributesString } from '../src/core/otel-hooks';
 import {
   buildOtelResourceAttributes,
@@ -107,6 +107,19 @@ describe('sanitizeGitRemoteUrl', () => {
 
   it.each([undefined, '', '/srv/git/repo.git', './relative/repo'])('drops %p', (remote) => {
     expect(sanitizeGitRemoteUrl(remote)).toBeUndefined();
+  });
+});
+
+describe('repoSlug', () => {
+  it.each([
+    ['https://x-access-token:ghp_secret@github.com/org/repo.git', 'org/repo'],
+    ['git@github.com:org/repo.git', 'org/repo'],
+    ['https://github.com/org/repo/', 'org/repo'],
+    ['https://gitlab.com/group/sub/my.repo', 'sub/my.repo'],
+    ['/srv/git/repo.git', undefined],
+    [undefined, undefined],
+  ])('%s → %s', (remote, expected) => {
+    expect(repoSlug(remote)).toBe(expected);
   });
 });
 

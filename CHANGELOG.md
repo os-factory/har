@@ -1,3 +1,51 @@
+## [2.13.1](https://github.com/os-factory/har/compare/v2.13.0...v2.13.1) (2026-12-12)
+
+### Bug Fixes
+
+* **kerno:** default portal URL drops /har ([#516](https://github.com/os-factory/har/issues/516)) ([15321e6](https://github.com/os-factory/har/commit/15321e62a6bc5a77deb4f6471bee3f2ffd16762e))
+* **zap:** scan only the slot's app ([#709](https://github.com/os-factory/har/issues/709)) ([56c1b3f](https://github.com/os-factory/har/commit/56c1b3fe8965f0839d3d4470ce975a0b6fc8d5c6)), closes [#708](https://github.com/os-factory/har/issues/708) [#708](https://github.com/os-factory/har/issues/708)
+
+## [2.13.0](https://github.com/os-factory/har/compare/v2.12.0...v2.13.0) (2026-12-12)
+
+### Features
+
+* add OWASP ZAP plugin ([#708](https://github.com/os-factory/har/issues/708)) ([e513352](https://github.com/os-factory/har/commit/e5133528783ac125863dcbc5e0d51165810b4459))
+* **kerno:** styled login confirmation page for har kerno connect (BE-3895) ([#692](https://github.com/os-factory/har/issues/692)) ([b2e2db1](https://github.com/os-factory/har/commit/b2e2db17fdc3b7b54d084d4354696685897c3ace))
+
+### Bug Fixes
+
+* teardown frees the worktree status sees (BE-3890) ([#694](https://github.com/os-factory/har/issues/694)) ([43eab9a](https://github.com/os-factory/har/commit/43eab9afc7741c0aedcb4098aa645a72ab92cbe7))
+
+## [2.12.0](https://github.com/os-factory/har/compare/v2.11.0...v2.12.0) (2026-12-12)
+
+### Features
+
+* run slot actions from har tui (launch, verify, complete, teardown) ([#707](https://github.com/os-factory/har/issues/707)) ([7364740](https://github.com/os-factory/har/commit/736474010567f83876bc3eb94c66bc0086a7dc23))
+
+## [2.11.0](https://github.com/os-factory/har/compare/v2.10.0...v2.11.0) (2026-12-11)
+
+### Features
+
+* add Hadolint plugin ([#697](https://github.com/os-factory/har/issues/697)) ([7f87268](https://github.com/os-factory/har/commit/7f872686f17a11baa024276f0d00e0e9cf9fd6df))
+
+## [2.10.0](https://github.com/os-factory/har/compare/v2.9.0...v2.10.0) (2026-12-11)
+
+### Features
+
+* add har tui, a k9s-style terminal UI over every HAR project ([#703](https://github.com/os-factory/har/issues/703)) ([c72b7c2](https://github.com/os-factory/har/commit/c72b7c2624f5ee2f6343167da77dcce5d6d5012d))
+
+## [2.9.0](https://github.com/os-factory/har/compare/v2.8.0...v2.9.0) (2026-12-11)
+
+### Features
+
+* **lines:** send each team line's required policy to Kerno (BE-3925) ([#701](https://github.com/os-factory/har/issues/701)) ([be42155](https://github.com/os-factory/har/commit/be42155025cbc0a6feba53d29a3ab49db09cbaca))
+
+## [2.8.0](https://github.com/os-factory/har/compare/v2.7.0...v2.8.0) (2026-12-11)
+
+### Features
+
+* add har env status --watch ([#696](https://github.com/os-factory/har/issues/696)) ([7b4dd6f](https://github.com/os-factory/har/commit/7b4dd6fe84c50c349aac9942bbd99f01e312f875))
+
 ## [2.7.0](https://github.com/os-factory/har/compare/v2.6.1...v2.7.0) (2026-12-09)
 
 ### Features

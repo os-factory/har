@@ -1,0 +1,63 @@
+{
+  "id": "hadolint",
+  "verificationStages": [
+    "dockerfile-lint"
+  ],
+  "stages": [
+    {
+      "id": "dockerfile-lint",
+      "kind": "test",
+      "description": "Hadolint Dockerfile lint (every Dockerfile and Containerfile in the work dir)",
+      "script": "stages/dockerfile-lint.sh",
+      "requiresAgentId": true,
+      "artifacts": [
+        {
+          "path": ".har/artifacts/dockerfile-lint",
+          "kind": "directory",
+          "description": "Hadolint JSON findings report and log"
+        },
+        {
+          "path": ".har/artifacts/dockerfile-lint/report.json",
+          "kind": "report"
+        }
+      ],
+      "tier": "quick"
+    }
+  ],
+  "files": [
+    {
+      "src": ".har/stages/dockerfile-lint.sh",
+      "dest": ".har/stages/dockerfile-lint.sh",
+      "executable": true
+    },
+    {
+      "src": ".har/stages/HADOLINT.md",
+      "dest": ".har/stages/HADOLINT.md"
+    }
+  ],
+  "optionalFiles": [
+    {
+      "src": ".hadolint.yaml",
+      "dest": ".hadolint.yaml"
+    },
+    {
+      "src": ".github/workflows/hadolint.yml",
+      "dest": ".github/workflows/hadolint.yml",
+      "skipFlag": "skipCi"
+    }
+  ],
+  "nextSteps": [
+    "Install hadolint: keep Docker running and the stage uses the hadolint/hadolint image, or put a release binary on PATH as hadolint (https://github.com/hadolint/hadolint/releases, e.g. hadolint-macos-arm64)",
+    "har env launch 1",
+    "./.har/stages/dockerfile-lint.sh 1",
+    "Open .har/artifacts/dockerfile-lint/report.json for findings",
+    "Tune rules and the failure threshold in .hadolint.yaml. Read .har/stages/HADOLINT.md for the adaptation guide"
+  ],
+  "docsPath": ".har/stages/HADOLINT.md",
+  "detect": {
+    "paths": [
+      ".hadolint.yaml",
+      ".hadolint.yml"
+    ]
+  }
+}
