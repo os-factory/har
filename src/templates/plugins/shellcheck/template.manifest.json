@@ -1,0 +1,52 @@
+{
+  "id": "shellcheck",
+  "verificationStages": [
+    "shell-lint"
+  ],
+  "stages": [
+    {
+      "id": "shell-lint",
+      "kind": "test",
+      "description": "ShellCheck lint (every shell script in the work dir)",
+      "script": "stages/shell-lint.sh",
+      "requiresAgentId": true,
+      "artifacts": [
+        {
+          "path": ".har/artifacts/shell-lint",
+          "kind": "directory",
+          "description": "ShellCheck JSON findings report and log"
+        },
+        {
+          "path": ".har/artifacts/shell-lint/report.json",
+          "kind": "report"
+        }
+      ],
+      "tier": "quick"
+    }
+  ],
+  "files": [
+    {
+      "src": ".har/stages/shell-lint.sh",
+      "dest": ".har/stages/shell-lint.sh",
+      "executable": true
+    },
+    {
+      "src": ".har/stages/SHELLCHECK.md",
+      "dest": ".har/stages/SHELLCHECK.md"
+    }
+  ],
+  "nextSteps": [
+    "Install ShellCheck: keep Docker running and the stage uses the koalaman/shellcheck image, or brew install shellcheck, or apt-get install shellcheck",
+    "har env launch 1",
+    "./.har/stages/shell-lint.sh 1",
+    "Open .har/artifacts/shell-lint/report.json for findings",
+    "Disable rules in .shellcheckrc and set HARNESS_SHELLCHECK_SEVERITY in .har/harness.env. Read .har/stages/SHELLCHECK.md for the adaptation guide"
+  ],
+  "docsPath": ".har/stages/SHELLCHECK.md",
+  "detect": {
+    "paths": [
+      ".shellcheckrc",
+      "shellcheckrc"
+    ]
+  }
+}

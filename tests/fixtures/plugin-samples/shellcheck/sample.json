@@ -1,0 +1,32 @@
+{
+  "profile": "default",
+  "cases": [
+    { "kind": "pass", "name": "clean scripts pass, zsh script skipped",
+      "expect": { "exit": 0, "status": "pass", "match": ["\"files_checked\": 2", "\"findings_count\": 0"] } },
+    { "kind": "fail", "name": "new scripts fail, extensionless found by shebang, gitignored skipped",
+      "setup": "printf '#!/bin/bash\\ncd /tmp\\n' > scripts/new.sh && printf '#!/usr/bin/env sh\\nx=1\\n[ \"$x\" == 1 ] && echo hi\\n' > bin/new && mkdir -p node_modules/x && printf '#!/bin/sh\\ncd /tmp\\n' > node_modules/x/a.sh",
+      "cleanup": "rm -rf node_modules",
+      "expect": { "exit": 1, "status": "fail", "match": ["\"files_checked\": 4", "SC2164", "SC3014", "\"file\": \"bin/new\""] } },
+    { "kind": "pass", "name": "info finding is reported but passes at the default threshold",
+      "setup": "printf '#!/bin/bash\\necho $1\\n' > scripts/echo.sh",
+      "expect": { "exit": 0, "status": "pass", "match": ["SC2086", "\"failing_count\": 0", "\"info\": 1"] } },
+    { "kind": "fail", "name": "HARNESS_SHELLCHECK_SEVERITY=info fails on the same finding",
+      "setup": "printf '#!/bin/bash\\necho $1\\n' > scripts/echo.sh",
+      "env": { "HARNESS_SHELLCHECK_SEVERITY": "info" },
+      "expect": { "exit": 1, "status": "fail", "match": ["SC2086", "\"failing_count\": 1", "\"severity\": \"info\""] } },
+    { "kind": "pass", "name": "rule disabled in .shellcheckrc passes",
+      "setup": "printf '#!/bin/bash\\ncd /tmp\\n' > scripts/new.sh && printf 'disable=SC2164\\n' >> .shellcheckrc",
+      "expect": { "exit": 0, "status": "pass", "match": ["\"findings_count\": 0", "\"files_checked\": 3"] } },
+    { "kind": "fail", "name": "unknown threshold is refused",
+      "env": { "HARNESS_SHELLCHECK_SEVERITY": "high" },
+      "expect": { "exit": 1, "match": ["must be error, warning, info or style"] } },
+    { "kind": "pass", "name": "no shell scripts passes with nothing checked",
+      "setup": "git rm -q scripts/deploy.sh bin/tool",
+      "expect": { "exit": 0, "status": "pass", "match": ["\"files_checked\": 0"] } },
+    { "kind": "tool-missing", "name": "no shellcheck and Docker down",
+      "run": "direct",
+      "env": { "HARNESS_SHELLCHECK_BIN": "/nonexistent/shellcheck" },
+      "setup": "printf '#!/bin/sh\\nexit 1\\n' > \"$SHIM/docker\" && chmod +x \"$SHIM/docker\"",
+      "expect": { "exit": 1, "match": ["Docker is not running", "brew install shellcheck"] } }
+  ]
+}

@@ -293,6 +293,29 @@ describe('plugins', () => {
     expect(findPhantomVerificationStageIds(registry)).toEqual([]);
   });
 
+  it('applies shellcheck plugin to a scaffolded harness', () => {
+    const repoPath = makeTempRepo('har-shellcheck');
+    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'default' });
+
+    const result = applyPlugin(repoPath, 'shellcheck', { skipCi: true });
+
+    expect(result.pluginId).toBe('shellcheck');
+    expect(result.stageId).toBe('shell-lint');
+    expect(result.docsPath).toBe('.har/stages/SHELLCHECK.md');
+    expect(fs.existsSync(path.join(repoPath, '.har', 'stages', 'SHELLCHECK.md'))).toBe(true);
+    const stat = fs.statSync(path.join(repoPath, '.har', 'stages', 'shell-lint.sh'));
+    expect(stat.mode & 0o111).not.toBe(0);
+
+    const registry = readStageRegistry(repoPath);
+    expect(registry.stages.find((s) => s.id === 'shell-lint')).toMatchObject({
+      id: 'shell-lint',
+      kind: 'test',
+      script: 'stages/shell-lint.sh',
+    });
+    expect(verifyGate(repoPath)).toContain('shell-lint@quick');
+    expect(findPhantomVerificationStageIds(registry)).toEqual([]);
+  });
+
   it('applies zap plugin to a scaffolded harness', () => {
     const repoPath = makeTempRepo('har-zap');
     scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'default' });
@@ -540,7 +563,7 @@ describe('plugins', () => {
   it('every shipped plugin manifest passes schema validation', () => {
     const ids = listPluginIds();
     expect(ids).toEqual(
-      expect.arrayContaining(['playwright', 'rocketsim', 'kerno', 'gitleaks', 'trivy', 'semgrep', 'sonarcloud', 'cypress', 'ticket-review', 'hadolint', 'zap', 'coderabbit']),
+      expect.arrayContaining(['playwright', 'rocketsim', 'kerno', 'gitleaks', 'trivy', 'semgrep', 'sonarcloud', 'cypress', 'ticket-review', 'hadolint', 'shellcheck', 'zap', 'coderabbit']),
     );
 
     for (const id of ids) {
