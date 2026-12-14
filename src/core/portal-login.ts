@@ -116,6 +116,8 @@ export type LoginViaBrowserOptions = {
   repos?: string[];
   /** Overrides {@link cliMachineName}; null sends no machine name. */
   machineName?: string | null;
+  /** The org the portal's Authorize page preselects (`org=`); the user can still pick another. */
+  org?: string;
 };
 
 const REPOS_QUERY_BUDGET = 1800;
@@ -221,7 +223,9 @@ export async function loginViaBrowser(
       const machine = options.machineName === undefined ? cliMachineName() : options.machineName;
       const loginUrl = `${portalUrl.trim().replace(/\/+$/, '')}/cli/login?callback=${encodeURIComponent(callback)}&state=${state}${
         reposQuery ? `&repos=${reposQuery}` : ''
-      }${machine ? `&machine=${encodeURIComponent(machine)}` : ''}`;
+      }${machine ? `&machine=${encodeURIComponent(machine)}` : ''}${
+        options.org ? `&org=${encodeURIComponent(options.org)}` : ''
+      }`;
       openUrl(loginUrl);
       process.stderr.write(
         `${

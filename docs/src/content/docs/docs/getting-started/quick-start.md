@@ -74,6 +74,17 @@ Answer any of them explicitly instead: `--telemetry off|on|full|outline|usage`,
 `--commit-gate off|warn|block`, `--proofs off|notes|notes+trailers`,
 `--proofs-push` / `--no-proofs-push`, `--error-reporting on|off`.
 
+Started from the Kerno portal? Run the command it shows, in the repository: it
+sends the repository to that org, signing in in the browser unless this machine is
+already connected to it, without asking whether to use Kerno:
+
+```bash
+har onboard --no-control --kerno https://portal.kerno.io/<orgId>
+```
+
+`--kerno` needs a git repository and telemetry above `off`; it works with `--yes`
+too (see the [CLI reference](/docs/reference/cli/#har-onboard)).
+
 The default profile targets web applications. Use `--profile cli` for libraries
 and command-line tools or `--profile ios` for an Xcode project.
 

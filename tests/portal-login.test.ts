@@ -234,6 +234,38 @@ describe('loginViaBrowser — machine name (FE-2239)', () => {
   });
 });
 
+describe('loginViaBrowser — org to preselect (har onboard --kerno)', () => {
+  it('sends org= on the login URL when an org is named, and keeps the callback\'s workspace', async () => {
+    let opened = '';
+    const creds = await loginViaBrowser('https://portal.example.com', {
+      machineName: null,
+      org: 'org 1/x',
+      openUrl: (url) => {
+        opened = url;
+        hitCallback(url, { token: 'har_ingest_abc', workspaceId: 'org-2' });
+      },
+    });
+    const parsed = new URL(opened);
+    expect(parsed.pathname).toBe('/cli/login');
+    expect(parsed.searchParams.get('org')).toBe('org 1/x');
+    expect(opened).toContain('&org=org%201%2Fx');
+    // Another org picked in the browser: the result is kept as the portal returned it.
+    expect(creds.workspaceId).toBe('org-2');
+  });
+
+  it('sends no org parameter when none is named', async () => {
+    let opened = '';
+    await loginViaBrowser('https://portal.example.com', {
+      machineName: null,
+      openUrl: (url) => {
+        opened = url;
+        hitCallback(url, { token: 'har_ingest_abc' });
+      },
+    });
+    expect(new URL(opened).searchParams.has('org')).toBe(false);
+  });
+});
+
 describe('cliMachineName', () => {
   const host = (name: string) => () => name;
 

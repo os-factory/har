@@ -31,6 +31,7 @@ import {
 } from '../../core/hq-repositories';
 import { purgeHqOutbox } from '../../core/hq-outbox';
 import { hqLoginDefaults } from '../../core/hq-upgrade';
+import type { KernoOrgTarget } from '../../core/kerno-org-url';
 import { describeHqStatus, disconnectHq, runPortalConnect, type HqStatus } from '../../core/portal-connect';
 import {
   displayPortalTargetLabel,
@@ -510,18 +511,38 @@ export async function handleHqConnect(argv: HqConnectArgs): Promise<void> {
  * (onboarding adds this repository later, with the rest of its writes). The
  * portal is the saved or default one; nothing is asked. Returns the org's
  * label, or null when the sign-in did not complete (said, with the retry).
+ *
+ * With a `target` (`har onboard --kerno <url>`) it signs in to that portal,
+ * asks the browser to preselect its org, warns when another org was picked
+ * there, and throws instead of returning null: onboarding cannot go on without it.
  */
-export async function signInToHq(options: { repoPath: string }): Promise<{ label: string } | null> {
-  const { url: portalUrl, source } = resolvePortalUrl();
-  info(`Signing in to Kerno: ${portalUrl} (${PORTAL_SOURCE_LABEL[source]})`);
+function savedPortal(): { portalUrl: string; source: string } {
+  const { url, source } = resolvePortalUrl();
+  return { portalUrl: url, source: PORTAL_SOURCE_LABEL[source] };
+}
+
+export async function signInToHq(options: { repoPath: string; target?: KernoOrgTarget }): Promise<{ label: string } | null> {
+  const { target } = options;
+  const { portalUrl, source } = target ? { portalUrl: target.portalUrl, source: '--kerno' } : savedPortal();
+  info(`Signing in to Kerno: ${portalUrl} (${source})`);
   try {
-    const { record, replaced } = await runPortalConnect({ portalUrl, repoPath: options.repoPath });
+    const { record, replaced } = await runPortalConnect({
+      portalUrl,
+      repoPath: options.repoPath,
+      ...(target?.orgId ? { org: target.orgId } : {}),
+    });
     alignHqDestinationAfterLogin({ switchedOrg: replaced !== null });
     const label = displayPortalTargetLabel(record);
     if (replaced) warn(`Switched org: ${displayPortalTargetLabel(replaced)} → ${label}. Nothing is sent to the previous org any more.`);
     success(`Logged in to ${label}${record.email ? ` (${record.email})` : ''}`);
+    if (target?.orgId && record.workspaceId !== target.orgId) {
+      warn(
+        `Another org was chosen in the browser: signed in to ${label}, not org ${target.orgId} from --kerno. This repository goes to ${label}.`,
+      );
+    }
     return { label };
   } catch (err) {
+    if (target) throw err;
     warn(`Kerno sign-in did not complete: ${err instanceof Error ? err.message : String(err)}. Later: har kerno connect`);
     return null;
   }

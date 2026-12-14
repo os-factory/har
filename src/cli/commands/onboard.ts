@@ -33,8 +33,11 @@ import {
   type OnboardResult,
 } from '../../core/onboarding';
 import { displayPortalTargetLabel, getActivePortalConnection } from '../../core/portal-targets';
+import { repositoryRoot } from '../../core/destination-scopes';
+import { parseKernoOrgUrl, type KernoOrgTarget } from '../../core/kerno-org-url';
 import {
   TELEMETRY_LEVELS,
+  currentTelemetryLevelOrDefault,
   describeTelemetryLevel,
   hasTelemetryPreference,
   parseTelemetryLevel,
@@ -58,12 +61,14 @@ import {
   describeTelemetryNowhereLine,
   describeTelemetryNowhereTodo,
   errorReportingQuestionOpen,
+  describeHqWithoutRemote,
   hasUrlRemote,
   prompter,
   say,
   type CommitGateFlag,
 } from '../feature-questions';
 import {
+  KERNO_NEEDS_TELEMETRY,
   ONBOARDING_DEFAULT_TELEMETRY_LEVEL,
   StepScreen,
   agentLabel,
@@ -88,6 +93,8 @@ interface OnboardArgs {
   kernoTrajectory?: boolean;
   /** Deprecated 2.x name of {@link kernoTrajectory}. */
   hqTrajectory?: boolean;
+  /** `--kerno <portal>/<orgId>`: onboarding started from the Kerno portal; send this repository there. */
+  kerno?: string;
   control?: boolean;
   plugins?: string | false;
   skipGuide: boolean;
@@ -251,6 +258,34 @@ export function kernoTrajectoryFlag(argv: Pick<OnboardArgs, 'kernoTrajectory' | 
   return argv.kernoTrajectory ?? argv.hqTrajectory;
 }
 
+/**
+ * `--kerno <url>`, checked before step 1 so the portal that sent the user here
+ * never waits on a run that cannot finish: the URL parses, telemetry will not be
+ * off (Kerno receives agent sessions), and the repository is a git checkout.
+ * A repository without a URL remote goes on, with the warning said now.
+ */
+export function checkKernoPreconditions(
+  argv: Pick<OnboardArgs, 'kerno' | 'telemetry' | 'yes'>,
+  options: { repoPath: string; interactive: boolean },
+): KernoOrgTarget | undefined {
+  if (argv.kerno === undefined) return undefined;
+  const target = parseKernoOrgUrl(String(argv.kerno));
+  const declined = readAgentHookConsent().state === 'declined';
+  if (argv.telemetry === 'off' || (argv.telemetry === undefined && (argv.yes || !options.interactive) && declined)) {
+    throw new HarUsageError(KERNO_NEEDS_TELEMETRY);
+  }
+  if (!repositoryRoot(options.repoPath)) {
+    throw new HarUsageError(
+      `--kerno: ${options.repoPath} is not inside a git repository, and Kerno receives a repository by its git checkout. Run har onboard in the repository (or pass --repo <path>), or git init first.`,
+    );
+  }
+  if (!hasUrlRemote(options.repoPath)) {
+    const scope = argv.telemetry ?? currentTelemetryLevelOrDefault();
+    warn(describeHqWithoutRemote({ scope, repoPath: options.repoPath }));
+  }
+  return target;
+}
+
 export async function handleOnboard(argv: OnboardArgs): Promise<void> {
   const repoPath = path.resolve(argv.repo);
   const interactive = !argv.yes && prompter.interactive();
@@ -273,12 +308,14 @@ export async function handleOnboard(argv: OnboardArgs): Promise<void> {
       argv.control === undefined &&
       argv.plugins === undefined &&
       argv.profile === undefined &&
-      argv.agentSlots === undefined
+      argv.agentSlots === undefined &&
+      argv.kerno === undefined
     ) {
       throw new HarUsageError(
-        'Interactive onboarding requires a TTY. Pass --yes or flags (--profile, --telemetry, --control/--no-control, --plugins, --agent-slots).',
+        'Interactive onboarding requires a TTY. Pass --yes or flags (--profile, --telemetry, --control/--no-control, --kerno, --plugins, --agent-slots).',
       );
     }
+    const kerno = checkKernoPreconditions(argv, { repoPath, interactive });
     const onboarding = resolveOnboardingOptions({ ...argv, commitGate: parseOnboardCommitGate(argv.commitGate) });
     const harnessPresent = harnessExists(repoPath);
     const willHaveHarness = harnessPresent || !argv.skipInit;
@@ -341,7 +378,13 @@ export async function handleOnboard(argv: OnboardArgs): Promise<void> {
       interactive,
       docker,
       hookAgents: agents.hookAgents,
-      flags: { yes: argv.yes, telemetry: argv.telemetry, control: argv.control, hqTrajectory: kernoTrajectoryFlag(argv) },
+      flags: {
+        yes: argv.yes,
+        telemetry: argv.telemetry,
+        control: argv.control,
+        hqTrajectory: kernoTrajectoryFlag(argv),
+        ...(kerno ? { kerno } : {}),
+      },
       defaultStartControl,
     });
     await screen.end('telemetry', summarizeTelemetry(telemetry));
@@ -666,10 +709,15 @@ export const onboardCommand = {
         describe:
           'Send this repository to the connected Kerno org with its full trajectory (--no-kerno-trajectory: usage and outline). Interactively, step 4 offers Kerno at the chosen level instead',
       })
+      .option('kerno', {
+        type: 'string',
+        describe:
+          'Onboarding started from the Kerno portal: send this repository to that org, the URL the portal shows (https://portal.kerno.io/<orgId>; a bare portal URL: any org). Step 4 does not ask about Kerno; it reuses the current connection when it is that org, else signs in in the browser (also with --yes). Needs a git repository and telemetry above off',
+      })
       .option('control', {
         type: 'boolean',
         describe:
-          'Start Mission Control, the local dashboard on this machine — requires Docker. --no-control skips it (no server, this repository is not added); interactively, step 4 then offers the hosted Kerno portal instead',
+          'Start Mission Control, the local dashboard on this machine — requires Docker. --no-control skips it (no server, this repository is not added); interactively, step 4 then offers the hosted Kerno portal instead (with --kerno: that portal, not asked)',
       })
       .option('plugins', {
         type: 'string',

@@ -42,7 +42,7 @@ only), Kerno, then Mission Control.
 har onboard [--repo .] [--yes] [--skip-guide] [--skip-init]
             [--profile default|cli|ios]
             [--telemetry full|outline|usage|off] [--kerno-trajectory|--no-kerno-trajectory]
-            [--control|--no-control]
+            [--control|--no-control] [--kerno <portal-url>/<orgId>]
             [--plugins playwright,cypress,rocketsim,kerno,gitleaks,hadolint,trivy,semgrep,sonarcloud,zap,ticket-review|--no-plugins]
             [--agent-slots <n>]
             [--error-reporting on|off]
@@ -88,6 +88,26 @@ What each answer records, so `har env maintain` and `har env launch` follow it:
   gets its runs and proofs but not its agent sessions, with the fix (`git remote add
   origin <url>`, or `git remote set-url origin <url>`, then `har kerno repos add . --scope
   <level>`); the hand-off's "Traces go" line says it again.
+- **Kerno from the portal** (`--kerno <url>`): the command the Kerno portal shows,
+  `har onboard --no-control --kerno https://portal.kerno.io/<orgId>`. The URL's
+  origin is the portal and its first path segment the org (a bare origin: that
+  portal, any org); it must be `https`, or `http` for a local portal on `localhost`
+  or `127.0.0.1`. Kerno is then the chosen destination: step 4 still asks how much
+  to record (or takes `--telemetry`, or under `--yes` the machine's level) but not
+  "Use the hosted Kerno portal instead?", and Mission Control is asked unless
+  `--control` / `--no-control` answers it. The current Kerno connection is reused
+  when it is that portal and, when the URL names one, that org; otherwise one line
+  says which connection it switches from, and the browser sign-in runs with `org=`
+  on the login URL so the portal preselects the org (picking another org there is
+  kept, with a warning). This works with `--yes` and without a terminal too: the
+  sign-in prints the login URL and waits for the browser, so a coding agent can run
+  `har onboard --no-control --yes --telemetry <level> --commit-gate <gate> --kerno <url>`.
+  Step 6 adds the repository at the chosen level, as `har kerno repos add . --scope
+  <level>` does. Checked before step 1: the URL, a git repository (else it exits
+  non-zero), and telemetry not `off` (`--telemetry off`, or a machine that declined
+  under `--yes`, exits non-zero: Kerno needs at least `usage`); a repository with no
+  URL remote goes on, with the warning above said first. A sign-in that does not
+  complete exits non-zero before anything is written.
 - **Commit gate** — `off`, `warn` or `block` — recorded in `.har/stages.json`
   (`commitGate`, with `recordedBy: onboard`). `--commit-gate off|warn|block`
   answers; the older `prompt` / `always` / `never` still work.
@@ -138,7 +158,8 @@ init` in user-facing copy.
 Opting into Mission Control during onboarding adds the repository to a saved
 sync selection. `--no-control` skips Mission Control, the local dashboard: it
 does not start a server and does not add the repository (interactively, step 4
-then offers the hosted Kerno portal instead, signing in in the browser); the
+then offers the hosted Kerno portal instead, signing in in the browser; with
+`--kerno <url>` it is not asked, Kerno is that portal); the
 summary still says `already running` when one is up, and `not started` when none
 is.
 Commit `.har/` in this checkout before the first `har env launch` — a worktree

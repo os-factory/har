@@ -24,6 +24,8 @@ export interface PortalConnectInput {
   apiKey?: string;
   /** Repository the login page lists first (nothing is attached or sent by logging in). */
   repoPath?: string;
+  /** Org the browser login preselects (`har onboard --kerno <portal>/<orgId>`). */
+  org?: string;
 }
 
 export interface PortalConnectResult {
@@ -120,6 +122,7 @@ export function disconnectHq(): PortalTargetRecord | null {
 async function connectViaBrowser(input: PortalConnectInput): Promise<ConnectPortalResult> {
   const creds = await loginViaBrowser(input.portalUrl, {
     repos: listRegisteredReposForConnect(input.repoPath),
+    ...(input.org ? { org: input.org } : {}),
   });
   return connectPortal({
     portalUrl: input.portalUrl,
