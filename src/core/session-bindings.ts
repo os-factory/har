@@ -11,6 +11,7 @@ import {
   type SlotRegistryEntry,
 } from '../harness/schema';
 import { innermostAgentTool } from './agent-process';
+import { findLaunchingContext, type LaunchingContext } from './claude-subagent';
 import { ensureHarnessSubdirIgnored } from './gitignore';
 import { markDirty } from './sync-context';
 
@@ -129,6 +130,43 @@ export function currentAgentSession(
   return launchingAgentSession(env, resolveInnermost(has));
 }
 
+/** A launching agent context: a session, or one of its subagents (ADR 0004 section 2b). */
+export interface LaunchingAgent {
+  agentTool: AgentTool;
+  sessionId: string;
+  subagentId?: string;
+}
+
+/**
+ * The agent context running a launch. With `subagents` off it is the session
+ * from the env, as {@link currentAgentSession}. With it on, a Claude Code
+ * session's transcripts say whether the session itself or one of its subagents
+ * runs the launch (`claude-subagent.ts`): a subagent's launch is the
+ * subagent's, never its session's. When several contexts of the session are
+ * launching at once, it is ambiguous and none is returned — never a guess.
+ * When the transcripts say nothing, it is the session's, as before.
+ */
+export function launchingAgentContext(
+  env: Env,
+  options: {
+    subagents: boolean;
+    resolveInnermost?: InnermostAgentResolver;
+    findContext?: (sessionId: string) => LaunchingContext;
+  },
+): LaunchingAgent | null {
+  const session = currentAgentSession(env, options.resolveInnermost);
+  if (!session || !options.subagents || session.agentTool !== 'claude_code') return session;
+  let found: LaunchingContext;
+  try {
+    found = (options.findContext ?? ((sessionId) => findLaunchingContext({ sessionId, env })))(session.sessionId);
+  } catch {
+    return session;
+  }
+  if (found.kind === 'ambiguous') return null;
+  if (found.kind === 'subagent') return { ...session, subagentId: found.subagentId };
+  return session;
+}
+
 function slotFields(
   session: SlotRegistryEntry,
 ): Pick<SessionSlotBinding, 'slotId' | 'occupancyKey' | 'branch'> {
@@ -150,8 +188,11 @@ export function recordLaunchBinding(options: {
   env?: Env;
   at?: string;
   resolveInnermost?: InnermostAgentResolver;
+  /** The launching context, when the caller found it (a subagent included); `null` for none. */
+  agent?: LaunchingAgent | null;
 }): SessionSlotBinding | null {
-  const agent = currentAgentSession(options.env ?? process.env, options.resolveInnermost);
+  const agent =
+    options.agent !== undefined ? options.agent : currentAgentSession(options.env ?? process.env, options.resolveInnermost);
   if (!agent) return null;
   return recordSessionBinding(options.harnessRoot, {
     ...agent,

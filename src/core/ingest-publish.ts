@@ -32,7 +32,9 @@ import {
   enqueueIngest,
   getIngestQueueRoot,
   readIngestQueueState,
+  receiverAdvertises,
   receiverTakesSlotlessAttempts,
+  receiverTakesSubagentSegments,
   resolveQueueReceiver,
   type DrainResult,
   type EvidenceFileRef,
@@ -116,6 +118,11 @@ function isSlotlessAttempt(record: IngestV2Record): boolean {
   return record.type === 'Attempt' && (record.slotId === null || record.branch === null || record.baseCommit === null);
 }
 
+/** A `SessionSegment` of a subagent: only for a receiver that says it stores them. */
+function isSubagentSegment(record: IngestV2Record): boolean {
+  return record.type === 'SessionSegment' && record.subagentId !== undefined;
+}
+
 /**
  * Whether every receiver that takes this repository's records stores slotless
  * (automatic) attempts (`slotlessAttempts` in its capabilities). The strictest
@@ -128,6 +135,24 @@ function isSlotlessAttempt(record: IngestV2Record): boolean {
 export async function receiversTakeSlotlessAttempts(
   options: PublishOptions & { timeoutMs?: number; now?: () => number } = {},
 ): Promise<boolean> {
+  return everyReceiverAdvertises('slotlessAttempts', options);
+}
+
+/**
+ * Whether every receiver that takes this repository's records stores a
+ * subagent's own session segments (`subagentSegments`, ADR 0004 section 2b),
+ * by the same strictest rule as {@link receiversTakeSlotlessAttempts}.
+ */
+export async function receiversTakeSubagentSegments(
+  options: PublishOptions & { timeoutMs?: number; now?: () => number } = {},
+): Promise<boolean> {
+  return everyReceiverAdvertises('subagentSegments', options);
+}
+
+async function everyReceiverAdvertises(
+  capability: 'slotlessAttempts' | 'subagentSegments',
+  options: PublishOptions & { timeoutMs?: number; now?: () => number },
+): Promise<boolean> {
   try {
     const env = options.env ?? process.env;
     const root = getIngestQueueRoot(env);
@@ -136,7 +161,7 @@ export async function receiversTakeSlotlessAttempts(
     if (destinations.length === 0) return false;
     const now = options.now ?? Date.now;
     for (const destination of destinations) {
-      let takes = receiverTakesSlotlessAttempts(readIngestQueueState(root, destination.name), now());
+      let takes = receiverAdvertises(readIngestQueueState(root, destination.name), capability, now());
       if (takes === undefined) {
         const receiver = resolveQueueReceiver(destination.name, env, options.destinations);
         if (receiver === 'withdrawn' || 'error' in receiver) return false;
@@ -146,7 +171,7 @@ export async function receiversTakeSlotlessAttempts(
           timeoutMs: options.timeoutMs ?? 1_500,
           ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
         });
-        takes = check.capabilities?.slotlessAttempts === true;
+        takes = check.capabilities?.[capability] === true;
       }
       if (!takes) return false;
     }
@@ -308,6 +333,10 @@ export function queueIngest(batch: IngestPublishBatch, options: PublishOptions =
         if (adapted.some(isSlotlessAttempt) && receiverTakesSlotlessAttempts(readIngestQueueState(queueRoot, destination.name), Date.now()) !== true) {
           adapted = adapted.filter((record) => !isSlotlessAttempt(record));
         }
+        // Nor a subagent's own segments: stored as its session's, they would put the session in the slot.
+        if (adapted.some(isSubagentSegment) && receiverTakesSubagentSegments(readIngestQueueState(queueRoot, destination.name), Date.now()) !== true) {
+          adapted = adapted.filter((record) => !isSubagentSegment(record));
+        }
         for (let index = 0; index < adapted.length; index += INGEST_V2_MAX_RECORDS_PER_BATCH) {
           const chunk = adapted.slice(index, index + INGEST_V2_MAX_RECORDS_PER_BATCH);
           if (enqueueIngest(destination.name, 'records', { records: chunk }, enqueueOptions)) queued.add(destination.name);
@@ -444,6 +473,7 @@ export function buildSegmentRecord(context: SessionContext, segment: SessionSegm
     type: 'SessionSegment',
     agentTool: context.agentTool,
     sessionId: context.sessionId,
+    ...(context.subagentId ? { subagentId: context.subagentId } : {}),
     attemptId: segment.attributes[SEGMENT_ATTR.attemptId] ?? null,
     ...segment,
   };

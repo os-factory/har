@@ -278,6 +278,74 @@ usage may have no cost. In ingest records ([ADR 0005](0005-ingest-contract-v2.md
 `slotId`, `branch` and `baseCommit` of an `Attempt` may be `null` (an automatic
 attempt), and `launchedBy` and `telemetry` are optional.
 
+### 2b. Subagents: each one is attributed like its own session (amendment, Proposed)
+
+- Status: Proposed (amendment to this ADR, 2026-12-14)
+
+A Claude Code subagent reports its parent's session id, in hook events and in
+the `CLAUDE_CODE_SESSION_ID` of every command it runs. With section 2 alone, a
+launch run by a subagent binds its **parent**, and parallel subagents of one
+session are one session: subagent B's launch closes subagent A's segment.
+
+**Key.** A segment belongs to a context: a session, or one subagent of it,
+keyed by (agent tool, session id, subagent id). The subagent id is the
+provider's own (Claude Code's `agent_id`; transcripts carry it as `agentId`).
+In HAR, `agentId` is the slot number, so the field is `subagentId`. Never a
+path or a repository URL.
+
+**Files.** A subagent that launched gets its own session context file, in the
+same version 1 format, with `subagentId` set:
+
+```
+~/.har/sessions/<agent-tool>/<session-id>/subagents/<subagent-id>.json
+```
+
+The session's own file is unchanged. otel-hook 0.21.0 and later read, for an
+event emitted inside a subagent, that subagent's file as well, and take its
+segment in force before the session's. A subagent without a file, or without a
+segment in force in it, takes its session's, as before.
+
+**Which context launched.** No variable names the subagent running a command.
+Its transcript does: while a tool call runs, the assistant record that asked
+for it is written and its result is not. At launch, HAR reads the tails of the
+session's transcripts (`<projects>/<project>/<session-id>.jsonl` and
+`<session-id>/subagents/agent-<id>.jsonl`, written in the last six hours) for a
+pending call that runs `har env launch` or the `har_launch_environment` MCP
+tool. Exactly one subagent with one: that subagent launched. Only the session:
+the session. Several contexts at once: ambiguous, and the launch binds no one
+(its slot is still attributed by its work context, section 2a). None (a
+background command, transcripts elsewhere): the session, as before. Only the
+ids leave the transcripts.
+
+**Launch rule.** The rule of section 2a applies to the launching context's own
+file. A subagent's launch never writes its session's file, with one exception:
+once two or more slots launched in the session, by it or by any of its
+subagents, are live at once, the session's own turns go to its automatic
+work unit (an `orchestrator` segment), and every such slot's work unit in this
+repository is linked under it. A session that launches while its subagents hold
+another live slot orchestrates too, instead of moving into the slot. Slots
+launched one after the other, each ended before the next, never count: that is
+not orchestrating. The automatic work unit stays one per session, whichever
+context triggered it.
+
+**Gate.** All of this applies only when every receiver of the repository's
+records advertises `subagentSegments: true` in `GET v2/capabilities` and the
+installed otel-hook is 0.21.0 or later. Otherwise a launch is its session's,
+exactly as before, and no subagent file is written. A `SessionSegment` with a
+`subagentId` is never sent to a receiver that has not advertised the
+capability.
+
+**Records.** `SessionSegment` gains an optional `subagentId`; its record key
+gains it when set, so a subagent's segment and its session's opening at the
+same instant are two records. A receiver resolves a record with
+`otelhook.subagent.id` to that subagent's segment in force, else to its
+session's; a record without one resolves as before. Session refs of a factory
+run stay per session: a subagent's segment counts for its session.
+
+**Shell-only work.** A subagent that only runs commands in a slot produces no
+file event to place it by. Its launch binding covers it: its own segment is in
+force for every record it emits until the slot ends.
+
 ### 3. Telemetry is stamped where it is produced
 
 otel-hook reads the session context on every hook event. It already runs as

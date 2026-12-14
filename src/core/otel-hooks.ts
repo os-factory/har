@@ -77,6 +77,12 @@ import {
  */
 export const OTEL_HOOKS_VERSION = '0.17.0';
 
+/**
+ * First otel-hook that reads a subagent's own session context file
+ * (`<session-id>/subagents/<subagent-id>.json`). Gated on the version alone.
+ */
+export const OTEL_HOOK_SUBAGENT_CONTEXT_MIN_VERSION = '0.21.0';
+
 /** Pinned npm package for reproducible installs (replaces Python opentelemetry-hooks). */
 export const OTEL_HOOKS_PACKAGE = `@osfactory/otel-hook@${OTEL_HOOKS_VERSION}`;
 
@@ -204,6 +210,13 @@ export interface OtelHookFeatures {
    * Absent: no.
    */
   worktreeContext?: boolean;
+  /**
+   * Reads a subagent's own session context file and stamps its events from it
+   * before its session's ({@link OTEL_HOOK_SUBAGENT_CONTEXT_MIN_VERSION}, by
+   * version only). Not written to the config: it decides whether a subagent's
+   * launch is attributed to the subagent (ADR 0004 section 2b). Absent: no.
+   */
+  subagentContext?: boolean;
 }
 
 /** Every feature: the pinned version, and what a config is built for when no hook is installed yet. */
@@ -214,6 +227,7 @@ export const ALL_OTEL_HOOK_FEATURES: OtelHookFeatures = Object.freeze({
   sessionContext: true,
   scopes: true,
   worktreeContext: true,
+  subagentContext: versionAtLeast(OTEL_HOOKS_VERSION, OTEL_HOOK_SUBAGENT_CONTEXT_MIN_VERSION),
 });
 
 /** npm name of the package {@link OTEL_HOOKS_PACKAGE} pins. */
@@ -363,7 +377,13 @@ export function detectOtelHookFeatures(hooksHome = getOtelHooksHome()): OtelHook
     sessionContext: has('0.12.0', 'session-context-dir'),
     scopes: has(OTEL_HOOK_SCOPES_MIN_VERSION, OTEL_HOOK_SCOPES_MARKER),
     worktreeContext: versionAtLeast(version, OTEL_HOOK_WORKTREE_CONTEXT_MIN_VERSION),
+    subagentContext: versionAtLeast(version, OTEL_HOOK_SUBAGENT_CONTEXT_MIN_VERSION),
   };
+}
+
+/** Whether the installed otel-hook stamps a subagent's events from its own context file. Not installed: no. */
+export function otelHookReadsSubagentContext(hooksHome = getOtelHooksHome()): boolean {
+  return detectOtelHookFeatures(hooksHome)?.subagentContext === true;
 }
 
 /** Whether the installed otel-hook stamps from worktree work contexts. Not installed: no. */

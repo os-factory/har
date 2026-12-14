@@ -81,6 +81,25 @@ the branch or a path. It is written at launch and `work-bind` and removed at
 every worktree. The file never leaves the machine; an exporter that reads it can
 stamp a record with the work of the worktree it touched (ADR 0004 section 2a).
 
+### Claude Code subagents
+
+A Claude Code subagent runs its commands with its parent's session id, and no
+variable names the subagent. When `har env launch` runs, HAR finds which
+context of the session is running it from the session's transcripts: the one
+with the launch still pending. A subagent's launch then binds that subagent,
+keyed by the session id and the subagent id, and writes its own session context
+file (`~/.har/sessions/<agent-tool>/<session-id>/subagents/<subagent-id>.json`).
+Its session is left alone. Two subagents launching slots in parallel, in one
+repository or two, keep their own attribution.
+
+Once two or more slots launched in one session (by any of its subagents or by
+itself) are live at once, the session's own turns are booked on its automatic
+work unit, with those slots' work units linked under it (ADR 0004 section 2b).
+
+This needs otel-hook 0.21.0 or newer, which stamps a subagent's records from
+its own file, and receivers that advertise `subagentSegments`. Until both hold,
+a launch run by a subagent binds its session, as in earlier releases.
+
 HAR turns no agent's native telemetry on. Earlier versions pointed Claude Code's
 own exporter at Mission Control through the `env` block of
 `~/.claude/settings.json`; HAR now removes the keys it wrote there (a key you
@@ -94,13 +113,18 @@ is not configured either.
 - **Interleaved worktrees in one context.** An agent alternating between two
   worktrees within a turn has each observation attributed to the worktree it most
   recently touched.
-- **Subagents launching slots.** A Claude subagent's commands carry its parent's
-  session id, so a launch run by a subagent binds the parent session; the
-  subagent's own file events move it to its slot. A Codex subagent is its own
-  thread; HAR reports it as a subagent of the root thread.
+- **Subagents launching slots.** With otel-hook older than 0.21.0, or a
+  receiver that does not advertise `subagentSegments`, a launch run by a Claude
+  subagent binds its parent session; the subagent's own file events move it to
+  its slot. When several contexts of one session run a launch at the same
+  moment, HAR cannot tell which one ran which, and binds none of them: their
+  slots are still attributed through their work contexts. A launch run in the
+  background (its tool call returns before it ends) is its session's. A Codex
+  subagent is its own thread; HAR reports it as a subagent of the root thread.
 - **Shell-only work in Claude Code.** Claude's hook `cwd` is the session's, so
   Bash-only work in a worktree is attributed through launch bindings and file
-  events.
+  events. A subagent that launched its slot is covered by its own launch
+  binding: its records go to that slot until it ends, file events or not.
 - **Codex granularity.** A Codex observation is a whole turn, timestamped at its
   last response; a turn that launches a slot is booked on that slot.
 - **No offline record.** Usage reaches receivers only through otel-hook: usage

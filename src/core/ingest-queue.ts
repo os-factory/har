@@ -141,6 +141,8 @@ export interface IngestQueueState {
     extensionRecordTypes?: string[];
     /** The receiver's `slotlessAttempts` (false when it did not say). Absent: not known. */
     slotlessAttempts?: boolean;
+    /** The receiver's `subagentSegments` (false when it did not say). Absent: not known. */
+    subagentSegments?: boolean;
   };
   /** The receiver answered 501 on an evidence endpoint: it stores no evidence. */
   evidenceRefused?: { at: number; detail: string };
@@ -187,10 +189,28 @@ export function receiverTakesExtensionTypes(
  * than {@link CAPABILITIES_TTL_MS}.
  */
 export function receiverTakesSlotlessAttempts(state: IngestQueueState, now: number): boolean | undefined {
+  return receiverAdvertises(state, 'slotlessAttempts', now);
+}
+
+/**
+ * Whether the receiver stores a subagent's own session segments (ADR 0004
+ * section 2b), from its last capability check: undefined when that check is
+ * missing, failed, or older than {@link CAPABILITIES_TTL_MS}.
+ */
+export function receiverTakesSubagentSegments(state: IngestQueueState, now: number): boolean | undefined {
+  return receiverAdvertises(state, 'subagentSegments', now);
+}
+
+/** A boolean capability from the receiver's last check, while it is fresh. */
+export function receiverAdvertises(
+  state: IngestQueueState,
+  capability: 'slotlessAttempts' | 'subagentSegments',
+  now: number,
+): boolean | undefined {
   const capabilities = state.capabilities;
-  if (!capabilities?.ok || capabilities.slotlessAttempts === undefined) return undefined;
+  if (!capabilities?.ok || capabilities[capability] === undefined) return undefined;
   if (now - capabilities.checkedAt >= CAPABILITIES_TTL_MS) return undefined;
-  return capabilities.slotlessAttempts;
+  return capabilities[capability];
 }
 
 /**
@@ -1074,6 +1094,7 @@ export async function checkReceiverCapabilities(
               evidence: check.capabilities.evidence,
               extensionRecordTypes: check.capabilities.extensionRecordTypes ?? [],
               slotlessAttempts: check.capabilities.slotlessAttempts === true,
+              subagentSegments: check.capabilities.subagentSegments === true,
             }
           : {}),
       },

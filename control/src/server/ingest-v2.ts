@@ -42,6 +42,8 @@ export function ingestV2Capabilities(): IngestV2Capabilities {
     maxEvidenceBytes: MAX_EVIDENCE_BYTES,
     // Automatic attempts (ADR 0004 section 2a) are stored with slot ''.
     slotlessAttempts: true,
+    // A subagent's own segments (ADR 0004 section 2b) are stored with their subagentId.
+    subagentSegments: true,
   };
 }
 
@@ -207,6 +209,7 @@ async function writeSessionSegment(db: Db, record: IngestV2RecordOf<'SessionSegm
   const data = {
     agentTool: record.agentTool,
     sessionId: record.sessionId,
+    subagentId: record.subagentId ?? '',
     kind: 'segment',
     attemptId: record.attemptId,
     workUnitId: attrs['factory.work_unit.id'] ?? attempt?.workUnitId ?? null,
