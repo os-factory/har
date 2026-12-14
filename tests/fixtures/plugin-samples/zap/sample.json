@@ -101,13 +101,13 @@
       "kind": "pass",
       "name": "ZAP_TARGET overrides the slot ports",
       "env": {
-        "ZAP_TARGET": "http://127.0.0.1:8010"
+        "ZAP_TARGET": "http://127.0.0.1:${API_PORT}"
       },
       "expect": {
         "exit": 0,
         "status": "pass",
         "match": [
-          "\"target\": \"http://127.0.0.1:8010\""
+          "\"target\": \"http://127.0.0.1:${API_PORT}\""
         ]
       }
     },
@@ -134,7 +134,7 @@
         "status": "error",
         "match": [
           "No app answers on the slot's ports",
-          "har env launch 1"
+          "har env launch ${SLOT}"
         ]
       }
     },

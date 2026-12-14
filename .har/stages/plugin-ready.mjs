@@ -161,9 +161,24 @@ function cleanupCase(c, workDir, fixture) {
   sh('git reset -q --hard && git clean -qfd', workDir);
 }
 
+// Case env values and expect.match may name ${SLOT} and the slot's own env (${API_PORT},
+// ${FE_PORT}, ...), so a case does not hard-code one slot's ports.
+function slotVars(workDir) {
+  const vars = { SLOT };
+  const file = path.join(workDir, `.env.agent.${SLOT}`);
+  if (!fs.existsSync(file)) return vars;
+  for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
+    const m = line.match(/^\s*(?:export\s+)?([A-Za-z_]\w*)=(.*)$/);
+    if (m) vars[m[1]] = m[2].trim().replace(/^(['"])(.*)\1$/, '$2');
+  }
+  return vars;
+}
+const expand = (text, vars) => text.replace(/\$\{(\w+)\}/g, (all, k) => vars[k] ?? all);
+
 // Run the plugin's stage the way HAR does, or directly with a bare PATH (tool-missing cases).
 function runStage(c, stageId, workDir, fixture) {
-  const env = { ...(c.env || {}) };
+  const vars = slotVars(workDir);
+  const env = Object.fromEntries(Object.entries(c.env || {}).map(([k, v]) => [k, expand(v, vars)]));
   if (c.run !== 'direct') return har(['env', 'run-stage', SLOT, stageId], fixture, env);
   const stage = stages.find((s) => s.id === stageId);
   const bare = [SHIM, '/usr/bin', '/bin', path.dirname(process.execPath)].join(':');
@@ -264,7 +279,8 @@ const stations = {
         if (e.exit !== undefined && r.code !== e.exit) problems.push(`exit ${r.code}, want ${e.exit}`);
         if (e.status && !result) problems.push('stdout is not one JSON result');
         else if (e.status && result.status !== e.status) problems.push(`status ${result.status}, want ${e.status}`);
-        for (const m of e.match || []) if (!new RegExp(m).test(text)) problems.push(`output lacks /${m}/`);
+        const vars = slotVars(workDir);
+        for (const m of (e.match || []).map((x) => expand(x, vars))) if (!new RegExp(m).test(text)) problems.push(`output lacks /${m}/`);
         check(`[${c.kind}] ${c.name}`, !problems.length, problems.join('; '));
         cleanupCase(c, workDir, fx.dir);
       }
@@ -293,7 +309,9 @@ const stations = {
         if (!c) { check(`sample has a ${want ? 'pass' : 'fail'} case for verify`, false); continue; }
         if (!applyCase(c, workDir, fx.dir)) { cleanupCase(c, workDir, fx.dir); continue; }
         for (const s of stages) {
-          const v = har(['env', 'verify', SLOT, '--json', ...(s.tier === 'full' ? ['--full'] : [])], fx.dir, c.env);
+          const vars = slotVars(workDir);
+          const env = Object.fromEntries(Object.entries(c.env || {}).map(([k, x]) => [k, expand(x, vars)]));
+          const v = har(['env', 'verify', SLOT, '--json', ...(s.tier === 'full' ? ['--full'] : [])], fx.dir, env);
           const report = parseJson(v.out);
           const entry = report?.stages?.find((x) => x.name === s.id);
           check(`verify runs ${s.id} and it ${want ? 'passes' : 'fails'} on "${c.name}"`, entry && entry.pass === want,
