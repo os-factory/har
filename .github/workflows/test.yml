@@ -48,6 +48,9 @@ jobs:
               - 'src/templates/plugins/**'
               - 'tests/fixtures/plugin-samples/**'
               - '.har/lines/plugin-ready/**'
+              # The gate runs these installed copies, not the bundle above.
+              - '.har/stages/plugin-ready.mjs'
+              - '.har/stages/plugin-*.sh'
               - 'scripts/plugin-ready.sh'
 
   test:

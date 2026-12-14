@@ -10,7 +10,7 @@ plugin a pull request changes (`Plugin ready` job in `.github/workflows/test.yml
 ```bash
 npm run build
 scripts/plugin-ready.sh <plugin-id>              # all four stations
-STATION=S2 scripts/plugin-ready.sh <plugin-id>   # stop after one station
+STATION=S2 scripts/plugin-ready.sh <plugin-id>   # stations S1 to S2 only (the gate is cumulative)
 scripts/plugin-ready.sh --changed origin/main    # what CI runs
 ```
 
@@ -27,6 +27,13 @@ Plugins whose stage runs a container need Docker.
 | S4 Verify | `plugin-verify` | `har env verify` runs the stage, passes on the first pass case and fails on the first fail case (the profile's other stages are made no-ops in this fixture) |
 
 Stations 2 to 4 each build a fresh git repo from the sample and tear their slot down.
+The fixture slot is 5 (set `PLUGIN_READY_SLOT` to change it); slot 1 is the one most
+likely held by another repo on a dev machine.
+
+The gate runs the installed copies in `.har/stages/` (`plugin-ready.mjs`,
+`plugin-*.sh`), not the files in `stages/` here. Edit both, or edit here and run
+`har line add .har/lines/plugin-ready --force`; `tests/repo-lines-installed.test.ts`
+fails while they differ.
 
 ## Samples
 
@@ -50,7 +57,8 @@ A case:
 - `kind`: `pass`, `fail` or `tool-missing`. Each plugin needs at least one of each.
 - `setup` / `cleanup`: shell run in the slot work dir. `$W` is the work dir, `$F` the fixture repo, `$SHIM` an empty folder put first on PATH for `direct` runs. The work dir is reset (`git reset --hard`, `git clean -fd`) before and after each case; undo changes to ignored files (like `node_modules`) in `cleanup`.
 - `run: "direct"`: call the stage script with a bare PATH, for tool-missing cases that HAR's runner would otherwise rescue with its own PATH.
-- `expect.match`: regexes that must all match stdout plus stderr. Assert the reason, not only the exit code.
+- `expect.match`: regexes that must all match stdout plus stderr. Required, with at least one: assert the reason, not only the exit code.
+- S1 rejects unknown keys and wrong types in `sample.json`, and the other stations refuse to run on such a sample.
 
 Before opening the PR, also break the stage on purpose (for example report `pass` where it should fail) and check that S3 fails, then run the plugin once on a real project.
 

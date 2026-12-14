@@ -5,7 +5,9 @@
 //   behaviour every sample case in a real slot through `har env run-stage`
 //   verify    `har env verify` passes on the clean sample and fails on the bad one
 //
-// Inputs (env): PLUGIN=<id>; HAR_SRC=<HAR checkout, built> (default: this repo)
+// Inputs (env): PLUGIN=<id>; HAR_SRC=<HAR checkout, built> (default: this repo);
+//   PLUGIN_READY_SLOT=<slot> for the fixture slots (default 5: slot 1 is the one most
+//   likely held by another repo on a dev machine, and HAR guards slots across repos)
 // Samples: tests/fixtures/plugin-samples/<id>/sample.json and .../fixture/
 // Run with scripts/plugin-ready.sh <id>.
 // Prints one JSON result to stdout, progress to stderr; exit 0 only when every check passes.
@@ -17,6 +19,7 @@ const station = process.argv[2];
 const PLUGIN = process.env.PLUGIN;
 const ROOT = path.resolve(process.env.HAR_HARNESS_DIR || path.join(import.meta.dirname, '..'), '..');
 const HAR_SRC = path.resolve((process.env.HAR_SRC || ROOT).replace(/^~(?=\/)/, process.env.HOME));
+const SLOT = String(process.env.PLUGIN_READY_SLOT || 5);
 const started = Date.now();
 const checks = [];
 const log = (msg) => process.stderr.write(`==> [plugin-ready ${station} ${PLUGIN || '?'}] ${msg}\n`);
@@ -46,6 +49,46 @@ const sample = fs.existsSync(path.join(SAMPLES, 'sample.json'))
 fs.rmSync(ART, { recursive: true, force: true });
 fs.mkdirSync(ART, { recursive: true });
 
+// sample.json is hand-written: reject unknown keys and wrong types, or a typo such as
+// "exits" would silently make a case check less than its author meant.
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+function sampleProblems(s) {
+  if (s === null) return [];
+  if (!isObj(s)) return ['sample.json must be an object'];
+  const p = [];
+  for (const k of Object.keys(s)) if (!['profile', 'cases'].includes(k)) p.push(`unknown key "${k}"`);
+  if (s.profile !== undefined && typeof s.profile !== 'string') p.push('profile must be a string');
+  if (!Array.isArray(s.cases) || !s.cases.length) return [...p, 'cases must be a non-empty array'];
+  const names = new Set();
+  s.cases.forEach((c, i) => {
+    const at = `cases[${i}]${typeof c?.name === 'string' ? ` "${c.name}"` : ''}`;
+    if (!isObj(c)) { p.push(`${at} must be an object`); return; }
+    for (const k of Object.keys(c)) {
+      if (!['kind', 'name', 'setup', 'cleanup', 'env', 'run', 'stage', 'expect'].includes(k)) p.push(`${at}: unknown key "${k}"`);
+    }
+    if (!['pass', 'fail', 'tool-missing'].includes(c.kind)) p.push(`${at}: kind must be pass, fail or tool-missing`);
+    if (typeof c.name !== 'string' || !c.name) p.push(`${at}: name must be a non-empty string`);
+    else if (names.has(c.name)) p.push(`${at}: duplicate name`);
+    else names.add(c.name);
+    for (const k of ['setup', 'cleanup', 'stage']) if (c[k] !== undefined && typeof c[k] !== 'string') p.push(`${at}: ${k} must be a string`);
+    if (typeof c.stage === 'string' && !stages.some((st) => st.id === c.stage)) p.push(`${at}: stage "${c.stage}" is not a stage of ${PLUGIN}`);
+    if (c.run !== undefined && c.run !== 'direct') p.push(`${at}: run must be "direct" or absent`);
+    if (c.env !== undefined && (!isObj(c.env) || Object.values(c.env).some((v) => typeof v !== 'string'))) p.push(`${at}: env must map names to strings`);
+    const e = c.expect;
+    if (!isObj(e)) { p.push(`${at}: expect must be an object`); return; }
+    for (const k of Object.keys(e)) if (!['exit', 'status', 'match'].includes(k)) p.push(`${at}: unknown expect key "${k}"`);
+    if (e.exit !== undefined && !Number.isInteger(e.exit)) p.push(`${at}: expect.exit must be an integer`);
+    if (e.status !== undefined && (typeof e.status !== 'string' || !e.status)) p.push(`${at}: expect.status must be a string`);
+    if (!Array.isArray(e.match) || !e.match.length) p.push(`${at}: expect.match must list at least one regex (assert the reason, not only the exit code)`);
+    else for (const m of e.match) {
+      try { new RegExp(m); } catch { p.push(`${at}: expect.match has an invalid regex /${m}/`); }
+    }
+  });
+  return p;
+}
+const badSample = sampleProblems(sample);
+if (badSample.length && station !== 'static') finish(`tests/fixtures/plugin-samples/${PLUGIN}/sample.json: ${badSample.join('; ')}`);
+
 // Commands run in a fixture repo must not see this repo's own stage env.
 const cleanEnv = (extra = {}) => {
   const env = { ...process.env };
@@ -58,13 +101,9 @@ const run = (cmd, args, opts = {}) => {
 };
 const har = (args, cwd, env) => run('node', [path.join(HAR_SRC, 'dist/index.js'), ...args], { cwd, env });
 const sh = (script, cwd, env) => run('bash', ['-c', script], { cwd, env });
-const firstJson = (text) => {
-  const start = text.indexOf('{');
-  for (let end = text.lastIndexOf('}'); start >= 0 && end > start; end = text.lastIndexOf('}', end - 1)) {
-    try { return JSON.parse(text.slice(start, end + 1)); } catch {}
-  }
-  return null;
-};
+// HAR's --json commands and stage scripts print one JSON document on stdout: anything
+// else there is itself a failure, so do not dig a document out of surrounding text.
+const parseJson = (text) => { try { return JSON.parse(text); } catch { return null; } };
 const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
   e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]);
 
@@ -93,16 +132,18 @@ function makeFixture(name, { onboard = false, prepare } = {}) {
   return { dir, ok: true, log: logText };
 }
 
-// Launch slot 1 in a fixture, run fn(workDir), always tear the slot down.
+// Launch SLOT in a fixture, run fn(workDir), always tear the slot down.
 function withSlot(fixture, fn) {
-  const launch = har(['env', 'launch', '1'], fixture);
-  if (!check('slot launches', launch.code === 0, (launch.out + launch.err).slice(-400))) return;
+  const launch = har(['env', 'launch', SLOT], fixture);
+  if (!check(`slot ${SLOT} launches`, launch.code === 0, (launch.out + launch.err).slice(-400))) return;
   try {
-    const status = firstJson(har(['env', 'status', '--json'], fixture).out);
-    const workDir = status?.slots?.find((s) => s.agentId === 1)?.workDir;
-    if (check('slot work dir found', workDir && fs.existsSync(workDir), workDir)) fn(workDir);
+    const status = har(['env', 'status', '--json'], fixture);
+    const workDir = parseJson(status.out)?.slots?.find((s) => String(s.agentId) === SLOT)?.workDir;
+    if (check('slot work dir found', workDir && fs.existsSync(workDir), workDir || status.out.slice(0, 300))) fn(workDir);
   } finally {
-    har(['env', 'teardown', '1'], fixture);
+    // A slot left running keeps its processes and blocks the next run's launch.
+    const down = har(['env', 'teardown', SLOT], fixture);
+    check(`slot ${SLOT} tears down`, down.code === 0, (down.out + down.err).slice(-400));
   }
 }
 
@@ -123,12 +164,12 @@ function cleanupCase(c, workDir, fixture) {
 // Run the plugin's stage the way HAR does, or directly with a bare PATH (tool-missing cases).
 function runStage(c, stageId, workDir, fixture) {
   const env = { ...(c.env || {}) };
-  if (c.run !== 'direct') return har(['env', 'run-stage', '1', stageId], fixture, env);
+  if (c.run !== 'direct') return har(['env', 'run-stage', SLOT, stageId], fixture, env);
   const stage = stages.find((s) => s.id === stageId);
   const bare = [SHIM, '/usr/bin', '/bin', path.dirname(process.execPath)].join(':');
-  return run('bash', [path.join(fixture, '.har', stage.script), '1'], {
+  return run('bash', [path.join(fixture, '.har', stage.script), SLOT], {
     cwd: fixture,
-    env: { ...env, PATH: bare, WORK_DIR: workDir, ENV_FILE: path.join(workDir, '.env.agent.1'), HAR_HARNESS_DIR: path.join(fixture, '.har') },
+    env: { ...env, PATH: bare, AGENT_ID: SLOT, WORK_DIR: workDir, ENV_FILE: path.join(workDir, `.env.agent.${SLOT}`), HAR_HARNESS_DIR: path.join(fixture, '.har') },
   });
 }
 
@@ -177,6 +218,7 @@ const stations = {
     const drift = run('node', ['check-drift.mjs'], { cwd: path.join(HAR_SRC, 'docs') });
     check('docs drift check passes', drift.code === 0, (drift.out + drift.err).trim().split('\n').pop());
 
+    check('sample.json is well-formed', !badSample.length, badSample.join('; '));
     const kinds = new Set((sample?.cases || []).map((c) => c.kind));
     for (const kind of ['pass', 'fail', 'tool-missing']) check(`sample has a ${kind} case`, kinds.has(kind), `tests/fixtures/plugin-samples/${PLUGIN}/sample.json`);
   },
@@ -216,11 +258,12 @@ const stations = {
         const r = runStage(c, stageId, workDir, fx.dir);
         const text = r.out + r.err;
         fs.writeFileSync(path.join(ART, `case-${c.name.replace(/\W+/g, '-')}.log`), text);
-        const result = firstJson(r.out);
+        const result = parseJson(r.out);
         const e = c.expect || {};
         const problems = [];
         if (e.exit !== undefined && r.code !== e.exit) problems.push(`exit ${r.code}, want ${e.exit}`);
-        if (e.status && result?.status !== e.status) problems.push(`status ${result?.status}, want ${e.status}`);
+        if (e.status && !result) problems.push('stdout is not one JSON result');
+        else if (e.status && result.status !== e.status) problems.push(`status ${result.status}, want ${e.status}`);
         for (const m of e.match || []) if (!new RegExp(m).test(text)) problems.push(`output lacks /${m}/`);
         check(`[${c.kind}] ${c.name}`, !problems.length, problems.join('; '));
         cleanupCase(c, workDir, fx.dir);
@@ -248,12 +291,13 @@ const stations = {
     withSlot(fx.dir, (workDir) => {
       for (const [c, want] of [[pass, true], [fail, false]]) {
         if (!c) { check(`sample has a ${want ? 'pass' : 'fail'} case for verify`, false); continue; }
-        if (!applyCase(c, workDir, fx.dir)) continue;
+        if (!applyCase(c, workDir, fx.dir)) { cleanupCase(c, workDir, fx.dir); continue; }
         for (const s of stages) {
-          const v = har(['env', 'verify', '1', '--json', ...(s.tier === 'full' ? ['--full'] : [])], fx.dir, c.env);
-          const entry = firstJson(v.out)?.stages?.find((x) => x.name === s.id);
+          const v = har(['env', 'verify', SLOT, '--json', ...(s.tier === 'full' ? ['--full'] : [])], fx.dir, c.env);
+          const report = parseJson(v.out);
+          const entry = report?.stages?.find((x) => x.name === s.id);
           check(`verify runs ${s.id} and it ${want ? 'passes' : 'fails'} on "${c.name}"`, entry && entry.pass === want,
-            entry ? `pass=${entry.pass}` : 'stage missing from verify');
+            entry ? `pass=${entry.pass}` : report ? 'stage missing from verify' : 'verify --json printed no JSON result');
           if (!want) check(`verify fails overall on "${c.name}"`, v.code !== 0);
         }
         cleanupCase(c, workDir, fx.dir);

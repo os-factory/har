@@ -4,7 +4,8 @@
 #   scripts/plugin-ready.sh <plugin-id>...        those plugins
 #   scripts/plugin-ready.sh --changed <base-ref>  plugins changed since <base-ref>; all
 #                                                 plugins with samples when the line changed
-#   STATION=S2 scripts/plugin-ready.sh <id>       stop after one station
+#   STATION=S2 scripts/plugin-ready.sh <id>       run stations S1 to S2 only
+#   PLUGIN_READY_SLOT=3 scripts/plugin-ready.sh <id>  fixture slot (default 5)
 #
 # Needs a built CLI (npm run build) and Docker for plugins whose stage uses it.
 set -euo pipefail
@@ -18,7 +19,8 @@ NO_SAMPLES_YET=" cypress gitleaks kerno playwright rocketsim semgrep sonarcloud 
 if [ "${1:-}" = "--changed" ]; then
   BASE="${2:?Usage: scripts/plugin-ready.sh --changed <base-ref>}"
   CHANGED="$(git -C "$ROOT" diff --name-only "$BASE"...HEAD)"
-  if printf '%s\n' "$CHANGED" | grep -qE '^(\.har/lines/plugin-ready/|scripts/plugin-ready\.sh$)'; then
+  # The line's bundle, its installed copies (what the gate runs) or this script.
+  if printf '%s\n' "$CHANGED" | grep -qE '^(\.har/lines/plugin-ready/|\.har/stages/plugin-(ready\.mjs|[a-z]+\.sh)$|scripts/plugin-ready\.sh$)'; then
     IDS="$(ls "$ROOT/$SAMPLES")"
   else
     IDS="$(printf '%s\n' "$CHANGED" | awk -F/ '($1"/"$2"/"$3 == "src/templates/plugins" || $1"/"$2"/"$3 == "'"$SAMPLES"'") && NF > 4 { print $4 }' | sort -u)"
