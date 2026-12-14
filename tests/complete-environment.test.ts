@@ -323,7 +323,7 @@ describe('completeEnvironment with required lines (BE-3852)', () => {
     });
 
     const result = await completeEnvironment({ repoPath: dir, agentId: 1, verify: true, capture: true });
-    expect(mockedGates).toHaveBeenCalledWith({ repoPath: dir, agentId: 1 }); // the harness root
+    expect(mockedGates).toHaveBeenCalledWith({ repoPath: dir, agentId: 1, runVerifyLine: expect.any(Function) }); // the harness root
     expect(result.code).toBe(1);
     expect(result.stderr).toContain('Required lines did not pass');
     expect(result.stderr).toContain('beta-line@S1: FAILED');

@@ -97,7 +97,7 @@ import {
 } from './verification-spans';
 import { runStageWith } from './stage-run';
 import { recordVerifyOutcome } from './verify-record';
-import { recordVerifyLineRun, runLineGates } from './lines';
+import { recordVerifyLineRun, runLineGates, type VerifyLineRunner } from './lines';
 import { ensureRepositoryWorkContext, removeSlotWorkContext, slotWorkContextGitDir, writeSlotWorkContext } from './work-context';
 
 /**
@@ -541,6 +541,23 @@ export class RunService {
     return envResult;
   }
 
+  /**
+   * How `har line gate` runs the team's `verify` line at a verify station: as
+   * `har env verify` (runVerification), without the other required lines, so
+   * there is one way to record a verify.
+   */
+  readonly verifyLineRunner: VerifyLineRunner = async ({ repoPath, agentId, full }) => {
+    const result = await this.runVerification({ repoPath, agentId, full, capture: true, requiredLines: false });
+    const gateRunId = result.verifyLine?.gateRunId;
+    return {
+      ...(gateRunId
+        ? { gateRunId }
+        : { error: (result.stderr.trim() || result.stdout.trim()).split('\n').slice(-20).join('\n') }),
+      ...(result.proof ? { proof: result.proof } : {}),
+      ...(result.proofNote ? { proofNote: result.proofNote } : {}),
+    };
+  };
+
   async runVerification(options: {
     repoPath: string;
     agentId: number;
@@ -553,6 +570,12 @@ export class RunService {
     station?: string;
     /** How to tell the caller to name a line when several are installed (default: the MCP argument). */
     lineHint?: LineHint;
+    /**
+     * With --full and the `verify` line, then run every other required line
+     * (default true). `har line gate` runs the verify line through here and
+     * runs the other lines itself.
+     */
+    requiredLines?: boolean;
   }): Promise<VerificationRunResult> {
     const slotBefore = resolveSlotRegistryContext(options.repoPath, options.agentId);
     const stateRoot = slotBefore?.harnessRoot ?? resolveHarnessRoot(options.repoPath);
@@ -722,11 +745,12 @@ export class RunService {
 
     // --full with the `verify` line: then every other required line, like
     // `har line gate` (the `verify` line's pass on this tree is reused).
-    if (options.full && verifyLine && verification?.status === 'pass') {
+    if (options.full && verifyLine && verification?.status === 'pass' && options.requiredLines !== false) {
       try {
         runResult.requiredLines = await runLineGates({
           repoPath: stateRoot,
           agentId: options.agentId,
+          runVerifyLine: this.verifyLineRunner,
           // The verify line just ran: reuse it even if a stage reads outside the tree.
           freshGateRunIds: verifyLineOutcome?.gateRunId ? [verifyLineOutcome.gateRunId] : [],
         });
@@ -942,7 +966,8 @@ export class RunService {
       }
       // Run the required lines on the verified tree too, unless verify --full already did.
       const gates =
-        verify.requiredLines ?? (await runLineGates({ repoPath: harnessRoot, agentId: options.agentId }));
+        verify.requiredLines ??
+        (await runLineGates({ repoPath: harnessRoot, agentId: options.agentId, runVerifyLine: this.verifyLineRunner }));
       if (!gates.pass) {
         const failures = [
           ...gates.errors.map((e) => `${e.lineId}@${e.station}: ${e.error}`),
@@ -1112,6 +1137,8 @@ export const listArtifacts = defaultRunService.listArtifacts.bind(defaultRunServ
 export const launchEnvironment = defaultRunService.launchEnvironment.bind(defaultRunService);
 export const preflightEnvironment = defaultRunService.preflightEnvironment.bind(defaultRunService);
 export const runVerification = defaultRunService.runVerification.bind(defaultRunService);
+/** Pass as `runVerifyLine` to runLineGate / runLineGates (see RunLineGateOptions.runVerifyLine). */
+export const verifyLineRunner = defaultRunService.verifyLineRunner;
 export const teardownEnvironment = defaultRunService.teardownEnvironment.bind(defaultRunService);
 export const completeEnvironment = defaultRunService.completeEnvironment.bind(defaultRunService);
 export const getEnvironmentStatus = defaultRunService.getEnvironmentStatus.bind(defaultRunService);

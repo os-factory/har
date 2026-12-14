@@ -54,11 +54,10 @@ import { listRuns } from './runs';
 import { HarUsageError } from './expected-errors';
 import { multipleLinesError, toolArgumentLineHint, type LineHint } from './line-programs';
 import { runStage } from './stage-run';
-import { recordVerifyOutcome } from './verify-record';
 import { produceLineProof, type FactoryProofOutcome } from './proof';
 import { findWorkUnit } from './work-units';
 import { markDirty } from './sync-context';
-import type { FactoryRunSessionRef, SlotRegistryEntry, StageResult, VerificationResult } from '../harness/schema';
+import type { FactoryRunSessionRef, StageResult, VerificationResult } from '../harness/schema';
 
 /**
  * Factory-line orchestration (#304).
@@ -276,6 +275,25 @@ export interface RunLineGateOptions {
    * line): reused even when a stage says `reuse: false`.
    */
   freshGateRunIds?: string[];
+  /**
+   * Runs `har env verify` (RunService). The team's `verify` line at a verify
+   * station is run through it, so `har line gate` records a verify the one way
+   * `har env verify` does (staged logs, run id, trace link, proof). Required to
+   * run that line; every caller passes `verifyLineRunner` from run-service.
+   */
+  runVerifyLine?: VerifyLineRunner;
+}
+
+/** Runs the team's `verify` line as `har env verify` (RunService.runVerification), without the other required lines. */
+export type VerifyLineRunner = (input: { repoPath: string; agentId: number; full: boolean }) => Promise<VerifyLineRunOutcome>;
+
+export interface VerifyLineRunOutcome {
+  /** The `verify` line's gate run the verify recorded; absent when it produced no result. */
+  gateRunId?: string;
+  proof?: FactoryProofOutcome;
+  proofNote?: FactoryProofOutcome;
+  /** Why the verify produced no result (its error output). */
+  error?: string;
 }
 
 export interface LineGateStageResult {
@@ -481,6 +499,9 @@ export async function recordVerifyLineRun(input: RecordVerifyLineRunInput): Prom
         status: step.pass ? 'pass' : 'fail',
         ...(input.runId ? { runId: input.runId } : {}),
         ...(typeof step.ms === 'number' ? { durationMs: step.ms } : {}),
+        ...(!step.pass && step.output?.trim()
+          ? { reason: step.output.trim().split('\n').slice(-REASON_TAIL_LINES).join('\n') }
+          : {}),
       })),
       pass,
       skipped: false,
@@ -518,54 +539,6 @@ function verifyRunOf(
   if (resolveVerifyLinePlan(definitionRoot, { full: true })?.station === station) return { full: true, agentId };
   if (resolveVerifyLinePlan(definitionRoot, { full: false })?.station === station) return { full: false, agentId };
   return undefined;
-}
-
-/**
- * Record a gate run of the `verify` line as the verify it is (recordVerifyOutcome):
- * the validation the commit gate reads, the verify's factory run and, at full,
- * its `har-verify-full` proof. Never throws: undefined when it could not record.
- */
-async function recordGateAsVerify(input: {
-  harnessRoot: string;
-  definitionRoot: string;
-  checkoutDir: string;
-  agentId: number;
-  full: boolean;
-  slot: SlotRegistryEntry | null | undefined;
-  lineId: string;
-  station: string;
-  stages: LineGateStageResult[];
-  pass: boolean;
-  run: { startedAt: string; finishedAt: string };
-}): Promise<{ proof?: FactoryProofOutcome; proofNote?: FactoryProofOutcome } | undefined> {
-  try {
-    const verification: VerificationResult = {
-      status: input.pass ? 'pass' : 'fail',
-      agent_id: input.agentId,
-      stages: input.stages
-        .filter((stage) => stage.status !== 'skipped')
-        .map((stage) => ({
-          name: stage.stageId,
-          pass: stage.status === 'pass',
-          ...(typeof stage.durationMs === 'number' ? { ms: stage.durationMs } : {}),
-          ...(stage.reason ? { output: stage.reason } : {}),
-        })),
-    };
-    const recorded = await recordVerifyOutcome({
-      harnessRoot: input.harnessRoot,
-      definitionRoot: input.definitionRoot,
-      checkoutDir: input.checkoutDir,
-      verification,
-      full: input.full,
-      agentId: input.agentId,
-      session: input.slot ?? undefined,
-      run: input.run,
-      lineStation: { factoryLine: input.lineId, station: input.station },
-    });
-    return { proof: recorded.proof, proofNote: recorded.proofNote };
-  } catch {
-    return undefined;
-  }
 }
 
 /**
@@ -678,28 +651,11 @@ export async function runLineGate(options: RunLineGateOptions): Promise<RunLineG
     });
     // Factory Commits proof of a run that ran something (BE-3854); off by default, never throws.
     const ran = treeHash && !result.skipped && !result.reusedFrom ? treeHash : undefined;
-    if (ran && asVerify) {
-      const verified = await recordGateAsVerify({
-        harnessRoot,
-        definitionRoot,
-        checkoutDir,
-        agentId: asVerify.agentId,
-        full: asVerify.full,
-        slot,
-        lineId,
-        station: options.station,
-        stages: result.stages,
-        pass: result.pass,
-        run: { startedAt, finishedAt },
-      });
+    // A run of the verify line is a verify (recorded by runVerifyLine), never a
+    // line run with its own proof; only a reused pass of it gets here.
+    if (asVerify) {
       await publishLineGateRun(record);
-      return {
-        gateRunId,
-        ...result,
-        treeHash: ran,
-        ...(verified?.proof ? { proof: verified.proof } : {}),
-        ...(verified?.proofNote ? { proofNote: verified.proofNote } : {}),
-      };
+      return { gateRunId, ...result, ...(treeHash ? { treeHash } : {}) };
     }
     const kindById = new Map(registry.stages.map((stage) => [stage.id, stage.kind]));
     const policyDigest = ran ? lineProgramHash(program) : undefined;
@@ -833,6 +789,36 @@ export async function runLineGate(options: RunLineGateOptions): Promise<RunLineG
     }
   }
 
+  // The verify line at a verify station runs as `har env verify` does: one way
+  // to record a verify (its gate run, validation, proof, factory run, trace).
+  if (asVerify) {
+    if (!options.runVerifyLine) {
+      throw new Error(`Running the "${lineId}" line at "${options.station}" is a verify: runLineGate needs runVerifyLine.`);
+    }
+    const verified = await options.runVerifyLine({ repoPath, agentId: asVerify.agentId, full: asVerify.full });
+    const run = verified.gateRunId
+      ? listLineGateRuns(repoPath, { lineId }).find((record) => record.gateRunId === verified.gateRunId)
+      : undefined;
+    if (!run) {
+      throw new Error(verified.error?.trim() || 'The verify produced no result.');
+    }
+    for (const stage of run.stages) options.stageResults?.set(stage.stageId, stage);
+    const slot = readSlotRegistry(repoPath, asVerify.agentId);
+    const treeHash = treeHashOf(gateCheckoutDir(repoPath, slot));
+    return {
+      gateRunId: run.gateRunId,
+      lineId,
+      scope,
+      station: options.station,
+      stages: run.stages,
+      pass: run.pass,
+      skipped: false,
+      ...(treeHash ? { treeHash } : {}),
+      ...(verified.proof ? { proof: verified.proof } : {}),
+      ...(verified.proofNote ? { proofNote: verified.proofNote } : {}),
+    };
+  }
+
   const results: LineGateStageResult[] = [];
   let pass = true;
 
@@ -922,6 +908,8 @@ export interface RunLineGatesOptions {
    * leave it off.
    */
   requireLinesInCi?: boolean;
+  /** See RunLineGateOptions.runVerifyLine. */
+  runVerifyLine?: VerifyLineRunner;
 }
 
 /** A line that could not run at all (unknown line or station, a stage that needs --agent, …). */
@@ -1077,6 +1065,7 @@ export async function runLineGates(options: RunLineGatesOptions): Promise<RunLin
           rerun: options.rerun,
           stageResults,
           freshGateRunIds: options.freshGateRunIds,
+          runVerifyLine: options.runVerifyLine,
         }),
       );
     } catch (err) {

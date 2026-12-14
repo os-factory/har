@@ -19,6 +19,7 @@ import { dim, divider, error, header, info, success, warn } from '../../utils/lo
 import { LINE_SCOPES, lineScopeAudience, type LineScope } from '../../harness/line-scope';
 import { noteSessionWorktreeRedirect } from '../session-worktree-note';
 import { cliLineHint, shellArg } from '../../core/line-programs';
+import { verifyLineRunner } from '../../core/run-service';
 
 function handleLineCreate(argv: {
   id?: string;
@@ -200,6 +201,7 @@ async function handleLineGates(argv: {
     force: argv.force,
     rerun: argv.rerun,
     requireLinesInCi: true,
+    runVerifyLine: verifyLineRunner,
   });
 
   if (argv.json) {
@@ -271,6 +273,7 @@ async function handleLineGate(argv: {
       agentId: argv.agent,
       force: argv.force,
       rerun: argv.rerun,
+      runVerifyLine: verifyLineRunner,
       lineHint: cliLineHint((id) =>
         [
           `har line gate ${shellArg(argv.station as string)} --line ${id}`,

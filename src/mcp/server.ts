@@ -21,6 +21,7 @@ import {
   runStage,
   runVerification,
   teardownEnvironment,
+  verifyLineRunner,
 } from '../core/run-service';
 import { getRun, listRuns } from '../core/runs';
 import {
@@ -1161,6 +1162,7 @@ export async function handleMcpToolCall(
             agentId,
             force: input.force,
             rerun: input.rerun,
+            runVerifyLine: verifyLineRunner,
           }),
         );
       }
@@ -1174,6 +1176,7 @@ export async function handleMcpToolCall(
           force: input.force,
           rerun: input.rerun,
           requireLinesInCi: true,
+          runVerifyLine: verifyLineRunner,
         }),
       );
     }
