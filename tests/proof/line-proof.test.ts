@@ -5,14 +5,14 @@ import * as path from 'path';
 import { execSync } from 'child_process';
 
 // Which stages pass is under test, not how they run: stub the stage runner.
-jest.mock('../src/core/stage-run', () => ({ runStage: jest.fn() }));
+jest.mock('../../src/core/stage-run', () => ({ runStage: jest.fn() }));
 
-import { scaffoldHarnessBoilerplate } from '../src/harness/generator';
-import { applyLine } from '../src/harness/lines';
-import { createLine } from '../src/harness/line-create';
-import { runLineGate, runLineGates } from '../src/core/lines';
-import { findLineTreeResults } from '../src/core/line-results';
-import { recordCommitAssociation } from '../src/core/hooks';
+import { scaffoldHarnessBoilerplate } from '../../src/harness/generator';
+import { applyLine } from '../../src/harness/lines';
+import { createLine } from '../../src/harness/line-create';
+import { runLineGate, runLineGates } from '../../src/core/lines';
+import { findLineTreeResults } from '../../src/core/line-results';
+import { recordCommitAssociation } from '../../src/core/hooks';
 import {
   lineAttestationFilePath,
   linePolicyId,
@@ -20,10 +20,10 @@ import {
   readAttestationEntry,
   produceValidationProof,
   runFactoryProofQuery,
-} from '../src/core/proof';
-import { recordValidation } from '../src/core/validations';
-import { getVerifyStageIds } from '../src/harness/verify-line';
-import { runStage } from '../src/core/stage-run';
+} from '../../src/core/proof';
+import { recordValidation } from '../../src/core/validations';
+import { getVerifyStageIds } from '../../src/harness/verify-line';
+import { runStage } from '../../src/core/stage-run';
 
 // Reuse of an earlier pass is under test, which happens outside CI only
 // (ci.lines: rerun makes CI run every line): run as on a developer's machine.
@@ -36,7 +36,7 @@ afterAll(() => {
   else process.env.CI = savedCi;
 });
 
-const FAKE_BIN = path.join(__dirname, 'fixtures', 'factory-commits', 'fake-git-factory');
+const FAKE_BIN = path.join(__dirname, '..', 'fixtures', 'factory-commits', 'fake-git-factory');
 const runStageMock = runStage as jest.Mock;
 
 function sh(cwd: string, command: string): string {

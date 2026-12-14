@@ -166,6 +166,8 @@ from that list when you fix it, never add one.
 | Ingest contract v2: records, proofs, evidence, capabilities; fixtures + contract runner (ADR 0005) | `packages/schemas/src/ingest-v2*.ts` (`npm run build --prefix packages/schemas`, then `node packages/schemas/dist/ingest-v2-contract-cli.js <base-url>`) |
 | Line apply / scaffold / ledger / promote | `src/harness/lines.ts`, `line-create.ts`, `line-ledger.ts`, `line-promote.ts` |
 | Line status + cumulative gate orchestration | `src/core/lines.ts` |
+| Record a verify (validation, factory run, `har-verify-full` proof), shared by `env verify` and `line gate` on the `verify` line | `src/core/verify-record.ts` |
+| Move a `verificationStages` list to the `verify` line (`har env maintain`) | `src/harness/verify-line-migration.ts` |
 | Bundle install channels shared by plugins and lines | `src/harness/bundle-resolve.ts` |
 | Bundled example line (seed for `os-factory/har-line`) | `src/templates/lines/example-line/` |
 | Telemetry destinations (schema, denylists: local paths, account identity) | `packages/schemas/src/telemetry-destinations.ts` |
