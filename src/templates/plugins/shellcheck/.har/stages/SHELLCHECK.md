@@ -1,0 +1,66 @@
+# ShellCheck shell lint: authoring & adaptation guide
+
+The `shell-lint` stage runs [ShellCheck](https://github.com/koalaman/shellcheck)
+on every shell script in the agent's work dir and fails when a finding reaches
+the failure threshold. ShellCheck catches quoting bugs, unsafe `cd`, unset
+variables, bashisms in `sh` scripts and other common shell mistakes (`SC` rules).
+
+## Prerequisite
+
+Either of these:
+
+- **`shellcheck` on PATH.** `brew install shellcheck`, `apt-get install shellcheck`,
+  or a binary from [the releases page](https://github.com/koalaman/shellcheck/releases).
+  To use a pinned binary that is not on PATH, set `HARNESS_SHELLCHECK_BIN` in
+  `.har/harness.env` to its path.
+- **Docker running.** Without `shellcheck` on PATH, the stage runs the official
+  `koalaman/shellcheck` image (about 10 MB, pulled from Docker Hub on first use)
+  with the work dir mounted read-only.
+
+The stage fails fast with install hints when neither is available. ShellCheck
+itself sends nothing anywhere.
+
+## Running
+
+```bash
+./.har/stages/shell-lint.sh <agent-id>
+```
+
+The stage lints the files git sees in the work dir (tracked and new, `.gitignore`
+respected) that end in `.sh`, `.bash`, `.ksh`, `.dash` or `.bats`, plus files
+without an extension whose first line is a `sh`, `bash`, `dash`, `ksh` or `bats`
+shebang (scripts in `bin/`, for example). ShellCheck does not support zsh or fish,
+so those scripts are skipped, and so is HAR's own `.har/` folder. A repo with no shell scripts passes with
+`files_checked: 0`.
+
+Each file is checked in its own ShellCheck run, several at a time. On nvm (about
+540 scripts) that takes about a minute with `shellcheck` on PATH and two minutes
+with Docker.
+
+## Artifacts
+
+Written to the **main repo root**, not the worktree:
+
+| Path | Content |
+|---|---|
+| `.har/artifacts/shell-lint/report.json` | ShellCheck `json1` findings (code, level, file, line, message, suggested fix) |
+| `.har/artifacts/shell-lint/shellcheck.log` | ShellCheck stderr, for tool errors |
+
+The stage prints a JSON summary to stdout: `status`, `files_checked`,
+`findings_count`, `failing_count`, `by_level` and the first 50 findings, failing
+ones first. Exit code 0 = pass, 1 = findings at or above the threshold, or a tool
+error (`status: "error"` and an `error` message in the JSON).
+
+## Tuning what fails
+
+- **Threshold.** `HARNESS_SHELLCHECK_SEVERITY` in `.har/harness.env`: `error`,
+  `warning` (default), `info` or `style`. Findings below it stay in the report
+  and do not fail the stage.
+- **One line.** Add `# shellcheck disable=SC2086` on the line above.
+- **A rule everywhere.** Add `disable=SC2086` to a `.shellcheckrc` at the repo
+  root. ShellCheck reads it in both runner modes.
+- **Sourced files.** ShellCheck does not follow `source` by default. Add
+  `external-sources=true` to `.shellcheckrc` and `# shellcheck source=lib.sh`
+  hints where the path is dynamic.
+- **Unknown shell.** For a script without a shebang, add `# shellcheck shell=bash`
+  as its first comment, or `shell=bash` to `.shellcheckrc`.

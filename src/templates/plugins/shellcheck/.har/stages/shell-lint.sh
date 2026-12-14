@@ -1,0 +1,183 @@
+#!/usr/bin/env bash
+# ShellCheck lint for an agent slot.
+# Lints every shell script in the agent work dir (tracked and new files,
+# .gitignore respected) and writes a JSON findings report.
+# Outputs JSON to stdout, human-readable progress to stderr.
+#
+# Usage: ./.har/stages/shell-lint.sh <agent-id>
+#
+# Prerequisite: shellcheck on PATH (brew/apt install shellcheck), or Docker
+# (the stage runs the official koalaman/shellcheck image).
+# Rules come from .shellcheckrc; the failure threshold from
+# HARNESS_SHELLCHECK_SEVERITY in .har/harness.env (default: warning).
+# See: ./.har/stages/SHELLCHECK.md for the adaptation guide.
+set -euo pipefail
+
+# The runner exports WORK_DIR, ENV_FILE, AGENT_ID and HAR_HARNESS_DIR, with
+# harness.env and the slot env file already sourced.
+HARNESS_DIR="${HAR_HARNESS_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+REPO_ROOT="$(cd "$HARNESS_DIR/.." && pwd)"
+
+AGENT_ID="${1:-${AGENT_ID:?Usage: shell-lint.sh <agent-id>}}"
+SHELLCHECK_IMAGE="koalaman/shellcheck:v0.12.0"
+SEVERITY="${HARNESS_SHELLCHECK_SEVERITY:-warning}"
+SHELLCHECK_BIN="${HARNESS_SHELLCHECK_BIN:-shellcheck}"
+
+log() { echo "==> [shell-lint agent-$AGENT_ID] $*" >&2; }
+
+# ── Preflight ─────────────────────────────────────────────────────────────────
+case "$SEVERITY" in
+  error|warning|info|style) ;;
+  *)
+    echo "Error: HARNESS_SHELLCHECK_SEVERITY must be error, warning, info or style (got '$SEVERITY')." >&2
+    exit 1
+    ;;
+esac
+
+if command -v "$SHELLCHECK_BIN" >/dev/null 2>&1; then
+  RUNNER=native
+elif command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+  RUNNER=docker
+else
+  echo "Error: $SHELLCHECK_BIN not found on PATH and Docker is not running." >&2
+  echo "  Start Docker (the stage then runs ${SHELLCHECK_IMAGE})" >&2
+  echo "  Or install it: brew install shellcheck, apt-get install shellcheck," >&2
+  echo "  or a release binary from https://github.com/koalaman/shellcheck/releases" >&2
+  echo "  Then re-run: ./.har/stages/shell-lint.sh ${AGENT_ID}" >&2
+  exit 1
+fi
+
+# ── Artifact directory (main repo root, not the worktree) ─────────────────────
+ARTIFACT_DIR="$REPO_ROOT/.har/artifacts/shell-lint"
+mkdir -p "$ARTIFACT_DIR"
+REPORT_PATH="$ARTIFACT_DIR/report.json"
+LINT_LOG="$ARTIFACT_DIR/shellcheck.log"
+rm -f "$REPORT_PATH" "$LINT_LOG"
+
+# ── Resolve agent env ─────────────────────────────────────────────────────────
+ENV_FILE="${ENV_FILE:?No slot env for agent ${AGENT_ID}. Run har env launch ${AGENT_ID} first}"
+WORK_DIR="${WORK_DIR:?No slot work dir for agent ${AGENT_ID}. Run har env launch ${AGENT_ID} first}"
+
+# ── Find shell scripts ────────────────────────────────────────────────────────
+# *.sh, *.bash, *.ksh, *.dash, *.bats, plus extensionless files whose shebang
+# names sh, bash, dash, ksh or bats (zsh and fish are not supported by ShellCheck).
+# HAR's own .har/ folder is skipped.
+SHEBANG='^#![[:space:]]*/[^[:space:]]*/(env[[:space:]]+(-S[[:space:]]+)?)?(sh|bash|dash|ksh|bats)([[:space:]]|$)'
+FILES=()
+while IFS= read -r -d '' file; do
+  path="$WORK_DIR/$file"
+  [ -f "$path" ] || continue
+  case "$file" in .har/*) continue ;; esac
+  case "${file##*/}" in
+    *.sh|*.bash|*.ksh|*.dash|*.bats) FILES+=("$file") ;;
+    *.*) ;;
+    *)
+      first=""
+      IFS= read -r first <"$path" 2>/dev/null || true
+      if [[ $first =~ $SHEBANG ]]; then FILES+=("$file"); fi
+      ;;
+  esac
+done < <(git -C "$WORK_DIR" ls-files -z -co --exclude-standard)
+
+# ── Lint and report ───────────────────────────────────────────────────────────
+# One shellcheck process per file, several at a time. A single run over many
+# files slows down sharply when they source a large script that is also on the
+# command line (each source re-analyses it), so files are never batched.
+# Exit codes per file: 0 (clean), 1 (findings), 2+ (bad options, unreadable
+# file). Findings at or above HARNESS_SHELLCHECK_SEVERITY fail; the rest stay
+# in the report.
+LIST="$ARTIFACT_DIR/.files"
+: >"$LIST"
+for file in ${FILES[@]+"${FILES[@]}"}; do printf '%s\0' "$file" >>"$LIST"; done
+if [ "${#FILES[@]}" -eq 0 ]; then
+  log "No shell scripts in $WORK_DIR, nothing to lint"
+else
+  log "shellcheck ($RUNNER) on ${#FILES[@]} file(s) in $WORK_DIR, failing at $SEVERITY"
+fi
+
+LIST="$LIST" REPORT_PATH="$REPORT_PATH" LINT_LOG="$LINT_LOG" WORK_DIR="$WORK_DIR" \
+AGENT_ID="$AGENT_ID" RUNNER="$RUNNER" SEVERITY="$SEVERITY" SHELLCHECK_BIN="$SHELLCHECK_BIN" \
+SHELLCHECK_IMAGE="$SHELLCHECK_IMAGE" node - <<'JS' && STAGE_EXIT=0 || STAGE_EXIT=$?
+const fs = require('fs');
+const os = require('os');
+const { spawn } = require('child_process');
+const env = process.env;
+const RANK = { error: 0, warning: 1, info: 2, style: 3 };
+const files = fs.readFileSync(env.LIST, 'utf8').split('\0').filter(Boolean);
+fs.rmSync(env.LIST, { force: true });
+// Paths stay relative to the work dir so .shellcheckrc is found and report
+// paths are repo-relative in both modes.
+const command = (file) => env.RUNNER === 'native'
+  ? [env.SHELLCHECK_BIN, ['-f', 'json1', file]]
+  : ['docker', ['run', '--rm', '-v', env.WORK_DIR + ':/mnt:ro', '-w', '/mnt', env.SHELLCHECK_IMAGE, '-f', 'json1', file]];
+const lintOne = (file) => new Promise((resolve) => {
+  const [cmd, args] = command(file);
+  const child = spawn(cmd, args, { cwd: env.WORK_DIR });
+  let out = '';
+  let err = '';
+  child.stdout.on('data', (d) => { out += d; });
+  child.stderr.on('data', (d) => { err += d; });
+  child.on('error', (e) => resolve({ file, code: 127, out, err: String(e) }));
+  child.on('close', (code) => resolve({ file, code, out, err }));
+});
+
+(async () => {
+  const start = Date.now();
+  const results = [];
+  const jobs = Math.max(1, Math.min(env.RUNNER === 'native' ? os.cpus().length : 4, files.length));
+  let next = 0;
+  await Promise.all(Array.from({ length: jobs }, async () => {
+    while (next < files.length) results.push(await lintOne(files[next++]));
+  }));
+
+  const comments = [];
+  const failedFiles = [];
+  let log = '';
+  for (const r of results) {
+    if (r.err) log += r.err.endsWith('\n') ? r.err : r.err + '\n';
+    let parsed = null;
+    try { parsed = JSON.parse(r.out); } catch { /* not JSON: tool error */ }
+    if (r.code > 1 || !parsed || !Array.isArray(parsed.comments)) failedFiles.push(r.file);
+    else comments.push(...parsed.comments);
+  }
+  fs.writeFileSync(env.REPORT_PATH, JSON.stringify({ comments }) + '\n');
+  fs.writeFileSync(env.LINT_LOG, log);
+
+  const findings = comments.map((c) => ({
+    rule: 'SC' + c.code, level: c.level, file: String(c.file).replace(/^\/mnt\//, ''),
+    line: c.line, message: c.message,
+  }));
+  const failing = findings.filter((f) => RANK[f.level] <= RANK[env.SEVERITY]);
+  const status = failedFiles.length ? 'error' : failing.length ? 'fail' : 'pass';
+  const byLevel = {};
+  for (const f of findings) byLevel[f.level] = (byLevel[f.level] || 0) + 1;
+  const out = {
+    status,
+    stageId: 'shell-lint',
+    kind: 'test',
+    agent_id: Number(env.AGENT_ID),
+    total_ms: Date.now() - start,
+    runner: env.RUNNER,
+    severity: env.SEVERITY,
+    files_checked: files.length,
+    findings_count: findings.length,
+    failing_count: failing.length,
+    by_level: byLevel,
+    findings: failing.concat(findings.filter((f) => !failing.includes(f))).slice(0, 50),
+    error: failedFiles.length
+      ? 'shellcheck could not check ' + failedFiles.length + ' file(s) (first: ' + failedFiles[0] + '), see .har/artifacts/shell-lint/shellcheck.log'
+      : undefined,
+    artifacts: [{ path: '.har/artifacts/shell-lint', kind: 'directory' }],
+  };
+  process.stdout.write(JSON.stringify(out, null, 2) + '\n');
+  process.exitCode = status === 'pass' ? 0 : 1;
+})();
+JS
+
+if [ "$STAGE_EXIT" != "0" ]; then
+  log "shell-lint failed, see $REPORT_PATH and $LINT_LOG"
+  tail -5 "$LINT_LOG" 2>/dev/null | sed 's/^/    /' >&2 || true
+  exit 1
+fi
+log "Done"
+exit 0
