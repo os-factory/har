@@ -630,7 +630,8 @@ server's analysis) is never reused across calls: it always runs.
 In CI (the `CI` environment variable is set), `ci.lines` in `.har/stages.json`
 decides how lines are checked. Its default and for now only value, `rerun`, never
 takes a pass recorded earlier for the tree: every line runs. A stage several lines
-share still runs once per call. See
+share still runs once per call. With no required line to check, `har line gate`
+in CI warns and passes; `ci.requireLines: true` makes it fail. See
 [Run HAR in CI](/docs/guides/verification/#run-har-in-ci).
 
 With [Factory Commits proofs](/docs/guides/factory-commits/#proofs-for-factory-lines) on,

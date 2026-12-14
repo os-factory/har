@@ -58,8 +58,9 @@ afterEach(() => {
 });
 
 describe('the ci setting', () => {
-  it('defaults to rerun and accepts no other value yet', () => {
-    expect(CiConfigSchema.parse({})).toEqual({ lines: 'rerun' });
+  it('defaults to rerun with requireLines off, and accepts no other lines value yet', () => {
+    expect(CiConfigSchema.parse({})).toEqual({ lines: 'rerun', requireLines: false });
+    expect(CiConfigSchema.parse({ requireLines: true })).toEqual({ lines: 'rerun', requireLines: true });
     expect(HarnessStageRegistrySchema.safeParse({ stages: [], ci: { lines: 'rerun' } }).success).toBe(true);
     expect(HarnessStageRegistrySchema.safeParse({ stages: [], ci: { lines: 'proofs' } }).success).toBe(false);
   });
@@ -101,7 +102,7 @@ describe('har line gate in CI', () => {
     expect(runStageMock).toHaveBeenCalledTimes(2);
   });
 
-  it('fails when there is no required line to check, and says how to fix it', async () => {
+  it('warns when there is no required line to check, fails with ci.requireLines, and says how to fix it', async () => {
     const ledgerPath = path.join(repoPath, '.har', 'lines.json');
     const ledger = JSON.parse(fs.readFileSync(ledgerPath, 'utf8'));
     for (const line of ledger.lines) delete line.required;
@@ -113,15 +114,30 @@ describe('har line gate in CI', () => {
     process.env.CI = 'true';
     // Internal callers (verify --full, complete) are not affected.
     expect((await runLineGates({ repoPath })).pass).toBe(true);
-    const none = await runLineGates({ repoPath, requireLinesInCi: true });
-    expect(none).toMatchObject({ pass: false, ciLines: 'rerun' });
-    expect(none.message).toContain('har line require');
+    // Default: a warning, and the CI step still passes.
+    const warned = await runLineGates({ repoPath, requireLinesInCi: true });
+    expect(warned).toMatchObject({ pass: true, warning: true, ciLines: 'rerun' });
+    expect(warned.message).toContain('har line require');
+    expect(warned.message).toContain('"requireLines": true');
 
+    // ci.requireLines: true makes it a failure.
     const registryPath = path.join(repoPath, '.har', 'stages.json');
     const registry = JSON.parse(fs.readFileSync(registryPath, 'utf8'));
+    registry.ci = { lines: 'rerun', requireLines: true };
+    fs.writeFileSync(registryPath, JSON.stringify(registry, null, 2));
+    const none = await runLineGates({ repoPath, requireLinesInCi: true });
+    expect(none).toMatchObject({ pass: false, ciLines: 'rerun' });
+    expect(none.warning).toBeUndefined();
+    expect(none.message).toContain('har line require');
+
     registry.verificationStages = ['typecheck'];
     fs.writeFileSync(registryPath, JSON.stringify(registry, null, 2));
     expect((await runLineGates({ repoPath, requireLinesInCi: true })).message).toContain('har env maintain');
+
+    // Outside CI, ci.requireLines changes nothing.
+    delete process.env.CI;
+    expect((await runLineGates({ repoPath, requireLinesInCi: true })).pass).toBe(true);
+    process.env.CI = 'true';
 
     // Named lines are not affected.
     expect((await runLineGates({ repoPath, lineIds: ['alpha-line'], requireLinesInCi: true })).pass).toBe(true);

@@ -214,6 +214,12 @@ from the `CI` environment variable, which GitHub Actions and most CI services
 set. A value that checks the lines' [proofs](#factory-commits-proofs) instead
 of running them again is planned.
 
+When `har line gate` runs in CI and the repository has no required line (it
+still lists `verificationStages`, or nothing is required), nothing runs: HAR
+prints a warning and the step passes. To make that a failure, set
+`"ci": { "lines": "rerun", "requireLines": true }`. A repository on the
+`verify` line always has `verify` required, so it never gets here.
+
 ## Factory Commits proofs
 
 Setup, levels, pushing notes and squash merges are covered in

@@ -215,6 +215,12 @@ export type CommitGateConfig = z.infer<typeof CommitGateConfigSchema>;
  */
 export const CiConfigSchema = z.object({
   lines: z.enum(['rerun']).default('rerun'),
+  /**
+   * `har line gate` in CI with no required line to check (a repo still on
+   * `verificationStages`, or nothing required): `true` fails it; `false`, the
+   * default, warns and passes.
+   */
+  requireLines: z.boolean().default(false),
 });
 
 export type CiConfig = z.infer<typeof CiConfigSchema>;

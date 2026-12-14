@@ -241,11 +241,16 @@ export function getLineStatus(repoPath: string, lineId: string): LineStatus {
  * for the tree is never taken: CI runs the lines.
  */
 export function resolveCiLineCheck(definitionRoot: string, env: NodeJS.ProcessEnv = process.env): CiConfig['lines'] | undefined {
+  return resolveCiConfig(definitionRoot, env)?.lines;
+}
+
+/** The `ci` block of stages.json (defaults filled in) when this run is in CI; undefined outside CI. */
+function resolveCiConfig(definitionRoot: string, env: NodeJS.ProcessEnv = process.env): CiConfig | undefined {
   if (!isCi(env)) return undefined;
   try {
-    return CiConfigSchema.parse(readStageRegistry(definitionRoot).ci ?? {}).lines;
+    return CiConfigSchema.parse(readStageRegistry(definitionRoot).ci ?? {});
   } catch {
-    return CiConfigSchema.parse({}).lines;
+    return CiConfigSchema.parse({});
   }
 }
 
@@ -939,6 +944,8 @@ export interface RunLineGatesResult {
   pass: boolean;
   /** Set when there was nothing to run. */
   message?: string;
+  /** The message is a warning: CI checked no required line, and `ci.requireLines` is off. */
+  warning?: boolean;
   /** In CI: how lines are checked (`ci.lines`); `rerun` runs them all. */
   ciLines?: CiConfig['lines'];
 }
@@ -1017,21 +1024,27 @@ export async function runLineGates(options: RunLineGatesOptions): Promise<RunLin
   const ciLines = resolveCiLineCheck(definitionRoot);
 
   if (targets.length === 0) {
-    // CI checking the required lines must check something: a repo with none
-    // (still on verificationStages, or nothing required) would pass having run
-    // no stage at all.
-    if (options.requireLinesInCi && ciLines && selection === 'required') {
+    // CI checking the required lines checked nothing: a repo with none (still
+    // on verificationStages, or nothing required) passes having run no stage.
+    // A warning, unless `ci.requireLines` makes it a failure (opt-in, so a CI
+    // step that passes today keeps passing).
+    const ci = resolveCiConfig(definitionRoot);
+    if (options.requireLinesInCi && ci && selection === 'required') {
       const onList = hasVerificationStagesList(readStageRegistry(definitionRoot));
+      const fix = onList
+        ? 'This repository still lists verificationStages: run "har env maintain" to move them to the required verify line, and commit .har/.'
+        : 'Mark the lines CI must pass with "har line require <id>", or name them with --line <id>.';
       return {
         selection,
         targets,
         lines: [],
         errors: [],
-        pass: false,
-        message: onList
-          ? 'CI: no required lines to check. This repository still lists verificationStages: run "har env maintain" to move them to the required verify line, and commit .har/.'
-          : 'CI: no required lines to check. Mark the lines CI must pass with "har line require <id>", or name them with --line <id>.',
-        ciLines,
+        pass: !ci.requireLines,
+        message: ci.requireLines
+          ? `CI (ci.requireLines): no required lines to check. ${fix}`
+          : `CI: no required lines to check, so nothing ran. ${fix} Set "ci": { "requireLines": true } in .har/stages.json to fail here instead.`,
+        ...(ci.requireLines ? {} : { warning: true }),
+        ciLines: ci.lines,
       };
     }
     return {

@@ -212,8 +212,9 @@ async function handleLineGates(argv: {
     info('CI (ci.lines: rerun): running every line, never taking a pass recorded earlier for this tree');
   }
   if (result.message) {
-    if (result.pass) info(result.message);
-    else error(result.message);
+    if (!result.pass) error(result.message);
+    else if (result.warning) warn(result.message);
+    else info(result.message);
     return finishCommand(result.pass ? 0 : 1);
   }
   for (const line of result.lines) {
