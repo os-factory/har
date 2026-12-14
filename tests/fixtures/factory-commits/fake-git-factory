@@ -5,6 +5,8 @@
 //   FAKE_GIT_FACTORY_LOG   append one JSON line per call ({ argv, cwd })
 //   FAKE_GIT_FACTORY_EXIT  exit with this code (after logging) instead of working
 //   FAKE_GIT_FACTORY_VERSION  version reported by --version (default 0.2.0-fake)
+//   FAKE_GIT_FACTORY_VERIFY_NOTES  verify one commit from its note: L1 when it holds a passing
+//                          factory-run statement for the commit's tree, else none (exit 1)
 'use strict';
 const fs = require('fs');
 const crypto = require('crypto');
@@ -149,6 +151,26 @@ if (command === 'sync') {
   if (argv.includes('--json')) process.stdout.write(JSON.stringify(out) + '\n');
   else process.stdout.write(`synced factory notes with ${remote}${pushed ? ' (pushed)' : ''}\n`);
   process.exit(0);
+}
+
+if (command === 'verify' && process.env.FAKE_GIT_FACTORY_VERIFY_NOTES) {
+  const rev = argv.slice(1).find((a, i, all) => !a.startsWith('--') && !(all[i - 1] || '').startsWith('--min')) || 'HEAD';
+  const commit = execFileSync('git', ['rev-parse', `${rev}^{commit}`], { encoding: 'utf8' }).trim();
+  const tree = execFileSync('git', ['rev-parse', `${commit}^{tree}`], { encoding: 'utf8' }).trim();
+  const note = spawnSync('git', ['notes', '--ref', 'refs/notes/factory', 'show', commit], { encoding: 'utf8' });
+  let passed = false;
+  try {
+    passed = note.status === 0 && JSON.parse(note.stdout).attestations.some((a) => {
+      const statement = JSON.parse(Buffer.from(a.envelope.payload, 'base64').toString('utf8'));
+      return statement.predicateType === 'https://os-factory.dev/factory-commits/factory-run/v0.1' &&
+        statement.subject.some((s) => s.digest.gitTree === tree) && statement.predicate.verdict === 'pass';
+    });
+  } catch {
+    passed = false;
+  }
+  const out = { commits: [{ commit, level: passed ? 'L1' : 'none', problems: [] }] };
+  process.stdout.write(JSON.stringify(out) + '\n');
+  process.exit(Number(process.env.FAKE_GIT_FACTORY_VERIFY_EXIT || (passed ? 0 : 1)));
 }
 
 if (command === 'show' || command === 'verify') {

@@ -747,7 +747,7 @@ network. `git push --no-verify` skips it. `status` shows whether it is installed
 
 ```bash
 har proof show [rev] [--repo .] [--json]
-har proof verify [rev|A..B] [--min-level L0|L1|L2|L3] [--allowed-signers <file>] [--accept-carried] [--repo .] [--json]
+har proof verify [rev|A..B] [--min-level L0|L1|L2|L3] [--allowed-signers <file>] [--accept-carried] [--covers <policy>[:<stage>]] [--wait <duration>] [--remote <name>] [--repo .] [--json]
 har proof carry <original> [rebased] --base <rev> [--old-base <rev>] [--repo .] [--json]
 har proof publish [rev...] [--remote <name>] [--timeout <seconds>] [--repo .] [--json]
 har proof sync [remote] [--no-push] [--repo .] [--json]
@@ -761,6 +761,29 @@ level and problems for each commit. `--min-level` defaults to L1, for a range
 too. Exit codes come from `git factory`: `0` ok,
 `1` verification failed (a commit below `--min-level`, or problems), `2` usage or environment error (including a missing
 `git-factory`). See [Record Factory Commits proofs](/docs/guides/factory-commits/).
+
+`--covers <policy>[:<stage>]` (one commit) also asks whether the commit's own proof
+can stand in for CI's tests: it holds when `git factory verify` passed and the commit's
+note has a `factory-run` attestation for the commit's exact tree, with verdict `pass`,
+that policy id and, when given, that stage `passed` (for example
+`--covers har-verify-full:unit-tests`). A carried proof, or one copied from an earlier
+head by a rebase (another tree), never covers. When it does not cover, `verify` exits `1`.
+`--json` then prints `git factory`'s JSON with `covers` (`true`/`false`) and `coverage`
+(`policy`, `stage`, `commit`, `tree`, the matching `attestation`, and a one-line
+`reason`) added. A range is a usage error (exit `2`).
+
+`--wait <duration>` (`60s`, `2m`, `500ms`; a bare number is seconds; at most `10m`)
+handles a proof published a few seconds after CI started. When the proof is not there yet
+(or does not cover, with `--covers`), `verify` fetches the remote's factory notes and
+merges them into `refs/notes/factory` the way `har proof sync --no-push` does (never a
+push, never an overwrite of local notes), checks again, and repeats every 3 seconds until
+the proof qualifies or the time runs out. It needs `git-factory` 0.4.0 or newer and a
+named remote: `--remote`, default the current branch's upstream remote, else `origin`.
+It prints what it waited for and how it ended, and `--json` adds `wait`: `for`,
+`timeoutMs`, `elapsedMs`, `fetches`, `outcome` (`present`: there before any fetch,
+`arrived`, `timed-out`, or `stopped`: no remote to ask, or `verify` could not run) and the
+last answer of each `sources` entry. Once the time runs out, the exit code is what it
+would be without `--wait`.
 
 `--accept-carried` also accepts proofs carried across a rebase: level L1, printed as
 `(carried from <commit>)`. `carry` carries the passing proof of `<original>` onto its

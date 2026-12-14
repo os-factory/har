@@ -222,7 +222,8 @@ the developer, so a proof records what this checkout reports, not an independent
 attestation. See [Trust](/docs/guides/factory-commits/#trust-proofs-are-self-reported).
 
 Inspect and verify proofs with `har proof show [rev]` and
-`har proof verify [rev|A..B] [--min-level L0|L1|L2|L3] [--allowed-signers <file>] [--json]`.
+`har proof verify [rev|A..B] [--min-level L0|L1|L2|L3] [--allowed-signers <file>] [--covers <policy>[:<stage>]] [--wait <duration>] [--json]`
+(`--covers` and `--wait`: see [In CI](/docs/guides/factory-commits/#in-ci-skip-the-tests-a-proof-already-ran)).
 MCP agents use `har_proof_show` and `har_proof_verify`. Both pass `git factory`
 output and exit codes through. The minimum level defaults to L1 for one commit and
 for a range.

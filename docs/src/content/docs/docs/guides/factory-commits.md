@@ -269,7 +269,32 @@ environment error, including a missing `git-factory`. HAR always passes
 alike. A range with one unproven commit fails. (`git factory verify` on its own applies
 no minimum to a range.) The lowest level you can pass is `L0`.
 
-MCP agents use `har_proof_show` and `har_proof_verify`.
+MCP agents use `har_proof_show` and `har_proof_verify` (`covers`, `waitSeconds`).
+
+### In CI: skip the tests a proof already ran
+
+A passing full verify already ran your tests on the exact tree CI checks out. CI can
+ask whether that run stands in for its own:
+
+```bash
+har proof verify "$SHA" --covers har-verify-full:unit-tests --wait 60s --json > proof.json
+jq -r .covers proof.json     # true: the head's own proof covers unit-tests
+```
+
+`--covers <policy>[:<stage>]` holds only when the proof verifies **and** the commit's
+note has a `factory-run` attestation for the commit's own tree with verdict `pass`, that
+policy (HAR's full verify writes `har-verify-full`) and that stage `passed`. A proof
+carried across a rebase, or a note a rebase copied from an earlier head, never covers:
+it attests another tree. Otherwise `verify` exits `1` and `coverage.reason` says which
+rule nothing passed.
+
+Pushing notes starts no workflow, so CI can start before the proof lands.
+`--wait 60s` handles that: while the proof is missing (or does not cover), it fetches
+the remote's notes, merges them into `refs/notes/factory` as
+`har proof sync --no-push` does, and checks again every few seconds. It returns as soon
+as the proof qualifies, says what it waited for and how long, and once the time runs
+out exits as it would have without `--wait`. CI checkouts do not fetch notes, so
+`--wait` also brings them in on the first round.
 
 ## Push and fetch notes
 

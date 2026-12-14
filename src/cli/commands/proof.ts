@@ -14,6 +14,14 @@ import {
 } from '../../core/proof';
 import { removeUnusedProofPieces, resolveCheckoutRoot } from '../../core/hooks';
 import { PROOF_PUBLISH_TIMEOUT_ENV, publishProofs } from '../../core/proof-publish';
+import {
+  formatCoversSpec,
+  MAX_PROOF_WAIT_MS,
+  parseCoversSpec,
+  parseWaitDuration,
+  type ProofVerifyResult,
+  runProofVerify,
+} from '../../core/proof-verify';
 import { getHarnessDir } from '../../harness/manifest';
 import { setHarnessEnvValue } from '../../harness/env';
 import { error, info, success, warn } from '../../utils/logging';
@@ -26,6 +34,9 @@ const ProofArgsSchema = z.object({
   minLevel: z.enum(FACTORY_PROOF_LEVELS).optional(),
   allowedSigners: z.string().optional(),
   acceptCarried: z.boolean().default(false),
+  covers: z.string().optional(),
+  wait: z.union([z.string(), z.number()]).optional(),
+  remote: z.string().optional(),
 });
 
 const ProofCarryArgsSchema = z.object({
@@ -122,6 +133,71 @@ function handle(command: 'show' | 'verify', raw: unknown): void {
     acceptCarried: argv.acceptCarried,
   });
   report(command, argv.json, result);
+  process.exitCode = result.code;
+}
+
+function seconds(ms: number): string {
+  return `${Math.round(ms / 100) / 10}s`;
+}
+
+/** The covers and wait lines under the per-commit summary. */
+function summarizeCoversAndWait(result: ProofVerifyResult): void {
+  const wait = result.wait;
+  if (wait) {
+    const from = wait.sources.map((s) => (s.from ? `${s.source} from ${s.from}` : s.source)).join(', ');
+    const asked = wait.fetches > 0 ? ` (${wait.fetches} fetch${wait.fetches === 1 ? '' : 'es'}${from ? `: ${from}` : ''})` : '';
+    const line = `Waited ${seconds(wait.elapsedMs)} of ${seconds(wait.timeoutMs)} for ${wait.for}`;
+    if (wait.outcome === 'present') info(`${line}: already there, nothing fetched`);
+    else if (wait.outcome === 'arrived') success(`${line}: arrived${asked}`);
+    else if (wait.outcome === 'timed-out') warn(`${line}: not there when the time ran out${asked}`);
+    else warn(`${line}: stopped early${asked}`);
+    for (const source of wait.sources) {
+      if (source.status !== 'fetched' && source.detail) warn(`  ${source.source}: ${source.detail}`);
+    }
+  }
+  const coverage = result.coverage;
+  if (coverage) {
+    const spec = formatCoversSpec({ policy: coverage.policy, ...(coverage.stage ? { stage: coverage.stage } : {}) });
+    if (result.covers) success(`Covers ${spec}: ${coverage.reason}`);
+    else warn(`Does not cover ${spec}: ${coverage.reason}`);
+  }
+}
+
+function usageError(message: string): void {
+  error(`har proof verify: ${message}`);
+  process.exitCode = 2;
+}
+
+/** `har proof verify`: the pass-through, plus `--covers` and `--wait` (#721). */
+async function handleVerify(raw: unknown): Promise<void> {
+  const argv = ProofArgsSchema.parse(raw);
+  const covers = argv.covers !== undefined ? parseCoversSpec(argv.covers) : undefined;
+  const waitMs = argv.wait !== undefined ? parseWaitDuration(argv.wait) : undefined;
+  if (covers && 'error' in covers) return usageError(covers.error);
+  if (typeof waitMs === 'object') return usageError(waitMs.error);
+  const result = await runProofVerify({
+    repoPath: path.resolve(argv.repo),
+    rev: argv.rev,
+    minLevel: argv.minLevel,
+    allowedSigners: argv.allowedSigners,
+    acceptCarried: argv.acceptCarried,
+    ...(covers ? { covers } : {}),
+    ...(typeof waitMs === 'number' ? { waitMs } : {}),
+    ...(argv.remote ? { remote: argv.remote } : {}),
+    onWait: (message) => info(message),
+  });
+  if (!result.covers && !result.coverage && !result.wait) {
+    report('verify', argv.json, result);
+  } else {
+    if (argv.json) process.stdout.write(`${JSON.stringify(result.result, null, 2)}\n`);
+    else {
+      summarizeVerify(result.result);
+      summarizeCoversAndWait(result);
+    }
+    if (result.code !== 0 && result.stderr.trim()) {
+      error(`git factory verify: ${result.stderr.trim().split('\n')[0]}`);
+    }
+  }
   process.exitCode = result.code;
 }
 
@@ -241,8 +317,11 @@ export const proofCommand = {
             .positional('rev', { type: 'string', describe: 'Commit or range A..B (default HEAD)' })
             .option('min-level', { type: 'string', choices: [...FACTORY_PROOF_LEVELS], describe: 'Minimum level for every commit (default L1, ranges too)' })
             .option('allowed-signers', { type: 'string', describe: 'ssh allowed_signers file for L2' })
-            .option('accept-carried', { type: 'boolean', default: false, describe: 'Accept proofs carried across a patch-identical rebase (reported as L1, carried from <commit>; needs git-factory 0.3.0+)' }),
-        (argv) => handle('verify', argv),
+            .option('accept-carried', { type: 'boolean', default: false, describe: 'Accept proofs carried across a patch-identical rebase (reported as L1, carried from <commit>; needs git-factory 0.3.0+)' })
+            .option('covers', { type: 'string', describe: "Also require the commit's own proof to attest a passing run of its exact tree under <policy>, with <stage> passed (e.g. har-verify-full:unit-tests); exit 1 and covers: false otherwise" })
+            .option('wait', { type: 'string', describe: `When the proof is not there yet, keep fetching the remote's notes and checking until it is, for up to this long (e.g. 60s, 2m; at most ${MAX_PROOF_WAIT_MS / 60_000}m)` })
+            .option('remote', { type: 'string', describe: "Remote --wait fetches notes from (default: the branch's upstream remote, else origin)" }),
+        (argv) => handleVerify(argv),
       )
       .command(
         'carry <original> [rebased]',

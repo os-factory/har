@@ -38,6 +38,7 @@ import {
 import { addWorkUnitLinks } from '../core/work-units';
 import { FACTORY_PROOF_LEVELS, type FactoryProofQueryResult, runFactoryProofCarry, runFactoryProofQuery } from '../core/proof';
 import { publishProofs } from '../core/proof-publish';
+import { MAX_PROOF_WAIT_MS, parseCoversSpec, runProofVerify } from '../core/proof-verify';
 import { summarizeRequiredLines, verifyLinesNextStep } from '../core/verify-lines';
 import { bindWorkUnit } from '../core/work-bind';
 import { resolveHarnessRoot } from '../harness/manifest';
@@ -437,7 +438,7 @@ export const HAR_MCP_TOOLS: Tool[] = [
   {
     name: 'har_proof_verify',
     description:
-      'Read-only. Verify Factory Commits proofs on a commit or range A..B (passes through `git factory verify --json`: per-commit level none|L0..L3 and problem codes). minLevel defaults to L1 for one commit and for a range. code 1 = below minLevel or problems found.',
+      "Verify Factory Commits proofs on a commit or range A..B (passes through `git factory verify --json`: per-commit level none|L0..L3 and problem codes). minLevel defaults to L1 for one commit and for a range. code 1 = below minLevel or problems found. `covers` (one commit only) adds `result.covers` (true only when the proof verified and the commit's own attestation for its exact tree passed under that policy, with that stage passed; never for a carried or copied proof) and `result.coverage` (reason, attestation); code 1 when it does not cover. `waitSeconds` keeps fetching the remote's notes (fetch and merge, never a push or an overwrite of local notes) and checking until the proof qualifies or the time runs out, then reports `result.wait` (for, outcome present|arrived|timed-out|stopped, fetches, sources). Read-only, except that waiting merges the remote's notes into refs/notes/factory.",
     inputSchema: objectJsonSchema({
       repo: repoJsonProperty,
       rev: { type: 'string', description: 'Commit or range A..B (default HEAD)' },
@@ -447,6 +448,15 @@ export const HAR_MCP_TOOLS: Tool[] = [
         type: 'boolean',
         description: 'Accept proofs carried across a patch-identical rebase: level L1 with carriedFrom (needs git-factory 0.3.0+). Default false.',
       },
+      covers: {
+        type: 'string',
+        description: "<policy>[:<stage>], e.g. har-verify-full:unit-tests: also require the commit's own proof to attest a passing run of its exact tree under that policy, with that stage passed. One commit only.",
+      },
+      waitSeconds: {
+        type: 'number',
+        description: `When the proof is not there yet, keep fetching the remote's notes and checking for up to this many seconds (at most ${MAX_PROOF_WAIT_MS / 1000})`,
+      },
+      remote: { type: 'string', description: "Remote waitSeconds fetches notes from (default: the branch's upstream remote, else origin)" },
     }),
   },
   {
@@ -997,13 +1007,24 @@ export async function handleMcpToolCall(
       return jsonContent(GetRunOutputSchema.parse({ run }));
     }
 
-    case 'har_proof_show':
+    case 'har_proof_show': {
+      const query = ProofShowInputSchema.parse({ ...args, repo });
+      return proofResult(runFactoryProofQuery({ ...query, command: 'show', repoPath: path.resolve(query.repo) }));
+    }
+
     case 'har_proof_verify': {
-      const query =
-        toolName === 'har_proof_show'
-          ? { command: 'show' as const, ...ProofShowInputSchema.parse({ ...args, repo }) }
-          : { command: 'verify' as const, ...ProofVerifyInputSchema.parse({ ...args, repo }) };
-      const result = runFactoryProofQuery({ ...query, repoPath: path.resolve(query.repo) });
+      const { covers: coversRaw, waitSeconds, remote, ...query } = ProofVerifyInputSchema.parse({ ...args, repo });
+      const covers = coversRaw !== undefined ? parseCoversSpec(coversRaw) : undefined;
+      if (covers && 'error' in covers) {
+        return proofResult({ available: true, code: 2, stdout: '', stderr: covers.error, result: null });
+      }
+      const result = await runProofVerify({
+        ...query,
+        repoPath: path.resolve(query.repo),
+        ...(covers ? { covers } : {}),
+        ...(waitSeconds ? { waitMs: waitSeconds * 1000 } : {}),
+        ...(remote ? { remote } : {}),
+      });
       return proofResult(result);
     }
 

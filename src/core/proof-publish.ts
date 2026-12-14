@@ -355,7 +355,7 @@ async function publishNotes(input: {
 }
 
 /** A sync killed at the time limit may have left a notes merge open: the next sync would refuse to start. */
-function abortStaleNotesMerge(checkout: string): void {
+export function abortStaleNotesMerge(checkout: string): void {
   try {
     const partial = git(checkout, ['rev-parse', '--git-path', 'NOTES_MERGE_PARTIAL']);
     if (partial && fs.existsSync(path.resolve(checkout, partial))) {

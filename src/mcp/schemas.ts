@@ -14,6 +14,7 @@ import {
   WorktreeModeSchema,
 } from '../harness/schema';
 import { FACTORY_PROOF_LEVELS } from '../core/proof';
+import { MAX_PROOF_WAIT_MS } from '../core/proof-verify';
 
 export const RepoPathInputSchema = z.object({
   repo: z.string().default('.').describe('Path to the repository'),
@@ -364,6 +365,23 @@ export const ProofVerifyInputSchema = z.object({
   minLevel: z.enum(FACTORY_PROOF_LEVELS).optional(),
   allowedSigners: z.string().optional().describe('ssh allowed_signers file (relative to repo) for L2'),
   acceptCarried: z.boolean().optional().describe('Accept proofs carried across a patch-identical rebase (git-factory 0.3.0+)'),
+  covers: z
+    .string()
+    .min(1)
+    .optional()
+    .describe("<policy>[:<stage>]: also require the commit's own proof to attest a passing run of its exact tree under that policy, with that stage passed"),
+  waitSeconds: z
+    .number()
+    .min(0)
+    .max(MAX_PROOF_WAIT_MS / 1000)
+    .optional()
+    .describe("When the proof is not there yet, keep fetching the remote's notes and checking for up to this many seconds"),
+  remote: z
+    .string()
+    .min(1)
+    .refine((remote) => !remote.startsWith('-'), 'remote must not start with "-"')
+    .optional()
+    .describe("Remote waitSeconds fetches notes from (default: the branch's upstream remote, else origin)"),
 });
 
 export const ProofCarryInputSchema = z.object({
