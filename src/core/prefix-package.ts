@@ -171,7 +171,7 @@ export function prefixInstallChange(previousVersion: string | null, version: str
 
 /**
  * `<label>: <version> (<state>)`, the one line a launch prints per managed
- * tool, e.g. `otel-hook: 0.15.1 (upgraded from 0.14.2)`.
+ * tool, e.g. `otel-hook: 0.16.0 (upgraded from 0.15.1)`.
  */
 export function describeManagedToolVersion(
   label: string,

@@ -7,6 +7,7 @@ import {
   SessionContextSessionIdSchema,
 } from './session-context';
 import { DESTINATION_REPOSITORY_SCOPES, OTLP_SIGNALS } from './telemetry-destinations';
+import { AttemptTelemetrySchema } from './schema';
 
 /**
  * Ingest contract v2 (ADR 0005): what the HAR CLI sends to every receiver
@@ -157,12 +158,24 @@ export const IngestV2AttemptRecordSchema = z.object({
   /** `null` for a slot launched without a work unit. */
   workUnitId: IngestV2IdSchema.nullable(),
   repositoryUrl: RepositoryUrlSchema,
-  slotId: IngestV2IdSchema,
-  branch: z.string().min(1).max(256),
-  baseCommit: GitObjectIdSchema,
+  /**
+   * `null` for an automatic attempt: the work of an agent session that
+   * orchestrates slots, which runs in no slot (ADR 0004 section 2a). Such an
+   * attempt has no branch or base commit either.
+   */
+  slotId: IngestV2IdSchema.nullable(),
+  branch: z.string().min(1).max(256).nullable(),
+  baseCommit: GitObjectIdSchema.nullable(),
   startedAt: IngestV2TimestampSchema,
   /** Set when the attempt is completed or torn down. */
   endedAt: IngestV2TimestampSchema.nullable().optional(),
+  /** The agent session that ran the launch; `null` when none was detected. Optional: older producers omit it. */
+  launchedBy: z
+    .object({ agentTool: SessionContextAgentToolSchema, sessionId: SessionContextSessionIdSchema })
+    .nullable()
+    .optional(),
+  /** Whether the launching session's usage could be recorded, as seen at launch. */
+  telemetry: AttemptTelemetrySchema.optional(),
 });
 
 /**
@@ -552,5 +565,11 @@ export const IngestV2CapabilitiesSchema = z.looseObject({
    * absent: none. Strings, not an enum, so a type this CLI does not know never fails the check.
    */
   extensionRecordTypes: z.array(z.string()).optional(),
+  /**
+   * The receiver stores an `Attempt` whose `slotId`, `branch` and `baseCommit`
+   * are `null` (an automatic attempt, ADR 0004 section 2a). Absent: it does
+   * not, and HAR sends it none.
+   */
+  slotlessAttempts: z.boolean().optional(),
 });
 export type IngestV2Capabilities = z.infer<typeof IngestV2CapabilitiesSchema>;

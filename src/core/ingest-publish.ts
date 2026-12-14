@@ -26,11 +26,17 @@ import {
 } from './destination-scopes';
 import { readGitRemote, sanitizeGitRemoteUrl } from './git-remote';
 import {
+  checkReceiverCapabilities,
+  deadLetterIngest,
   drainIngestQueues,
   enqueueIngest,
   getIngestQueueRoot,
+  readIngestQueueState,
+  receiverTakesSlotlessAttempts,
+  resolveQueueReceiver,
   type DrainResult,
   type EvidenceFileRef,
+  type IngestQueueBody,
   type IngestQueueConsent,
 } from './ingest-queue';
 import {
@@ -105,12 +111,77 @@ export function ingestReceiversFor(capability: IngestCapability, options: Publis
   );
 }
 
+/** An `Attempt` with no slot (an automatic attempt): only for a receiver that says it stores them. */
+function isSlotlessAttempt(record: IngestV2Record): boolean {
+  return record.type === 'Attempt' && (record.slotId === null || record.branch === null || record.baseCommit === null);
+}
+
+/**
+ * Whether every receiver that takes this repository's records stores slotless
+ * (automatic) attempts (`slotlessAttempts` in its capabilities). The strictest
+ * answer: one session context and one stamp serve every destination, so a
+ * session is booked on its automatic attempt only when no receiver would be
+ * left with records about an attempt it cannot store. No receiver, no queue,
+ * or a receiver that cannot be asked: false. Uses the capability answer kept
+ * for an hour, asking (briefly) when there is none. Never throws.
+ */
+export async function receiversTakeSlotlessAttempts(
+  options: PublishOptions & { timeoutMs?: number; now?: () => number } = {},
+): Promise<boolean> {
+  try {
+    const env = options.env ?? process.env;
+    const root = getIngestQueueRoot(env);
+    if (!root) return false;
+    const destinations = ingestReceiversFor('records', options);
+    if (destinations.length === 0) return false;
+    const now = options.now ?? Date.now;
+    for (const destination of destinations) {
+      let takes = receiverTakesSlotlessAttempts(readIngestQueueState(root, destination.name), now());
+      if (takes === undefined) {
+        const receiver = resolveQueueReceiver(destination.name, env, options.destinations);
+        if (receiver === 'withdrawn' || 'error' in receiver) return false;
+        const check = await checkReceiverCapabilities(receiver, {
+          env,
+          now,
+          timeoutMs: options.timeoutMs ?? 1_500,
+          ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+        });
+        takes = check.capabilities?.slotlessAttempts === true;
+      }
+      if (!takes) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Keep the records that parse with the ingest v2 schemas (parsed: unknown fields stripped). */
 export function validIngestRecords(records: readonly unknown[]): IngestV2Record[] {
   const out: IngestV2Record[] = [];
   for (const record of records) {
     const parsed = IngestV2RecordSchema.safeParse(record);
     if (parsed.success) out.push(parsed.data);
+  }
+  return out;
+}
+
+/**
+ * The records that fail the ingest schema, each with why (paths and messages
+ * only, never a value).
+ */
+export function invalidIngestRecords(records: readonly unknown[]): Array<{ record: unknown; problem: string }> {
+  const out: Array<{ record: unknown; problem: string }> = [];
+  for (const record of records) {
+    if (record === undefined || record === null) continue;
+    const parsed = IngestV2RecordSchema.safeParse(record);
+    if (parsed.success) continue;
+    const type = (record as { type?: unknown } | null)?.type;
+    const issues = parsed.error.issues
+      .slice(0, 3)
+      .map((issue) => `${issue.path.join('.') || '(record)'}: ${issue.message}`)
+      .join('; ');
+    out.push({ record, problem: `${typeof type === 'string' ? type : 'record'}: ${issues}` });
   }
   return out;
 }
@@ -189,7 +260,8 @@ export function queueIngest(batch: IngestPublishBatch, options: PublishOptions =
   const queued = new Set<string>();
   try {
     const env = options.env ?? process.env;
-    if (!getIngestQueueRoot(env)) return [];
+    const queueRoot = getIngestQueueRoot(env);
+    if (!queueRoot) return [];
     let repository: Omit<IngestQueueConsent, 'identity'> | undefined;
     const repositoryOnce = (): Omit<IngestQueueConsent, 'identity'> => {
       if (!repository) {
@@ -211,6 +283,8 @@ export function queueIngest(batch: IngestPublishBatch, options: PublishOptions =
       return { env, ...(consent ? { consent } : {}) };
     };
     const records = validIngestRecords(batch.records ?? []);
+    // Records HAR built that no receiver would accept: kept in dead/ and reported, never silently lost.
+    const invalid = invalidIngestRecords(batch.records ?? []);
     const extensionRecords = validIngestExtensionRecords(batch.extensionRecords ?? []);
     const target: RepositoryTarget = options.repoPath ? { repoPath: path.resolve(options.repoPath) } : {};
     const forDestination = <T extends IngestV2Record | IngestV2ExtensionRecord>(
@@ -229,11 +303,27 @@ export function queueIngest(batch: IngestPublishBatch, options: PublishOptions =
       for (const destination of ingestReceiversFor('records', options)) {
         const enqueueOptions = enqueueOptionsFor(destination);
         if (!enqueueOptions) continue;
-        const adapted = forDestination(records, destination);
+        let adapted = forDestination(records, destination);
+        // A receiver that never said it stores slotless attempts gets none: it would reject the whole batch.
+        if (adapted.some(isSlotlessAttempt) && receiverTakesSlotlessAttempts(readIngestQueueState(queueRoot, destination.name), Date.now()) !== true) {
+          adapted = adapted.filter((record) => !isSlotlessAttempt(record));
+        }
         for (let index = 0; index < adapted.length; index += INGEST_V2_MAX_RECORDS_PER_BATCH) {
           const chunk = adapted.slice(index, index + INGEST_V2_MAX_RECORDS_PER_BATCH);
           if (enqueueIngest(destination.name, 'records', { records: chunk }, enqueueOptions)) queued.add(destination.name);
         }
+      }
+    }
+    if (invalid.length > 0) {
+      for (const destination of ingestReceiversFor('records', options)) {
+        if (enqueueOptionsFor(destination) === undefined) continue;
+        deadLetterIngest(
+          destination.name,
+          'records',
+          { records: invalid.map((entry) => entry.record) } as IngestQueueBody,
+          `invalid record, not sent: ${invalid.map((entry) => entry.problem).join(' | ')}`.slice(0, 2000),
+          { env },
+        );
       }
     }
     if (extensionRecords.length > 0) {
@@ -291,7 +381,7 @@ export async function publishIngest(batch: IngestPublishBatch, options: PublishO
 }
 
 // ---------------------------------------------------------------------------
-// Record builders (P0 schemas; invalid records are dropped by publishIngest)
+// Record builders (P0 schemas; invalid records are kept in dead/ by publishIngest, never sent)
 // ---------------------------------------------------------------------------
 
 function nullable(value: string | undefined | null): string | null {
@@ -337,11 +427,14 @@ export function buildAttemptRecord(harnessRoot: string, attemptId: string, repos
     attemptId,
     workUnitId: attempt.workUnitId ?? null,
     repositoryUrl,
-    slotId: String(attempt.agentId),
-    branch: attempt.branch,
-    baseCommit: attempt.baseCommit,
+    // An automatic attempt (an orchestrating agent session) has no slot, branch or base commit.
+    slotId: attempt.agentId === null ? null : String(attempt.agentId),
+    branch: attempt.branch ?? null,
+    baseCommit: attempt.baseCommit ?? null,
     startedAt: attempt.createdAt,
     endedAt: attempt.endedAt ?? null,
+    ...(attempt.launchedBy !== undefined ? { launchedBy: attempt.launchedBy } : {}),
+    ...(attempt.telemetry ? { telemetry: attempt.telemetry } : {}),
   };
 }
 
@@ -476,6 +569,81 @@ export async function publishSlotRecords(input: SlotRecordsInput, options: Publi
 export function queueSlotRecords(input: SlotRecordsInput, options: PublishOptions = {}): string[] {
   if (!getIngestQueueRoot(options.env)) return [];
   return queueIngest(slotRecordsBatch(input), { repoPath: input.harnessRoot, ...options });
+}
+
+export interface AutomaticAttemptRecordsInput {
+  harnessRoot: string;
+  workUnitId: string;
+  attemptId: string;
+  /** The repository of the launch that created or reused the attempt. */
+  repositoryUrl: string | null;
+  /** The attempt of the segment the session left: that closed segment is sent too. */
+  previousAttemptId?: string;
+}
+
+/**
+ * An orchestrating session moved to its automatic attempt (ADR 0004 section
+ * 2a): the automatic work unit, its attempt, its segments, and the segment the
+ * session just closed.
+ */
+export function automaticAttemptRecordsBatch(input: AutomaticAttemptRecordsInput): IngestPublishBatch {
+  try {
+    const records: unknown[] = [
+      buildWorkUnitRecord(input.harnessRoot, input.workUnitId, input.repositoryUrl),
+      buildAttemptRecord(input.harnessRoot, input.attemptId, input.repositoryUrl),
+    ];
+    if (input.previousAttemptId && input.previousAttemptId !== input.attemptId) {
+      records.push(...buildSegmentRecords({ attemptId: input.previousAttemptId, slotId: '' }));
+    }
+    records.push(...buildSegmentRecords({ attemptId: input.attemptId, slotId: '' }));
+    return { records: records.filter((record) => record !== undefined) };
+  } catch {
+    return {};
+  }
+}
+
+/** Every session segment of one attempt (a segment a launch just closed), to every receiver (fail-open). */
+export async function publishSessionSegmentsOf(
+  input: { harnessRoot: string; attemptId: string },
+  options: PublishOptions = {},
+): Promise<PublishResult> {
+  if (!getIngestQueueRoot(options.env)) return { queued: [] };
+  let records: unknown[] = [];
+  try {
+    records = buildSegmentRecords({ attemptId: input.attemptId, slotId: '' });
+  } catch {
+    records = [];
+  }
+  if (records.length === 0) return { queued: [] };
+  return publishIngest({ records }, { repoPath: input.harnessRoot, ...options });
+}
+
+/** Launch: send the automatic attempt's records to every receiver (fail-open). */
+export async function publishAutomaticAttemptRecords(
+  input: AutomaticAttemptRecordsInput,
+  options: PublishOptions = {},
+): Promise<PublishResult> {
+  if (!getIngestQueueRoot(options.env)) return { queued: [] };
+  return publishIngest(automaticAttemptRecordsBatch(input), { repoPath: input.harnessRoot, ...options });
+}
+
+/**
+ * One work unit's record, to every receiver (fail-open): a unit that changed
+ * outside a launch of its own slot (an orchestrating launch gave it a parent).
+ */
+export async function publishWorkUnit(
+  input: { harnessRoot: string; workUnitId: string; repositoryUrl: string | null },
+  options: PublishOptions = {},
+): Promise<PublishResult> {
+  if (!getIngestQueueRoot(options.env)) return { queued: [] };
+  let record: unknown;
+  try {
+    record = buildWorkUnitRecord(input.harnessRoot, input.workUnitId, input.repositoryUrl);
+  } catch {
+    record = undefined;
+  }
+  if (record === undefined) return { queued: [] };
+  return publishIngest({ records: [record] }, { repoPath: input.harnessRoot, ...options });
 }
 
 export interface FactoryRunBatchInput {

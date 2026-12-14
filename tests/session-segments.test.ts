@@ -148,13 +148,15 @@ afterEach(() => {
 describe('session context files', () => {
   it('launch writes a 0600 file with telemetry-profile attributes only, never paths', () => {
     bindAttempt();
-    const context = recordLaunchSegment({
+    const launched = recordLaunchSegment({
       harnessRoot: repo,
       session: { agentId: 1, attemptId: ATTEMPT, workUnitId: '416', branch: 'b-1', workDir: repo },
       env: { CLAUDE_CODE_SESSION_ID: 'sess-a' },
       at: '2026-11-12T10:05:00.000Z',
       home,
-    })!;
+    });
+    expect(launched.action).toBe('launch');
+    const context = (launched as { context: SessionContext }).context;
     const file = sessionContextFile({ agentTool: 'claude_code', sessionId: 'sess-a' }, home)!;
     expect(file).toBe(path.join(home, '.har', 'sessions', 'claude_code', 'sess-a.json'));
     expect(fs.statSync(file).mode & 0o777).toBe(0o600);
@@ -181,28 +183,33 @@ describe('session context files', () => {
 
   it('omits the repository URL when the checkout has no remote', () => {
     sh(repo, 'git remote remove origin');
-    const context = recordLaunchSegment({
+    recordLaunchSegment({
       harnessRoot: repo,
-      session: { agentId: 1, branch: 'b-1', workDir: repo },
+      session: { agentId: 1, attemptId: ATTEMPT, branch: 'b-1', workDir: repo },
       env: { CLAUDE_CODE_SESSION_ID: 'sess-a' },
       home,
-    })!;
-    expect(context.segments[0].attributes).toEqual({ 'factory.slot.id': '1', 'vcs.ref.head.name': 'b-1' });
+    });
+    expect(contextOf('sess-a')!.segments[0].attributes).toEqual({
+      'factory.attempt.id': ATTEMPT,
+      'factory.slot.id': '1',
+      'vcs.ref.head.name': 'b-1',
+    });
   });
 
   it('no agent session (or an ambiguous one) → no file', () => {
     expect(
-      recordLaunchSegment({ harnessRoot: repo, session: { agentId: 1, workDir: repo }, env: {}, home }),
-    ).toBeUndefined();
+      recordLaunchSegment({ harnessRoot: repo, session: { agentId: 1, attemptId: ATTEMPT, workDir: repo }, env: {}, home })
+        .action,
+    ).toBe('none');
     expect(
       recordLaunchSegment({
         harnessRoot: repo,
-        session: { agentId: 1, workDir: repo },
+        session: { agentId: 1, attemptId: ATTEMPT, workDir: repo },
         env: { CLAUDE_CODE_SESSION_ID: 'a', CODEX_THREAD_ID: 'b' },
         resolveInnermost: () => null,
         home,
-      }),
-    ).toBeUndefined();
+      }).action,
+    ).toBe('none');
     expect(fs.existsSync(path.join(home, '.har', 'sessions'))).toBe(false);
   });
 
@@ -277,7 +284,7 @@ describe('session context files', () => {
     // Any later write of a session file (here: another session's launch) repairs it.
     recordLaunchSegment({
       harnessRoot: repo,
-      session: { agentId: 2, workDir: repo, branch: 'other' },
+      session: { agentId: 2, attemptId: OTHER_ATTEMPT, workDir: repo, branch: 'other' },
       env: { CODEX_THREAD_ID: 'thread-z' },
       at: '2026-11-12T15:00:00.000Z',
       home,

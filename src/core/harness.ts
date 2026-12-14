@@ -13,6 +13,7 @@ import {
 } from '../harness/maintain-bundle';
 import { readManifest, getHarnessDir, stampManifestWriter } from '../harness/manifest';
 import { getHarPackageVersion } from './package-version';
+import { ensureRepositoryWorkContext } from './work-context';
 import { upgradeSlotWarning, type UpgradeSlotWarning } from './upgrade-slots';
 import { getVerifyStageIds, hasVerificationStagesList, readVerifyLineProgram } from '../harness/verify-line';
 import { getAgentSlotRange, listStages, readCommittedStageRegistry, syncAgentSlotsToHarnessEnv } from '../harness/stages';
@@ -176,6 +177,9 @@ export async function initHarness(options: InitHarnessOptions): Promise<InitHarn
   // New repos get the `verify` line (BE-3857); a scaffold that still lists
   // verificationStages gets the ecosystem defaults on that list.
   ensureVerificationPlan(repoPath);
+
+  // ADR 0004 §2a: declare the repository in its common git dir (best-effort).
+  ensureRepositoryWorkContext(repoPath);
 
   const validation = validateHarness(repoPath);
   let smoke: ValidationResult | undefined;

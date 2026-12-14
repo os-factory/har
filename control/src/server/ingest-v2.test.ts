@@ -378,6 +378,47 @@ describe('work unit view', () => {
     expect(scoped.body.attempts).toHaveLength(1);
   });
 
+  it('advertises that it stores slotless attempts', async () => {
+    const response = await receiver(`${BASE}/v2/capabilities`);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ slotlessAttempts: true });
+  });
+
+  it('stores an automatic attempt: no slot, branch or base commit, launched by an agent session', async () => {
+    const response = await receiver(`${BASE}/v2/records`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        records: [
+          {
+            type: 'WorkUnit',
+            workUnitId: 'session-0123456789abcdef',
+            repositoryUrl: 'https://github.com/acme/orchestrated',
+            source: 'session',
+            title: 'Claude Code session · ENG-1, ENG-2',
+            links: [],
+          },
+          {
+            type: 'Attempt',
+            attemptId: 'attempt-automatic',
+            workUnitId: 'session-0123456789abcdef',
+            repositoryUrl: 'https://github.com/acme/orchestrated',
+            slotId: null,
+            branch: null,
+            baseCommit: null,
+            startedAt: '2026-11-25T10:00:00.000Z',
+            endedAt: null,
+            launchedBy: { agentTool: 'claude_code', sessionId: 'orchestrator-1' },
+            telemetry: 'enabled',
+          },
+        ],
+      }),
+    });
+    expect(response.status).toBe(200);
+    const stored = await prisma.attempt.findUnique({ where: { attemptId: 'attempt-automatic' } });
+    expect(stored).toMatchObject({ slotId: '', agentId: null, branch: null, baseCommit: null });
+  });
+
   it('keeps an attempt in its repository when a later record of it has no repository URL', async () => {
     const attempt = {
       type: 'Attempt',

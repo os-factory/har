@@ -40,6 +40,8 @@ export function ingestV2Capabilities(): IngestV2Capabilities {
     proofs: true,
     evidence: true,
     maxEvidenceBytes: MAX_EVIDENCE_BYTES,
+    // Automatic attempts (ADR 0004 section 2a) are stored with slot ''.
+    slotlessAttempts: true,
   };
 }
 
@@ -152,7 +154,8 @@ async function writeAttempt(db: Db, record: IngestV2RecordOf<'Attempt'>): Promis
     workUnitId: record.workUnitId,
     repositoryKey,
     repositoryUrl: record.repositoryUrl,
-    slotId: record.slotId,
+    // An automatic attempt (an orchestrating agent session) has no slot: stored as ''.
+    slotId: record.slotId ?? '',
     agentId: slotNumber(record.slotId),
     branch: record.branch,
     baseCommit: record.baseCommit,
