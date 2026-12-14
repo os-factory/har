@@ -1,0 +1,16 @@
+{
+  "version": "1",
+  "lines": [
+    {
+      "id": "verify",
+      "source": "local",
+      "spec": "verify",
+      "stageIds": [],
+      "programPath": ".har/lines/verify/line.json",
+      "installedAt": "2026-12-14T15:22:14.396Z",
+      "required": {
+        "station": "full"
+      }
+    }
+  ]
+}
