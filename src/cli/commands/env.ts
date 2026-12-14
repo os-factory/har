@@ -102,7 +102,8 @@ import {
   type BreakingChange,
   type PreviousHarnessVersion,
 } from '../../core/upgrade-2-0';
-import { FACTORY_PROOF_MODES, runFactoryProofSync, type FactoryProofMode } from '../../core/proof';
+import { FACTORY_PROOF_MODES, type FactoryProofMode } from '../../core/proof';
+import { publishProofsIfPushed } from '../../core/proof-publish';
 import { readProofState } from '../../core/feature-choices';
 import { warnIfDockerUnavailable } from '../../core/docker-status';
 import { readOnboardingPreferences } from '../../core/onboarding-preferences';
@@ -261,7 +262,7 @@ export const envCommand = {
             .option('proofs-push', {
               type: 'boolean',
               describe:
-                'Push factory notes with the repository: har env complete runs har proof sync (--no-proofs-push: keep them local)',
+                'Push factory notes with the repository when a branch is pushed (pre-push hook; --no-proofs-push: keep them local)',
             })
             .option('telemetry', {
               type: 'string',
@@ -1144,7 +1145,10 @@ function printUpgradeChecklist(
     todo.push('Connect Kerno and pick this repository: har kerno connect');
   }
   const proofs = readProofState(repoPath);
-  if (proofs.mode !== 'off' && proofs.push) todo.push('Push the notes you already have: har proof sync');
+  if (proofs.mode !== 'off' && proofs.push) {
+    todo.push('Reinstall the hooks, so git push publishes proofs first: har hooks install');
+    todo.push('Push the notes you already have: har proof sync');
+  }
   if (state.telemetryChanged) todo.push('Start new agent sessions: running ones keep the hook settings they started with');
   todo.push('Verify once on 2.0: har env launch 1, then har env verify 1 --full');
   divider();
@@ -1715,6 +1719,10 @@ export async function handleVerify(argv: {
     else warn(result.proofNote.message);
   }
   if (result.proofHint) warn(result.proofHint);
+  if (result.proofPublish) {
+    if (result.proofPublish.status === 'attested') info(result.proofPublish.message);
+    else warn(result.proofPublish.message);
+  }
   if (result.spanExport && result.spanExport.failed.length > 0) {
     dim(`  verification trace not delivered to: ${result.spanExport.failed.join(', ')}`);
   }
@@ -1791,7 +1799,7 @@ export async function handleComplete(argv: {
       info(`Branch kept: ${result.branch}`);
       info(`Push it with: git push -u origin ${result.branch}`);
     }
-    syncProofNotesAfterComplete(repo);
+    await publishLeftoverProofsAfterComplete(repo, result.branch);
   } else if (result.stderr) {
     error(result.stderr.trim());
   }
@@ -1799,22 +1807,22 @@ export async function handleComplete(argv: {
 }
 
 /**
- * `HAR_FACTORY_PROOF_PUSH=on`: push the factory notes with the repository
- * (`har proof sync`) once the session is complete. Best effort: a failed sync
- * is a warning, never a failed complete. Nothing runs when proofs are off or
- * notes stay local.
+ * Proofs are published when the branch is pushed (the pre-push hook, #720), not
+ * here. What complete still does, best effort: when the session branch is
+ * already on its upstream and its proof never got out (pushed with
+ * `--no-verify`, or before the hook was installed), publish that one now. Only
+ * local reads when there is nothing to send; bounded; a failure is a warning,
+ * never a failed complete.
  */
-export function syncProofNotesAfterComplete(repoPath: string): void {
+export async function publishLeftoverProofsAfterComplete(repoPath: string, branch: string | undefined): Promise<void> {
+  if (!branch) return;
   const proofs = readProofState(repoPath);
-  if (proofs.mode === 'off' || proofs.push !== true) return;
-  info('Pushing factory notes (HAR_FACTORY_PROOF_PUSH=on): har proof sync');
-  const sync = runFactoryProofSync({ repoPath });
-  if (sync.status !== 'ran') {
-    warn(`Factory notes not pushed: ${sync.message}. Retry: har proof sync`);
-    return;
-  }
-  if (sync.code === 0) success('Factory notes synced with the remote');
-  else warn(`Factory notes not pushed (git factory sync exited ${sync.code}): ${sync.stderr.trim().split('\n')[0] ?? ''}. Retry: har proof sync`);
+  if (proofs.mode === 'off') return;
+  const published = await publishProofsIfPushed({ repoPath, branch });
+  if (!published || published.status === 'nothing' || published.status === 'disabled') return;
+  if (published.notes.status === 'up-to-date' && published.kerno.status === 'none') return;
+  if (published.ok) success(`Proof of ${branch} published: ${published.message}`);
+  else warn(`Proof of ${branch} not published (${published.warnings.join('; ')}). Retry: har proof publish ${branch}`);
 }
 
 export async function handleSetupInfra(argv: { repo: string }): Promise<void> {

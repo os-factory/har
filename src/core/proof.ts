@@ -40,8 +40,8 @@ export type FactoryProofMode = (typeof FACTORY_PROOF_MODES)[number];
 export const FACTORY_PROOF_ENV_KEY = 'HAR_FACTORY_PROOF';
 /**
  * harness.env key recording whether factory notes are pushed with the
- * repository (`on`: `har env complete` runs `har proof sync`). Unset: not
- * chosen yet, notes stay local.
+ * repository (`on`: the pre-push hook publishes the pushed commits' notes
+ * before the branch, `har proof publish`). Unset: not chosen yet, notes stay local.
  */
 export const FACTORY_PROOF_PUSH_ENV_KEY = 'HAR_FACTORY_PROOF_PUSH';
 /** Explicit path to a `git-factory` executable (wins over PATH). */

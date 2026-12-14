@@ -447,7 +447,7 @@ describe('har onboard: seven steps', () => {
     expect(output).toContain('(change: har telemetry enable --level full|outline|usage)');
     expect(output).toContain('(change: har env maintain --commit-gate off|warn|block)');
     expect(output).toContain('(change: har env maintain --proofs off|notes|notes+trailers; off: har proof disable)');
-    expect(output).toContain('push now: har proof sync');
+    expect(output).toContain('publish now: har proof publish');
     expect(output).toContain('Crash reports: off (change: har error-reporting on)');
     expect(output).not.toContain('har onboard --commit-gate');
     // The rail ends in an arrow pointing at the next steps.

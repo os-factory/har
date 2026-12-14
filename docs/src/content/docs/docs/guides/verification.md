@@ -194,7 +194,12 @@ HAR_FACTORY_PROOF=notes            # off | notes | notes+trailers (unset: off)
     verify adds it to HEAD's note itself;
   - `har hooks install` runs `git factory setup` (a fetch refspec into the
     tracking ref `refs/notes/remotes/<remote>/factory`, `notes.rewriteRef`), and
-    `har hooks uninstall` undoes it. Publish notes with `har proof sync`.
+    `har hooks uninstall` undoes it;
+  - `har hooks install` also adds a `pre-push` hook: on `git push`, it publishes
+    the pushed commits' proofs before the branch (notes with
+    `HAR_FACTORY_PROOF_PUSH=on`, Kerno when connected), never blocking the push.
+    `har proof publish` does the same without a push; see
+    [Push and fetch notes](/docs/guides/factory-commits/#push-and-fetch-notes).
 - `notes+trailers`: everything in `notes`, plus a managed commit-msg hook that
   adds `Factory-Run` and `Factory-Attestation` trailers for a verified tree, and a
   `Work-Unit` trailer when the slot was bound to a work unit (`--work-id` at

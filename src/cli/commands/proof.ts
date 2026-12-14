@@ -13,6 +13,7 @@ import {
   runFactoryProofSync,
 } from '../../core/proof';
 import { removeUnusedProofPieces, resolveCheckoutRoot } from '../../core/hooks';
+import { PROOF_PUBLISH_TIMEOUT_ENV, publishProofs } from '../../core/proof-publish';
 import { getHarnessDir } from '../../harness/manifest';
 import { setHarnessEnvValue } from '../../harness/env';
 import { error, info, success, warn } from '../../utils/logging';
@@ -165,6 +166,37 @@ function handleSync(raw: unknown): void {
   process.exitCode = result.code;
 }
 
+const ProofPublishArgsSchema = z.object({
+  repo: z.string().default('.'),
+  revs: z.array(z.string()).default([]),
+  remote: z.string().optional(),
+  timeout: z.number().positive().optional(),
+  json: z.boolean().default(false),
+});
+
+/**
+ * `har proof publish [rev…]`: publish the proofs of these commits now (notes
+ * when HAR_FACTORY_PROOF_PUSH=on, queued proofs to Kerno). Exit 0 when
+ * everything that applies went out, 1 otherwise. Never throws.
+ */
+async function handlePublish(raw: unknown): Promise<void> {
+  const argv = ProofPublishArgsSchema.parse(raw);
+  const result = await publishProofs({
+    repoPath: path.resolve(argv.repo),
+    revs: argv.revs.map(String),
+    ...(argv.remote ? { remote: argv.remote } : {}),
+    ...(argv.timeout !== undefined ? { timeoutMs: argv.timeout * 1000 } : {}),
+  });
+  if (argv.json) {
+    process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+  } else {
+    if (result.status === 'disabled' || result.status === 'nothing') info(`har proof publish: ${result.message}`);
+    else if (result.ok) success(`Proofs published: ${result.message}`);
+    for (const warning of result.warnings) warn(warning);
+  }
+  process.exitCode = result.ok ? 0 : 1;
+}
+
 /** `har proof disable`: HAR_FACTORY_PROOF=off, and what HAR added for proofs removed. */
 function handleDisable(raw: unknown): void {
   const argv = z.object({ repo: z.string().default('.') }).parse(raw);
@@ -192,7 +224,7 @@ function common(y: Argv) {
 
 export const proofCommand = {
   command: 'proof <subcommand>',
-  describe: 'Factory Commits proofs: show, verify, carry or sync them, or turn them off (wraps the git-factory executable)',
+  describe: 'Factory Commits proofs: show, verify, carry, publish or sync them, or turn them off (wraps the git-factory executable)',
   builder: (yargs: Argv) =>
     yargs
       .command(
@@ -233,6 +265,18 @@ export const proofCommand = {
             .option('push', { type: 'boolean', default: true, describe: 'Push the merged notes (--no-push: fetch and merge only)' })
             .option('json', { type: 'boolean', default: false, describe: 'Pass git factory sync --json output through' }),
         (argv) => handleSync(argv),
+      )
+      .command(
+        'publish [revs..]',
+        'Publish the proofs of these commits now (default HEAD): notes when HAR_FACTORY_PROOF_PUSH=on, queued proofs to Kerno. The pre-push hook runs it on git push',
+        (y: Argv) =>
+          y
+            .option('repo', { type: 'string', default: '.', describe: 'Path to the repository' })
+            .positional('revs', { type: 'string', array: true, describe: 'Commits (default HEAD)' })
+            .option('remote', { type: 'string', describe: "Remote for the notes (default: the current branch's push remote, else origin)" })
+            .option('timeout', { type: 'number', describe: `Time limit in seconds (default 8, or ${PROOF_PUBLISH_TIMEOUT_ENV})` })
+            .option('json', { type: 'boolean', default: false, describe: 'Print the result as JSON' }),
+        (argv) => handlePublish(argv),
       )
       .command(
         'disable',

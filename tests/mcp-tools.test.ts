@@ -29,6 +29,7 @@ describe('HAR MCP tool schemas', () => {
       'har_proof_show',
       'har_proof_verify',
       'har_proof_carry',
+      'har_proof_publish',
       'har_control_up',
       'har_line_create',
       'har_add_line',

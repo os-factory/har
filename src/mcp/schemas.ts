@@ -231,6 +231,8 @@ export const RunVerificationOutputSchema = ShellRunOutputSchema.extend({
   proofNote: FactoryProofOutcomeSchema.optional(),
   /** One line when the proof names no work unit: the slot is not bound to one (#581). */
   proofHint: z.string().optional(),
+  /** HEAD was already pushed: its proof was published right away (#720). */
+  proofPublish: FactoryProofOutcomeSchema.optional(),
   /** Set in a repo with the `verify` line: the line and station this verify ran (`verify@quick` / `verify@full`). */
   line: z.string().optional(),
   /** `full: true` with the `verify` line: the other required lines, run like `har line gate`. */
@@ -370,6 +372,18 @@ export const ProofCarryInputSchema = z.object({
   rebased: FactoryProofRevSchema.optional().describe('Rebased commit (default HEAD)'),
   base: FactoryProofRevSchema.describe('Branch or commit the rebased commit is based on'),
   oldBase: FactoryProofRevSchema.optional().describe('Branch or commit the original was based on (default: base)'),
+});
+
+export const ProofPublishInputSchema = z.object({
+  repo: z.string().default('.'),
+  revs: z.array(FactoryProofRevSchema).optional().describe('Commits whose proofs to publish (default HEAD)'),
+  remote: z
+    .string()
+    .min(1)
+    .refine((remote) => !remote.startsWith('-'), 'remote must not start with "-"')
+    .optional()
+    .describe("Remote for the notes (default: the current branch's push remote, else origin)"),
+  timeoutSeconds: z.number().positive().max(120).optional().describe('Time limit (default 8, or HAR_PROOF_PUBLISH_TIMEOUT)'),
 });
 
 /** git-factory's exit code and its parsed `--json` output, passed through. */

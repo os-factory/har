@@ -192,7 +192,7 @@ export const PROOFS_EXPLANATION = [
 
 export const PROOF_STORAGE_EXPLANATION = [
   'Local git notes (refs/notes/factory) are always written. They can also be pushed with the repository',
-  '(har proof sync, run by har env complete; never forced), and sent to Kerno.',
+  '(published when a branch is pushed: the pre-push hook pushes them first; never forced), and sent to Kerno.',
 ] as const;
 
 /** What Kerno receives with a repository at scope usage: more than proofs, so say it where Kerno is offered. */
@@ -348,7 +348,7 @@ async function askProofStorage(
     'Besides local notes, where should proofs go? (space to toggle, enter to confirm)',
     [
       {
-        name: 'Push the notes with the repository (har proof sync, run by har env complete)',
+        name: 'Push the notes with the repository (published by the pre-push hook when a branch is pushed)',
         value: 'push',
         checked: current === true,
       },
@@ -504,7 +504,7 @@ export async function askRepoFeatureQuestions(options: RepoFeatureOptions): Prom
       if (options.proofRoute) {
         await options.proofRoute([
           { name: 'refs/notes/factory', detail: 'this machine, always' },
-          ...(answers.proofsPush ? [{ name: 'origin', detail: 'pushed with the repository by har env complete' }] : []),
+          ...(answers.proofsPush ? [{ name: 'origin', detail: 'pushed with the repository when a branch is pushed' }] : []),
           ...(answers.proofsHq ? [{ name: 'Kerno', detail: 'with its verify runs and agent telemetry' }] : []),
         ]);
       }
@@ -541,7 +541,7 @@ export function applyRepoFeatureAnswers(
   if (proofMode !== 'off' && answers.proofsPush !== undefined) {
     recordProofPush(repoPath, answers.proofsPush);
     changed.push(
-      `Proof notes: ${answers.proofsPush ? 'pushed with the repository (har env complete runs har proof sync)' : 'local only'} (HAR_FACTORY_PROOF_PUSH)`,
+      `Proof notes: ${answers.proofsPush ? 'pushed with the repository when a branch is pushed (pre-push hook)' : 'local only'} (HAR_FACTORY_PROOF_PUSH)`,
     );
   }
   // Kerno from the telemetry step is added there, at its scope; here only when chosen for proofs alone.
@@ -722,7 +722,7 @@ export function describeProofLines(proofs: ProofState, changeCommand: string): s
   ];
   if (proofs.mode !== 'off') {
     lines.push(
-      `Proof notes:   ${proofs.push ? 'pushed with the repository by har env complete' : 'local only'} (change: ${changeCommand} --${proofs.push ? 'no-' : ''}proofs-push${proofs.push ? '; push now: har proof sync' : ''})`,
+      `Proof notes:   ${proofs.push ? 'pushed with the repository when a branch is pushed' : 'local only'} (change: ${changeCommand} --${proofs.push ? 'no-' : ''}proofs-push${proofs.push ? '; publish now: har proof publish' : ''})`,
     );
   }
   return lines;

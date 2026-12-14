@@ -80,6 +80,30 @@ har env maintain --cursor-rule
 
 Files whose HAR-managed header was removed are treated as user-owned and preserved.
 
+## Proofs are published when the branch is pushed
+
+With [Factory Commits proofs](/docs/guides/factory-commits/) on, proofs used to reach
+the remote only when `har env complete` ran `har proof sync` (with
+`HAR_FACTORY_PROOF_PUSH=on`), which is after the pull request is merged, long after CI
+looked for them. They are now published by a `pre-push` hook, before git sends the
+branch: the notes with `HAR_FACTORY_PROOF_PUSH=on`, and the proofs queued for Kerno
+when the repository is connected. `HAR_FACTORY_PROOF_PUSH=on` now means "publish
+proofs when the branch is pushed"; nothing to change in `.har/harness.env`.
+
+The hook comes with `har hooks install`, so run it once in each clone after the
+upgrade (`--managed` again with husky, then commit `.husky/pre-push`):
+
+```bash
+har hooks install
+har hooks status        # pre-push: installed (publishes proofs …)
+```
+
+Until then, `har hooks status` warns that `pre-push` is not installed. `har env
+complete` no longer pushes notes for the session; it only publishes the session
+branch's proof when the branch is already pushed and its proof never got out.
+`har proof publish` publishes the proofs of given commits at any time. See
+[Push and fetch notes](/docs/guides/factory-commits/#push-and-fetch-notes).
+
 ## Avoid destructive reinitialization
 
 Do not use this on an adapted repository:

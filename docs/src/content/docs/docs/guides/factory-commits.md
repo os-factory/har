@@ -59,7 +59,7 @@ when the repository sets `HAR_FACTORY_PROOF` to `notes` or `notes+trailers`. A
 one.
 
 HAR needs **factory-proof 0.2.0 or newer**, 0.3.0 for carried proofs, and 0.4.0 for
-`har proof sync`. 0.2.0
+`har proof sync` and publishing notes on push. 0.2.0
 renamed the trust values, and older and newer versions reject each other's
 statements, so HAR treats an older `git-factory` as missing. `har hooks status`
 shows the version HAR found.
@@ -155,6 +155,9 @@ default (off).
    the trailers first.
 3. The `post-commit` hook adds the attestation to the new commit's note in
    `refs/notes/factory`.
+4. You push the branch. The `pre-push` hook publishes the note first (with
+   `HAR_FACTORY_PROOF_PUSH=on`) and sends the proof to Kerno when the repository is
+   connected; see [Push and fetch notes](#push-and-fetch-notes).
 
 If HEAD already has the verified tree when the full verify passes, HAR adds the
 attestation to HEAD's note right away and prints
@@ -163,7 +166,9 @@ a rebase or an amend: the rewritten commits have no proof, and no commit follows
 the `post-commit` hook. HAR only notes HEAD, not older commits in the branch. If HEAD's
 note already holds a passing attestation for that tree, HAR leaves it alone, so repeated
 verifies (for example `har env complete --verify`) do not grow the note. A working tree that differs from
-HEAD gets no note until you commit it.
+HEAD gets no note until you commit it. When that HEAD is already on its upstream branch
+(you verified after pushing), HAR also publishes its proof right away, since no later
+push will.
 
 The first harness commit is the same shape. [Quick start](/docs/getting-started/quick-start/)
 commits `.har/` before any full verify, because a session worktree is cut from HEAD
@@ -265,8 +270,56 @@ MCP agents use `har_proof_show` and `har_proof_verify`.
 
 ## Push and fetch notes
 
-Git does not push or fetch notes by default. Use `har proof sync` rather than
-pushing `refs/notes/factory` yourself:
+Git does not push or fetch notes by default, and pushing `refs/notes/factory` starts
+no CI workflow: a check that ran before the notes arrived stays red. So HAR publishes
+a commit's proof **when its branch is pushed, before the branch reaches the remote**.
+Record it once in `.har/harness.env` (`har onboard` and `har env maintain` ask, or
+`har env maintain --proofs-push`):
+
+```bash
+HAR_FACTORY_PROOF_PUSH=on          # publish proofs when a branch is pushed (unset or off: notes stay local)
+```
+
+With proofs on, `har hooks install` adds a `pre-push` hook (with husky, `--managed`
+adds it to `.husky/pre-push`). On `git push`, for each branch in the push, it takes the
+pushed commits the remote does not have yet that carry a local proof, and publishes
+those proofs first:
+
+- **Notes**, with `HAR_FACTORY_PROOF_PUSH=on`: the fetch, merge and push of
+  `har proof sync`, retried when the remote moved. Git runs `pre-push` before it sends
+  the branch, so the note is on the remote before CI starts.
+- **Kerno**, when the repository is connected: the proofs of those commits still
+  queued for it are sent now, instead of by a later command. The connection and the
+  repository's scope decide, as for anything else sent there.
+
+The hook never blocks the push. It has a time limit (8 seconds,
+`HAR_PROOF_PUBLISH_TIMEOUT=<seconds>` to change it); offline, unreachable or too slow,
+it prints one warning line and the push goes on, and CI then runs without the proof.
+It does nothing, and reaches nothing on the network, when proofs are off or when the
+notes stay local and nothing is queued for Kerno. `git push --no-verify` skips it.
+`har hooks status` shows whether it is installed: hooks installed by an older HAR have
+none until you run `har hooks install` again.
+
+Two more moments publish on their own: a passing `har env verify --full` whose HEAD
+(with the verified tree) is already on its upstream branch, since no later push will
+run the hook; and `har env complete`, for the session branch's proof when the branch
+is on its upstream but its proof never got out (pushed with `--no-verify`, or before
+the hook was installed). Nothing else waits for `complete`.
+
+To publish without pushing:
+
+```bash
+har proof publish               # HEAD's proof: notes (HAR_FACTORY_PROOF_PUSH=on) and Kerno
+har proof publish main~2 main   # these commits
+har proof publish --remote upstream --timeout 20 --json
+```
+
+It is safe to run twice: notes already on the remote and proofs already sent are not
+sent again. It exits `1`, with a warning per problem, when something could not be
+published. MCP agents have `har_proof_publish`, but should not need it.
+
+`har proof sync` remains the full round trip, for every note rather than a few
+commits':
 
 ```bash
 har proof sync                  # fetch the remote's notes, merge them into yours, push
@@ -275,23 +328,12 @@ har proof sync upstream         # another remote (default: origin)
 har proof sync --json           # git factory sync's JSON output
 ```
 
-`har proof sync` runs `git factory sync` with the `git-factory` HAR manages
-(factory-proof 0.4.0 or newer), so you do not need factory-proof on your `PATH`. It
-needs proofs enabled: with `HAR_FACTORY_PROOF` unset or `off` it says so, exits `1` and
-installs nothing. If you installed factory-proof yourself, `git factory sync` does the
-same thing.
-
-To push notes after every session, record it once in `.har/harness.env`
-(`har onboard` and `har env maintain` ask, or `har env maintain --proofs-push`):
-
-```bash
-HAR_FACTORY_PROOF_PUSH=on          # har env complete runs har proof sync (unset or off: notes stay local)
-```
-
-With it, a successful `har env complete` runs `har proof sync`; a failed sync is a
-warning and the session still completes. Anyone with access to the repository can
-read pushed notes, teammates and CI see them only after their own sync, and hosts do
-not show notes in their web UI.
+`har proof sync` and `har proof publish` run `git factory sync` with the `git-factory`
+HAR manages (factory-proof 0.4.0 or newer), so you do not need factory-proof on your
+`PATH`. They need proofs enabled: with `HAR_FACTORY_PROOF` unset or `off` they say so
+and install nothing. If you installed factory-proof yourself, `git factory sync` does
+the same thing. Anyone with access to the repository can read pushed notes, teammates
+and CI see them only after their own sync, and hosts do not show notes in their web UI.
 
 `sync` fetches the remote's notes into the tracking ref
 `refs/notes/remotes/<remote>/factory`, merges them into your `refs/notes/factory`

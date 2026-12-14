@@ -456,6 +456,7 @@ describe("enable, then disable", () => {
       "✓ Factory Commits proofs disabled: HAR_FACTORY_PROOF=off in .har/harness.env (commit it)",
       "==> Removed proof setup the current mode does not use (notes in refs/notes/factory kept): " +
         "commit-msg worker .git/hooks/har-commit-msg; HAR block in .git/hooks/commit-msg; " +
+        "pre-push worker .git/hooks/har-pre-push; HAR block in .git/hooks/pre-push; " +
         "git config remote.origin.fetch +refs/notes/factory:refs/notes/remotes/origin/factory; " +
         "git config notes.rewriteRef refs/notes/factory",
     ]);
@@ -490,6 +491,7 @@ describe("enable, then disable", () => {
     expect(status.err).toContain(
       "⚠ Proof setup left from an earlier mode: commit-msg worker .git/hooks/har-commit-msg; " +
         "HAR block in .git/hooks/commit-msg; " +
+        "pre-push worker .git/hooks/har-pre-push; HAR block in .git/hooks/pre-push; " +
         "git config remote.origin.fetch +refs/notes/factory:refs/notes/remotes/origin/factory; " +
         "git config notes.rewriteRef refs/notes/factory — `har hooks install` removes it (notes are kept)",
     );
@@ -498,6 +500,7 @@ describe("enable, then disable", () => {
     expect(run.err).toContain(
       "==> Removed proof setup the current mode does not use (notes in refs/notes/factory kept): " +
         "commit-msg worker .git/hooks/har-commit-msg; HAR block in .git/hooks/commit-msg; " +
+        "pre-push worker .git/hooks/har-pre-push; HAR block in .git/hooks/pre-push; " +
         "git config remote.origin.fetch +refs/notes/factory:refs/notes/remotes/origin/factory; " +
         "git config notes.rewriteRef refs/notes/factory",
     );
@@ -505,5 +508,7 @@ describe("enable, then disable", () => {
     expect(fs.existsSync(path.join(repo, ".git", "hooks", "commit-msg"))).toBe(
       false,
     );
+    expect(fs.existsSync(path.join(repo, ".git", "hooks", "pre-push"))).toBe(false);
+    expect(fs.existsSync(path.join(repo, ".git", "hooks", "har-pre-push"))).toBe(false);
   }, 60_000);
 });

@@ -101,8 +101,8 @@ What each answer records, so `har env maintain` and `har env launch` follow it:
   stages again; proofs are self-reported, so keep in CI what must run
   independently. When proofs are on, it asks where they go:
   local notes are always kept; you can also push them with the repository
-  (`HAR_FACTORY_PROOF_PUSH=on`: `har env complete` runs `har proof sync`;
-  `--proofs-push` / `--no-proofs-push`) and send them to Kerno, already on when
+  (`HAR_FACTORY_PROOF_PUSH=on`: the `pre-push` hook publishes them when a branch is
+  pushed, before the branch; `--proofs-push` / `--no-proofs-push`) and send them to Kerno, already on when
   step 4 chose Kerno. Kerno receives the repository at scope `usage`: proofs, verify
   runs, and agent telemetry (tokens and cost) when the repository has a URL remote.
 - **Crash reports** (step 7, published builds): asked last, apart from telemetry.
@@ -358,10 +358,16 @@ har env teardown 1 [--delete-branch]
 ```
 
 `complete` reuses the last passing full validation for the current tree. Pass
-`--verify` to re-run full verification if the worktree may have changed. When proofs
-are on and `.har/harness.env` sets `HAR_FACTORY_PROOF_PUSH=on`, a successful
-`complete` then runs [`har proof sync`](#har-proof) to push the factory notes; a
-failed sync is a warning, not a failed complete.
+`--verify` to re-run full verification if the worktree may have changed. Proofs are
+published when the branch is pushed (the `pre-push` hook), not by `complete`. When
+proofs are on and the session branch is already on its upstream but its proof never
+got out (pushed with `--no-verify`, or before the hook was installed), a successful
+`complete` publishes it ([`har proof publish`](#har-proof)); a failure is a warning,
+not a failed complete.
+
+A passing `verify --full` whose HEAD, with the verified tree, is already on its
+upstream branch publishes that proof right away (no later push will run the hook)
+and says so in one line (`proofPublish` in MCP).
 `--skip-verify` is a deprecated no-op (skip is the default).
 
 Verify runs the harness definition of the tree it verifies: the slot work
@@ -720,10 +726,19 @@ Proofs are opt-in: `install` installs `git-factory` and runs `git factory setup`
 when `HAR_FACTORY_PROOF` is `notes` or `notes+trailers`; unset means off, whatever
 `git-factory` is on the machine. When the mode no longer uses them, `install`
 removes, and prints, what HAR added for proofs: the notes fetch refspec and
-`notes.rewriteRef` (mode off), and the trailer `commit-msg` worker and HAR's block in
-the `commit-msg` git runs or in husky's (any mode but `notes+trailers`). It never
-touches `refs/notes/factory`. `uninstall` also removes that git config. `status`
-shows the mode, and lists what is left from an earlier mode.
+`notes.rewriteRef` and the `pre-push` hook (mode off), and the trailer `commit-msg`
+worker and HAR's block in the `commit-msg` git runs or in husky's (any mode but
+`notes+trailers`). It never touches `refs/notes/factory`. `uninstall` also removes
+that git config. `status` shows the mode, and lists what is left from an earlier mode.
+
+With proofs on (`notes` or `notes+trailers`), `install` also adds a `pre-push` hook
+(its block calls the `har-pre-push` worker, like the others; `--managed` puts it in
+`.husky/pre-push`). On `git push`, for each `refs/heads/*` update, it publishes the
+proofs of the pushed commits the remote does not have yet that carry a local proof,
+as [`har proof publish`](#har-proof) does, before git sends the branch. It always
+exits `0`: on failure it prints one warning line and the push goes on. With proofs off,
+or notes kept local and nothing queued for Kerno, it does nothing and reaches no
+network. `git push --no-verify` skips it. `status` shows whether it is installed.
 
 ## `har proof`
 
@@ -731,6 +746,7 @@ shows the mode, and lists what is left from an earlier mode.
 har proof show [rev] [--repo .] [--json]
 har proof verify [rev|A..B] [--min-level L0|L1|L2|L3] [--allowed-signers <file>] [--accept-carried] [--repo .] [--json]
 har proof carry <original> [rebased] --base <rev> [--old-base <rev>] [--repo .] [--json]
+har proof publish [rev...] [--remote <name>] [--timeout <seconds>] [--repo .] [--json]
 har proof sync [remote] [--no-push] [--repo .] [--json]
 har proof disable [--repo .]
 ```
@@ -759,13 +775,24 @@ merge; `--json` passes `git factory sync --json` through. Its exit code is
 `git factory`'s. It needs proofs enabled: with `HAR_FACTORY_PROOF` unset or `off` it
 says so, installs and runs nothing, and exits `1`; it exits `2` when no usable
 `git-factory` 0.4.0 or newer is available. If you installed factory-proof yourself,
-`git factory sync` does the same. With `HAR_FACTORY_PROOF_PUSH=on` in
-`.har/harness.env`, `har env complete` runs it after each session. See
+`git factory sync` does the same. See
 [Push and fetch notes](/docs/guides/factory-commits/#push-and-fetch-notes).
 
+`publish` publishes the proofs of the given commits (default `HEAD`) now, what the
+`pre-push` hook does on `git push`: their notes with `HAR_FACTORY_PROOF_PUSH=on` (the
+fetch, merge and push of `sync`, to `--remote`, default the current branch's push
+remote, else `origin`), and their proofs still queued for Kerno when the repository
+is connected, under the usual connection and scope rules. Notes already on the remote
+and proofs already sent are not sent again. A commit without a local proof is skipped.
+It stops after `--timeout` seconds (default `8`, or `HAR_PROOF_PUBLISH_TIMEOUT`), never
+installs `git-factory`, and exits `0` when everything that applies went out (or proofs
+are off), `1` otherwise, one warning line per problem. `--json` prints the result:
+`status` (`disabled`, `nothing`, `published`, `failed`), `commits`, `notes`, `kerno`,
+`warnings`.
+
 `disable` sets `HAR_FACTORY_PROOF=off` in the main checkout's `.har/harness.env`
-(commit it) and removes the notes fetch refspec, `notes.rewriteRef` and the trailer
-`commit-msg` hook HAR added, printing each. Existing notes are kept. See
+(commit it) and removes the notes fetch refspec, `notes.rewriteRef`, the trailer
+`commit-msg` hook and the `pre-push` hook HAR added, printing each. Existing notes are kept. See
 [Turn proofs off](/docs/guides/factory-commits/#turn-proofs-off).
 
 ## `har kerno`
@@ -1046,7 +1073,8 @@ keeps its entry, disabled, so it does not come back. A 2.0 prerelease
   destination. Notes are written only in a repository whose `harness.env` sets
   `HAR_FACTORY_PROOF=notes|notes+trailers`: the destination alone does not turn
   proofs on. Notes stay
-  local: `har proof sync` fetches the remote's notes, merges them with yours and
+  local unless `HAR_FACTORY_PROOF_PUSH=on`, which publishes them when a branch is
+  pushed (the `pre-push` hook); `har proof sync` fetches the remote's notes, merges them with yours and
   pushes, and never deletes or rewinds `refs/notes/factory`; in a fresh clone,
   `har proof sync --no-push` brings them in before `har proof verify`. See
   [Push and fetch notes](/docs/guides/factory-commits/#push-and-fetch-notes).

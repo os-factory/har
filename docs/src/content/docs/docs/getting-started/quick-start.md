@@ -39,7 +39,7 @@ shows the default and the current state with each question, and links the docs:
    hosted Kerno portal (signing in opens your browser).
 5. **Commit gate and proofs**: `off`, `warn` or `block` unverified commits; proofs
    `off`, `notes` or `notes+trailers`, and, when on, whether notes are pushed with the
-   repository (`har env complete` runs `har proof sync`) or sent to Kerno.
+   repository (published by a `pre-push` hook when a branch is pushed) or sent to Kerno.
 6. **Apply**: every write happens here, one line each.
 7. **Help us improve HAR**: crash reports to the HAR maintainers (on by default).
 
