@@ -799,8 +799,9 @@ Kerno receives only the repositories you choose, each at its scope:
 | `outline` | `usage` plus evidence (stage logs and artifacts) and the event records (every step and its timing), no agent text |
 | `full` | `outline` plus the text, per `--content`: `none` (default), `redacted`, `masked`, `raw` |
 
-`connect` logs in (on a TTY it asks Production or a custom URL, then
-opens browser SSO; `--api-key` stores a key instead). On a TTY it then asks which
+`connect` logs in with browser SSO, to the production portal unless `--portal`,
+`HAR_PORTAL_URL` or the saved login names another (`--api-key` stores a key
+instead). On a TTY it then asks which
 repositories — this repository, the registered ones, and the ones attached in 1.x;
 the current one and the 1.x ones pre-selected — and one scope for all of them, or one
 per repository. With `--scope`, it chooses without asking: the `--repo` repositories

@@ -185,39 +185,6 @@ function isInteractive(): boolean {
   return Boolean(process.stdin.isTTY && process.stderr.isTTY);
 }
 
-async function resolveConnectPortalUrl(
-  explicit?: string,
-  skipPrompt?: boolean,
-): Promise<{ url: string; source: PortalUrlSource }> {
-  if (explicit?.trim()) return resolvePortalUrl(explicit);
-  if (process.env.HAR_PORTAL_URL?.trim()) return resolvePortalUrl();
-  if (skipPrompt || !isInteractive()) return resolvePortalUrl();
-
-  const { choice } = await inquirer.prompt<{ choice: 'prod' | 'custom' }>([
-    {
-      type: 'list',
-      name: 'choice',
-      message: 'Where should this machine log in?',
-      choices: [
-        { name: `Production (${DEFAULT_PORTAL_URL})`, value: 'prod' },
-        { name: 'Custom URL', value: 'custom' },
-      ],
-    },
-  ]);
-
-  if (choice === 'prod') return { url: DEFAULT_PORTAL_URL, source: 'flag' };
-
-  const { url } = await inquirer.prompt<{ url: string }>([
-    {
-      type: 'input',
-      name: 'url',
-      message: 'Portal URL',
-      default: DEFAULT_PORTAL_URL,
-    },
-  ]);
-  return resolvePortalUrl(url);
-}
-
 /** The current directory as a repository, when it is one (has a `.git` above it). */
 function currentRepository(): RepositoryReference | null {
   try {
@@ -453,7 +420,7 @@ export async function handleHqConnect(argv: HqConnectArgs): Promise<void> {
     warn('--trajectory no longer applies: Kerno receives each repository at the scope you choose (--scope full --content raw).');
   }
 
-  const { url: portalUrl, source } = await resolveConnectPortalUrl(argv.portal, argv.yes || argv.json);
+  const { url: portalUrl, source } = resolvePortalUrl(argv.portal);
   if (!argv.json) {
     header('har kerno connect');
     info(`Portal: ${portalUrl} (${PORTAL_SOURCE_LABEL[source]})`);
@@ -545,7 +512,7 @@ export async function handleHqConnect(argv: HqConnectArgs): Promise<void> {
  * label, or null when the sign-in did not complete (said, with the retry).
  */
 export async function signInToHq(options: { repoPath: string }): Promise<{ label: string } | null> {
-  const { url: portalUrl, source } = await resolveConnectPortalUrl(undefined, true);
+  const { url: portalUrl, source } = resolvePortalUrl();
   info(`Signing in to Kerno: ${portalUrl} (${PORTAL_SOURCE_LABEL[source]})`);
   try {
     const { record, replaced } = await runPortalConnect({ portalUrl, repoPath: options.repoPath });
