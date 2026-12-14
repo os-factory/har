@@ -1,7 +1,6 @@
 import inquirer from 'inquirer';
 import type { Argv } from 'yargs';
 import {
-  DEFAULT_DEV_PORTAL_URL,
   DEFAULT_PORTAL_URL,
   resolvePortalUrl,
   type PortalUrlSource,
@@ -194,21 +193,19 @@ async function resolveConnectPortalUrl(
   if (process.env.HAR_PORTAL_URL?.trim()) return resolvePortalUrl();
   if (skipPrompt || !isInteractive()) return resolvePortalUrl();
 
-  const { choice } = await inquirer.prompt<{ choice: 'prod' | 'dev' | 'custom' }>([
+  const { choice } = await inquirer.prompt<{ choice: 'prod' | 'custom' }>([
     {
       type: 'list',
       name: 'choice',
       message: 'Where should this machine log in?',
       choices: [
         { name: `Production (${DEFAULT_PORTAL_URL})`, value: 'prod' },
-        { name: `Development (${DEFAULT_DEV_PORTAL_URL})`, value: 'dev' },
         { name: 'Custom URL', value: 'custom' },
       ],
     },
   ]);
 
   if (choice === 'prod') return { url: DEFAULT_PORTAL_URL, source: 'flag' };
-  if (choice === 'dev') return { url: DEFAULT_DEV_PORTAL_URL, source: 'flag' };
 
   const { url } = await inquirer.prompt<{ url: string }>([
     {

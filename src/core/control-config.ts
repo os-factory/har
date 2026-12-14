@@ -12,7 +12,6 @@ import {
 export const DEFAULT_CONTROL_API_URL = 'http://localhost:3847';
 
 export const DEFAULT_PORTAL_URL = 'https://portal.kerno.io';
-export const DEFAULT_DEV_PORTAL_URL = 'https://portal.dev.kerno.io';
 
 export function getControlApiUrl(): string {
   return process.env.HAR_CONTROL_API_URL ?? DEFAULT_CONTROL_API_URL;
