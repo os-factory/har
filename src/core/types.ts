@@ -73,6 +73,11 @@ export interface LaunchOptions {
   parentWorkUnitId?: string;
   relatedLinks?: WorkUnitRelatedLink[];
   trigger?: ExecutionContext['trigger'];
+  /**
+   * The Claude Code subagent running the launch (its `agent_id`), as HAR's
+   * PreToolUse hook passes it (ADR 0004 section 2b). Absent: the session's.
+   */
+  subagentId?: string;
 }
 
 export interface PreflightOptions {

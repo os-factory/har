@@ -4,6 +4,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { claudeManagedKeysPath, claudeSettingsPath, readClaudeManagedEnv, removeClaudeNativeTelemetry } from './claude-native-telemetry';
 import { resolveAgentHookConsent, type AgentHookConsent } from './agent-hook-consent';
+import { installClaudeSubagentHook } from './claude-subagent-hook';
 import {
   agentHome,
   agentSettingsFiles,
@@ -1102,6 +1103,14 @@ export function ensureOtelHooks(options?: {
             }
           }
           rewriteKnownHookRegistrations(wrapperPath);
+          if (providersSetup.includes('claude-code')) {
+            // ADR 0004 §2b: name the subagent running a launch, from Claude Code's PreToolUse input.
+            try {
+              installClaudeSubagentHook({ otelHooksHome: hooksHome, settingsPath: claudeSettingsPath() });
+            } catch (err) {
+              errors.push(`Claude Code subagent launch hook: ${err instanceof Error ? err.message : String(err)}`);
+            }
+          }
         }
         // Claude Code usage comes from otel-hook only: drop the native telemetry
         // keys an earlier HAR wrote into the Claude settings.

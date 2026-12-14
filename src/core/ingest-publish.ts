@@ -139,18 +139,37 @@ export async function receiversTakeSlotlessAttempts(
 }
 
 /**
- * Whether every receiver that takes this repository's records stores a
- * subagent's own session segments (`subagentSegments`, ADR 0004 section 2b),
- * by the same strictest rule as {@link receiversTakeSlotlessAttempts}.
+ * Ask every receiver of this repository's records whose `subagentSegments`
+ * answer is missing or older than an hour, so the queue knows which ones take
+ * a subagent's own segments: those that do not get none (ADR 0004 section 2b).
+ * Best-effort and brief; never throws.
  */
-export async function receiversTakeSubagentSegments(
+export async function refreshSubagentSegmentsCapability(
   options: PublishOptions & { timeoutMs?: number; now?: () => number } = {},
-): Promise<boolean> {
-  return everyReceiverAdvertises('subagentSegments', options);
+): Promise<void> {
+  try {
+    const env = options.env ?? process.env;
+    const root = getIngestQueueRoot(env);
+    if (!root) return;
+    const now = options.now ?? Date.now;
+    for (const destination of ingestReceiversFor('records', options)) {
+      if (receiverAdvertises(readIngestQueueState(root, destination.name), 'subagentSegments', now()) !== undefined) continue;
+      const receiver = resolveQueueReceiver(destination.name, env, options.destinations);
+      if (receiver === 'withdrawn' || 'error' in receiver) continue;
+      await checkReceiverCapabilities(receiver, {
+        env,
+        now,
+        timeoutMs: options.timeoutMs ?? 1_500,
+        ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+      });
+    }
+  } catch {
+    // The queue then leaves the subagent's segments out for that receiver: never wrong, only less.
+  }
 }
 
 async function everyReceiverAdvertises(
-  capability: 'slotlessAttempts' | 'subagentSegments',
+  capability: 'slotlessAttempts',
   options: PublishOptions & { timeoutMs?: number; now?: () => number },
 ): Promise<boolean> {
   try {
@@ -333,7 +352,9 @@ export function queueIngest(batch: IngestPublishBatch, options: PublishOptions =
         if (adapted.some(isSlotlessAttempt) && receiverTakesSlotlessAttempts(readIngestQueueState(queueRoot, destination.name), Date.now()) !== true) {
           adapted = adapted.filter((record) => !isSlotlessAttempt(record));
         }
-        // Nor a subagent's own segments: stored as its session's, they would put the session in the slot.
+        // Nor a subagent's own segments: a receiver that ignores `subagentId` would store them as
+        // its session's (same key), over the session's own segment. Left out, the receiver keeps the
+        // session's segments as they are; the subagent's records still carry otel-hook's stamp.
         if (adapted.some(isSubagentSegment) && receiverTakesSubagentSegments(readIngestQueueState(queueRoot, destination.name), Date.now()) !== true) {
           adapted = adapted.filter((record) => !isSubagentSegment(record));
         }

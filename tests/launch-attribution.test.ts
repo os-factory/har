@@ -248,10 +248,19 @@ describe('launch rule', () => {
     expect(fs.existsSync(path.join(home, '.har', 'sessions'))).toBe(false);
   });
 
-  it('a live segment of an ended attempt does not count: the next launch moves into the slot', () => {
+  it('a slot ended before the next launch still counts (ADR 0004 section 2b): the session orchestrates', () => {
     launch(slot(1, SLOT_1, 'W-1'), '2026-11-12T10:00:00.000Z');
     markWorkAttemptEnded(repo, SLOT_1, '2026-11-12T10:30:00.000Z');
-    expect(launch(slot(2, SLOT_2, 'W-2'), '2026-11-12T11:00:00.000Z').action).toBe('launch');
+    const second = launch(slot(2, SLOT_2, 'W-2'), '2026-11-12T11:00:00.000Z');
+    expect(second.action).toBe('orchestrator');
+    expect(second.sessionLaunches).toEqual([expect.objectContaining({ attemptId: SLOT_1, workUnitId: 'W-1' })]);
+    expect(orchestratorContext()!.segments.map((s) => s.reason)).toEqual(['launch', 'orchestrator']);
+  });
+
+  it('with the orchestrator rule off, a slot ended before the next launch does not hold the session back', () => {
+    launch(slot(1, SLOT_1, 'W-1'), '2026-11-12T10:00:00.000Z', ENV, false);
+    markWorkAttemptEnded(repo, SLOT_1, '2026-11-12T10:30:00.000Z');
+    expect(launch(slot(2, SLOT_2, 'W-2'), '2026-11-12T11:00:00.000Z', ENV, false).action).toBe('launch');
   });
 
   it('work-bind from the orchestrator inside a slot joins that slot, as any session does', () => {

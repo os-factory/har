@@ -11,7 +11,6 @@ import {
   type SlotRegistryEntry,
 } from '../harness/schema';
 import { innermostAgentTool } from './agent-process';
-import { findLaunchingContext, type LaunchingContext } from './claude-subagent';
 import { ensureHarnessSubdirIgnored } from './gitignore';
 import { markDirty } from './sync-context';
 
@@ -137,34 +136,30 @@ export interface LaunchingAgent {
   subagentId?: string;
 }
 
+/** A subagent id HAR accepts: a safe path segment, as session ids are. */
+export const SUBAGENT_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$/;
+
+/** Whether `id` is a subagent id HAR can key a context file by. */
+export function isValidSubagentId(id: string | undefined): id is string {
+  return typeof id === 'string' && SUBAGENT_ID_PATTERN.test(id) && !id.includes('..');
+}
+
 /**
- * The agent context running a launch. With `subagents` off it is the session
- * from the env, as {@link currentAgentSession}. With it on, a Claude Code
- * session's transcripts say whether the session itself or one of its subagents
- * runs the launch (`claude-subagent.ts`): a subagent's launch is the
- * subagent's, never its session's. When several contexts of the session are
- * launching at once, it is ambiguous and none is returned — never a guess.
- * When the transcripts say nothing, it is the session's, as before.
+ * The agent context running a launch. The session comes from the env, as
+ * {@link currentAgentSession}. `subagentId` is the subagent that ran the
+ * launch, as Claude Code's PreToolUse hook passed it (`--subagent-id`, the
+ * `HAR_SUBAGENT_ID` variable or the MCP tool's `subagentId` argument): with
+ * `subagents` on, a Claude Code subagent's launch is the subagent's, never its
+ * session's. Without one, or with `subagents` off, it is the session's.
  */
 export function launchingAgentContext(
   env: Env,
-  options: {
-    subagents: boolean;
-    resolveInnermost?: InnermostAgentResolver;
-    findContext?: (sessionId: string) => LaunchingContext;
-  },
+  options: { subagents: boolean; subagentId?: string; resolveInnermost?: InnermostAgentResolver },
 ): LaunchingAgent | null {
   const session = currentAgentSession(env, options.resolveInnermost);
   if (!session || !options.subagents || session.agentTool !== 'claude_code') return session;
-  let found: LaunchingContext;
-  try {
-    found = (options.findContext ?? ((sessionId) => findLaunchingContext({ sessionId, env })))(session.sessionId);
-  } catch {
-    return session;
-  }
-  if (found.kind === 'ambiguous') return null;
-  if (found.kind === 'subagent') return { ...session, subagentId: found.subagentId };
-  return session;
+  if (!isValidSubagentId(options.subagentId)) return session;
+  return { ...session, subagentId: options.subagentId };
 }
 
 function slotFields(

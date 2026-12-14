@@ -35,19 +35,21 @@ from:
   it to every receiver as a `SessionSegment` record.
   Teardown also releases the session that launched the slot, even when a human
   runs it from a terminal.
-  A session that launches a slot while it already works in another one is
-  orchestrating: it does not move into the new slot. Its own usage goes to an
+  A session that launches a second slot, while it still works in the first or
+  after that one ended, is orchestrating: it does not move into the new slot.
+  Its own usage goes to an
   automatic work unit for that session (`session-…`, source `session`), and the
   agents started in the slots are attributed by each slot's work context. The
-  work units of the slot it held and of every slot it launches are linked under
+  work units of the slots it launched before and of every slot it launches are linked under
   that automatic unit (`parentWorkUnitId`), unless they already have a parent,
   such as one given with `--parent-work-id`. The automatic unit's title names
   the agent and the units linked under it (`Claude Code session · ENG-1, ENG-2`,
   at most three, then ` +N`). This
   needs every records receiver to advertise slotless attempts and an otel-hook
   that reads work contexts; until then the session is only released from its
-  slot, and its own usage stays at session level. A launch without a work unit
-  changes no binding.
+  slot it still works in, and its own usage stays at session level; one whose
+  earlier slot ended moves into the new slot, as a first launch does. A launch
+  without a work unit changes no binding.
   When no agent session is detected, or the agent has no otel-hook registered,
   the launch prints a notice: usage in that slot will have no cost.
 - **workspace** — the session itself was started inside the slot's work dir.
@@ -83,22 +85,37 @@ stamp a record with the work of the worktree it touched (ADR 0004 section 2a).
 
 ### Claude Code subagents
 
-A Claude Code subagent runs its commands with its parent's session id, and no
-variable names the subagent. When `har env launch` runs, HAR finds which
-context of the session is running it from the session's transcripts: the one
-with the launch still pending. A subagent's launch then binds that subagent,
-keyed by the session id and the subagent id, and writes its own session context
-file (`~/.har/sessions/<agent-tool>/<session-id>/subagents/<subagent-id>.json`).
+A Claude Code subagent runs its commands with its parent's session id. What
+names it is the `agent_id` Claude Code puts on the PreToolUse hook input of
+each tool call a subagent makes. HAR registers a PreToolUse hook in Claude
+Code's user settings, next to otel-hook and under the same consent. When a
+subagent's Bash call runs `har env launch`, the hook appends
+`--subagent-id <agent_id>` to it; when it calls `har_launch_environment` or
+`har_recover_environment`, the hook adds a `subagentId` argument. The hook
+returns no permission decision, so the call is asked about, or not, exactly as
+it would be without it. Every other call, and every call of the session itself,
+goes through untouched.
+
+A launch that receives a subagent id binds that subagent, keyed by the session
+id and the subagent id, and writes its own session context file
+(`~/.har/sessions/<agent-tool>/<session-id>/subagents/<subagent-id>.json`).
 Its session is left alone. Two subagents launching slots in parallel, in one
-repository or two, keep their own attribution.
+repository or two, keep their own attribution. A launch without one binds the
+session, as before. `HAR_SUBAGENT_ID` does the same as `--subagent-id` for
+other tools.
 
-Once two or more slots launched in one session (by any of its subagents or by
-itself) are live at once, the session's own turns are booked on its automatic
-work unit, with those slots' work units linked under it (ADR 0004 section 2b).
+From the second slot launched in one session, by any of its subagents or by
+itself, over the session's lifetime, the session's own turns are booked on its
+automatic work unit, with those slots' work units linked under it (ADR 0004
+section 2b). A slot completed before the next launch still counts. `/clear`
+starts a new session id, and so a new count; `--resume` and compaction keep the
+id, and the count.
 
-This needs otel-hook 0.21.0 or newer, which stamps a subagent's records from
-its own file, and receivers that advertise `subagentSegments`. Until both hold,
-a launch run by a subagent binds its session, as in earlier releases.
+This needs otel-hook 0.21.0 or newer, which stamps a subagent's records with
+its own work from its file, so every receiver attributes them. Until it is
+installed, a launch run by a subagent binds its session, as in earlier
+releases. A subagent's own `SessionSegment` is sent only to receivers that
+advertise `subagentSegments`; the others get the rest of the launch's records.
 
 HAR turns no agent's native telemetry on. Earlier versions pointed Claude Code's
 own exporter at Mission Control through the `env` block of
@@ -113,13 +130,15 @@ is not configured either.
 - **Interleaved worktrees in one context.** An agent alternating between two
   worktrees within a turn has each observation attributed to the worktree it most
   recently touched.
-- **Subagents launching slots.** With otel-hook older than 0.21.0, or a
-  receiver that does not advertise `subagentSegments`, a launch run by a Claude
-  subagent binds its parent session; the subagent's own file events move it to
-  its slot. When several contexts of one session run a launch at the same
-  moment, HAR cannot tell which one ran which, and binds none of them: their
-  slots are still attributed through their work contexts. A launch run in the
-  background (its tool call returns before it ends) is its session's. A Codex
+- **Subagents launching slots.** HAR knows a launch is a Claude subagent's only
+  through its PreToolUse hook and the `agent_id` Claude Code puts on it. Without
+  the hook installed (no hooks consent, Claude Code not set up), with an older
+  Claude Code that sends no `agent_id`, or with otel-hook older than 0.21.0, a
+  launch run by a subagent binds its parent session; the subagent's own file
+  events move it to its slot. A launch the hook cannot read (a command built
+  with `$(...)` or backticks, a here-document) is its session's too. In auto
+  mode the hook leaves the MCP launch tools alone, since auto mode reviews the
+  input Claude wrote; a subagent's MCP launch there is its session's. A Codex
   subagent is its own thread; HAR reports it as a subagent of the root thread.
 - **Shell-only work in Claude Code.** Claude's hook `cwd` is the session's, so
   Bash-only work in a worktree is attributed through launch bindings and file

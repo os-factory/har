@@ -239,7 +239,7 @@ open. Where the ADR was silent, Mission Control's behavior decided.
   verification trace that arrives after its records joins the existing factory
   run.
 - `SessionSegment` carries `attemptId`, equal to `attributes["factory.attempt.id"]`.
-- A `SessionSegment` with `subagentId` is that subagent's own (ADR 0004 section 2b). It is sent only to a receiver that advertises `subagentSegments: true` in `GET v2/capabilities`.
+- A `SessionSegment` with `subagentId` is that subagent's own (ADR 0004 section 2b). It is sent only to a receiver that advertises `subagentSegments: true` in `GET v2/capabilities`, and left out, never sent as its session's, for any other. otel-hook stamps the subagent's records with its own work, so every receiver attributes them either way.
   Its key is (agent tool, session id, `from`). Segments are half-open,
   `[from, to)`, ordered and non-overlapping, and only the last one may be open.
 - The CLI sends no `EvidenceBlob` or `Attestation` records. A receiver derives

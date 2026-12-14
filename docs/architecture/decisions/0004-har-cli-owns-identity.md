@@ -231,7 +231,8 @@ launching session into the new slot when that session is not already working
 somewhere:
 
 - No live segment: the session opens a `launch` segment on the new attempt, as
-  in section 2.
+  in section 2, unless it launched a slot before (section 2b): then it
+  orchestrates, as below.
 - A live segment on another slot's attempt: the session is orchestrating
   slots, not working in this one. Its segment is closed and a segment with
   reason `orchestrator` opens, at the same instant, on the session's
@@ -289,7 +290,7 @@ session are one session: subagent B's launch closes subagent A's segment.
 
 **Key.** A segment belongs to a context: a session, or one subagent of it,
 keyed by (agent tool, session id, subagent id). The subagent id is the
-provider's own (Claude Code's `agent_id`; transcripts carry it as `agentId`).
+provider's own (Claude Code's `agent_id`).
 In HAR, `agentId` is the slot number, so the field is `subagentId`. Never a
 path or a repository URL.
 
@@ -306,34 +307,60 @@ segment in force before the session's. A subagent without a file, or without a
 segment in force in it, takes its session's, as before.
 
 **Which context launched.** No variable names the subagent running a command.
-Its transcript does: while a tool call runs, the assistant record that asked
-for it is written and its result is not. At launch, HAR reads the tails of the
-session's transcripts (`<projects>/<project>/<session-id>.jsonl` and
-`<session-id>/subagents/agent-<id>.jsonl`, written in the last six hours) for a
-pending call that runs `har env launch` or the `har_launch_environment` MCP
-tool. Exactly one subagent with one: that subagent launched. Only the session:
-the session. Several contexts at once: ambiguous, and the launch binds no one
-(its slot is still attributed by its work context, section 2a). None (a
-background command, transcripts elsewhere): the session, as before. Only the
-ids leave the transcripts.
+Claude Code's PreToolUse hook input does: it carries `agent_id` (and
+`agent_type`) when the tool call comes from a subagent, and a PreToolUse hook
+may return `hookSpecificOutput.updatedInput` to replace the tool's input. HAR
+registers one PreToolUse hook in Claude Code's user settings, beside otel-hook
+and under the same consent, matched to Bash and HAR's MCP launch tools. For a
+subagent's call only:
+
+- a Bash command that runs `har env launch` (as `har`, a path to it, or through
+  `npx`, `pnpm exec` and the like) gets `--subagent-id <agent_id>` appended to
+  each launch. An option rather than a variable prefix: Claude Code matches
+  allow rules past only a few known variables, so a prefix would turn an
+  allowed launch into a prompt;
+- `har_launch_environment` and `har_recover_environment` get a `subagentId`
+  argument (optional in their schema).
+
+The hook returns no `permissionDecision`. Claude Code then evaluates its
+permission rules against the changed input and asks, or not, as it would for
+that input; the hook approves nothing. In auto mode the server reviewed the
+input Claude wrote, and Claude Code may refuse a changed call once: a command
+hook from settings changing a Bash call is exempt in most sessions, an MCP
+call is not, so the hook leaves the MCP tools alone in auto mode. On any error,
+input it cannot read or a command it does not follow (command substitution, a
+here-document), it prints nothing and exits 0: the call runs unchanged and the
+launch is its session's.
+
+The launch reads the id (`--subagent-id`, `HAR_SUBAGENT_ID`, or the MCP
+argument). With one, it binds that subagent only; without, the session, as
+before. Nothing reads transcripts.
 
 **Launch rule.** The rule of section 2a applies to the launching context's own
 file. A subagent's launch never writes its session's file, with one exception:
-once two or more slots launched in the session, by it or by any of its
-subagents, are live at once, the session's own turns go to its automatic
-work unit (an `orchestrator` segment), and every such slot's work unit in this
-repository is linked under it. A session that launches while its subagents hold
-another live slot orchestrates too, instead of moving into the slot. Slots
-launched one after the other, each ended before the next, never count: that is
-not orchestrating. The automatic work unit stays one per session, whichever
-context triggered it.
+from the second slot launched in the session, by it or by any of its
+subagents, over the session's lifetime, the session's own turns go to its
+automatic work unit (an `orchestrator` segment), and every such slot's work
+unit in this repository is linked under it. A slot completed before the next
+launch still counts: the session launched both. The same holds for a session
+launching on its own: its second launch orchestrates, whether or not its first
+slot is still live. A launch is one slot occupancy: a `work-bind` that rebinds
+it, or a resumed launch, is not another. The count is per session id: Claude
+Code's `/clear` starts a new id and a new count; `--resume` and compaction keep
+both. The automatic work unit stays one per session, whichever context
+triggered it.
 
-**Gate.** All of this applies only when every receiver of the repository's
-records advertises `subagentSegments: true` in `GET v2/capabilities` and the
-installed otel-hook is 0.21.0 or later. Otherwise a launch is its session's,
-exactly as before, and no subagent file is written. A `SessionSegment` with a
-`subagentId` is never sent to a receiver that has not advertised the
-capability.
+**Gate.** All of this applies only when the installed otel-hook is 0.21.0 or
+later, which reads a subagent's file and stamps its records with that
+subagent's own work, client-side: every receiver then attributes them,
+whatever it knows about subagents. Otherwise a launch is its session's, exactly
+as before, and no subagent file is written. Receivers only decide where a
+subagent's own `SessionSegment` goes: it is sent to a receiver that advertises
+`subagentSegments: true` in `GET v2/capabilities`, and left out for one that
+does not. Left out, not sent as its session's: a receiver that ignored
+`subagentId` would key it as the session's segment of the same instant and
+overwrite it. That receiver still gets the launch's other records, and its
+session segments stay those of the session.
 
 **Records.** `SessionSegment` gains an optional `subagentId`; its record key
 gains it when set, so a subagent's segment and its session's opening at the

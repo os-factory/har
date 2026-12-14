@@ -77,7 +77,7 @@ import {
   publishSlotRecords,
   publishWorkUnit,
   receiversTakeSlotlessAttempts,
-  receiversTakeSubagentSegments,
+  refreshSubagentSegmentsCapability,
 } from './ingest-publish';
 import {
   appendTelemetryEnvToFile,
@@ -435,21 +435,19 @@ export class RunService {
             telemetry,
           });
         }
-        // ADR 0004 §2b: a subagent's launch is the subagent's, never its session's, once every
-        // receiver stores subagent segments and the installed otel-hook reads their files. Without
-        // both, a launch is its session's, as before.
+        // ADR 0004 §2b: a subagent's launch is the subagent's, never its session's, once the
+        // installed otel-hook reads subagent files (it stamps their records itself, so every
+        // receiver attributes them). Without it, a launch is its session's, as before.
         const subagents =
-          launchingAgent?.agentTool === 'claude_code' && session.attemptId !== undefined
-            ? (await import('./otel-hooks')).otelHookReadsSubagentContext() &&
-              (await receiversTakeSubagentSegments({ env: process.env, repoPath: harnessRoot }))
+          launchingAgent?.agentTool === 'claude_code' && options.subagentId !== undefined && session.attemptId !== undefined
+            ? (await import('./otel-hooks')).otelHookReadsSubagentContext()
             : false;
         const launchContext: LaunchingAgent | null = launchingAgent
-          ? launchingAgentContext(process.env, { subagents })
+          ? launchingAgentContext(process.env, { subagents, subagentId: options.subagentId })
           : null;
-        if (launchingAgent && !launchContext) {
-          launchNotices.push(
-            `Several agents of this session were launching at once, so this launch is not attributed to any of them. Work done in slot ${options.agentId} is still attributed to it by its work context.`,
-          );
+        if (launchContext?.subagentId) {
+          // Its segments go only to receivers that said they store them: know which, before queueing.
+          await refreshSubagentSegmentsCapability({ env: process.env, repoPath: harnessRoot });
         }
         try {
           // ADR 0003: the agent context that ran this launch works in the slot from now on.
@@ -462,7 +460,7 @@ export class RunService {
           // ADR 0004 §2 and §2a: the calling agent context works under this slot's attempt from
           // now on, unless it already works in another slot: then it orchestrates, and moves to
           // its session's automatic attempt instead. §2b: a subagent's launch leaves its session
-          // alone until two of the session's slots are live at once.
+          // alone until the session's second launch (by it or any subagent, over its lifetime).
           // The automatic attempt needs every receiver to store slotless attempts and the installed
           // otel-hook to read worktree contexts; without both, an orchestrating context is released.
           const orchestrator =
@@ -493,7 +491,7 @@ export class RunService {
         if (orchestrated) {
           const sessionRef = { agentTool: orchestrated.agent.agentTool, sessionId: orchestrated.agent.sessionId };
           const automaticId = orchestrated.automatic.workUnitId;
-          // The slot the context already holds, the session's other live slots and the new one go
+          // The slot the context already holds, the session's other launched slots and the new one go
           // under the automatic unit; a parent a unit already has (an explicit --parent-work-id
           // included) is kept. Only a unit of this harness: a slot held in another repository
           // keeps its records there.
@@ -516,7 +514,7 @@ export class RunService {
           launchNotices.push(
             orchestrated === launchSegment
               ? `${who(orchestrated.agent)} already works in another slot, so it stays out of slot ${options.agentId}: its own work is booked on work unit ${automaticId}${describeLinkedUnits(linked)}. An agent started in the slot is attributed to the slot by its work context.`
-              : `This subagent's session now has two or more live slots, so the session's own work is booked on work unit ${automaticId}${describeLinkedUnits(linked)}.`,
+              : `This subagent's session has launched two or more slots, so the session's own work is booked on work unit ${automaticId}${describeLinkedUnits(linked)}.`,
           );
           const repositoryUrl = slotRepositoryUrl(session.workDir, harnessRoot) ?? null;
           await publishAutomaticAttemptRecords({
@@ -568,7 +566,7 @@ export class RunService {
           launchNotices.push(
             released === launchSegment
               ? `${who(released.agent)} already worked in another slot: it is not moved into slot ${options.agentId}, and its own usage is no longer booked on a slot. An agent started in the slot is attributed to it.`
-              : `This subagent's session now has two or more live slots: its own usage is no longer booked on a slot.`,
+              : `This subagent's session has launched two or more slots: its own usage is no longer booked on a slot.`,
           );
           if (released.previousAttemptId) {
             // The segment it left is closed: receivers get its end.

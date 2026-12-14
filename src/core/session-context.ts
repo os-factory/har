@@ -921,45 +921,46 @@ export type LaunchSegmentResult = LaunchSegmentAction & {
 };
 
 /**
- * The slots a session launched that are still live, by the session or any of
- * its subagents: the attempts of its `launch` segments, oldest first. A launch
- * is live while its segment is open, or while its attempt is known here and
- * has not ended (the launcher may have moved on since). A slot completed
- * before the next launch does not count: launching one slot after another is
- * not orchestrating.
+ * Every slot launched in a session over its lifetime, by the session or any of
+ * its subagents, oldest first: one entry per slot occupancy its `launch`
+ * segments name (a `work-bind` that rebinds the same occupancy is not another
+ * launch), live or ended. A slot completed before the next launch still
+ * counts: a session that launches one slot, completes it and launches another
+ * has orchestrated two (section 2b). Session ids are never mixed: a Claude Code
+ * `/clear` starts a new session id, so it starts from none.
  */
-export function liveLaunchesOfSession(
-  agent: AgentSessionRef,
-  options: { harnessRoot: string; attemptEndedAt: AttemptEndLookup; home?: string },
-): SessionLaunch[] {
-  const byAttempt = new Map<string, SessionLaunch & { from: string }>();
-  const live = (segment: SessionSegment, attemptId: string): boolean => {
-    if (options.attemptEndedAt(attemptId) !== undefined) return false;
-    if (segment.to === null) return true;
-    const attempt = findWorkAttempt(options.harnessRoot, attemptId);
-    return attempt !== undefined && !attempt.endedAt;
-  };
+export function launchesOfSession(agent: AgentSessionRef, options: { home?: string } = {}): SessionLaunch[] {
+  const byOccupancy = new Map<string, SessionLaunch & { first: number; latest: number }>();
   for (const { context } of listContextsOfSession(agent, options.home)) {
     for (const segment of context.segments) {
       if (segment.reason !== 'launch') continue;
-      const attemptId = segment.attributes[SEGMENT_ATTR.attemptId];
-      if (!attemptId || segment.attributes[SEGMENT_ATTR.workUnitSource] === WORK_UNIT_SOURCE_SESSION) continue;
-      if (!live(segment, attemptId)) continue;
-      const seen = byAttempt.get(attemptId);
-      if (seen && Date.parse(seen.from) <= Date.parse(segment.from)) continue;
-      const workUnitId = segment.attributes[SEGMENT_ATTR.workUnitId];
-      const repositoryUrl = segment.attributes[SEGMENT_ATTR.repositoryUrl];
-      byAttempt.set(attemptId, {
+      const attributes = segment.attributes;
+      const attemptId = attributes[SEGMENT_ATTR.attemptId];
+      if (!attemptId || attributes[SEGMENT_ATTR.workUnitSource] === WORK_UNIT_SOURCE_SESSION) continue;
+      const branch = attributes[SEGMENT_ATTR.branch];
+      const key = branch
+        ? `${attributes[SEGMENT_ATTR.repositoryUrl] ?? ''}\0${attributes[SEGMENT_ATTR.slotId] ?? ''}\0${branch}`
+        : `attempt\0${attemptId}`;
+      const at = Date.parse(segment.from);
+      const seen = byOccupancy.get(key);
+      if (seen && seen.latest > at) {
+        seen.first = Math.min(seen.first, at);
+        continue;
+      }
+      const workUnitId = attributes[SEGMENT_ATTR.workUnitId];
+      const repositoryUrl = attributes[SEGMENT_ATTR.repositoryUrl];
+      byOccupancy.set(key, {
         attemptId,
-        from: segment.from,
+        first: Math.min(seen?.first ?? at, at),
+        latest: at,
         ...(workUnitId ? { workUnitId } : {}),
         ...(repositoryUrl ? { repositoryUrl } : {}),
       });
     }
   }
-  return [...byAttempt.values()]
-    .sort((a, b) => Date.parse(a.from) - Date.parse(b.from))
-    .map(({ from: _from, ...launch }) => launch);
+  return [...byOccupancy.values()]
+    .sort((a, b) => a.first - b.first)
+    .map(({ first: _first, latest: _latest, ...launch }) => launch);
 }
 
 interface LaunchRuleInput {
@@ -1013,10 +1014,9 @@ function moveToAutomatic(
 }
 
 /**
- * The launch rule for one context file. `orchestrates` says the context's
- * session's subagents hold other live slots (section 2b): a session that has
- * them, and holds no live segment itself, orchestrates too instead of moving
- * into the slot.
+ * The launch rule for one context file. `orchestrates` says its session
+ * already launched another slot (section 2b): a session that did, and holds no
+ * live segment itself, orchestrates instead of moving into the slot.
  */
 function applyLaunchRule(input: LaunchRuleInput, orchestrates: boolean): LaunchSegmentAction {
   const { agent } = input;
@@ -1047,11 +1047,11 @@ function applyLaunchRule(input: LaunchRuleInput, orchestrates: boolean): LaunchS
 }
 
 /**
- * A subagent launched a slot (section 2b): its session's own file. Once two or
- * more slots launched in the session, by it or any of its subagents, are live
- * at once, the session's own turns go to its automatic attempt, never to a
- * slot. Before that, it is left alone: a subagent's launch never binds its
- * session.
+ * A subagent launched a slot (section 2b): its session's own file. From the
+ * second slot launched in the session, by it or any of its subagents, over the
+ * session's lifetime, the session's own turns go to its automatic attempt,
+ * never to a slot. Before that, it is left alone: a subagent's launch never
+ * binds its session.
  */
 function applySessionRule(
   input: LaunchRuleInput,
@@ -1075,13 +1075,13 @@ function applySessionRule(
 
 /**
  * `har env launch` succeeded: apply the launch rule to the agent context that
- * ran it. No agent session (or an ambiguous one) → nothing written.
+ * ran it. No agent session (or an ambiguous process tree) → nothing written.
  *
  * With `subagents` on (section 2b), `agent` may be a subagent of its session:
  * the rule applies to the subagent's own file, and its session's file follows
- * the session rule ({@link applySessionRule}). A session launching after its
- * subagents launched other slots orchestrates. With it off, every launch is
- * the session's, as before.
+ * the session rule ({@link applySessionRule}). A session launching after it or
+ * its subagents launched another slot, live or ended, orchestrates. With it
+ * off, every launch is the session's.
  */
 export function recordLaunchSegment(options: {
   harnessRoot: string;
@@ -1099,14 +1099,14 @@ export function recordLaunchSegment(options: {
    */
   orchestrator?: boolean;
   /**
-   * The launching context, when the caller found it (a subagent included);
+   * The launching context, when the caller knows it (a subagent included);
    * `null` for none. Absent: the session from `env`.
    */
   agent?: AgentSessionRef | null;
   /**
-   * Whether subagents are attributed on their own (section 2b): every receiver
-   * stores subagent segments and the installed otel-hook reads their files.
-   * Off (the default): a subagent's launch is its session's, as before.
+   * Whether subagents are attributed on their own (section 2b): the installed
+   * otel-hook reads their files. Off (the default): a subagent's launch is its
+   * session's, as before.
    */
   subagents?: boolean;
 }): LaunchSegmentResult {
@@ -1130,14 +1130,9 @@ export function recordLaunchSegment(options: {
     attemptEndedAt: workAttemptEndLookup(options.harnessRoot),
   };
   const newAttemptId = options.session.attemptId;
-  const others = options.subagents
-    ? liveLaunchesOfSession(agent, {
-        harnessRoot: options.harnessRoot,
-        attemptEndedAt: input.attemptEndedAt,
-        home: options.home,
-      }).filter((launch) => launch.attemptId !== newAttemptId)
-    : [];
-  // A session whose subagents hold other live slots orchestrates.
+  // Every other slot the session launched, by it or its subagents, live or ended.
+  const others = launchesOfSession(agent, { home: options.home }).filter((launch) => launch.attemptId !== newAttemptId);
+  // From its second launch on, a session orchestrates.
   const own = applyLaunchRule(input, !agent.subagentId && others.length > 0);
   const parent = agent.subagentId ? applySessionRule(input, others.length + 1) : undefined;
   const orchestrating =

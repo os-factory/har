@@ -39,7 +39,6 @@ jest.mock('../src/runtime', () => {
 });
 
 import { IngestV2RecordSchema, ingestV2RecordKey } from '../packages/schemas/src/index';
-import { findLaunchingContext, pendingLaunchOwners } from '../src/core/claude-subagent';
 import { buildSegmentRecord } from '../src/core/ingest-publish';
 import {
   launchingAgentContext,
@@ -80,11 +79,11 @@ const saved = Object.fromEntries(
     'HAR_SESSIONS_DIR',
     'HAR_TELEMETRY',
     'HAR_AGENT_HOME',
-    'CLAUDE_CONFIG_DIR',
     'HAR_INGEST_QUEUE_DIR',
     'HAR_DESTINATIONS_DIR',
     'HAR_CONTROL_API_URL',
     'HAR_OTEL_HOOKS_HOME',
+    'HAR_SUBAGENT_ID',
   ].map((name) => [name, process.env[name]]),
 );
 
@@ -111,7 +110,6 @@ beforeEach(() => {
   home = path.join(tmp, 'home');
   process.env.HAR_SESSIONS_DIR = path.join(home, '.har', 'sessions');
   process.env.HAR_AGENT_HOME = path.join(tmp, 'agent-home');
-  process.env.CLAUDE_CONFIG_DIR = path.join(tmp, 'claude');
   for (const name of SESSION_VARS) delete process.env[name];
 });
 
@@ -124,94 +122,20 @@ afterEach(() => {
 });
 
 // ---------------------------------------------------------------------------
-// Transcripts (synthetic; the shapes Claude Code writes)
+// Which context launched: what HAR's PreToolUse hook passed, nothing else
 
-let toolUse = 0;
-function launchCall(command = 'har env launch 1'): { use: string; id: string } {
-  const id = `toolu_${String((toolUse += 1))}`;
-  return {
-    id,
-    use: JSON.stringify({
-      type: 'assistant',
-      message: { role: 'assistant', content: [{ type: 'tool_use', id, name: 'Bash', input: { command } }] },
-    }),
-  };
-}
-function result(id: string): string {
-  return JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id }] } });
-}
-function withAgent(line: string, agentId: string): string {
-  return JSON.stringify({ ...JSON.parse(line), isSidechain: true, agentId, sessionId: SESSION.sessionId });
-}
-
-const PROJECT = '-home-dev-app';
-function writeMain(lines: string[]): void {
-  const dir = path.join(process.env.CLAUDE_CONFIG_DIR!, 'projects', PROJECT);
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, `${SESSION.sessionId}.jsonl`), `${lines.join('\n')}\n`);
-}
-function writeSubagent(agentId: string, lines: string[]): void {
-  const dir = path.join(process.env.CLAUDE_CONFIG_DIR!, 'projects', PROJECT, SESSION.sessionId, 'subagents');
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(
-    path.join(dir, `agent-${agentId}.jsonl`),
-    `${lines.map((line) => withAgent(line, agentId)).join('\n')}\n`,
-  );
-}
-/** The subagent is running `har env launch` right now. */
-function subagentLaunching(agentId: string): void {
-  writeSubagent(agentId, [launchCall().use]);
-}
-
-describe('which context of a session runs a launch (transcripts)', () => {
-  it('a subagent with a pending launch call is the launcher, the session is not', () => {
-    const done = launchCall();
-    writeMain([done.use, result(done.id)]);
-    subagentLaunching(SUB_A.subagentId!);
-    expect(findLaunchingContext({ sessionId: SESSION.sessionId })).toEqual({
-      kind: 'subagent',
-      subagentId: SUB_A.subagentId,
-    });
-  });
-
-  it("the session's own pending launch call is the session's", () => {
-    writeMain([launchCall().use]);
-    expect(findLaunchingContext({ sessionId: SESSION.sessionId })).toEqual({ kind: 'session' });
-  });
-
-  it('two contexts launching at once: ambiguous, never a guess', () => {
-    subagentLaunching(SUB_A.subagentId!);
-    subagentLaunching(SUB_B.subagentId!);
-    expect(findLaunchingContext({ sessionId: SESSION.sessionId })).toEqual({ kind: 'ambiguous' });
-  });
-
-  it('no pending launch anywhere (finished, other commands, no transcript): unknown', () => {
-    expect(findLaunchingContext({ sessionId: SESSION.sessionId })).toEqual({ kind: 'unknown' });
-    const done = launchCall();
-    writeSubagent(SUB_A.subagentId!, [done.use, result(done.id), launchCall('npm test').use]);
-    expect(findLaunchingContext({ sessionId: SESSION.sessionId })).toEqual({ kind: 'unknown' });
-  });
-
-  it('sidechain records in the session transcript belong to their subagent', () => {
-    expect(pendingLaunchOwners(withAgent(launchCall().use, 'c0ffee'))).toEqual(new Set(['c0ffee']));
-    expect(pendingLaunchOwners(launchCall().use)).toEqual(new Set([null]));
-    const mcp = JSON.stringify({
-      message: { content: [{ type: 'tool_use', id: 'toolu_mcp', name: 'mcp__har__har_launch_environment', input: {} }] },
-    });
-    expect(pendingLaunchOwners(mcp)).toEqual(new Set([null]));
-  });
-
-  it('with subagents off, or outside Claude Code, the launcher is the session from the env', () => {
-    subagentLaunching(SUB_A.subagentId!);
-    const env = { ...ENV, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR };
-    expect(launchingAgentContext(env, { subagents: false })).toEqual(SESSION);
-    expect(launchingAgentContext(env, { subagents: true })).toEqual(SUB_A);
-    expect(launchingAgentContext({ CODEX_THREAD_ID: 't-1' }, { subagents: true })).toEqual({
+describe('which context of a session runs a launch', () => {
+  it("a subagent id makes the launch the subagent's; none, or subagents off, the session's", () => {
+    expect(launchingAgentContext(ENV, { subagents: true, subagentId: SUB_A.subagentId })).toEqual(SUB_A);
+    expect(launchingAgentContext(ENV, { subagents: true })).toEqual(SESSION);
+    expect(launchingAgentContext(ENV, { subagents: false, subagentId: SUB_A.subagentId })).toEqual(SESSION);
+    // Only a Claude Code session has subagents here, and an id must be a safe path segment.
+    expect(launchingAgentContext({ CODEX_THREAD_ID: 't-1' }, { subagents: true, subagentId: 'x' })).toEqual({
       agentTool: 'codex',
       sessionId: 't-1',
     });
-    subagentLaunching(SUB_B.subagentId!);
-    expect(launchingAgentContext(env, { subagents: true })).toBeNull();
+    expect(launchingAgentContext(ENV, { subagents: true, subagentId: '../escape' })).toEqual(SESSION);
+    expect(launchingAgentContext({}, { subagents: true, subagentId: SUB_A.subagentId })).toBeNull();
   });
 });
 
@@ -306,7 +230,7 @@ describe('launch rule for subagents', () => {
     ]);
   });
 
-  it('one subagent launching after another one finished leaves the session alone', () => {
+  it('every launch over the session\'s lifetime counts: a slot completed before the next one still does', () => {
     const repo = newRepo('repo-x', 'https://github.com/acme/x.git');
     const first = slot(repo, 1, SLOT_1, 'X-1');
     recordLaunchSegment({ harnessRoot: repo, session: first, at: '2026-11-12T10:00:00.000Z', home, orchestrator: true, agent: SUB_A, subagents: true });
@@ -320,11 +244,41 @@ describe('launch rule for subagents', () => {
       agent: SUB_B,
       subagents: true,
     });
-    expect(second.parent).toBeUndefined();
-    expect(contextOf(SESSION)).toBeUndefined();
+    // The second subagent works in its slot; the session's own turns go to its automatic unit.
+    expect(second.action).toBe('launch');
+    expect(attemptsOf(SUB_B)).toEqual([[SLOT_2, true]]);
+    expect(second.parent).toMatchObject({ action: 'orchestrator', agent: SESSION });
+    expect(contextOf(SESSION)!.segments.map((s) => s.reason)).toEqual(['orchestrator']);
+    expect(second.sessionLaunches).toEqual([
+      { attemptId: SLOT_1, workUnitId: 'X-1', repositoryUrl: 'https://github.com/acme/x.git' },
+    ]);
   });
 
-  it('a session launching while a subagent holds another live slot orchestrates instead of moving in', () => {
+  it('a new session id (Claude Code /clear) starts from none: it never joins the earlier session\'s automatic unit', () => {
+    const repo = newRepo('repo-x', 'https://github.com/acme/x.git');
+    recordLaunchSegment({ harnessRoot: repo, session: slot(repo, 1, SLOT_1, 'X-1'), at: '2026-11-12T10:00:00.000Z', home, orchestrator: true, agent: SUB_A, subagents: true });
+    recordLaunchSegment({ harnessRoot: repo, session: slot(repo, 2, SLOT_2, 'X-2'), at: '2026-11-12T10:05:00.000Z', home, orchestrator: true, agent: SUB_B, subagents: true });
+    expect(contextOf(SESSION)!.segments.map((s) => s.reason)).toEqual(['orchestrator']);
+
+    const cleared: AgentSessionRef = { agentTool: 'claude_code', sessionId: 'parent-session-2' };
+    const third = recordLaunchSegment({
+      harnessRoot: repo,
+      session: slot(repo, 3, '33333333-3333-4333-8333-333333333333', 'X-3'),
+      at: '2026-11-12T11:00:00.000Z',
+      home,
+      orchestrator: true,
+      agent: { ...cleared, subagentId: 'c0ffee0123456789' },
+      subagents: true,
+    });
+    expect(third.action).toBe('launch');
+    expect(third.parent).toBeUndefined();
+    expect(third.sessionLaunches).toBeUndefined();
+    expect(contextOf(cleared)).toBeUndefined();
+    expect(findWorkUnit(repo, 'X-3')!.parentWorkUnitId).toBeUndefined();
+    expect(automaticWorkUnitId(cleared)).not.toBe(automaticWorkUnitId(SESSION));
+  });
+
+  it('a session launching after one of its subagents did orchestrates instead of moving in', () => {
     const repo = newRepo('repo-x', 'https://github.com/acme/x.git');
     recordLaunchSegment({ harnessRoot: repo, session: slot(repo, 1, SLOT_1, 'X-1'), at: '2026-11-12T10:00:00.000Z', home, orchestrator: true, agent: SUB_A, subagents: true });
     const own = recordLaunchSegment({
@@ -393,6 +347,13 @@ describe('har env launch from a subagent', () => {
     }) as typeof fetch;
   }
 
+  function sentSegments(): Array<{ sessionId: string; subagentId?: string; attemptId: string | null }> {
+    return posted
+      .filter((call) => call.url.endsWith('/v2/records'))
+      .flatMap((call) => (call.body as { records: Array<{ type: string }> }).records)
+      .filter((record) => record.type === 'SessionSegment') as never;
+  }
+
   let repo: string;
   beforeEach(() => {
     repo = newRepo('repo', 'https://github.com/acme/widgets.git');
@@ -409,35 +370,79 @@ describe('har env launch from a subagent', () => {
       JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: '/x/otel-hook --provider claude-code' }] }] } }),
     );
     process.env.CLAUDE_CODE_SESSION_ID = SESSION.sessionId;
-    subagentLaunching(SUB_A.subagentId!);
   });
 
   afterEach(() => {
     global.fetch = realFetch;
   });
 
-  it('new otel-hook and a receiver that stores subagent segments: the subagent is bound, its session is not', async () => {
+  it('with the subagent id from the hook and a new otel-hook: the subagent is bound, its session is not', async () => {
     installHook('0.21.0');
     receiver(true);
-    const launched = await launchEnvironment({ repoPath: repo, agentId: 1, capture: true, workUnitId: 'W-1' });
+    const launched = await launchEnvironment({
+      repoPath: repo,
+      agentId: 1,
+      capture: true,
+      workUnitId: 'W-1',
+      subagentId: SUB_A.subagentId,
+    });
     expect(launched.code).toBe(0);
     expect(attemptsOf(SUB_A)).toEqual([[launched.attemptId, true]]);
     expect(contextOf(SESSION)).toBeUndefined();
     expect(listSessionBindings(repo)).toEqual([expect.objectContaining({ subagentId: SUB_A.subagentId })]);
     expect(findWorkUnit(repo, automaticWorkUnitId(SESSION))).toBeUndefined();
+    // A receiver that stores subagent segments gets the subagent's.
+    expect(sentSegments()).toEqual([expect.objectContaining({ sessionId: SESSION.sessionId, subagentId: SUB_A.subagentId })]);
   });
 
-  it.each([
-    ['an otel-hook that does not read subagent files', '0.20.0', true],
-    ['a receiver that never said it stores subagent segments', '0.21.0', undefined],
-  ] as const)('%s: the launch binds the session, as before', async (_case, hook, takes) => {
-    installHook(hook);
-    receiver(takes);
-    const launched = await launchEnvironment({ repoPath: repo, agentId: 1, capture: true, workUnitId: 'W-1' });
+  it('a receiver that never said it stores subagent segments still gets the launch, never the subagent\'s segment', async () => {
+    installHook('0.21.0');
+    receiver(undefined);
+    const launched = await launchEnvironment({
+      repoPath: repo,
+      agentId: 1,
+      capture: true,
+      workUnitId: 'W-1',
+      subagentId: SUB_A.subagentId,
+    });
+    expect(launched.code).toBe(0);
+    // Gated on otel-hook alone: the subagent is bound, and otel-hook stamps its records itself.
+    expect(attemptsOf(SUB_A)).toEqual([[launched.attemptId, true]]);
+    expect(contextOf(SESSION)).toBeUndefined();
+    const records = posted
+      .filter((call) => call.url.endsWith('/v2/records'))
+      .flatMap((call) => (call.body as { records: Array<{ type: string }> }).records);
+    expect(records.map((record) => record.type)).toEqual(expect.arrayContaining(['WorkUnit', 'Attempt']));
+    // Left out, not sent as its session's: the session's segments on that receiver stay as they were.
+    expect(sentSegments()).toEqual([]);
+  });
+
+  it('an otel-hook that does not read subagent files: the launch binds the session, as before', async () => {
+    installHook('0.20.0');
+    receiver(true);
+    const launched = await launchEnvironment({
+      repoPath: repo,
+      agentId: 1,
+      capture: true,
+      workUnitId: 'W-1',
+      subagentId: SUB_A.subagentId,
+    });
     expect(launched.code).toBe(0);
     expect(attemptsOf(SESSION)).toEqual([[launched.attemptId, true]]);
     expect(contextOf(SUB_A)).toBeUndefined();
     expect(listSessionBindings(repo)).toEqual([expect.objectContaining({ ...SESSION, kind: 'launch' })]);
     expect(listSessionBindings(repo)[0].subagentId).toBeUndefined();
+    expect(fs.existsSync(path.join(home, '.har', 'sessions', 'claude_code', SESSION.sessionId))).toBe(false);
+  });
+
+  it('no subagent id (the session itself, or no hook installed): the launch binds the session', async () => {
+    installHook('0.21.0');
+    receiver(true);
+    const launched = await launchEnvironment({ repoPath: repo, agentId: 1, capture: true, workUnitId: 'W-1' });
+    expect(launched.code).toBe(0);
+    expect(attemptsOf(SESSION)).toEqual([[launched.attemptId, true]]);
+    expect(listSessionBindings(repo)).toEqual([expect.objectContaining({ ...SESSION, kind: 'launch' })]);
+    expect(sentSegments()).toEqual([expect.objectContaining({ sessionId: SESSION.sessionId })]);
+    expect(sentSegments()[0].subagentId).toBeUndefined();
   });
 });

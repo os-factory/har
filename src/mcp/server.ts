@@ -48,6 +48,7 @@ import { describeHqStatus } from '../core/portal-connect';
 import { displayPortalTargetLabel, redactPortalTargetRecord } from '../core/portal-targets';
 import {
   agentIdJsonProperty,
+  subagentIdJsonProperty,
   objectJsonSchema,
   repoJsonProperty,
   stageKindJsonProperty,
@@ -207,6 +208,7 @@ export const HAR_MCP_TOOLS: Tool[] = [
             required: ['source', 'url'],
           },
         },
+        subagentId: subagentIdJsonProperty,
       },
       ['agentId'],
     ),
@@ -286,6 +288,7 @@ export const HAR_MCP_TOOLS: Tool[] = [
       {
         repo: repoJsonProperty,
         agentId: agentIdJsonProperty,
+        subagentId: subagentIdJsonProperty,
       },
       ['agentId'],
     ),
@@ -730,6 +733,7 @@ export async function handleMcpToolCall(
         relatedLinks: input.relatedLinks,
         capture: true,
         trigger: 'mcp',
+        ...(input.subagentId ? { subagentId: input.subagentId } : {}),
       });
       const parsed = LaunchEnvironmentOutputSchema.parse(result);
       return {
@@ -755,6 +759,7 @@ export async function handleMcpToolCall(
         relatedLinks: input.relatedLinks,
         capture: true,
         trigger: 'mcp',
+        ...(input.subagentId ? { subagentId: input.subagentId } : {}),
       });
       const parsed = LaunchEnvironmentOutputSchema.parse(result);
       return {
