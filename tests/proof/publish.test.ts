@@ -9,6 +9,7 @@ import {
   publishProofsIfPushed,
   publishProofsOnPush,
   queuedEntryConcerns,
+  sendVerifiedProof,
   resolveProofPublishTimeoutMs,
 } from '../../src/core/proof-publish';
 import { publishIngest } from '../../src/core/ingest-publish';
@@ -423,6 +424,34 @@ describe('Kerno: queued proofs of the pushed commits are sent before the push go
     expect(result).toMatchObject({ ok: false, status: 'failed', kerno: { status: 'pending', pending: 1 } });
     expect(result.warnings).toEqual(['proofs not all sent: 1 still queued for hq (HTTP 503)']);
     expect(summarizeIngestQueues().find((q) => q.destination === 'hq')?.depth).toBe(1);
+  });
+
+  it('after a passing verify, sends the proof of the verified tree whether or not it is pushed, and never the notes', async () => {
+    const hq = receiver(200);
+    // Not pushed: the remote is unreachable and no upstream is set.
+    expect(await sendVerifiedProof({ repoPath: dir, treeHash: 'f'.repeat(40), fetchImpl: hq.fetchImpl })).toBeUndefined();
+    expect(hq.calls).toEqual([]);
+    const sent = await sendVerifiedProof({ repoPath: dir, treeHash: tree, fetchImpl: hq.fetchImpl });
+    expect(sent).toMatchObject({ status: 'sent', destinations: ['hq'], pending: 0 });
+    expect(hq.calls).toEqual(['POST http://hq.test/ingest/v2/proofs']);
+    expect(factoryCalls()).toEqual([]);
+    // Already sent: nothing to do, no network.
+    expect(await sendVerifiedProof({ repoPath: dir, treeHash: tree, fetchImpl: hq.fetchImpl })).toBeUndefined();
+    expect(hq.calls).toHaveLength(1);
+  });
+
+  it('after a passing verify, leaves the proof queued and says so when Kerno does not take it', async () => {
+    const hq = receiver(503);
+    const sent = await sendVerifiedProof({ repoPath: dir, treeHash: tree, fetchImpl: hq.fetchImpl });
+    expect(sent).toMatchObject({ status: 'pending', pending: 1 });
+    expect(summarizeIngestQueues().find((q) => q.destination === 'hq')?.depth).toBe(1);
+  });
+
+  it('after a verify with proofs off, sends nothing', async () => {
+    const hq = receiver(200);
+    fs.writeFileSync(path.join(dir, '.har', 'harness.env'), 'HAR_FACTORY_PROOF=off\n');
+    expect(await sendVerifiedProof({ repoPath: dir, treeHash: tree, fetchImpl: hq.fetchImpl })).toBeUndefined();
+    expect(hq.calls).toEqual([]);
   });
 
   it('sends nothing for commits whose proofs are not queued', async () => {

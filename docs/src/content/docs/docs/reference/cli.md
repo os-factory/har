@@ -365,9 +365,12 @@ got out (pushed with `--no-verify`, or before the hook was installed), a success
 `complete` publishes it ([`har proof publish`](#har-proof)); a failure is a warning,
 not a failed complete.
 
-A passing `verify --full` whose HEAD, with the verified tree, is already on its
-upstream branch publishes that proof right away (no later push will run the hook)
-and says so in one line (`proofPublish` in MCP).
+A passing `verify --full` sends its proof to Kerno right away when the repository is
+connected, pushed or not, within the publish time limit (`HAR_PROOF_PUBLISH_TIMEOUT`,
+8 seconds); what does not go out stays queued and is retried by `git push` and later
+commands. When HEAD, with the verified tree, is already on its upstream branch, it
+also publishes the note (no later push will run the hook). Either says so in one
+line (`proofPublish` in MCP).
 `--skip-verify` is a deprecated no-op (skip is the default).
 
 Verify runs the harness definition of the tree it verifies: the slot work

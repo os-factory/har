@@ -138,8 +138,9 @@ export interface VerificationRunResult extends EnvironmentRunResult {
   /** One line when this verify wrote a proof that names no work unit (the slot is not bound to one, #581). */
   proofHint?: string;
   /**
-   * A passing full verify of a HEAD already on its upstream: its proof was published right
-   * away (#720), since no later push runs the pre-push hook. Absent when nothing was published.
+   * A passing full verify's proof published right away (#720): sent to Kerno, pushed or not,
+   * and with HEAD already on its upstream its note too, since no later push runs the pre-push
+   * hook. Absent when nothing was sent.
    */
   proofPublish?: FactoryProofOutcome;
   /** Set only when verification spans were sent to at least one trace destination. */

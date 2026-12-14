@@ -150,14 +150,17 @@ default (off).
    `factory-run` predicate from it (stage ids, statuses, durations, verdict, and the
    work unit and attempt when the slot is bound to one) and calls
    `git factory attest`. The attestation is stored next to
-   the validation record, in `.har/validations/<tree>.attestation.json`.
+   the validation record, in `.har/validations/<tree>.attestation.json`. When the
+   repository is connected to Kerno, the proof is sent there at once, pushed or not,
+   so it is there before the pull request and its CI exist.
 2. You commit the verified tree. With `notes+trailers`, the `commit-msg` hook adds
    the trailers first.
 3. The `post-commit` hook adds the attestation to the new commit's note in
    `refs/notes/factory`.
 4. You push the branch. The `pre-push` hook publishes the note first (with
-   `HAR_FACTORY_PROOF_PUSH=on`) and sends the proof to Kerno when the repository is
-   connected; see [Push and fetch notes](#push-and-fetch-notes).
+   `HAR_FACTORY_PROOF_PUSH=on`) and sends to Kerno any proof of the pushed commits
+   still queued (offline at verify time, for example); see
+   [Push and fetch notes](#push-and-fetch-notes).
 
 If HEAD already has the verified tree when the full verify passes, HAR adds the
 attestation to HEAD's note right away and prints
@@ -289,7 +292,9 @@ those proofs first:
   `har proof sync`, retried when the remote moved. Git runs `pre-push` before it sends
   the branch, so the note is on the remote before CI starts.
 - **Kerno**, when the repository is connected: the proofs of those commits still
-  queued for it are sent now, instead of by a later command. The connection and the
+  queued for it are sent now, instead of by a later command. Usually there are none:
+  a passing full verify already sent its proof. Notes wait for the push because they
+  are public on the remote: a verified commit you amend or drop never gets one there. The connection and the
   repository's scope decide, as for anything else sent there.
 
 The hook never blocks the push. It has a time limit (8 seconds,

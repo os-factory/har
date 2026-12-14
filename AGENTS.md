@@ -173,7 +173,7 @@ from that list when you fix it, never add one.
 | Session OTel resource attributes (`session.id`, `factory.*`, `vcs.*`; no `har.*`) | `src/core/telemetry-env.ts` |
 | Verification spans (`cicd.pipeline.run`, per-stage task spans) | `src/core/verification-spans.ts` |
 | Factory Commits proof adapter (mode, predicate, attest, notes, trailers) | `src/core/proof.ts`; hooks wiring in `src/core/hooks.ts` |
-| Publishing proofs on push (pre-push hook, `har proof publish`, verify of a pushed HEAD, complete leftovers): notes via `git factory sync`, queued Kerno proofs flushed | `src/core/proof-publish.ts`; selective flush in `src/core/ingest-queue.ts` (`flushQueuedIngestEntries`) |
+| Publishing proofs (Kerno right after a passing full verify, `sendVerifiedProof`; pre-push hook, `har proof publish`, verify of a pushed HEAD, complete leftovers): notes via `git factory sync`, queued Kerno proofs flushed | `src/core/proof-publish.ts`; selective flush in `src/core/ingest-queue.ts` (`flushQueuedIngestEntries`) |
 | Agent telemetry route: fan-out at the producer (otel-hook `exporter.destinations[]`, Mission Control one entry) | `src/core/telemetry-route.ts`, `src/core/otel-hooks.ts` |
 | Verification trace fan-out and CLI retry spool | `src/core/verification-spans.ts`, `src/core/telemetry-spool.ts` |
 | Destination health (doctor, telemetry status) | `src/core/telemetry-health.ts` |

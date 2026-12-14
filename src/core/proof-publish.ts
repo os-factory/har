@@ -30,6 +30,9 @@ import {
  *
  * Called by the `pre-push` hook, by `har proof publish`, after a passing full
  * verify of an already-pushed HEAD, and at `har env complete` for leftovers.
+ * Kerno does not wait for the push: every passing full verify sends its proof
+ * right away ({@link sendVerifiedProof}), pushed or not, so a connected
+ * repository's proof is there before the pull request and its CI exist.
  * Bounded by a time limit and never throws: a failure is a warning, never a
  * blocked push. With proofs off nothing is read beyond the mode, and nothing
  * reaches the network.
@@ -485,6 +488,42 @@ export async function publishProofs(input: ProofPublishInput): Promise<ProofPubl
 // ---------------------------------------------------------------------------
 // Triggers: the pre-push hook, a verify of a pushed HEAD, complete
 // ---------------------------------------------------------------------------
+
+/**
+ * After a passing full verify: send the proof of the verified tree to every
+ * ingest receiver it is queued for (Kerno), whether or not the commit is
+ * pushed. Receivers keep it private and only a lookup by commit or tree reads
+ * it, so a proof of a commit that is never pushed costs nothing; factory notes
+ * are left to the push (pre-push hook). The verify's own send shares its short
+ * budget with the run's evidence, queued first, so the proof can be left
+ * behind: this sends it within the publish time limit. Undefined when there
+ * was nothing left to send (proofs off, no queue, already sent). Never throws.
+ */
+export async function sendVerifiedProof(input: {
+  repoPath: string;
+  treeHash: string;
+  env?: NodeJS.ProcessEnv;
+  timeoutMs?: number;
+  fetchImpl?: typeof fetch;
+}): Promise<KernoPublishOutcome | undefined> {
+  try {
+    const env = input.env ?? process.env;
+    if (!input.treeHash) return undefined;
+    const checkout = git(path.resolve(input.repoPath), ['rev-parse', '--show-toplevel']);
+    if (!checkout || resolveFactoryProofMode(checkout).mode === 'off') return undefined;
+    if (!hasQueuedIngestEntries(env)) return undefined;
+    const limitMs = resolveProofPublishTimeoutMs(env, input.timeoutMs);
+    const kerno = await publishToReceivers({
+      commits: [{ commit: '', tree: input.treeHash, proof: true }],
+      deadline: Date.now() + limitMs,
+      env,
+      fetchImpl: input.fetchImpl,
+    });
+    return kerno.status === 'none' ? undefined : kerno;
+  } catch {
+    return undefined;
+  }
+}
 
 export interface PushedRefUpdate {
   localRef: string;
