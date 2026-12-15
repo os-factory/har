@@ -112,7 +112,7 @@ WORK_DIR="${WORK_DIR:?No slot work dir for agent ${AGENT_ID}. Run har env launch
 
 # ── Artifact directory (main repo root, not the worktree) ─────────────────────
 ARTIFACT_DIR="$REPO_ROOT/.har/artifacts/dast"
-rm -rf "$ARTIFACT_DIR"
+rm -rf "$ARTIFACT_DIR" || result error "Could not clear .har/artifacts/dast (files owned by another user?). Remove it and re-run"
 mkdir -p "$ARTIFACT_DIR"
 chmod a+rwx "$ARTIFACT_DIR" # ZAP writes its reports as the image's zap user
 SCAN_LOG="$ARTIFACT_DIR/zap.log"
@@ -169,7 +169,9 @@ set +e
 # --autooff: the script waits on ZAP's passive scan queue itself. In the default
 # automation-framework mode ZAP 2.17.1 sometimes writes its report before every
 # finding is recorded (4 of 10 scans missed a stack trace on the sample app).
-docker run --rm "${DOCKER_NET[@]}" -v "$ARTIFACT_DIR:/zap/wrk:rw" "$ZAP_IMAGE" \
+# PYTHONDONTWRITEBYTECODE: on Linux a __pycache__ for the hook would belong to the
+# image's zap user and the next run could not clear the artifact directory.
+docker run --rm "${DOCKER_NET[@]}" -e PYTHONDONTWRITEBYTECODE=1 -v "$ARTIFACT_DIR:/zap/wrk:rw" "$ZAP_IMAGE" \
   zap-baseline.py -t "$SCAN_TARGET" -m "$ZAP_MINUTES" --autooff -s ${SPIDER_ARGS[@]+"${SPIDER_ARGS[@]}"} \
   -r report.html -J report.json ${RULE_ARGS[@]+"${RULE_ARGS[@]}"} --hook=/zap/wrk/zap_hooks.py -z "-silent" >"$SCAN_LOG" 2>&1
 ZAP_EXIT=$?

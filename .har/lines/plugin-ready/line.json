@@ -1,0 +1,111 @@
+{
+  "contractVersion": 1,
+  "id": "plugin-ready",
+  "title": "Plugin ready",
+  "description": "A bundled HAR plugin is ready to ship when all four stations pass for it. Run per plugin: scripts/plugin-ready.sh <plugin-id>.",
+  "skills": [],
+  "mcp": [],
+  "plugins": [],
+  "stations": [
+    {
+      "id": "S1",
+      "title": "Static",
+      "description": "Plugin files, script portability, the evidence-only contract, registration in HAR tests and docs, a fresh dist build, and the sample cases it needs.",
+      "work": {
+        "source": "none",
+        "ids": [],
+        "optional": true
+      }
+    },
+    {
+      "id": "S2",
+      "title": "Install",
+      "description": "har onboard detects it (when the manifest has detect), har env add-plugin installs every file with the right mode, the stage joins the verify line at its tier, and a second install is refused.",
+      "work": {
+        "source": "none",
+        "ids": [],
+        "optional": true
+      }
+    },
+    {
+      "id": "S3",
+      "title": "Behaviour",
+      "description": "Every sample case in a real slot through har env run-stage: exit code, status and the exact reason.",
+      "work": {
+        "source": "none",
+        "ids": [],
+        "optional": true
+      }
+    },
+    {
+      "id": "S4",
+      "title": "Verify",
+      "description": "har env verify runs the stage and it passes on the clean sample and fails on the bad one.",
+      "work": {
+        "source": "none",
+        "ids": [],
+        "optional": true
+      }
+    }
+  ],
+  "gate": {
+    "cumulative": true,
+    "optInEnv": null,
+    "stages": [
+      {
+        "id": "plugin-static",
+        "fromStation": "S1",
+        "tier": "full"
+      },
+      {
+        "id": "plugin-install",
+        "fromStation": "S2",
+        "tier": "full"
+      },
+      {
+        "id": "plugin-behaviour",
+        "fromStation": "S3",
+        "tier": "full"
+      },
+      {
+        "id": "plugin-verify",
+        "fromStation": "S4",
+        "tier": "full"
+      }
+    ]
+  },
+  "extraStages": [
+    {
+      "id": "plugin-static",
+      "kind": "test",
+      "tier": "full",
+      "description": "S1 Static"
+    },
+    {
+      "id": "plugin-install",
+      "kind": "test",
+      "tier": "full",
+      "description": "S2 Install"
+    },
+    {
+      "id": "plugin-behaviour",
+      "kind": "test",
+      "tier": "full",
+      "description": "S3 Behaviour"
+    },
+    {
+      "id": "plugin-verify",
+      "kind": "test",
+      "tier": "full",
+      "description": "S4 Verify"
+    }
+  ],
+  "handoff": {
+    "autonomousShip": false,
+    "waitFor": "human review of the plugin PR"
+  },
+  "prototypeNotes": [
+    "Samples live in tests/fixtures/plugin-samples/<plugin>/: fixture/ is the starting repo, sample.json lists the cases (pass, fail and tool-missing at least).",
+    "Stations 2-4 build throwaway fixture repos under .har/artifacts/plugin-ready/<plugin>/ and tear their slots down."
+  ]
+}

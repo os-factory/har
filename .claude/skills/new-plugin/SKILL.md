@@ -12,7 +12,7 @@ description: Factory line for adding a new HAR verification plugin (like playwri
 > instance.
 
 Ship a new verification plugin `<id>` for framework `<framework>` end-to-end:
-research → template → registration → local validation → real-repo validation → PR.
+research → template → registration → samples + plugin-ready line → real-repo validation → PR.
 
 A plugin is an installable bundle under `src/templates/plugins/<id>/` applied by
 `har env add-plugin <id>`. It registers **generic stage kinds** (`test`, `verify`,
@@ -100,13 +100,14 @@ since a detected install writes only those).
 
 ### 3b. `.har/stages/<stage-id>.sh` (required)
 
-Model it on `playwright/.har/stages/browser-e2e.sh`. Hard conventions (unit-tested):
+Model it on a recent plugin: `hadolint/.har/stages/dockerfile-lint.sh` (a tool on
+files) or `zap/.har/stages/dast.sh` (a tool against the running slot app). Hard
+conventions (unit-tested, and checked by the plugin-ready line):
 
 - `#!/usr/bin/env bash` + `set -euo pipefail`; JSON result to stdout, progress to stderr.
-- Take `<agent-id>` as `$1`, `validate_agent_id`, source `harness.env` +
-  `agent-slot.sh`, resolve `.env.agent.<id>` and the agent work dir.
-- Derive ports from `HARNESS_*_BASE_PORT + AGENT_ID * 10`; export the framework's
-  base-URL env vars from them.
+- The runner exports `WORK_DIR`, `ENV_FILE`, `AGENT_ID` and `HAR_HARNESS_DIR`, with
+  `harness.env` and the slot env file already sourced. Don't source `agent-slot.sh`.
+- Read the slot's ports from its env (`FE_PORT`, `API_PORT`) rather than computing them.
 - Write all artifacts under `.har/artifacts/<stage-id>/` (main repo root, not worktree).
 - **Timing: use `$(now_ms)`; never `date +%s%3N`** (GNU-only).
 - **No `mapfile`/`readarray`** (absent in macOS bash 3.2); use `while read` loops.
@@ -130,17 +131,33 @@ Model it on `playwright/.har/stages/browser-e2e.sh`. Hard conventions (unit-test
 | `tests/plugins.test.ts` | Add an `applies <id> plugin to a scaffolded harness` case (mirror the rocketsim one: files exist, executable bit, stage registered, verificationStages, `.har/plugins.json` ledger) |
 | `tests/plugin-contract.test.ts` | Nothing to add: it picks up the new plugin from disk. It must pass (no publishing or handoff wording in `nextSteps`/`sessionNotes`/stage scripts) |
 | `tests/onboarding.test.ts` | Extend the `ids` expectation to contain `<id>` |
+| `tests/plugin-detect.test.ts` | Add `<id>` when the manifest has `detect` |
 | `tests/verify-shell-timing.test.ts` | Add the stage script path to `verifyPaths` (and a `mapfile` check if it does list processing) |
 | `docs/src/content/docs/docs/guides/plugins.md` | New section: install command, what it adds, adaptation notes |
+| `docs/src/content/docs/docs/guides/stages.md` | Add to the integrations list and the `add-plugin` examples |
 | `docs/src/content/docs/docs/reference/cli.md` | Extend `--plugins` / `add-plugin` examples |
-| `docs/src/pages/index.astro` + `docs/public/assets/logo-<id>.(svg\|png)` | Landing card with framework logo (fetch an official logo asset) |
-| `docs/src/data/plugins.ts` | Marketplace catalog entry |
 | `src/harness/adaptation-prompt.ts` | Mention the plugin if it's the natural fit for a profile (like rocketsim ↔ ios) |
-| `src/templates/har-boilerplate*/STAGES.md` | Mention in the plugins list where the existing ones are mentioned |
+| `src/templates/runtime-bundles/shared-kernel/STAGES.md` | Mention in the plugins list and the `add-plugin` examples |
+| `tests/fixtures/plugin-samples/<id>/` | Samples for the plugin-ready line (Phase 5) |
 
-## Phase 5 — Validate locally, then on a real repository
+## Phase 5 — Validate with the plugin-ready line, then on a real repository
 
-**Local (fixture):**
+**Samples and the plugin-ready line (required).** Add
+`tests/fixtures/plugin-samples/<id>/`: a `fixture/` starting repo and a
+`sample.json` with at least one `pass`, one `fail` and one `tool-missing` case,
+each asserting the reason in the output. Format and station details:
+[`.har/lines/plugin-ready/README.md`](../../../.har/lines/plugin-ready/README.md).
+
+```bash
+npm run build
+scripts/plugin-ready.sh <id>      # S1 static, S2 install, S3 behaviour, S4 verify
+```
+
+All four stations must pass; CI runs the same line for every plugin a PR changes.
+Then break the stage on purpose (for example report `pass` where it should fail),
+check that S3 fails, and restore it.
+
+**Local (fixture), by hand when debugging:**
 
 ```bash
 npm run build   # templates are copied to dist/ — required before add-plugin sees it
@@ -179,6 +196,6 @@ never run `complete`, push, or open a PR autonomously. On approval:
 - Branch `feat/plugin-<id>`, commit/PR title `feat: add <framework> plugin` (this
   releases a minor — intended for a new plugin).
 - PR body: what the plugin installs, the registration checklist, and **validation
-  evidence** — the real repo used, the stage run output/artifacts, and anything
-  not executable in this environment.
+  evidence** — the plugin-ready result, the real repo used, and anything not
+  executable in this environment.
 - `har env complete 1` after the PR is up.
