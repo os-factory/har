@@ -1,3 +1,9 @@
+## [2.15.1](https://github.com/os-factory/har/compare/v2.15.0...v2.15.1) (2026-12-15)
+
+### Bug Fixes
+
+* **kerno:** connect goes to production and no longer offers the dev portal ([#719](https://github.com/os-factory/har/issues/719)) ([aa1e296](https://github.com/os-factory/har/commit/aa1e296332f6073410d77172551dd00800ae750c)), closes [#262](https://github.com/os-factory/har/issues/262)
+
 ## [2.15.0](https://github.com/os-factory/har/compare/v2.14.0...v2.15.0) (2026-12-15)
 
 ### Features
