@@ -23,11 +23,11 @@ test.describe('Frontend smoke', () => {
     await expect(page.locator('.site-foot')).toContainText('Maintained by Kerno');
     await expect(page.locator('meta[name="description"]')).toHaveAttribute(
       'content',
-      /agent harness/i,
+      /verification harness/i,
     );
     await expect(page.locator('meta[property="og:title"]')).toHaveAttribute(
       'content',
-      /agent harness/i,
+      /verification harness/i,
     );
   });
 
