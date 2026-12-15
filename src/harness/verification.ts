@@ -111,18 +111,129 @@ function nodeScriptOrSkip(repoPath: string, script: string): string {
   return `echo 'No ${script} script configured; skipping.'`;
 }
 
+function readPackageJson(repoPath: string): { scripts?: Record<string, unknown>; prettier?: unknown } {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(repoPath, 'package.json'), 'utf8')) ?? {};
+  } catch {
+    return {};
+  }
+}
+
+/** Target names declared in the repo's Makefile (rule lines only; variables and dot-targets skipped). */
+export function readMakeTargets(repoPath: string): Set<string> {
+  const file = ['GNUmakefile', 'makefile', 'Makefile']
+    .map((name) => path.join(repoPath, name))
+    .find((f) => fs.existsSync(f));
+  const targets = new Set<string>();
+  if (!file) return targets;
+  for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
+    const match = /^([A-Za-z0-9_][\w.\- ]*?)\s*::?(?!=)/.exec(line);
+    if (match) for (const target of match[1].split(/\s+/)) targets.add(target);
+  }
+  return targets;
+}
+
+type StageCommand = { command: string; description: string };
+
+const FORMAT_CHECK_NAMES = ['format:check', 'check:format', 'fmt:check', 'format-check', 'check-format', 'fmt-check'];
+
+/**
+ * Run a formatter that rewrites files, and fail if it changed any tracked file.
+ * The rewrite stays in the work dir, so the agent reviews and commits it.
+ */
+function failIfFormatterChangesFiles(command: string): string {
+  const snapshot = 'git diff --binary | git hash-object --stdin';
+  return `before=$(${snapshot}); ${command} || exit 1; [ "$before" = "$(${snapshot})" ] || { echo "Formatter changed files: review the diff and commit it."; exit 1; }`;
+}
+
+/**
+ * The format check, only when the repo clearly uses a formatter; null means no
+ * stage at all. Check-mode commands win; a script or make target that rewrites
+ * files (`format`) is the fallback, guarded so it fails when it changes anything.
+ */
+function formatCheck(ecosystem: string, repoPath: string, makeTargets: Set<string>): StageCommand | null {
+  const pkg = ecosystem === 'node' ? readPackageJson(repoPath) : {};
+  const scripts = pkg.scripts ?? {};
+  const has = (file: string) => fs.existsSync(path.join(repoPath, file));
+
+  for (const name of FORMAT_CHECK_NAMES) {
+    if (scripts[name]) return { command: `\${NPM_BIN:-npm} run ${name}`, description: `Format check (script ${name})` };
+    if (makeTargets.has(name)) return { command: `make ${name}`, description: `Format check (make ${name})` };
+  }
+  if (ecosystem === 'node') {
+    if (has('biome.json') || has('biome.jsonc')) {
+      return { command: 'npx --no biome format .', description: 'Format check (Biome)' };
+    }
+    const prettierConfig = fs
+      .readdirSync(repoPath)
+      .some((f) => /^(\.prettierrc(\..+)?|prettier\.config\.[cm]?[jt]s)$/.test(f));
+    if (prettierConfig || pkg.prettier) {
+      return { command: 'npx --no prettier --check .', description: 'Format check (Prettier)' };
+    }
+  }
+  if (ecosystem === 'rust' && (has('rustfmt.toml') || has('.rustfmt.toml'))) {
+    return { command: '${CARGO_BIN:-cargo} fmt --check', description: 'Format check (rustfmt)' };
+  }
+  if (ecosystem === 'python') {
+    const pyproject = has('pyproject.toml') ? fs.readFileSync(path.join(repoPath, 'pyproject.toml'), 'utf8') : '';
+    if (has('ruff.toml') || has('.ruff.toml') || pyproject.includes('[tool.ruff')) {
+      return { command: 'ruff format --check .', description: 'Format check (ruff)' };
+    }
+  }
+  if (scripts.format) {
+    return {
+      command: failIfFormatterChangesFiles('${NPM_BIN:-npm} run format'),
+      description: 'Format check (script format; fails if it changes files)',
+    };
+  }
+  if (makeTargets.has('format')) {
+    return {
+      command: failIfFormatterChangesFiles('make format'),
+      description: 'Format check (make format; fails if it changes files)',
+    };
+  }
+  return null;
+}
+
+/** The lint script (node), else `make lint`; null means no lint stage at all. */
+function lintCheck(ecosystem: string, repoPath: string, makeTargets: Set<string>): StageCommand | null {
+  if (ecosystem === 'node' && readPackageJson(repoPath).scripts?.lint) {
+    return { command: '${NPM_BIN:-npm} run lint', description: 'Lint' };
+  }
+  if (makeTargets.has('lint')) return { command: 'make lint', description: 'Lint (make lint)' };
+  return null;
+}
+
+const quick = (stage: Partial<HarnessStage> & { id: string }): HarnessStage =>
+  ({ kind: 'test', tier: 'quick', requiresAgentId: true, artifacts: [], ...stage }) as HarnessStage;
+const full = (stage: Partial<HarnessStage> & { id: string }): HarnessStage =>
+  ({ kind: 'test', tier: 'full', requiresAgentId: true, artifacts: [], ...stage }) as HarnessStage;
+
 /**
  * Ecosystem-default verification stages, as data. These replace the
  * run_quick_smoke/run_full_checks case tables that lived in verify.sh.
+ * Format (quick) and lint (full) join only when the repo declares them — a
+ * repo without a formatter or linter gets no such stage, not a no-op one.
  */
-export function deriveEcosystemDefaultStages(
-  ecosystem: string,
-  repoPath: string,
-): EcosystemStageDefaults {
-  const quick = (stage: Partial<HarnessStage> & { id: string }): HarnessStage =>
-    ({ kind: 'test', tier: 'quick', requiresAgentId: true, artifacts: [], ...stage }) as HarnessStage;
-  const full = (stage: Partial<HarnessStage> & { id: string }): HarnessStage =>
-    ({ kind: 'test', tier: 'full', requiresAgentId: true, artifacts: [], ...stage }) as HarnessStage;
+export function deriveEcosystemDefaultStages(ecosystem: string, repoPath: string): EcosystemStageDefaults {
+  const makeTargets = readMakeTargets(repoPath);
+  const { order, stages } = baseEcosystemStages(ecosystem, repoPath);
+  const format = formatCheck(ecosystem, repoPath, makeTargets);
+  if (format) {
+    // Right after the quick smoke: cheap, static, and the agent can fix it.
+    stages.splice(1, 0, quick({ id: 'format', ...format }));
+    order.splice(1, 0, 'format');
+  }
+  const lint = lintCheck(ecosystem, repoPath, makeTargets);
+  if (lint) {
+    const at = order.includes('readiness') ? order.indexOf('readiness') : order.length;
+    stages.splice(at, 0, full({ id: 'lint', ...lint }));
+    order.splice(at, 0, 'lint');
+  }
+  return { order, stages };
+}
+
+function baseEcosystemStages(ecosystem: string, repoPath: string): EcosystemStageDefaults {
 
   const readiness = full({
     id: 'readiness',
@@ -134,11 +245,10 @@ export function deriveEcosystemDefaultStages(
     case 'node': {
       const smoke = nodeSmokeCommand(repoPath);
       return {
-        order: ['typecheck', 'unit-tests', 'lint', 'readiness'],
+        order: ['typecheck', 'unit-tests', 'readiness'],
         stages: [
           quick({ id: smoke.id, command: smoke.command, description: smoke.description }),
           full({ id: 'unit-tests', command: nodeScriptOrSkip(repoPath, 'test'), description: 'Unit tests' }),
-          full({ id: 'lint', command: nodeScriptOrSkip(repoPath, 'lint'), description: 'Lint' }),
           readiness,
         ],
       };

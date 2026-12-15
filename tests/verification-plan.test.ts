@@ -1,12 +1,13 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { spawnSync } from 'child_process';
+import { execFileSync, spawnSync } from 'child_process';
 import { HarnessStageRegistrySchema } from '../src/harness/schema';
 import {
   deriveEcosystemDefaultStages,
   ensureEcosystemVerificationStages,
   findPhantomVerificationStageIds,
+  readMakeTargets,
   resolveVerificationPlan,
 } from '../src/harness/verification';
 
@@ -93,6 +94,53 @@ describe('deriveEcosystemDefaultStages', () => {
     expect(
       deriveEcosystemDefaultStages('rust', dir).stages.find((s) => s.id === 'typecheck')?.command,
     ).toContain('cargo} check');
+  });
+});
+
+describe('format and lint defaults', () => {
+  const repo = (files: Record<string, string>) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'har-fmt-'));
+    for (const [name, body] of Object.entries(files)) fs.writeFileSync(path.join(dir, name), body);
+    return dir;
+  };
+  const stage = (eco: string, dir: string, id: string) =>
+    deriveEcosystemDefaultStages(eco, dir).stages.find((s) => s.id === id);
+
+  it('adds no format or lint stage when the repo declares neither', () => {
+    const dir = repo({ 'package.json': JSON.stringify({ scripts: { test: 'x' } }) });
+    expect(stage('node', dir, 'format')).toBeUndefined();
+    expect(stage('node', dir, 'lint')).toBeUndefined();
+    expect(stage('go', dir, 'format')).toBeUndefined();
+  });
+
+  it('prefers a check-mode command over a formatter that writes', () => {
+    const scripts = { format: 'prettier --write .', lint: 'eslint .' };
+    const dir = repo({ 'package.json': JSON.stringify({ scripts }), '.prettierrc.json': '{}' });
+    expect(stage('node', dir, 'format')).toMatchObject({ tier: 'quick', command: 'npx --no prettier --check .' });
+    expect(stage('node', dir, 'lint')).toMatchObject({ tier: 'full', command: '${NPM_BIN:-npm} run lint' });
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ scripts: { ...scripts, 'format:check': 'x' } }));
+    expect(stage('node', dir, 'format')?.command).toBe('${NPM_BIN:-npm} run format:check');
+  });
+
+  it('reads make targets, not variables, for format and lint in any ecosystem', () => {
+    const makefile = 'RELAY = npx relay\nX := 1\n.PHONY: lint format\nlint fmt-check: deps\n\tgolangci-lint run\nformat:\n\tgofmt -w .\n';
+    const dir = repo({ Makefile: makefile });
+    expect([...readMakeTargets(dir)].sort()).toEqual(['fmt-check', 'format', 'lint']);
+    expect(stage('go', dir, 'format')?.command).toBe('make fmt-check');
+    expect(stage('go', dir, 'lint')?.command).toBe('make lint');
+    expect(deriveEcosystemDefaultStages('go', dir).order).toEqual(['typecheck', 'format', 'unit-tests', 'lint', 'readiness']);
+  });
+
+  it('fails a writing formatter only when it changes tracked files', () => {
+    const dir = repo({ Makefile: 'format:\n\techo formatted >> a.txt\n', 'a.txt': 'x\n' });
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: dir, stdio: 'ignore' });
+    git('init', '-q');
+    git('add', '-A');
+    git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'init');
+    const command = stage('node', dir, 'format')!.command!;
+    expect(spawnSync('bash', ['-c', command], { cwd: dir }).status).toBe(1);
+    fs.writeFileSync(path.join(dir, 'Makefile'), 'format:\n\ttrue\n');
+    expect(spawnSync('bash', ['-c', command], { cwd: dir }).status).toBe(0);
   });
 });
 
