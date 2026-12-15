@@ -254,6 +254,9 @@ function setupRemote(): { remote: string; ci: string; dev: string; commit: strin
   git(dev, ['push', '-q', 'origin', 'main']);
   const ci = path.join(tmp, 'ci');
   git(tmp, ['clone', '-q', remote, ci]);
+  // A CI runner has no global git identity: set the clone's own (notes add commits to the notes ref).
+  git(ci, ['config', 'user.email', 'har@test.local']);
+  git(ci, ['config', 'user.name', 'har']);
   return { remote, ci, dev, commit, tree };
 }
 

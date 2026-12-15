@@ -35,6 +35,14 @@ process.env.HAR_ERROR_REPORTING_CONFIG_PATH = path.join(harHome, 'error-reportin
 // Nor read the developer's ~/.har/preferences.json (launch reads commitGate.install, #541).
 process.env.HAR_PREFERENCES_PATH = path.join(harHome, 'preferences.json');
 
+// Nor read the developer's global or system git config. CI runners have none (no identity,
+// no default branch, no hooksPath), so a test that leans on it passes locally and fails in CI.
+// Tests that commit set user.name/user.email in their repo, as CI requires.
+const gitConfigGlobal = path.join(harHome, 'gitconfig');
+fs.writeFileSync(gitConfigGlobal, '');
+process.env.GIT_CONFIG_GLOBAL = gitConfigGlobal;
+process.env.GIT_CONFIG_NOSYSTEM = '1';
+
 afterAll(() => {
   fs.rmSync(harHome, { recursive: true, force: true });
   delete process.env.HAR_CONTROL_REGISTRY_PATH;
@@ -48,6 +56,8 @@ afterAll(() => {
   delete process.env.HAR_AGENT_SETTINGS_HOME;
   delete process.env.HAR_AGENT_HOME;
   delete process.env.HAR_PREFERENCES_PATH;
+  delete process.env.GIT_CONFIG_GLOBAL;
+  delete process.env.GIT_CONFIG_NOSYSTEM;
 });
 
 // Tests run inside coding agents: never let the developer's own agent session
