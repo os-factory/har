@@ -1,3 +1,15 @@
+## [2.15.0](https://github.com/os-factory/har/compare/v2.14.0...v2.15.0) (2026-12-15)
+
+### Features
+
+* plugin-ready factory line for bundled plugins ([#718](https://github.com/os-factory/har/issues/718)) ([830b4b1](https://github.com/os-factory/har/commit/830b4b19fa2c0b910f94d4591ca86ff98414e758))
+
+## [2.14.0](https://github.com/os-factory/har/compare/v2.13.1...v2.14.0) (2026-12-14)
+
+### Features
+
+* **attribution:** worktree work contexts and automatic attempts for orchestrating sessions ([#691](https://github.com/os-factory/har/issues/691)) ([e0e9610](https://github.com/os-factory/har/commit/e0e9610792419d6d7051ed20805e8a9b5f7d0d3d)), closes [#565](https://github.com/os-factory/har/issues/565) [#602](https://github.com/os-factory/har/issues/602)
+
 ## [2.13.1](https://github.com/os-factory/har/compare/v2.13.0...v2.13.1) (2026-12-12)
 
 ### Bug Fixes

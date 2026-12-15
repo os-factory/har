@@ -380,6 +380,66 @@
       ],
       "requiresAgentId": true,
       "tier": "full"
+    },
+    {
+      "id": "plugin-static",
+      "kind": "test",
+      "description": "S1 Static",
+      "script": "stages/plugin-static.sh",
+      "artifacts": [
+        {
+          "path": ".har/artifacts/plugin-ready",
+          "kind": "directory",
+          "description": "Per-plugin logs and fixtures"
+        }
+      ],
+      "requiresAgentId": false,
+      "tier": "full"
+    },
+    {
+      "id": "plugin-install",
+      "kind": "test",
+      "description": "S2 Install",
+      "script": "stages/plugin-install.sh",
+      "artifacts": [
+        {
+          "path": ".har/artifacts/plugin-ready",
+          "kind": "directory",
+          "description": "Per-plugin logs and fixtures"
+        }
+      ],
+      "requiresAgentId": false,
+      "tier": "full"
+    },
+    {
+      "id": "plugin-behaviour",
+      "kind": "test",
+      "description": "S3 Behaviour",
+      "script": "stages/plugin-behaviour.sh",
+      "artifacts": [
+        {
+          "path": ".har/artifacts/plugin-ready",
+          "kind": "directory",
+          "description": "Per-plugin logs and fixtures"
+        }
+      ],
+      "requiresAgentId": false,
+      "tier": "full"
+    },
+    {
+      "id": "plugin-verify",
+      "kind": "test",
+      "description": "S4 Verify",
+      "script": "stages/plugin-verify.sh",
+      "artifacts": [
+        {
+          "path": ".har/artifacts/plugin-ready",
+          "kind": "directory",
+          "description": "Per-plugin logs and fixtures"
+        }
+      ],
+      "requiresAgentId": false,
+      "tier": "full"
     }
   ],
   "commitGate": {

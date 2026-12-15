@@ -29,6 +29,19 @@
       "installedAt": "2026-08-30T11:56:54.197Z"
     },
     {
+      "id": "plugin-ready",
+      "source": "local",
+      "spec": "plugin-ready",
+      "stageIds": [
+        "plugin-static",
+        "plugin-install",
+        "plugin-behaviour",
+        "plugin-verify"
+      ],
+      "programPath": ".har/lines/plugin-ready/line.json",
+      "installedAt": "2026-12-13T10:38:04.932Z"
+    },
+    {
       "id": "session-history",
       "source": "local",
       "spec": "session-history",
