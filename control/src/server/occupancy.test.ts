@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * worktree. `complete` / `teardown` then `launch` reuses the number and must
  * mint a NEW occupancy. `--resume` continues the same one.
  *
- * Station tags (`har line gate S0` … `S2`) map to the describe blocks below;
+ * Station tags (`har pipeline gate S0` … `S2`) map to the describe blocks below;
  * each station's gate runs its own stage plus every earlier station's.
  */
 

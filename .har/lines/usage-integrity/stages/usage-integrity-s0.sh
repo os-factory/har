@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # usage-integrity-s0 — usage invariants and one regression per audit root cause
 #
-# Station S0 of the usage-integrity factory line (FE-2058).
+# Station S0 of the usage-integrity verification pipeline (FE-2058).
 # Registered in stages.json; deliberately ABSENT from verificationStages.
 #
 # Usage: ./.har/stages/usage-integrity-s0.sh <agent-id>

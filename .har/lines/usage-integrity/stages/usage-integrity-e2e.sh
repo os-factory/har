@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # usage-integrity-e2e — Mission Control from source, har control sync, capture portal (no Docker, no model)
 #
-# Station S1 of the usage-integrity factory line (FE-2058).
+# Station S1 of the usage-integrity verification pipeline (FE-2058).
 # Registered in stages.json; deliberately ABSENT from verificationStages.
 #
 # Usage: ./.har/stages/usage-integrity-e2e.sh <agent-id>

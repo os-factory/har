@@ -53,7 +53,7 @@ export function changeBatchView(run: FactoryRun): ChangeBatchView {
 
 /**
  * Factory runs that verified a tree: a run known only from a 1.x validation
- * binding has no status yet, and a factory line's run is no verify.
+ * binding has no status yet, and a verification pipeline's run is no verify.
  */
 export const VERIFIED_RUN: Prisma.FactoryRunWhereInput = { status: { not: null }, tree: { not: '' }, AND: VERIFY_RUN_POLICY };
 

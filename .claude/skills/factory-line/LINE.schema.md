@@ -1,12 +1,12 @@
-# Line program contract
+# Pipeline program contract
 
-A **line program** is the data that defines a factory line. It is the
-`line.json` inside an installable line bundle; installing that bundle
-(`har line add <spec>`) puts it at `.har/lines/<id>/line.json`, which is what
+A **pipeline program** is the data that defines a verification pipeline. It is the
+`line.json` inside an installable pipeline bundle; installing that bundle
+(`har pipeline add <spec>`) puts it at `.har/lines/<id>/line.json`, which is what
 the [`factory-line` skill](./SKILL.md) reads.
 
 The `*.line.json` files under [`examples/`](./examples/) are **authoring
-templates** — seeds for `har line create <id>` or for a fork of
+templates** — seeds for `har pipeline create <id>` or for a fork of
 [`os-factory/har-line`](https://github.com/os-factory/har-line) — not installed
 programs.
 
@@ -15,11 +15,11 @@ version.
 
 ## Design constraints (do not violate)
 
-- A line **composes** things HAR already has: work units, slots, stages,
+- A pipeline **composes** things HAR already has: work units, slots, stages,
   plugins, skills, MCP. It is not a fourth marketplace and not a second runner:
   it reuses the plugin install channels (path → git → bundled id → npm) and the
   ordinary stage runner.
-- A line is a **plugin-style bundle with a different apply path**. Installing
+- A pipeline is a **plugin-style bundle with a different apply path**. Installing
   one registers stages but **never** adds them to `verificationStages`. That is
   the whole reason the kinds are separate — a check that must gate every verify
   belongs in a verification plugin
@@ -28,7 +28,7 @@ version.
 - A **station** is a named step. GitHub/Linear/none is a `work.source` on the
   station, not the type of the station.
 - The **ratchet** is "every gate stage tagged ≤ current station still runs."
-  `har line gate <station>` implements exactly that from this data. The bash
+  `har pipeline gate <station>` implements exactly that from this data. The bash
   `case` in `.har/stages/fixture-e2e.sh` was the **prototype**, not this
   contract: later milestone arms there add questions but do not always re-enter
   earlier arms.
@@ -36,7 +36,7 @@ version.
   declarations + install hints. MCP entries are server names + why, never new
   core tools named after a tracker or a framework.
 - Stacked PRs, a long-lived integration branch, `M0..M5` names, and a specific
-  fixture repo are **instance data**. Put them on the line file, not in the
+  fixture repo are **instance data**. Put them on the pipeline file, not in the
   skill.
 
 ## Document shape
@@ -120,14 +120,14 @@ instances.
 
 | Field | Required | Meaning |
 |---|---|---|
-| `id` | yes | Stable kebab id. Becomes the line id in Phase 2. |
+| `id` | yes | Stable kebab id. Becomes the pipeline id in Phase 2. |
 | `stations[].id` | yes | Stable id. Order in the array is station order. |
 | `stations[].work` | no | Binding to a tracker. `source` is `github`, `linear`, `none`, or a free string. `ids` are work-unit ids to pass to `har env launch --work-id`. |
 | `stations[].waves` | no | Each inner array is one **wave** (groups in a wave run in parallel). Each group is one agent / one HAR slot. If omitted, the station is a single sequential cell. |
-| `skills` (root) | no | Skills the **line** expects. `role` is `orchestrator` or `station`. `install` is a hint (`repo:…`, `upstream:url`, `agent-managed`). |
-| `mcp` | no | MCP **servers** the line expects. Declare, do not vendor. `required: false` means skip tracker steps if absent. |
+| `skills` (root) | no | Skills the **pipeline** expects. `role` is `orchestrator` or `station`. `install` is a hint (`repo:…`, `upstream:url`, `agent-managed`). |
+| `mcp` | no | MCP **servers** the pipeline expects. Declare, do not vendor. `required: false` means skip tracker steps if absent. |
 | `plugins` | no | Plugin ids the gate needs (`har env add-plugin`). |
-| `gate.cumulative` | yes | Must be `true` for a factory line. A QA station is never removed. |
+| `gate.cumulative` | yes | Must be `true` for a verification pipeline. A QA station is never removed. |
 | `gate.stages[].fromStation` | yes | This stage becomes required at this station **and every later station**. |
 | `gate.optInEnv` | no | If set (e.g. `HAR_FIXTURE_E2E`), the gate is skipped unless that env is `1`, so routine verifies stay fast. |
 | `extraStages` | no | Testing/verify/custom stages this line adds beyond the profile defaults. The bundle's `line.manifest.json` `stages[]` registers them at install — registered and runnable, never in `verificationStages`. |
@@ -157,10 +157,10 @@ Settled in epic #302 / #304. Do not reopen without updating them:
    `.har/lines.json`. Tracker URLs stay on `stations[].work`.
 2. **Tagged stages, not a new kind.** `gate.stages[].fromStation` *is* the tag.
    Tiers stay independent.
-3. **Plugin-style bundle, separate apply.** A line installs through the plugin
+3. **Plugin-style bundle, separate apply.** A pipeline installs through the plugin
    resolver but with its own apply path, which cannot patch
-   `verificationStages`. `har env add-plugin` refuses a line bundle and
-   `har line add` refuses a plugin manifest.
-4. **Preflight.** `har line describe` reports gate progress and any stage that
+   `verificationStages`. `har env add-plugin` refuses a pipeline bundle and
+   `har pipeline add` refuses a plugin manifest.
+4. **Preflight.** `har pipeline describe` reports gate progress and any stage that
    leaked onto the verify plan; `har env doctor` fails on such a leak. Skill and
    MCP presence stay an agent preflight — HAR declares, it does not vendor.

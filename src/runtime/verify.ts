@@ -113,7 +113,7 @@ export function buildVerifyPlan(
   const definitionDir = getHarnessDir(definitionRoot);
 
   const full = args.includes('--full');
-  // A repo with the `verify` line instead of verificationStages runs that
+  // A repo with the `verify` pipeline instead of verificationStages runs that
   // line's station (BE-3858); the runner reads the ids from HAR_VERIFY_STAGES.
   const linePlan = resolveVerifyLinePlan(definitionRoot, { full });
   const lineExports = linePlan

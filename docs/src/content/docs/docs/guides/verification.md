@@ -27,14 +27,14 @@ for full verification. A later source edit invalidates that validation.
 Every `har env verify` is a new **factory run**: its own run id, its own stage logs
 in `.har/artifacts/<factory-run-id>/` and its own verification trace, even when the
 tree was verified before. A failed verify followed by a passing one of the same tree
-(for example after a [factory line](/docs/guides/factory-lines/) gate) is two runs,
+(for example after a [verification pipeline](/docs/guides/factory-lines/) gate) is two runs,
 and both reach Mission Control and every other receiver. The validation record of a
 tree points at its **latest** run: that is the verify the commit gate checks, and
 the run a commit of that tree binds to, in its proof and trailers.
 
 `har env verify <id> --full` is the way to verify a change: it runs the `verify`
-line up to `full`, then every other required line. To run one line on its own, use
-`har line gate`; a run of the `verify` line with `--agent <id>` is recorded as a
+pipeline up to `full`, then every other required line. To run one line on its own, use
+`har pipeline gate`; a run of the `verify` pipeline with `--agent <id>` is recorded as a
 verify, exactly as `har env verify` records it.
 
 ## Install the commit gate
@@ -80,16 +80,16 @@ writes nothing there on launch and prints one line pointing at
 
 The gate is intentionally based on content, not timestamps or branch names.
 
-When the repo marks [factory lines](/docs/guides/factory-lines/) as required
-(`har line require <id>`), the gate also checks that each required line passed on
+When the repo marks [verification pipelines](/docs/guides/factory-lines/) as required
+(`har pipeline require <id>`), the gate also checks that each required pipeline passed on
 the same tree, at its required station or a later one: run them with
-`har line gate --agent <agentId>` after the full verify. `har env complete`
+`har pipeline gate --agent <agentId>` after the full verify. `har env complete`
 checks the same, and `complete --verify` runs the required lines after the verify.
-A repo with no required line commits exactly as before.
+A repo with no required pipeline commits exactly as before.
 
-A repository onboarded with a HAR that has the `verify` line gets that line, required
+A repository onboarded with a HAR that has the `verify` pipeline gets that line, required
 up to `full`, instead of a `verificationStages` list. There, `har env verify <id>
---full` is all the gate needs: it runs the `verify` line up to `full`, records
+--full` is all the gate needs: it runs the `verify` pipeline up to `full`, records
 the result for the tree, then runs every other required line.
 
 ### Husky and other managed hooks (`core.hooksPath`)
@@ -173,8 +173,8 @@ slot exists, so it has no proof yet. See
 ## Run HAR in CI
 
 CI runs the same full verify as a developer: `har env verify <id> --full` runs
-the `verify` line up to `full`, then every line you marked with
-`har line require`, and fails when any of them fails:
+the `verify` pipeline up to `full`, then every line you marked with
+`har pipeline require`, and fails when any of them fails:
 
 ```yaml
 name: Verify
@@ -195,11 +195,11 @@ jobs:
 ```
 
 To run one line that is not required, name it and the station to run up to:
-`har line gate S1 --line usage-integrity --agent 1`. Call `har line gate`
+`har pipeline gate S1 --pipeline usage-integrity --agent 1`. Call `har pipeline gate`
 rather than a station's script: HAR exports the slot environment the stages
 need, records the run, and applies the same rules as on a developer's machine.
 
-How CI checks lines is a setting in `.har/stages.json`:
+How CI checks pipelines is a setting in `.har/stages.json`:
 
 ```json
 {
@@ -208,17 +208,17 @@ How CI checks lines is a setting in `.har/stages.json`:
 ```
 
 `rerun`, the default and for now the only value, runs every line in CI (in
-`har env verify --full` and in `har line gate`) and never takes a pass recorded
+`har env verify --full` and in `har pipeline gate`) and never takes a pass recorded
 earlier for the same tree. HAR knows it is in CI
 from the `CI` environment variable, which GitHub Actions and most CI services
-set. A value that checks the lines' [proofs](#factory-commits-proofs) instead
+set. A value that checks the pipelines' [proofs](#factory-commits-proofs) instead
 of running them again is planned.
 
-When `har line gate` runs in CI and the repository has no required line (it
+When `har pipeline gate` runs in CI and the repository has no required pipeline (it
 still lists `verificationStages`, or nothing is required), nothing runs: HAR
 prints a warning and the step passes. To make that a failure, set
 `"ci": { "lines": "rerun", "requireLines": true }`. A repository on the
-`verify` line always has `verify` required, so it never gets here.
+`verify` pipeline always has `verify` required, so it never gets here.
 
 ## Factory Commits proofs
 

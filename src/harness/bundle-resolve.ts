@@ -6,7 +6,7 @@ import { resolveTemplatesDir } from '../utils/paths';
 
 /**
  * Generic resolver for installable HAR bundles (verification plugins and
- * factory lines). Both kinds share the same install channels — path → git →
+ * verification pipelines). Both kinds share the same install channels — path → git →
  * bundled id → npm — and differ only in manifest file name, template
  * subdirectory, and in-repo home. Keeping one resolver is the point: a line is
  * plugin-style plumbing with a different apply path, not a fourth marketplace.

@@ -117,7 +117,7 @@ export function chooseHqRepositories(
   );
   const destination = { ...upsertRepositories(base, entries), enabled: true };
   writeHq(destination, env);
-  // A repository Kerno now receives gets its factory lines (connect, repos add), not only after the next line change.
+  // A repository Kerno now receives gets its verification pipelines (connect, repos add), not only after the next line change.
   for (const entry of entries) {
     if (entry.path && entry.scope !== 'off') queueFactoryLines(entry.path, { env, destinations: [destination] });
   }

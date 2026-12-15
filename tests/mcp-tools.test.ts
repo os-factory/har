@@ -31,14 +31,14 @@ describe('HAR MCP tool schemas', () => {
       'har_proof_carry',
       'har_proof_publish',
       'har_control_up',
-      'har_line_create',
-      'har_add_line',
-      'har_line_promote',
-      'har_line_require',
-      'har_line_unrequire',
-      'har_line_list',
-      'har_line_describe',
-      'har_run_line_gate',
+      'har_pipeline_create',
+      'har_add_pipeline',
+      'har_pipeline_promote',
+      'har_pipeline_require',
+      'har_pipeline_unrequire',
+      'har_pipeline_list',
+      'har_pipeline_describe',
+      'har_run_pipeline_gate',
     ]);
     expect(names).not.toContain('run_playwright');
   });

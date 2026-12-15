@@ -4,7 +4,7 @@ import { VERIFY_LINE_ID } from '../harness/verify-line';
 import { listLines, type LineRunAll, type RunLineGatesResult } from './lines';
 
 /**
- * Factory lines as an optional next step after `har env verify` (BE-3795).
+ * Verification pipelines as an optional next step after `har env verify` (BE-3795).
  *
  * Verify never runs a line and never asks which one to run: a TTY does not tell
  * a human from an agent driving a PTY, so a prompt would hang agents. Instead
@@ -28,7 +28,7 @@ export interface VerifyNextStepLine {
 
 /**
  * Installed lines that can be run, with commands targeting `agentId`. Lines
- * that cannot be read are left out (`har line list` shows them). Never throws:
+ * that cannot be read are left out (`har pipeline list` shows them). Never throws:
  * a broken line must not break verify.
  */
 export function verifyLinesNextStep(
@@ -42,7 +42,7 @@ export function verifyLinesNextStep(
   } catch {
     return [];
   }
-  // With the `verify` line (BE-3858), verify --full already ran it and every
+  // With the `verify` pipeline (BE-3858), verify --full already ran it and every
   // required line: offer only the optional lines that are not green yet.
   const required = options.optionalOnly
     ? new Set(readAllLineLedgerEntries(repoPath).filter((e) => e.scope === 'team' && e.required).map((e) => e.id))

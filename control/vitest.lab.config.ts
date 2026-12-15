@@ -5,7 +5,7 @@ import path from 'path';
  * Lab config — integration checks that need a REAL database and the real HAR
  * CLI, not the mocked-prisma unit tests. Kept out of `npm test` on purpose:
  * these run only inside the occupancy lab container (#316 station S3), via
- * `har line gate S3 --line occupancy-identity`.
+ * `har pipeline gate S3 --pipeline occupancy-identity`.
  */
 export default defineConfig({
   test: {

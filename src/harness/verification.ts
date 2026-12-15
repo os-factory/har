@@ -299,7 +299,7 @@ function acceptsEcosystemDefaults(repoPath: string): boolean {
  * Register the ecosystem-default verification stages (derived from
  * HARNESS_ECOSYSTEM) in stages.json and fill in missing `verificationStages`
  * entries — for repos that still list them. A repo without the list gets the
- * `verify` line instead (`ensureVerifyLine`).
+ * `verify` pipeline instead (`ensureVerifyLine`).
  */
 export function ensureEcosystemVerificationStages(repoPath: string): boolean {
   if (!acceptsEcosystemDefaults(repoPath)) return false;
@@ -311,7 +311,7 @@ export function ensureEcosystemVerificationStages(repoPath: string): boolean {
 }
 
 /**
- * Create the `verify` line (BE-3857) when the repo has neither it nor a
+ * Create the `verify` pipeline (BE-3857) when the repo has neither it nor a
  * `verificationStages` list: a required team line with stations `quick` and
  * `full`. Its gate is the repo's runnable stages (not those another line
  * registered) plus the missing ecosystem defaults, in the order the list would

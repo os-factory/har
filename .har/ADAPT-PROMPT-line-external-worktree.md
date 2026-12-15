@@ -1,11 +1,11 @@
-# Adapt the factory line: external-worktree
+# Adapt the verification pipeline: external-worktree
 
 Installed from `local` into `har-integration`.
 Program: `.har/lines/external-worktree/line.json`
 
 ## What just happened
 
-A **factory line** was installed. A line is a *program* — an ordered set of
+A **verification pipeline** was installed. A pipeline is a *program* — an ordered set of
 stations plus a cumulative gate. It is not a verification plugin:
 
 - `external-s0` — registered, **not** in `verificationStages`
@@ -14,7 +14,7 @@ stations plus a cumulative gate. It is not a verification plugin:
 - `external-s3` — registered, **not** in `verificationStages`
 
 `verificationStages` was **not** modified. Default `har env verify --full`
-takes exactly as long as it did before this install. This line has no opt-in env var — `har line gate` runs its stages on demand.
+takes exactly as long as it did before this install. This line has no opt-in env var — `har pipeline gate` runs its stages on demand.
 
 ## Stations
 
@@ -38,7 +38,7 @@ station**. Adding a station must never drop an earlier station's stages.
 Run it with:
 
 ```bash
-har line gate <station> --line external-worktree
+har pipeline gate <station> --pipeline external-worktree
 ```
 
 Never with `har env verify --full` — that is the whole point of the split.
@@ -69,7 +69,7 @@ optional that is missing.
    `.har/stages/`.
 3. Leave `gate.cumulative: true` and `handoff.autonomousShip: false` alone —
    both are contract, not preference.
-4. Do **not** add line stages to `verificationStages`. If a check should gate
+4. Do **not** add pipeline stages to `verificationStages`. If a check should gate
    every verify, it belongs in a verification plugin instead
    (`har env add-plugin`), not on this line.
 5. Verify the harness still passes as before: `har env verify <slot> --full`.

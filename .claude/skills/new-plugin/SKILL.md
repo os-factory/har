@@ -1,9 +1,9 @@
 ---
 name: new-plugin
-description: Factory line for adding a new HAR verification plugin (like playwright or rocketsim) for any framework — research the framework docs, build the template under src/templates/plugins/, register it everywhere, validate on a real repository, and open a PR. Use when asked to add/create a plugin, plugin template, or framework integration (e.g. "add a Cypress plugin", "support Maestro", "new plugin for vitest browser mode").
+description: Verification pipeline for adding a new HAR verification plugin (like playwright or rocketsim) for any framework — research the framework docs, build the template under src/templates/plugins/, register it everywhere, validate on a real repository, and open a PR. Use when asked to add/create a plugin, plugin template, or framework integration (e.g. "add a Cypress plugin", "support Maestro", "new plugin for vitest browser mode").
 ---
 
-# New HAR plugin factory line
+# New HAR plugin verification pipeline
 
 > **Instance of the [factory-line](../factory-line/SKILL.md) template.**
 > Program data: [`new-plugin.line.json`](../factory-line/examples/new-plugin.line.json).
@@ -32,7 +32,7 @@ In short:
   what the stage needs to produce its evidence.
 - None of them asks for a handoff or publishing step: open a PR, paste into a
   PR or ticket, comment, push, commit, complete. That belongs in each team's
-  own `AGENTS.md`. Your stage docs may show an example line a team can copy.
+  own `AGENTS.md`. Your stage docs may show an example pipeline a team can copy.
 - `tests/plugin-contract.test.ts` checks this for every bundled plugin.
 
 Reference implementations: `src/templates/plugins/playwright/` (web e2e, package.json

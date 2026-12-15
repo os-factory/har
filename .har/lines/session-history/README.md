@@ -1,6 +1,6 @@
 # Session history
 
-A factory line ([#191](https://github.com/os-factory/har/issues/191)) over the
+A verification pipeline ([#191](https://github.com/os-factory/har/issues/191)) over the
 handoff story: full verify records a **content snapshot**; a later commit on
 that same tree becomes a **commit binding**. Mission Control's History tab
 renders that graph.
@@ -21,9 +21,9 @@ belongs to the tree, not to a single SHA.
 ## Run it
 
 ```bash
-har line describe session-history
-har line gate S0 --line session-history
-har line gate S1 --line session-history
+har pipeline describe session-history
+har pipeline gate S0 --pipeline session-history
+har pipeline gate S1 --pipeline session-history
 ```
 
 `S1` needs a `claude` binary (or `CLAUDE_BIN`). Nothing reaches a real model:

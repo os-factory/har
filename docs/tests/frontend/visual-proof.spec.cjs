@@ -77,7 +77,7 @@ test.describe('Visual proof screenshots', () => {
   test('factory-line article full-page shot', async ({ page }, testInfo) => {
     test.setTimeout(90_000);
     await page.goto('/blog/the-factory-line/', { waitUntil: 'domcontentloaded' });
-    await expect(page.locator('h1')).toContainText('The factory line');
+    await expect(page.locator('h1')).toContainText('The verification pipeline');
     await expect(page.getByRole('button', { name: /Copy v1\.0\.0 migration prompt/i })).toHaveCount(0);
     await page.locator('.blog-prose').waitFor({ state: 'visible' });
     await page.waitForTimeout(800);

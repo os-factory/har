@@ -16,7 +16,7 @@ import { markDirty } from './sync-context';
 /**
  * Line results per tree — `.har/validations/lines/<treeHash>.json`.
  *
- * Each `har line gate` run records its line and station result against the
+ * Each `har pipeline gate` run records its line and station result against the
  * working-tree hash of the checkout it ran in, the same key a verify's
  * validation record uses. The commit gate and `complete` read it to ask
  * whether the required lines passed on exactly this tree. Lives under
@@ -88,7 +88,7 @@ export interface RequiredLinesCheck {
 }
 
 /**
- * Whether every required team line (`har line require`, read from
+ * Whether every required team line (`har pipeline require`, read from
  * `definitionRoot`) passed on `treeHash`, from the line results recorded for
  * the tree in `recordCheckout`. A pass at a later station than the required
  * one counts: a station's gate includes every earlier station's stages.

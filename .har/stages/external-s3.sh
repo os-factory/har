@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # external-s3 — a real external worktree, end to end, plus the owned path
 #
-# Station S3 of the external-worktree factory line (#253).
+# Station S3 of the external-worktree verification pipeline (#253).
 # Drives the BUILT CLI through the full lifecycle inside a worktree created
 # outside HAR (the artifact a tool like Warp or Conductor produces), then does
 # the same for a HAR-owned slot so the ordinary path is proven unchanged.
 #
 # Registered in stages.json; deliberately ABSENT from verificationStages —
-# run it with: har line gate S3 --line external-worktree
+# run it with: har pipeline gate S3 --pipeline external-worktree
 set -uo pipefail
 
 HARNESS_DIR="${HAR_HARNESS_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"

@@ -17,7 +17,7 @@ export type ResolvedPluginSource = ResolvedBundleSource;
 
 export const PLUGIN_BUNDLE_CONFIG: BundleResolveConfig = {
   // `line.manifest.json` is accepted here on purpose: resolving a line bundle
-  // lets `readPluginManifestFromDir` refuse it with a pointer at `har line add`
+  // lets `readPluginManifestFromDir` refuse it with a pointer at `har pipeline add`
   // instead of a bare "not a HAR plugin bundle".
   manifestFiles: ['template.manifest.json', 'line.manifest.json'],
   templatesSubdir: 'plugins',

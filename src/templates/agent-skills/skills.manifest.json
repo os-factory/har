@@ -59,11 +59,11 @@
     {
       "id": "factory-line",
       "body": "factory-line.md",
-      "title": "Run one station of a factory line",
+      "title": "Run one station of a verification pipeline",
       "claude": {
         "frontmatter": {
           "name": "factory-line",
-          "description": "Execute one station of an installed factory line (har line describe / .har/lines/<id>/line.json): parallel HAR slots, cumulative gate via har line gate, human handoff. Use when asked to run a factory line, the next station, or a milestone program."
+          "description": "Execute one station of an installed verification pipeline (har pipeline describe / .har/lines/<id>/line.json): parallel HAR slots, cumulative gate via har pipeline gate, human handoff. Use when asked to run a verification pipeline, the next station, or a milestone program."
         }
       },
       "cursor": {

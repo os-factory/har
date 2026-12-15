@@ -1,6 +1,6 @@
 # Usage integrity
 
-A factory line (FE-2058) over LLM usage: what `har control sync` ships to Kerno
+A verification pipeline (FE-2058) over LLM usage: what `har control sync` ships to Kerno
 is counted exactly once, in the place it happened.
 
 ## The invariants
@@ -27,8 +27,8 @@ HQ sync. Each guards a root cause a usage audit found on real data.
 ## Run it
 
 ```bash
-har line gate S0 --line usage-integrity
-har line gate S1 --line usage-integrity   # builds the CLI if dist/ is missing
+har pipeline gate S0 --pipeline usage-integrity
+har pipeline gate S1 --pipeline usage-integrity   # builds the CLI if dist/ is missing
 har control check-usage [--repo <path>] [--json]   # your own Mission Control
 ```
 

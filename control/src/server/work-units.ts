@@ -95,7 +95,7 @@ async function factoryWorkUnit(unit: WorkUnit, live: Set<string>) {
       usage: { costUsd: v2Usage[index].costUsd },
     })),
   });
-  // Verifies only: a factory line's run (BE-3855) is neither a validation nor a validation binding.
+  // Verifies only: a verification pipeline's run (BE-3855) is neither a validation nor a validation binding.
   const verifies = factoryRuns.filter((run) => !isLineRunPolicy(run.policyId));
   const validations = verifies.filter((run) => run.status != null && run.tree !== '').map(changeBatchView);
   // Factory runs bound to one of the unit's attempts (1.x: its validation bindings).

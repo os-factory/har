@@ -1,4 +1,4 @@
-# plugin-ready factory line
+# plugin-ready verification pipeline
 
 Decides whether a bundled plugin (`src/templates/plugins/<id>/`) is ready to ship.
 It installs the plugin into throwaway repos the way a user would and runs it in real
@@ -32,7 +32,7 @@ likely held by another repo on a dev machine.
 
 The gate runs the installed copies in `.har/stages/` (`plugin-ready.mjs`,
 `plugin-*.sh`), not the files in `stages/` here. Edit both, or edit here and run
-`har line add .har/lines/plugin-ready --force`; `tests/repo-lines-installed.test.ts`
+`har pipeline add .har/lines/plugin-ready --force`; `tests/repo-lines-installed.test.ts`
 fails while they differ.
 
 ## Samples

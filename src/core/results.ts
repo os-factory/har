@@ -50,7 +50,7 @@ export function parseVerificationResult(stdout: string): VerificationResult | nu
 
 /**
  * Drop passing-step logs — they duplicate stderr progress and bloat CI/MCP context.
- * `requiredLinesPass: false` (verify --full on the `verify` line, another
+ * `requiredLinesPass: false` (verify --full on the `verify` pipeline, another
  * required line failed) makes the status `fail`, as the exit code already is:
  * a caller that reads only `status` must not take the run for a pass.
  */

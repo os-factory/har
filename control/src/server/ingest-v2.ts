@@ -294,7 +294,7 @@ async function writeFactoryRun(db: Db, record: IngestV2RecordOf<'FactoryRun'>): 
     tree: record.tree,
     verdict: record.verdict,
     status: record.verdict,
-    // A factory line's run (BE-3855) and a quick verify are not full verifies.
+    // A verification pipeline's run (BE-3855) and a quick verify are not full verifies.
     full: isFullVerifyPolicy(record.policy.id),
     policyId: record.policy.id,
     policyDigest: record.policy.digest ?? null,

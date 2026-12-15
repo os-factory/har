@@ -4,7 +4,7 @@ import { LINE_POLICY_PREFIX, VERIFY_QUICK_POLICY_ID, isFullVerifyPolicy, isLineR
 
 /**
  * The verify runs Mission Control shows (slot "last verify", History, the
- * verification trend, stage badges, factory lines, the attempt record), read
+ * verification trend, stage badges, verification pipelines, the attempt record), read
  * from both data models:
  *
  * - `Run`: the per-command history a 1.x CLI synced (`har control sync`). The
@@ -17,8 +17,8 @@ import { LINE_POLICY_PREFIX, VERIFY_QUICK_POLICY_ID, isFullVerifyPolicy, isLineR
  *   (`runId` set) is already a `Run` and is not repeated.
  *
  * Only verify runs exist in v2: launch, teardown and other commands of a 2.0
- * CLI have no record, and a factory line's gate stages are read per stage from
- * the stage results (`latestStageRuns`). A factory line's own run (policy
+ * CLI have no record, and a verification pipeline's gate stages are read per stage from
+ * the stage results (`latestStageRuns`). A verification pipeline's own run (policy
  * `line:<line>/<station>`) is not a verify run and is left out.
  */
 export interface RunFilter {
@@ -168,7 +168,7 @@ export interface StageRun {
 
 /**
  * Latest result of each stage id in a repository: a 1.x `Run` of that stage
- * (a factory line gate stage, `har line gate`), or the stage's result in a v2
+ * (a verification pipeline gate stage, `har pipeline gate`), or the stage's result in a v2
  * factory run, whichever is newer. Status `pass` or `fail`.
  */
 export async function latestStageRuns(

@@ -151,7 +151,7 @@ function addKindDispatchedStage(stages: HarnessStage[], stage: Record<string, un
 /**
  * The stage registry every reader sees: the committed `.har/stages.json` plus
  * the stages of the gitignored overlay `.har/local/stages.json` (personal
- * factory lines). `verificationStages` and every other setting come from the
+ * verification pipelines). `verificationStages` and every other setting come from the
  * committed file only. A stage id in both files is an error, never an override.
  *
  * Writers must NOT read through this — use {@link readCommittedStageRegistry}

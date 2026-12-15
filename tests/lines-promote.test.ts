@@ -41,8 +41,8 @@ function changedFiles(repoPath: string): string[] {
 
 const exists = (repoPath: string, rel: string): boolean => fs.existsSync(path.join(repoPath, rel));
 
-describe('har line promote', () => {
-  it('moves an installed personal line into the committed team files', () => {
+describe('har pipeline promote', () => {
+  it('moves an installed personal pipeline into the committed team files', () => {
     const repo = makeGitRepo('har-promote');
     applyLine(repo, 'example-line', { scope: 'personal' });
     const verificationBefore = readCommittedStageRegistry(repo).verificationStages;
@@ -94,7 +94,7 @@ describe('har line promote', () => {
     expect(runDoctor(repo).ok).toBe(true);
   });
 
-  it('promotes a scaffolded (not yet installed) personal line and strips the personal README note', () => {
+  it('promotes a scaffolded (not yet installed) personal pipeline and strips the personal README note', () => {
     const repo = makeGitRepo('har-promote-draft');
     createLine(repo, { id: 'draft', scope: 'personal' });
 
@@ -104,7 +104,7 @@ describe('har line promote', () => {
     expect(exists(repo, '.har/local/lines/draft')).toBe(false);
     const readme = fs.readFileSync(path.join(repo, '.har/lines/draft/README.md'), 'utf8');
     expect(readme).not.toContain('--personal');
-    expect(readme).not.toContain('**personal** line');
+    expect(readme).not.toContain('**personal** pipeline');
 
     // It is now an ordinary team bundle.
     applyLine(repo, 'draft');
@@ -112,10 +112,10 @@ describe('har line promote', () => {
     expect(readCommittedStageRegistry(repo).stages.some((s) => s.id === 'draft-gate')).toBe(true);
   });
 
-  it('refuses team lines, unknown lines, and a stage id already committed — changing nothing', () => {
+  it('refuses team pipelines, unknown pipelines, and a stage id already committed — changing nothing', () => {
     const repo = makeGitRepo('har-promote-refuse');
     applyLine(repo, 'example-line');
-    expect(() => promoteLine(repo, 'example-line')).toThrow(/already a team line/);
+    expect(() => promoteLine(repo, 'example-line')).toThrow(/already a team pipeline/);
     expect(() => promoteLine(repo, 'nope')).toThrow(/not installed/);
 
     const other = makeGitRepo('har-promote-taken');

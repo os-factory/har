@@ -23,7 +23,7 @@ This is one of **three** harnesses in the monorepo — see the root
 | `README.md` | This file — index of the harness |
 | `harness.env` | Primary app, ports, empty infra list, readiness smoke |
 | `stages.json` | Stage registry + agent slot limits |
-| `lines.json`, `lines/` | Factory lines; the `verify` line is what `har env verify` runs (required up to `full`) |
+| `lines.json`, `lines/` | Verification pipelines; the `verify` pipeline is what `har env verify` runs (required up to `full`) |
 | `stages/` | `browser-e2e.sh`, `capture-screenshots.sh`, `api-health.sh`, `readiness.sh`, Playwright docs |
 | `hooks/` | Lifecycle hooks — `post-launch.sh` installs docs deps |
 | `plugins/` | Optional local plugins (`har plugin create <id>`) |

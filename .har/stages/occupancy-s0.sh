@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # occupancy-s0 — purpose does not survive a relaunch of the same slot
 #
-# Station S0 of the occupancy-identity factory line (#316).
+# Station S0 of the occupancy-identity verification pipeline (#316).
 # Registered in stages.json; deliberately ABSENT from verificationStages —
-# run it with: har line gate S0 --line occupancy-identity
+# run it with: har pipeline gate S0 --pipeline occupancy-identity
 #
 # Usage: ./.har/stages/occupancy-s0.sh <agent-id>
 set -euo pipefail

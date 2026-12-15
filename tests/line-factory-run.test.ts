@@ -121,7 +121,7 @@ function makeRepo(tmp: string, proofMode?: string): string {
 const passed = () => ({ status: 'pass', durationMs: 3.4, data: { runId: crypto.randomUUID() }, logs: [] });
 const failed = () => ({ status: 'fail', durationMs: 2, data: { runId: crypto.randomUUID() }, logs: [] });
 
-describe('a line run is sent as its own factory run (BE-3855)', () => {
+describe('a pipeline run is sent as its own factory run (BE-3855)', () => {
   const saved: Record<string, string | undefined> = {};
   let tmp: string;
   let fetchSpy: jest.SpyInstance | undefined;
@@ -171,7 +171,7 @@ describe('a line run is sent as its own factory run (BE-3855)', () => {
       ],
     });
 
-  it('one line: a FactoryRun with its line, station and line policy, and its stage results, to Mission Control and HQ', async () => {
+  it('one line: a FactoryRun with its line, station and pipeline policy, and its stage results, to Mission Control and HQ', async () => {
     const repoPath = makeRepo(tmp);
     useDestinations(repoPath);
 
@@ -241,7 +241,7 @@ describe('a line run is sent as its own factory run (BE-3855)', () => {
     expect(receivers.factoryRuns('hq.test').map((run) => run.factoryRunId)).toEqual(runs.map((run) => run.factoryRunId));
   });
 
-  it('a personal line run is not sent', async () => {
+  it('a personal pipeline run is not sent', async () => {
     const repoPath = makeRepo(tmp);
     addLine(repoPath, 'example-line', { scope: 'personal' });
     useDestinations(repoPath);

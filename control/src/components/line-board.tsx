@@ -3,10 +3,10 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import type { LineBoard as LineBoardData } from '@/server/lines';
 
 /**
- * Factory line board (#305) — the traveler for one installed line.
+ * Verification pipeline board (#305) — the traveler for one installed line.
  *
  * A view over records Mission Control already has. It never runs a stage,
- * installs a bundle, or edits a tracker: `har line gate` and `har line add` own
+ * installs a bundle, or edits a tracker: `har pipeline gate` and `har pipeline add` own
  * those, and the handoff stays human.
  */
 
@@ -43,20 +43,20 @@ export function LineBoard({ board }: { board: LineBoardData }) {
         {board.verifyLeaks.length > 0 ? (
           <p className="rounded-md border border-red-500/40 bg-red-500/5 p-3 text-sm">
             <strong>{board.verifyLeaks.join(', ')}</strong> {board.verifyLeaks.length === 1 ? 'is' : 'are'}{' '}
-            listed in <code>verificationStages</code>. Line gate stages are opt-in — remove them
+            listed in <code>verificationStages</code>. Pipeline gate stages are opt-in — remove them
             from <code>.har/stages.json</code>, or ship the check as a verification plugin instead.
           </p>
         ) : (
           <p className="rounded-md border border-border bg-muted/40 p-3 text-sm text-muted-foreground">
             {board.registeredStageIds.length > 0 ? (
               <>
-                <strong>{board.registeredStageIds.length}</strong> registered line{' '}
+                <strong>{board.registeredStageIds.length}</strong> registered pipeline{' '}
                 {board.registeredStageIds.length === 1 ? 'stage' : 'stages'} (
                 <code>{board.registeredStageIds.join(', ')}</code>) — none on the verify plan.
                 Default <code>har env verify --full</code> is unaffected.
               </>
             ) : (
-              <>This line registers no extra stages; its gate tags stages the harness already has.</>
+              <>This pipeline registers no extra stages; its gate tags stages the harness already has.</>
             )}
             {board.optInEnv ? (
               <>

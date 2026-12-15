@@ -69,13 +69,13 @@ PM2 processes for the primary application only, matching how it runs in dev. Ski
 
 ### Verification stages (`.har/stages.json`)
 Verification is data. `.har/stages.json` defines each stage (command or
-script, `"tier": "quick" | "full"`), and the `verify` factory line
+script, `"tier": "quick" | "full"`), and the `verify` verification pipeline
 (`.har/lines/verify/line.json`) lists which stages verify runs, in execution
 order: `gate.stages[]`, each with `fromStation: "quick"` (what `har env verify`
 runs) or `"full"` (added by `--full`). Every gate id must resolve to a
-registered stage. The line is required up to `full`, so the commit gate needs
+registered stage. The pipeline is required up to `full`, so the commit gate needs
 it green on the exact change. Adapt verification by editing the stage entries
-(commands, tiers) and the line's gate (which stages, their order and station),
+(commands, tiers) and the pipeline's gate (which stages, their order and station),
 or by adding stage scripts (see `.har/STAGES.md`). Do not add lifecycle
 wrappers: `har env verify` runs the line. (A harness that still has a
 `verificationStages` list in `.har/stages.json` runs that list instead.) The scaffolded defaults (`typecheck`, `unit-tests`, `lint`,

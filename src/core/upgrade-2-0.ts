@@ -33,7 +33,7 @@ export function readPreviousHarnessVersion(repoPath: string): PreviousHarnessVer
 
 export const ANNOUNCEMENT_LINES = [
   'New: Factory Commits proofs (an attestation of each full verify, kept as a git note), the Work-Unit trailer',
-  'that ties commits to the work they belong to, usage per request from the agents’ own hooks, and factory lines.',
+  'that ties commits to the work they belong to, usage per request from the agents’ own hooks, and verification pipelines.',
   'Verify changed: every stage has a 30-minute time limit (timeoutMs in stages.json, HARNESS_STAGE_TIMEOUT_MS),',
   'a stage killed by a signal fails instead of passing, and stages run with stdin closed.',
 ] as const;

@@ -23,7 +23,7 @@ export function workUnitHeadline(input: {
   const { legacy, v2Attempts } = input;
   if (v2Attempts.length === 0) return legacy;
   const verified = v2Attempts.filter((attempt) =>
-    // A factory line's run (BE-3855) is not a verify: it does not make an attempt verified.
+    // A verification pipeline's run (BE-3855) is not a verify: it does not make an attempt verified.
     attempt.factoryRuns.some((run) => !isLineRunPolicy(run.policy?.id) && (run.verdict ?? run.status) === 'pass'),
   ).length;
   const costs = v2Attempts.map((attempt) => attempt.usage.costUsd).filter((cost): cost is number => cost != null);

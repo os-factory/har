@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # external-s0 — HAR knows it does not own the checkout
 #
-# Station S0 of the external-worktree factory line (#253).
+# Station S0 of the external-worktree verification pipeline (#253).
 # Registered in stages.json; deliberately ABSENT from verificationStages —
-# run it with: har line gate S0 --line external-worktree
+# run it with: har pipeline gate S0 --pipeline external-worktree
 set -euo pipefail
 
 HARNESS_DIR="${HAR_HARNESS_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"

@@ -34,11 +34,11 @@ const manifest = readJson('line.manifest.json');
 
 if (manifest) {
   if (manifest.kind !== 'line') {
-    errors.push('line.manifest.json must declare "kind": "line" (a plugin manifest is not a line)');
+    errors.push('line.manifest.json must declare "kind": "line" (a plugin manifest is not a pipeline)');
   }
   if (manifest.verificationStages !== undefined) {
     errors.push(
-      'line.manifest.json must NOT declare verificationStages — line gate stages are opt-in and run via `har line gate`',
+      'line.manifest.json must NOT declare verificationStages — pipeline gate stages are opt-in and run via `har pipeline gate`',
     );
   }
   if (typeof manifest.id !== 'string' || !/^[a-z0-9][a-z0-9._-]*$/.test(manifest.id)) {
@@ -61,7 +61,7 @@ if (manifest && program) {
     errors.push('program contractVersion must be 1');
   }
   if (program.gate?.cumulative !== true) {
-    errors.push('gate.cumulative must be true — a line never drops an earlier station\'s stages');
+    errors.push('gate.cumulative must be true — a pipeline never drops an earlier station\'s stages');
   }
   if (program.handoff?.autonomousShip !== false) {
     errors.push('handoff.autonomousShip must be false — agents hand off, they do not ship');
@@ -100,4 +100,4 @@ if (errors.length > 0) {
   process.exit(1);
 }
 
-console.log(`ok: ${bundleDir} is a valid HAR line bundle`);
+console.log(`ok: ${bundleDir} is a valid HAR pipeline bundle`);

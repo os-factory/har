@@ -1,8 +1,8 @@
 {
   "contractVersion": 1,
   "id": "example-line",
-  "title": "Example factory line",
-  "description": "A three-station program showing the shape a factory line takes: stations that produce something, a cumulative gate that grows as the line grows, and a handoff that a human owns. Rename it and make the stations describe your own work.",
+  "title": "Example verification pipeline",
+  "description": "A three-station program showing the shape a verification pipeline takes: stations that produce something, a cumulative gate that grows as the pipeline grows, and a handoff that a human owns. Rename it and make the stations describe your own work.",
   "skills": [
     {
       "id": "factory-line",

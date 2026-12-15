@@ -7,7 +7,7 @@ The checks `har env verify` runs. This repository has this line instead of a
 - `full`: everything in `quick` plus the rest. `har env verify <id> --full`
   runs it, then every other required line.
 
-The line is required up to `full`, so the commit gate refuses a change until
+The pipeline is required up to `full`, so the commit gate refuses a change until
 it has passed on exactly that change.
 
 The stages themselves (commands, scripts) are defined in `.har/stages.json`.

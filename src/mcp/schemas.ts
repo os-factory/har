@@ -211,9 +211,9 @@ export const RunVerificationInputSchema = z.object({
   repo: z.string().default('.'),
   agentId: agentIdSchema,
   full: z.boolean().default(false),
-  /** Factory line the verify runs under (needs `station`). */
-  line: z.string().min(1).optional(),
-  /** Station of the line, recorded on the factory run. */
+  /** Verification pipeline the verify runs under (needs `station`). */
+  pipeline: z.string().min(1).optional(),
+  /** Station of the pipeline, recorded on the factory run. */
   station: z.string().min(1).optional(),
 });
 
@@ -234,9 +234,9 @@ export const RunVerificationOutputSchema = ShellRunOutputSchema.extend({
   proofHint: z.string().optional(),
   /** HEAD was already pushed: its proof was published right away (#720). */
   proofPublish: FactoryProofOutcomeSchema.optional(),
-  /** Set in a repo with the `verify` line: the line and station this verify ran (`verify@quick` / `verify@full`). */
+  /** Set in a repo with the `verify` pipeline: the line and station this verify ran (`verify@quick` / `verify@full`). */
   line: z.string().optional(),
-  /** `full: true` with the `verify` line: the other required lines, run like `har line gate`. */
+  /** `full: true` with the `verify` pipeline: the other required lines, run like `har pipeline gate`. */
   requiredLines: z
     .object({
       pass: z.boolean(),
@@ -254,8 +254,8 @@ export const RunVerificationOutputSchema = ShellRunOutputSchema.extend({
     })
     .optional(),
   /**
-   * After a pass: installed factory lines with how to run each one against
-   * this slot — an optional next step. With the `verify` line, only the
+   * After a pass: installed verification pipelines with how to run each one against
+   * this slot — an optional next step. With the `verify` pipeline, only the
    * optional lines that are not green yet.
    */
   lines: z
@@ -314,7 +314,7 @@ export const MaintainHarnessInputSchema = z.object({
   verifyLine: z
     .boolean()
     .default(false)
-    .describe('Create the verify line, required at full, when the repo has neither it nor a verificationStages list'),
+    .describe('Create the verify pipeline, required at full, when the repo has neither it nor a verificationStages list'),
 });
 
 export const AddPluginInputSchema = z.object({
@@ -443,11 +443,11 @@ export const ControlUpOutputSchema = z.object({
 
 export { StageResultSchema };
 
-/** Factory lines (#304) — same core as `har line …`, mirrored on MCP. */
+/** Verification pipelines (#304) — same core as `har pipeline …`, mirrored on MCP. */
 export const CreateLineInputSchema = z.object({
   repo: z.string().default('.'),
-  id: z.string().min(1).describe('Line id (lowercase slug, e.g. onboarding-line)'),
-  title: z.string().min(1).optional().describe('Human-readable line title'),
+  id: z.string().min(1).describe('Pipeline id (lowercase slug, e.g. onboarding-line)'),
+  title: z.string().min(1).optional().describe('Human-readable pipeline title'),
   description: z.string().min(1).max(2000).optional(),
   stations: z.array(z.string().min(1)).optional().describe('Station ids in order (default: S1, S2)'),
   gateStage: z
@@ -467,11 +467,11 @@ export const CreateLineInputSchema = z.object({
 
 export const AddLineInputSchema = z.object({
   repo: z.string().default('.'),
-  line: z
+  pipeline: z
     .string()
     .min(1)
-    .describe('Line id, local path (./line), npm package (@org/pkg), or git URL (github:org/repo)'),
-  force: z.boolean().default(false).describe('Overwrite existing line files and stage entries'),  personal: z
+    .describe('Pipeline id, local path (./line), npm package (@org/pkg), or git URL (github:org/repo)'),
+  force: z.boolean().default(false).describe('Overwrite existing pipeline files and stage entries'),  personal: z
     .boolean()
     .default(false)
     .describe('Install under the gitignored .har/local/ (yours only, not the team or CI)'),
@@ -479,22 +479,22 @@ export const AddLineInputSchema = z.object({
 
 export const LinePromoteInputSchema = z.object({
   repo: z.string().default('.'),
-  line: z.string().min(1).describe('Personal line id to share with the team'),
+  pipeline: z.string().min(1).describe('Personal pipeline id to share with the team'),
 });
 
 export const LineRequireInputSchema = z.object({
   repo: z.string().default('.'),
-  line: z.string().min(1).describe('Team line id to mark as required'),
+  pipeline: z.string().min(1).describe('Team pipeline id to mark as required'),
   station: z
     .string()
     .min(1)
     .optional()
-    .describe("Required up to this station (default: the line's last station)"),
+    .describe("Required up to this station (default: the pipeline's last station)"),
 });
 
 export const LineUnrequireInputSchema = z.object({
   repo: z.string().default('.'),
-  line: z.string().min(1).describe('Team line id whose required policy to drop'),
+  pipeline: z.string().min(1).describe('Team pipeline id whose required policy to drop'),
 });
 
 export const LineListInputSchema = z.object({
@@ -502,12 +502,12 @@ export const LineListInputSchema = z.object({
   scope: z
     .enum(LINE_SCOPES)
     .optional()
-    .describe('Only team (committed) or personal (gitignored) lines'),
+    .describe('Only team (committed) or personal (gitignored) pipelines'),
 });
 
 export const LineDescribeInputSchema = z.object({
   repo: z.string().default('.'),
-  line: z.string().min(1).optional().describe('Installed line id (default: every installed line)'),
+  pipeline: z.string().min(1).optional().describe('Installed pipeline id (default: every installed pipeline)'),
 });
 
 export const RunLineGateInputSchema = z.object({
@@ -516,10 +516,10 @@ export const RunLineGateInputSchema = z.object({
     .string()
     .min(1)
     .optional()
-    .describe("Station to run up to; with `line` (or one entry in `lines`); default: the line's last station"),
-  line: z.string().min(1).optional().describe('One line to run'),
-  lines: z.array(z.string().min(1)).optional().describe('Lines to run; default (no line, lines or all): every required line'),
-  all: z.boolean().default(false).describe('Run every team line to its last station'),
+    .describe("Station to run up to; with `pipeline` (or one entry in `pipelines`); default: the pipeline's last station"),
+  pipeline: z.string().min(1).optional().describe('One line to run'),
+  pipelines: z.array(z.string().min(1)).optional().describe('Pipelines to run; default (no pipeline, pipelines or all): every required pipeline'),
+  all: z.boolean().default(false).describe('Run every team pipeline to its last station'),
   agentId: z.number().int().optional().describe('Agent slot to run the stages in'),
   force: z
     .boolean()
@@ -528,5 +528,5 @@ export const RunLineGateInputSchema = z.object({
   rerun: z
     .boolean()
     .default(false)
-    .describe('Run everything: do not reuse a pass already recorded on this tree, nor share a stage between lines'),
+    .describe('Run everything: do not reuse a pass already recorded on this tree, nor share a stage between pipelines'),
 });

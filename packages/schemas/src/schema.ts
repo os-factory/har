@@ -210,13 +210,13 @@ export type CommitGateConfig = z.infer<typeof CommitGateConfigSchema>;
 
 /**
  * How CI checks the required lines (BE-3860). `rerun`, the default and for now
- * the only value: CI runs them (`har env verify --full`, `har line gate`) and never takes a pass
+ * the only value: CI runs them (`har env verify --full`, `har pipeline gate`) and never takes a pass
  * recorded earlier for the tree. Checking their proofs instead comes later.
  */
 export const CiConfigSchema = z.object({
   lines: z.enum(['rerun']).default('rerun'),
   /**
-   * `har line gate` in CI with no required line to check (a repo still on
+   * `har pipeline gate` in CI with no required line to check (a repo still on
    * `verificationStages`, or nothing required): `true` fails it; `false`, the
    * default, warns and passes.
    */
@@ -526,7 +526,7 @@ export const WorkAttemptRecordSchema = z
 export type WorkAttemptRecord = z.infer<typeof WorkAttemptRecordSchema>;
 
 /**
- * Factory-line context a stage ran under — set only when `har line gate` runs
+ * Factory-line context a stage ran under — set only when `har pipeline gate` runs
  * it, so a gate's stage runs can be told apart from runs of the same stage
  * outside the line. `gateRunId` joins the run to its `LineGateRun` record.
  */
@@ -933,7 +933,7 @@ export const ValidationRecordSchema = z
      * the latest run of a tree lists the sessions of its earlier runs too.
      */
     sessions: z.array(FactoryRunSessionRefSchema).optional(),
-    /** Factory line and station the verify ran under (`har env verify --line --station`); null otherwise. */
+    /** Verification pipeline and station the verify ran under (`har env verify --pipeline --station`); null otherwise. */
     factoryLine: z.string().nullable().optional(),
     station: z.string().nullable().optional(),
     /** Start and finish of the latest verify of this tree (the run window ends at `finishedAt`). */

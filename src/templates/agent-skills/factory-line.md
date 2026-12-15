@@ -1,16 +1,16 @@
-# Run a factory line
+# Run a verification pipeline
 
 Execute **one station** of a declared multi-station program:
 
 sync → wave plan → parallel HAR slots → cumulative gate → human handoff.
 
-The program lives in an **installed line bundle**, not in this workflow. Find
-it with `har line describe` — installed lines live at `.har/lines/<id>/line.json`
+The program lives in an **installed pipeline bundle**, not in this workflow. Find
+it with `har pipeline describe` — installed pipelines live at `.har/lines/<id>/line.json`
 and are recorded in `.har/lines.json`. This workflow is the orchestrator;
 station-specific how-to lives in other skills the program lists.
 
 HAR already has the primitives — work units, isolated slots, stages, plugins,
-validation records. A line is composition plus a manifest. Do not invent a
+validation records. A pipeline is composition plus a manifest. Do not invent a
 second runner, a stack-specific MCP tool, or GitHub-shaped stations.
 
 This workflow is the same on Claude Code (`/factory-line`), Cursor
@@ -20,9 +20,9 @@ This workflow is the same on Claude Code (`/factory-line`), Cursor
 
 Resolve these before doing anything (ask only if not inferable):
 
-1. **Line** — run `har line describe` (or MCP `har_line_describe`). One installed
+1. **Pipeline** — run `har pipeline describe` (or MCP `har_pipeline_describe`). One installed
    line: use it. Several: ask which. **None installed**: stop and offer
-   `har line create <id>` or `har line add <spec>` — do not invent GitHub
+   `har pipeline create <id>` or `har pipeline add <spec>` — do not invent GitHub
    issue numbers, a fixture repo, or a program of your own.
 2. **Station id** — default: the first station whose bound work is not all
    done / whose gate has not passed.
@@ -31,7 +31,7 @@ Resolve these before doing anything (ask only if not inferable):
 
 ## Contract (minimum)
 
-A line program is JSON with `contractVersion: 1`. Required:
+A pipeline program is JSON with `contractVersion: 1`. Required:
 
 - `id`, `stations[]` (ordered; each has `id` + `title`)
 - `gate.cumulative` must be `true`
@@ -58,12 +58,12 @@ does not declare them, do not do them.
 
 ## 0. Load and preflight
 
-1. `har line describe [id]` — read the program it names. Confirm
-   `gate.cumulative` and `handoff.autonomousShip`. `har line describe` already
+1. `har pipeline describe [id]` — read the program it names. Confirm
+   `gate.cumulative` and `handoff.autonomousShip`. `har pipeline describe` already
    reports which stations are green and which is next.
 2. Skills and MCP: confirm required ones are present. Missing optional:
    skip those steps and say so. Do not install third-party packs yourself.
-3. Print: line id, station id, waves, slot plan, and every gate stage whose
+3. Print: pipeline id, station id, waves, slot plan, and every gate stage whose
    `fromStation` is this station or an earlier one.
 
 ## 1. Wave plan
@@ -88,15 +88,15 @@ For each wave, one subagent per group, in parallel. Each:
 ## 3. Gate
 
 ```bash
-har line gate <station> --line <id> --agent <slot>
+har pipeline gate <station> --pipeline <id> --agent <slot>
 ```
 
 That runs every gate stage whose `fromStation` ≤ this station — the cumulative
 set, from data. Add `--force` when the program sets `gate.optInEnv` and you
 want the opt-in jig to run anyway.
 
-Line gate stages are **not** part of `har env verify --full`, by design. Run
-both: full verify for the harness contract, `har line gate` for the station.
+Pipeline gate stages are **not** part of `har env verify --full`, by design. Run
+both: full verify for the harness contract, `har pipeline gate` for the station.
 
 Red gate → fix, re-run. Never hand off a red gate. Never bypass
 (`HAR_SKIP_GATE`, `--no-verify`).

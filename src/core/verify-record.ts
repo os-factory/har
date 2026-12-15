@@ -48,8 +48,8 @@ export interface RecordVerifyOutcomeResult {
  * Record a verify of the checkout's working tree: the validation record the
  * commit gate reads, its factory run (stages, sessions, line and station), the
  * Factory Commits proof (full only) and the factory run sent to every receiver.
- * `har env verify` records every verify with it, and `har line gate` a run of
- * the `verify` line, so both commands leave the same records for a tree.
+ * `har env verify` records every verify with it, and `har pipeline gate` a run of
+ * the `verify` pipeline, so both commands leave the same records for a tree.
  * Throws when the checkout is not a git checkout root (recordValidation).
  */
 export async function recordVerifyOutcome(input: RecordVerifyOutcomeInput): Promise<RecordVerifyOutcomeResult> {

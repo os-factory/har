@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # external-s2 — Teardown leaves a foreign checkout alone
 #
-# Station S2 of the external-worktree factory line (#253).
+# Station S2 of the external-worktree verification pipeline (#253).
 # Registered in stages.json; deliberately ABSENT from verificationStages —
-# run it with: har line gate S2 --line external-worktree
+# run it with: har pipeline gate S2 --pipeline external-worktree
 set -euo pipefail
 
 HARNESS_DIR="${HAR_HARNESS_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"

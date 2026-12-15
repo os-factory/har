@@ -140,8 +140,8 @@ har env teardown 2
 Branch deletion is a separate, explicit operation. Prefer `complete` when the
 task succeeded and you want a validation record.
 
-## Factory lines
+## Verification pipelines
 
 For a multi-station program (parallel slots, cumulative gate, human handoff)
-declare a line template instead of forking a skill. See
-[Factory lines](/docs/guides/factory-lines/).
+declare a pipeline template instead of forking a skill. See
+[Verification pipelines](/docs/guides/factory-lines/).

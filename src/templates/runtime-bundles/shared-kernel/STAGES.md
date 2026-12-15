@@ -50,7 +50,7 @@ legitimately runs longer; do not rely on it to end a command that never exits.
 { "id": "unit-tests-fast", "kind": "test", "command": "npm test", "tier": "quick" }
 ```
 
-(add the id to the `verify` line's gate to run it during verify; see
+(add the id to the `verify` pipeline's gate to run it during verify; see
 [Verification membership](#verification-membership)).
 
 **Script stages** — for anything that needs the slot's env, ports, or
@@ -84,7 +84,7 @@ The scaffolded skeleton implements all of this — replace its TODO block.
 
 ## Verification membership
 
-What verify runs is the `verify` factory line, in `.har/lines/verify/line.json`:
+What verify runs is the `verify` verification pipeline, in `.har/lines/verify/line.json`:
 its gate lists stage ids, each from the station it starts at.
 
 ```json
@@ -106,13 +106,13 @@ To run a stage during verify, add its id to that gate. Every id must resolve to
 a registered stage of kind `test` or `custom`, and the gate order is the
 execution order. Plain `har env verify <id>` runs the gate up to `quick`;
 `--full` runs it up to `full`, then every other required line. `har env
-add-plugin` adds a plugin's stages to the line for you. The stage definitions
+add-plugin` adds a plugin's stages to the pipeline for you. The stage definitions
 stay in `stages.json`. The ecosystem defaults (`typecheck`, `unit-tests`,
 `lint`, `readiness`, and `api-health` on web profiles) are ordinary registered
 stages, written at init from `HARNESS_ECOSYSTEM`.
 
 Do not add a `verificationStages` list to `stages.json`: that is how
-repositories onboarded before the `verify` line said what verify runs, and a
+repositories onboarded before the `verify` pipeline said what verify runs, and a
 list overrides the line. Such a repository moves to the line with
 `har env maintain`.
 

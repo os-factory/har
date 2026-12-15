@@ -1,6 +1,6 @@
 # Slot occupancy identity
 
-A factory line ([#316](https://github.com/os-factory/har/issues/316)) over a real
+A verification pipeline ([#316](https://github.com/os-factory/har/issues/316)) over a real
 product defect: after `har env complete 1` and a later `har env launch 1` for a
 **new** task, Mission Control kept describing the previous session.
 
@@ -31,9 +31,9 @@ freed.
 ## Run it
 
 ```bash
-har line describe occupancy-identity
-har line gate S2 --line occupancy-identity   # S0 + S1 + S2 — fast, no Docker
-har line gate S3 --line occupancy-identity   # + the sandbox lab
+har pipeline describe occupancy-identity
+har pipeline gate S2 --pipeline occupancy-identity   # S0 + S1 + S2 — fast, no Docker
+har pipeline gate S3 --pipeline occupancy-identity   # + the sandbox lab
 ```
 
 The gate is **cumulative**: `S3` runs `S0`–`S2` too. Adding a station may never

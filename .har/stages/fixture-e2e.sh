@@ -170,7 +170,7 @@ fresh_init_mode() {
 # ── Milestone-specific assertions ─────────────────────────────────────────────
 # Each v1.0.0 milestone PR extends its case below with real checks; a check for
 # a feature that has not landed yet must detect absence and skip loudly, never
-# fail. See the factory line (.claude/skills/v1-milestone/SKILL.md).
+# fail. See the verification pipeline (.claude/skills/v1-milestone/SKILL.md).
 milestone_asserts() {
   case "$MILESTONE" in
     M0)

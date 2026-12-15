@@ -148,13 +148,13 @@ export interface VerificationRunResult extends EnvironmentRunResult {
   /** How the verification trace left the CLI (Mission Control or direct), and what was spooled for retry. */
   traceDelivery?: VerificationTraceDelivery;
   /**
-   * Set when the repo has the `verify` line instead of `verificationStages`:
+   * Set when the repo has the `verify` pipeline instead of `verificationStages`:
    * the line and station this verify ran, and the gate run it was recorded as.
    */
   verifyLine?: { lineId: string; station: string; gateRunId?: string };
   /**
-   * `--full` in a repo with the `verify` line, after the line passed: the other
-   * required lines, run like `har line gate` (the `verify` line itself is reused).
+   * `--full` in a repo with the `verify` pipeline, after the line passed: the other
+   * required lines, run like `har pipeline gate` (the `verify` pipeline itself is reused).
    */
   requiredLines?: RunLineGatesResult;
 }

@@ -1,7 +1,7 @@
 {
   "kind": "line",
   "id": "example-line",
-  "title": "Example factory line",
+  "title": "Example verification pipeline",
   "program": "line.json",
   "files": [
     {
@@ -28,10 +28,10 @@
     }
   ],
   "nextSteps": [
-    "Edit .har/lines/example-line/line.json — rename the line and describe your stations",
+    "Edit .har/lines/example-line/line.json — rename the pipeline and describe your stations",
     "Edit .har/stages/example-gate.sh — replace the TODO with the real gate",
-    "har line describe example-line",
-    "har line gate S2 --line example-line"
+    "har pipeline describe example-line",
+    "har pipeline gate S2 --pipeline example-line"
   ],
   "docsPath": ".har/lines/example-line/README.md"
 }

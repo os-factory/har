@@ -134,8 +134,8 @@ afterEach(() => {
   }
 });
 
-describe('line policy ids', () => {
-  it('round-trip, and anything else is no line', () => {
+describe('pipeline policy ids', () => {
+  it('round-trip, and anything else is no pipeline', () => {
     expect(linePolicyId('verify', 'full')).toBe('line:verify/full');
     expect(parseLinePolicyId('line:security.scan/pre:merge')).toEqual({ lineId: 'security.scan', stationId: 'pre:merge' });
     expect(parseLinePolicyId('har-verify-full')).toBeUndefined();
@@ -143,7 +143,7 @@ describe('line policy ids', () => {
   });
 });
 
-describe('a line run produces a proof (HAR_FACTORY_PROOF=notes)', () => {
+describe('a pipeline run produces a proof (HAR_FACTORY_PROOF=notes)', () => {
   it('one line: attests the station, stores the digest, and the next commit notes it', async () => {
     repoPath = makeRepo('notes');
     fs.writeFileSync(path.join(repoPath, 'a.txt'), 'change\n');
@@ -165,7 +165,7 @@ describe('a line run produces a proof (HAR_FACTORY_PROOF=notes)', () => {
     ]);
   });
 
-  it('a line proof is never noted alone: without a full verify the commit gets no note', async () => {
+  it('a pipeline proof is never noted alone: without a full verify the commit gets no note', async () => {
     repoPath = makeRepo('notes');
     fs.writeFileSync(path.join(repoPath, 'a.txt'), 'change\n');
     const result = await runLineGate({ repoPath, lineId: 'alpha-line', station: 'S2' });
@@ -178,7 +178,7 @@ describe('a line run produces a proof (HAR_FACTORY_PROOF=notes)', () => {
     expect(noteStatements(repoPath)).toEqual([]);
   });
 
-  it('two lines: one statement each, and har proof show names both lines', async () => {
+  it('two lines: one statement each, and har proof show names both pipelines', async () => {
     repoPath = makeRepo('notes');
     fs.writeFileSync(path.join(repoPath, 'a.txt'), 'change\n');
 
@@ -203,7 +203,7 @@ describe('a line run produces a proof (HAR_FACTORY_PROOF=notes)', () => {
     ]);
   });
 
-  it('a failed line is attested, but not noted', async () => {
+  it('a failed pipeline is attested, but not noted', async () => {
     repoPath = makeRepo('notes');
     fs.writeFileSync(path.join(repoPath, 'a.txt'), 'change\n');
     runStageMock.mockImplementation(async () => failed());
@@ -236,7 +236,7 @@ describe('a line run produces a proof (HAR_FACTORY_PROOF=notes)', () => {
     expect(noteStatements(repoPath).map((s) => s.policy)).toEqual(['har-verify-full', 'line:beta-line/S1']);
   });
 
-  it('on a tree HEAD already has, a line proof joins the note of the full verify', async () => {
+  it('on a tree HEAD already has, a pipeline proof joins the note of the full verify', async () => {
     repoPath = makeRepo('notes');
 
     // HEAD's note has no full verify proof yet: the line proof waits.
@@ -260,7 +260,7 @@ describe('a line run produces a proof (HAR_FACTORY_PROOF=notes)', () => {
 });
 
 describe('a full verify and a line on the same tree', () => {
-  it('the commit note holds the verify proof (har-verify-full) and the line proof', async () => {
+  it('the commit note holds the verify proof (har-verify-full) and the pipeline proof', async () => {
     repoPath = makeRepo('notes');
     fs.writeFileSync(path.join(repoPath, 'a.txt'), 'change\n');
     expect(verifyFull(repoPath).outcome?.status).toBe('attested');
@@ -276,7 +276,7 @@ describe('a full verify and a line on the same tree', () => {
 });
 
 describe('when the verify proof cannot be noted', () => {
-  it('adds no line proof: the note never holds line proofs alone', async () => {
+  it('adds no pipeline proof: the note never holds pipeline proofs alone', async () => {
     repoPath = makeRepo('notes');
     fs.writeFileSync(path.join(repoPath, 'a.txt'), 'change\n');
     expect(verifyFull(repoPath).outcome?.status).toBe('attested');
@@ -305,7 +305,7 @@ process.exit(r.status ?? 1);
 });
 
 describe('with proofs off', () => {
-  it('a line run attests nothing and calls no git-factory', async () => {
+  it('a pipeline run attests nothing and calls no git-factory', async () => {
     repoPath = makeRepo();
     fs.writeFileSync(path.join(repoPath, 'a.txt'), 'change\n');
 

@@ -71,7 +71,7 @@ try {
   process.exit(2);
 }
 
-// HAR_VERIFY_STAGES: the stage ids of the `verify` line's station, in a repo
+// HAR_VERIFY_STAGES: the stage ids of the `verify` pipeline's station, in a repo
 // that has the line instead of verificationStages. The station already decides
 // what runs, so the tier filter does not apply to them.
 let lineIds;
@@ -84,7 +84,7 @@ if (process.env.HAR_VERIFY_STAGES) {
   }
 }
 const fromLine = lineIds !== undefined;
-const listName = fromLine ? `the ${process.env.HAR_VERIFY_LINE || 'verify'} line` : 'verificationStages';
+const listName = fromLine ? `the ${process.env.HAR_VERIFY_LINE || 'verify'} pipeline` : 'verificationStages';
 const ids = fromLine ? lineIds : Array.isArray(registry.verificationStages) ? registry.verificationStages : [];
 const stages = Array.isArray(registry.stages) ? registry.stages : [];
 

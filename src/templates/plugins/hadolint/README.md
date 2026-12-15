@@ -11,7 +11,7 @@ har env add-plugin hadolint
 What it adds:
 
 - `.har/stages/dockerfile-lint.sh`, the stage script (registered in `.har/stages.json`
-  and added to the `verify` line at `quick`, or to `verificationStages` in a harness that still has it)
+  and added to the `verify` pipeline at `quick`, or to `verificationStages` in a harness that still has it)
 - `.har/stages/HADOLINT.md`, the adaptation guide
 - `.hadolint.yaml`, a config failing on warnings and errors (skipped if the repo already has one)
 - `.github/workflows/hadolint.yml`, the official `hadolint/hadolint-action` CI

@@ -22,5 +22,5 @@ work-units/
 work-attempts/
 validation-bindings/
 
-# Personal factory lines and their stage scripts (har line … --personal)
+# Personal verification pipelines and their stage scripts (har pipeline … --personal)
 local/

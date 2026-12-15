@@ -5,7 +5,7 @@ import { latestStageRuns } from '@/server/run-history';
 import { prisma } from '@/lib/db';
 
 /**
- * Factory line board read model (#305).
+ * Verification pipeline board read model (#305).
  *
  * A line is a *program* over records Mission Control already has: stations in
  * order, slots occupying them, and a cumulative gate whose results are ordinary
@@ -13,7 +13,7 @@ import { prisma } from '@/lib/db';
  * runs a stage, installs a bundle, or edits a tracker.
  *
  * The program itself is per-repo installed state (`.har/lines.json` +
- * `.har/lines/<id>/line.json`), the same source `har line describe` reads. It is
+ * `.har/lines/<id>/line.json`), the same source `har pipeline describe` reads. It is
  * deliberately not inferred from `verificationStages`: line gate stages are
  * absent from the verify plan by design, and drawing them as verify stages
  * would report a healthy pipeline as broken.
@@ -86,7 +86,7 @@ function readJson(file: string): unknown | null {
   }
 }
 
-/** `har line describe`'s ratchet, as data: tagged at this station or earlier. */
+/** `har pipeline describe`'s ratchet, as data: tagged at this station or earlier. */
 function cumulativeStageIds(program: LineProgram, stationId: string): string[] {
   const order = new Map(program.stations.map((s, i) => [s.id, i]));
   const target = order.get(stationId);
@@ -111,7 +111,7 @@ function readVerificationStages(repoPath: string): { ids: string[]; registered: 
 }
 
 /**
- * Every factory line installed in a repository, with station progress derived
+ * Every verification pipeline installed in a repository, with station progress derived
  * from synced run records. Returns [] when the repo has no line bundle — the
  * board's empty state, not an error.
  */
@@ -144,7 +144,7 @@ export async function listLineBoards(repositoryId: string): Promise<LineBoard[]>
 
     const gateStageIds = [...new Set(program.gate.stages.map((s) => s.id))];
 
-    // Latest run per gate stage — the same evidence `har line describe` uses.
+    // Latest run per gate stage — the same evidence `har pipeline describe` uses.
     // A 1.x run of the stage, or its result in a v2 factory run, whichever is newer.
     const latestByStage = await latestStageRuns(repositoryId, gateStageIds);
 

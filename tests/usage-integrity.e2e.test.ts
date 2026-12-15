@@ -8,7 +8,7 @@ import { type UsageInvariantReport } from '../packages/schemas/src/usage-invaria
 
 /**
  * Usage integrity, end to end (FE-2058; station S1 of the `usage-integrity`
- * factory line). Mission Control runs from source (`next dev`, fresh SQLite),
+ * verification pipeline). Mission Control runs from source (`next dev`, fresh SQLite),
  * the built CLI drives real repositories, slots and worktrees in a sandbox
  * HOME, and `har control sync` posts to Mission Control. Sessions are
  * synthetic OTLP shaped like otel-hook with os-factory/otel-hook#42 (place

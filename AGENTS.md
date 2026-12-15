@@ -161,15 +161,15 @@ from that list when you fix it, never add one.
 | MCP tool handler or JSON Schema | `src/mcp/server.ts`, `schemas.ts` |
 | Files copied into target `.har/` | `src/templates/har-boilerplate/` |
 | Optional verification plugins | `src/templates/plugins/` (applied via `har env add-plugin`) |
-| Factory line schemas (program + bundle manifest) | `packages/schemas/src/line.ts` |
+| Verification pipeline schemas (program + bundle manifest) | `packages/schemas/src/line.ts` |
 | Session context file format (ADR 0004 §2) | `packages/schemas/src/session-context.ts` |
 | Ingest contract v2: records, proofs, evidence, capabilities; fixtures + contract runner (ADR 0005) | `packages/schemas/src/ingest-v2*.ts` (`npm run build --prefix packages/schemas`, then `node packages/schemas/dist/ingest-v2-contract-cli.js <base-url>`) |
-| Line apply / scaffold / ledger / promote | `src/harness/lines.ts`, `line-create.ts`, `line-ledger.ts`, `line-promote.ts` |
-| Line status + cumulative gate orchestration | `src/core/lines.ts` |
-| Record a verify (validation, factory run, `har-verify-full` proof); `line gate` on the `verify` line reaches it through `RunService.runVerification` | `src/core/verify-record.ts` |
-| Move a `verificationStages` list to the `verify` line (`har env maintain`) | `src/harness/verify-line-migration.ts` |
-| Bundle install channels shared by plugins and lines | `src/harness/bundle-resolve.ts` |
-| Bundled example line (seed for `os-factory/har-line`) | `src/templates/lines/example-line/` |
+| Pipeline apply / scaffold / ledger / promote | `src/harness/lines.ts`, `line-create.ts`, `line-ledger.ts`, `line-promote.ts` |
+| Pipeline status + cumulative gate orchestration | `src/core/lines.ts` |
+| Record a verify (validation, factory run, `har-verify-full` proof); `line gate` on the `verify` pipeline reaches it through `RunService.runVerification` | `src/core/verify-record.ts` |
+| Move a `verificationStages` list to the `verify` pipeline (`har env maintain`) | `src/harness/verify-line-migration.ts` |
+| Bundle install channels shared by plugins and pipelines | `src/harness/bundle-resolve.ts` |
+| Bundled example pipeline (seed for `os-factory/har-line`) | `src/templates/lines/example-line/` |
 | Telemetry destinations (schema, denylists: local paths, account identity) | `packages/schemas/src/telemetry-destinations.ts` |
 | Destination add/list/remove/test (presets, opt-in flags) | `src/core/telemetry-destinations.ts`, `src/cli/commands/telemetry-destination.ts` |
 | Session OTel resource attributes (`session.id`, `factory.*`, `vcs.*`; no `har.*`) | `src/core/telemetry-env.ts` |
@@ -205,7 +205,7 @@ naming plugins ≠ shipping a marketplace.
 
 - **`StageExecutor`** (`src/core/types.ts`) — swap local vs cloud execution by injecting a different executor into `RunService`. `local-executor.ts` is the current implementation.
 - **Project-owned stages** — runtime behavior lives in the target repo's `.har/` scripts and `stages.json`, not as hardcoded tool APIs in core.
-- **Factory lines** — installable *programs* (`har line add <id|path|npm|git>`), resolved through the same channels as plugins (`bundle-resolve.ts`) but with an apply path that registers stages and **never** touches `verificationStages`. `har line gate <station>` runs the cumulative set through `RunService`; there is no second stage runner. After a passing `har env verify`, installed lines are listed as an optional next step with the command to run each against the verified slot (`src/core/verify-lines.ts`); verify never runs or prompts for any other line, and other lines' stages never join the verify plan. The one exception is the `verify` line (`src/harness/verify-line.ts`): in a repo with no `verificationStages` list it *is* the verify plan — `har env verify` runs it up to `quick`, `--full` up to `full` and then every other required line. A run of the `verify` line in a slot, at its `quick` or `full` station, is a verify whichever command runs it (`verifyRunOf` in `src/core/lines.ts`): `har line gate --agent` runs it through `RunService.runVerification` (the `runVerifyLine` option, `verifyLineRunner`), so it records exactly what `har env verify` records (staged logs, run id, validation, `har-verify-full` proof at `full`, verify factory run, trace), and no `line:verify/…` proof or factory run. Any other run of it (no `--agent`, a later station, or next to a `verificationStages` list) is an ordinary line run. Poka-yoke both ways: `add-plugin` refuses `kind: line`, `line add` refuses a plugin manifest and refuses to change the verify plan (the list or the `verify` line's gate), and `doctor` fails if another line's stage reaches the verify plan.
+- **Verification pipelines** — installable *programs* (`har pipeline add <id|path|npm|git>`), resolved through the same channels as plugins (`bundle-resolve.ts`) but with an apply path that registers stages and **never** touches `verificationStages`. `har pipeline gate <station>` runs the cumulative set through `RunService`; there is no second stage runner. After a passing `har env verify`, installed pipelines are listed as an optional next step with the command to run each against the verified slot (`src/core/verify-lines.ts`); verify never runs or prompts for any other pipeline, and other pipelines' stages never join the verify plan. The one exception is the `verify` pipeline (`src/harness/verify-line.ts`): in a repo with no `verificationStages` list it *is* the verify plan — `har env verify` runs it up to `quick`, `--full` up to `full` and then every other required line. A run of the `verify` pipeline in a slot, at its `quick` or `full` station, is a verify whichever command runs it (`verifyRunOf` in `src/core/lines.ts`): `har pipeline gate --agent` runs it through `RunService.runVerification` (the `runVerifyLine` option, `verifyLineRunner`), so it records exactly what `har env verify` records (staged logs, run id, validation, `har-verify-full` proof at `full`, verify factory run, trace), and no `line:verify/…` proof or factory run. Any other run of it (no `--agent`, a later station, or next to a `verificationStages` list) is an ordinary pipeline run. Poka-yoke both ways: `add-plugin` refuses `kind: line`, `line add` refuses a plugin manifest and refuses to change the verify plan (the list or the `verify` pipeline's gate), and `doctor` fails if another pipeline's stage reaches the verify plan.
 - **Plugins** — optional bundles applied with `har env add-plugin <id|path|npm|git>` (e.g. `playwright` → `browser-e2e` stage + test scaffold). Discovered from `src/templates/plugins/*/template.manifest.json` (no closed enum). Installs are recorded in `.har/plugins.json`. They compile down to generic stage kinds (`setup`, `launch`, `verify`, `test`, `custom`, etc.). Do not add stack-specific MCP tools like `run_playwright`. Philosophy: *plugins install stages; agents only talk to the stage registry.*
 - **Profiles** — ordered runtime bundles (`src/templates/profiles/<id>/profile.manifest.json`), not forked logic in core. Stack capabilities (PM2, Simulator, ports) are detected via `src/harness/capabilities.ts` marker files.
 
@@ -231,7 +231,7 @@ First-run scaffold: humans use `har onboard`; agents use `har_init_harness`.
 | complete / teardown | `har env complete`, `teardown` | `har_complete_environment`, `har_teardown_environment` |
 | runs / work links / work binding | `har env runs list\|get`, `work-link`, `work-bind` | `har_list_runs`, `har_get_run`, `har_add_work_unit_link`, `har_bind_work_unit` |
 | Factory Commits proofs | `har proof show\|verify\|carry\|publish` | `har_proof_show`, `har_proof_verify`, `har_proof_carry`, `har_proof_publish` |
-| factory lines | `har line create\|add\|promote\|require\|unrequire\|list\|describe\|gate` | `har_line_create`, `har_add_line`, `har_line_promote`, `har_line_require`, `har_line_unrequire`, `har_line_list`, `har_line_describe`, `har_run_line_gate` |
+| verification pipelines | `har pipeline create\|add\|promote\|require\|unrequire\|list\|describe\|gate` | `har_pipeline_create`, `har_add_pipeline`, `har_pipeline_promote`, `har_pipeline_require`, `har_pipeline_unrequire`, `har_pipeline_list`, `har_pipeline_describe`, `har_run_pipeline_gate` |
 | Mission Control | `har control up` | `har_control_up` |
 | Kerno status (read-only) | `har kerno status` | `har_kerno_status` |
 
@@ -263,8 +263,8 @@ Intentional holes (human-only, no MCP tool):
 
 - Orchestration logic in `mcp/server.ts` or `cli/commands/` — adapters delegate to `core/`
 - Stack-specific stages or MCP tools in core (Playwright, Cypress, migrations, etc.)
-- Implementing line apply by calling `applyPlugin` / `patchStageRegistry` — those exist to widen the verify plan; a line must never
-- Adding a line's gate stages to `verificationStages` or to the `verify` line's gate (that is a verification plugin, not a line). Only the `verify` line joins verify
+- Implementing pipeline apply by calling `applyPlugin` / `patchStageRegistry` — those exist to widen the verify plan; a pipeline must never
+- Adding a pipeline's gate stages to `verificationStages` or to the `verify` pipeline's gate (that is a verification plugin, not a pipeline). Only the `verify` pipeline joins verify
 - A plugin that does or asks for more than producing evidence: a stage that pushes, comments, edits a PR or ticket, or calls a model, or `nextSteps`/`sessionNotes`/stage output that ask the agent to open or paste into a PR, push or complete. PR and handoff rules belong in each team's AGENTS.md. See [Writing a plugin](docs/src/content/docs/docs/guides/plugins.md#writing-a-plugin); `tests/plugin-contract.test.ts` checks bundled plugins
 - `harness/` importing from `core/` — keeps the contract layer independent
 - Domain types or HAR concepts in `utils/`

@@ -36,7 +36,7 @@ export async function factoryProofsOf(
       {
         runId: run.factoryRunId,
         traceId: run.traceId ?? '',
-        // A factory line's run (BE-3855) is labelled with its policy (`line:<line>/<station>`), not as a verify.
+        // A verification pipeline's run (BE-3855) is labelled with its policy (`line:<line>/<station>`), not as a verify.
         pipelineName: isLineRunPolicy(run.policyId) ? (run.policyId as string) : (run.pipelineName ?? 'verify'),
         result: run.status ?? run.verdict ?? 'unknown',
         verdict: run.verdict,

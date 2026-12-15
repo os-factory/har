@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # occupancy-s1 — trajectory and usage are scoped to the occupancy, not the slot id
 #
-# Station S1 of the occupancy-identity factory line (#316).
+# Station S1 of the occupancy-identity verification pipeline (#316).
 # Registered in stages.json; deliberately ABSENT from verificationStages —
-# run it with: har line gate S1 --line occupancy-identity
+# run it with: har pipeline gate S1 --pipeline occupancy-identity
 #
 # Usage: ./.har/stages/occupancy-s1.sh <agent-id>
 set -euo pipefail

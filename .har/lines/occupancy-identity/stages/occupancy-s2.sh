@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # occupancy-s2 — ingest does not merge a new occupancy into the previous session
 #
-# Station S2 of the occupancy-identity factory line (#316).
+# Station S2 of the occupancy-identity verification pipeline (#316).
 # Registered in stages.json; deliberately ABSENT from verificationStages —
-# run it with: har line gate S2 --line occupancy-identity
+# run it with: har pipeline gate S2 --pipeline occupancy-identity
 #
 # Usage: ./.har/stages/occupancy-s2.sh <agent-id>
 set -euo pipefail

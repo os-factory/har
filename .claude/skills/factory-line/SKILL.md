@@ -1,27 +1,27 @@
 ---
 name: factory-line
-description: Factory line for executing one station of a declared multi-station program — read the installed line bundle (har line describe), plan parallel work into isolated HAR slots, run the cumulative gate with har line gate, and hand off for human review. Use when asked to "run a factory line", "run the next station", "execute a milestone program", or when a repo has an installed line and you need to advance it. Not limited to the HAR v1.0.0 migration.
+description: Verification pipeline for executing one station of a declared multi-station program — read the installed pipeline bundle (har pipeline describe), plan parallel work into isolated HAR slots, run the cumulative gate with har pipeline gate, and hand off for human review. Use when asked to "run a verification pipeline", "run the next station", "execute a milestone program", or when a repo has an installed pipeline and you need to advance it. Not limited to the HAR v1.0.0 migration.
 ---
 
-# Factory line
+# Verification pipeline
 
 Execute **one station** of a declared program end-to-end:
 
 sync → wave plan → parallel slots → cumulative gate → human handoff.
 
-The program lives in an **installed line bundle**, not in this skill. Find it
-with `har line describe`: installed lines live at `.har/lines/<id>/line.json` and
+The program lives in an **installed pipeline bundle**, not in this skill. Find it
+with `har pipeline describe`: installed pipelines live at `.har/lines/<id>/line.json` and
 are recorded in `.har/lines.json`. This skill is the orchestrator;
 station-specific how-to lives in other skills the program lists.
 
 `*.line.json` files under `examples/` are **authoring templates**, not the
 installed program. Read one to learn the shape or to seed a new bundle
-(`har line create <id>`); do not run a station off a loose file when a line is
+(`har pipeline create <id>`); do not run a station off a loose file when a pipeline is
 installed.
 
 **HAR already has the primitives.** Work units, isolated slots, stages with
 quick/full tiers, validation records, the commit gate, plugins, Mission Control.
-A line is composition plus a manifest. Do not invent a second runner, a
+A pipeline is composition plus a manifest. Do not invent a second runner, a
 stack-specific MCP tool, or GitHub-shaped stations.
 
 Contract: [LINE.schema.md](./LINE.schema.md).
@@ -31,9 +31,9 @@ Instances: [examples/](./examples/).
 
 Resolve these before doing anything (ask only if not inferable):
 
-1. **Line** — run `har line describe` (or MCP `har_line_describe`). One installed
+1. **Pipeline** — run `har pipeline describe` (or MCP `har_pipeline_describe`). One installed
    line: use it. Several: ask which. **None installed**: stop and offer
-   `har line create <id>` (scaffold) or `har line add <spec>` (install a
+   `har pipeline create <id>` (scaffold) or `har pipeline add <spec>` (install a
    published bundle, e.g. `github:os-factory/har-line`). Authoring templates
    live in `examples/`: `v1-milestone.line.json`, `new-plugin.line.json`,
    `docs-milestone.line.json` — seeds, not installed programs.
@@ -57,11 +57,11 @@ template does not declare them, do not do them:
 - Stacked PRs / a long-lived integration branch
 - A named fixture repo (car-app) or `HAR_FIXTURE_MILESTONE=M0..M5`
 - "One issue = one PR = one slot"
-- Assuming the product of the line is a HAR migration
+- Assuming the product of the pipeline is a HAR migration
 
 ## Phase 0 — Load and preflight
 
-1. `har line describe [id]` and read the program it names
+1. `har pipeline describe [id]` and read the program it names
    (`.har/lines/<id>/line.json`). Confirm `contractVersion`,
    `gate.cumulative === true`, `handoff.autonomousShip === false`. The status
    output already reports which stations are green and which is next.
@@ -74,7 +74,7 @@ template does not declare them, do not do them:
    skip tracker-dependent steps (issue comments, PRs) and keep the rest.
 4. **Plugins / extra stages.** Note what the gate needs. Do not `add-plugin`
    unless the user asked and the template lists it.
-5. Pick the station. Print: line id, station id, waves, slot plan, gate stages
+5. Pick the station. Print: pipeline id, station id, waves, slot plan, gate stages
    that will run (every `gate.stages[]` whose `fromStation` is this station
    **or an earlier one**).
 
@@ -111,7 +111,7 @@ starts the next wave.
 From a slot launched off the integrated result of this station:
 
 ```bash
-har line gate <station> --line <id> --agent <slot>
+har pipeline gate <station> --pipeline <id> --agent <slot>
 ```
 
 That runs every gate stage whose `fromStation` ≤ current station — the
@@ -119,8 +119,8 @@ cumulative set, from data, through the normal stage runner. Pass `--force`
 when the program sets `gate.optInEnv` and you want the opt-in jig to run
 anyway.
 
-Line gate stages are deliberately **not** part of `har env verify --full`.
-Run both: full verify for the harness contract, `har line gate` for the
+Pipeline gate stages are deliberately **not** part of `har env verify --full`.
+Run both: full verify for the harness contract, `har pipeline gate` for the
 station.
 
 Red gate → fix in-station, re-run. Never hand off a red gate. Never bypass
@@ -129,7 +129,7 @@ Red gate → fix in-station, re-run. Never hand off a red gate. Never bypass
 The prototype of a real-product gate (not mocks) is this repo's
 `.har/stages/fixture-e2e.sh`: freshly built CLI, clone of a real repo, two
 modes (adapted harness + fresh `env init`), opt-in so routine verifies stay
-fast. Copy the *properties* when a line needs a jig; do not copy car-app
+fast. Copy the *properties* when a pipeline needs a jig; do not copy car-app
 paths or the `milestone_asserts` `case`.
 
 ## Phase 4 — Traveler and handoff
@@ -148,7 +148,7 @@ A gate only tests the questions you thought to ask. After six green
 milestones, HAR 1.0 still missed #291 (shim × stale CLI fork bomb),
 #297/#299 (scripts migrated, prose and `attach.sh` did not), and #298 (CI
 tested the published pre-1.0 package). When a review finds a new class of
-defect, add a stage or `doctor` question and tag it onto the line — that is
+defect, add a stage or `doctor` question and tag it onto the pipeline — that is
 how the ratchet earns the next station.
 
 See [LINE.schema.md](./LINE.schema.md) "Growing the ratchet."

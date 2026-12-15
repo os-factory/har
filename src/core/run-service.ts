@@ -542,7 +542,7 @@ export class RunService {
   }
 
   /**
-   * How `har line gate` runs the team's `verify` line at a verify station: as
+   * How `har pipeline gate` runs the team's `verify` pipeline at a verify station: as
    * `har env verify` (runVerification), without the other required lines, so
    * there is one way to record a verify.
    */
@@ -564,15 +564,15 @@ export class RunService {
     full?: boolean;
     capture?: boolean;
     trigger?: ExecutionContext['trigger'];
-    /** Factory line the verify runs under; needs `station`. */
+    /** Verification pipeline the verify runs under; needs `station`. */
     line?: string;
-    /** Station of the line (ADR 0005 §3: `FactoryRun` factory line and station). */
+    /** Station of the line (ADR 0005 §3: `FactoryRun` verification pipeline and station). */
     station?: string;
     /** How to tell the caller to name a line when several are installed (default: the MCP argument). */
     lineHint?: LineHint;
     /**
-     * With --full and the `verify` line, then run every other required line
-     * (default true). `har line gate` runs the verify line through here and
+     * With --full and the `verify` pipeline, then run every other required line
+     * (default true). `har pipeline gate` runs the verify line through here and
      * runs the other lines itself.
      */
     requiredLines?: boolean;
@@ -590,8 +590,8 @@ export class RunService {
       station: options.station,
       lineHint: options.lineHint,
     });
-    // A repo with the `verify` line runs it (BE-3858): the factory run is that
-    // line's, at the station verify ran up to, unless --line said otherwise.
+    // A repo with the `verify` pipeline runs it (BE-3858): the factory run is that
+    // line's, at the station verify ran up to, unless --pipeline said otherwise.
     const verifyLine = resolveVerifyLinePlan(definitionRoot, { full: options.full ?? false });
     const lineStation =
       verifyLine && explicitLineStation.factoryLine === null
@@ -743,8 +743,8 @@ export class RunService {
       ...(verifyLineOutcome ? { verifyLine: verifyLineOutcome } : {}),
     };
 
-    // --full with the `verify` line: then every other required line, like
-    // `har line gate` (the `verify` line's pass on this tree is reused).
+    // --full with the `verify` pipeline: then every other required line, like
+    // `har pipeline gate` (the `verify` pipeline's pass on this tree is reused).
     if (options.full && verifyLine && verification?.status === 'pass' && options.requiredLines !== false) {
       try {
         runResult.requiredLines = await runLineGates({
@@ -790,7 +790,7 @@ export class RunService {
    * moved to `.har/<artifactsDir>/<factory-run-id>/` and hashed with the
    * stage's artifacts (ADR 0005 §4), the stage results, the session refs
    * (ADR 0004 §4, carried over from earlier runs of the same tree), the run window and
-   * the factory line and station. Never throws; undefined when nothing was written.
+   * the verification pipeline and station. Never throws; undefined when nothing was written.
    */
   private verificationTraceInput(
     options: { repoPath: string; agentId: number; full?: boolean },
@@ -953,7 +953,7 @@ export class RunService {
       });
       verification = verify.verification;
       validation = verify.validation;
-      // With the `verify` line, verify --full already ran the required lines: a
+      // With the `verify` pipeline, verify --full already ran the required lines: a
       // failure there is reported as theirs below, not as a failed verify.
       const linesFailed = verify.requiredLines !== undefined && !verify.requiredLines.pass;
       if ((verify.code !== 0 && !linesFailed) || verification?.status !== 'pass') {
@@ -977,7 +977,7 @@ export class RunService {
           code: 1,
           stdout: verify.stdout,
           stderr:
-            `Required lines did not pass — session NOT completed.\n${failures.map((f) => `  ${f}\n`).join('')}` +
+            `Required pipelines did not pass — session NOT completed.\n${failures.map((f) => `  ${f}\n`).join('')}` +
             'Fix the failures and rerun `complete --verify`, or use teardown to free the slot without claiming completion.',
           // verify itself passed, but the completion failed: a caller reading only status must see that.
           verification: verification ? { ...verification, status: 'fail' } : verification,
@@ -999,7 +999,7 @@ export class RunService {
       reusedValidation = true;
     }
 
-    // Required lines (`har line require`) must have passed on the completed tree.
+    // Required lines (`har pipeline require`) must have passed on the completed tree.
     if (validation) {
       const lines = checkRequiredLines(
         resolveSlotDefinitionRoot(session.workDir, harnessRoot),
@@ -1011,9 +1011,9 @@ export class RunService {
           code: 1,
           stdout: '',
           stderr:
-            `Required lines have not passed on tree ${validation.treeHash.slice(0, 8)} — session NOT completed.\n` +
+            `Required pipelines have not passed on tree ${validation.treeHash.slice(0, 8)} — session NOT completed.\n` +
             describeUnmetRequiredLines(lines).map((line) => `  ${line}\n`).join('') +
-            `Run them with: har line gate --agent ${options.agentId}   (or: har env complete ${options.agentId} --verify)\n` +
+            `Run them with: har pipeline gate --agent ${options.agentId}   (or: har env complete ${options.agentId} --verify)\n` +
             `Or free the slot without claiming completion: har env teardown ${options.agentId}`,
           verification,
         };

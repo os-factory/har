@@ -153,8 +153,8 @@ describe('work unit liveness (#557)', () => {
   });
 });
 
-describe('factory line runs are not verifies (BE-3855)', () => {
-  it('leaves a line run out of validations and validation bindings, and labels its proof with its policy', async () => {
+describe('verification pipeline runs are not verifies (BE-3855)', () => {
+  it('leaves a pipeline run out of validations and validation bindings, and labels its proof with its policy', async () => {
     const line = await prisma.factoryRun.create({
       data: {
         factoryRunId: 'run-gf-1-security',

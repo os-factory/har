@@ -235,7 +235,7 @@ export const IngestV2FactoryRunRecordSchema = z.object({
     /**
      * What kind of run this is (ADR 0005): `har-verify-full` a full verify, the only
      * kind that counts as a full verification; `har-verify-quick` a quick verify;
-     * `line:<line>/<station>` a factory line's run, which is not a verify.
+     * `line:<line>/<station>` a verification pipeline's run, which is not a verify.
      */
     id: IngestV2IdSchema,
     /** sha256 hex of the policy: for a verify, the `verify` line's `programHash` (or `.har/stages.json` in a repo that lists `verificationStages`); for a line run, the line's `programHash` (its program as parsed). */
@@ -408,7 +408,7 @@ export const IngestV2LineGateRunStageSchema = z.object({
   reason: OptionalText(4096),
 });
 
-/** Key: `gateRunId`. One `har line gate <station>` run of a team line. */
+/** Key: `gateRunId`. One `har pipeline gate <station>` run of a team line. */
 export const IngestV2LineGateRunRecordSchema = z.object({
   type: z.literal('LineGateRun'),
   gateRunId: IngestV2IdSchema,

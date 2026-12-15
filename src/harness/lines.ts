@@ -91,7 +91,7 @@ export function installedLineScopes(repoPath: string, lineId: string): LineScope
 
 export function lineScopeClashMessage(lineId: string): string {
   return (
-    `Line "${lineId}" is installed as both team (${lineDirRel(lineId, 'team')}) and personal ` +
+    `Pipeline "${lineId}" is installed as both team (${lineDirRel(lineId, 'team')}) and personal ` +
     `(${lineDirRel(lineId, 'personal')}). Remove one of them — an id must be unique across scopes.`
   );
 }
@@ -120,17 +120,17 @@ export function readLineManifestFromDir(bundleDir: string, expectedId?: string):
   const raw = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as Record<string, unknown>;
   if (raw.kind !== LINE_BUNDLE_KIND) {
     throw new Error(
-      `${path.basename(manifestPath)} is not a factory line bundle (missing "kind": "line"). ` +
+      `${path.basename(manifestPath)} is not a verification pipeline bundle (missing "kind": "line"). ` +
         'Verification plugins install with: har env add-plugin <spec>',
     );
   }
 
   const parsed = LineManifestSchema.safeParse(raw);
   if (!parsed.success) {
-    throw new Error(`Invalid line manifest: ${parsed.error.message}`);
+    throw new Error(`Invalid pipeline manifest: ${parsed.error.message}`);
   }
   if (expectedId && parsed.data.id !== expectedId) {
-    throw new Error(`Line manifest id mismatch: expected ${expectedId}, got ${parsed.data.id}`);
+    throw new Error(`Pipeline manifest id mismatch: expected ${expectedId}, got ${parsed.data.id}`);
   }
   return parsed.data;
 }
@@ -138,15 +138,15 @@ export function readLineManifestFromDir(bundleDir: string, expectedId?: string):
 export function readLineProgramFromDir(bundleDir: string, manifest: LineManifest): LineProgram {
   const programPath = path.join(bundleDir, manifest.program);
   if (!fs.existsSync(programPath)) {
-    throw new Error(`Line program missing: ${manifest.program} (referenced by line.manifest.json)`);
+    throw new Error(`Pipeline program missing: ${manifest.program} (referenced by line.manifest.json)`);
   }
   const parsed = LineProgramSchema.safeParse(JSON.parse(fs.readFileSync(programPath, 'utf8')));
   if (!parsed.success) {
-    throw new Error(`Invalid line program (${manifest.program}): ${parsed.error.message}`);
+    throw new Error(`Invalid pipeline program (${manifest.program}): ${parsed.error.message}`);
   }
   if (parsed.data.id !== manifest.id) {
     throw new Error(
-      `Line program id "${parsed.data.id}" does not match manifest id "${manifest.id}"`,
+      `Pipeline program id "${parsed.data.id}" does not match manifest id "${manifest.id}"`,
     );
   }
   return parsed.data;
@@ -200,7 +200,7 @@ function scopeBundle(
   const files = manifest.files.map((file) => {
     if (!isUnderHarDir(file.dest)) {
       warnings.push(
-        `${file.dest} is outside .har/, so it is not gitignored — this personal line still writes it to the shared tree.`,
+        `${file.dest} is outside .har/, so it is not gitignored — this personal pipeline still writes it to the shared tree.`,
       );
       return file;
     }
@@ -229,7 +229,7 @@ function copyBundleFile(
   const destPath = resolveRepoFilePath(repoPath, file.dest);
 
   if (!fs.existsSync(srcPath)) {
-    throw new Error(`Line file missing: ${file.src}`);
+    throw new Error(`Pipeline file missing: ${file.src}`);
   }
   if (path.resolve(srcPath) === path.resolve(destPath)) {
     // Authoring in place (.har/lines/<id>/ installed onto itself) — nothing to copy.
@@ -278,7 +278,7 @@ function registerStagesOnly(
   if (personalClash.length > 0) {
     throw new Error(
       `Stage(s) ${personalClash.join(', ')} are registered by a personal line in .har/${STAGE_OVERLAY_FILE}. ` +
-        'A team stage cannot share an id with a personal one — remove the personal line first.',
+        'A team stage cannot share an id with a personal one — remove the personal pipeline first.',
     );
   }
 
@@ -299,8 +299,8 @@ function registerStagesOnly(
   const after = JSON.stringify(updated.verificationStages ?? null);
   if (before !== after) {
     throw new Error(
-      'Refusing to write: applying a line changed verificationStages. ' +
-        'Line gate stages are opt-in and run via `har line gate`.',
+      'Refusing to write: applying a pipeline changed verificationStages. ' +
+        'Pipeline gate stages are opt-in and run via `har pipeline gate`.',
     );
   }
 
@@ -370,7 +370,7 @@ function assertGateStagesResolvable(program: LineProgram, registeredIds: string[
     if (!known.has(stage.id)) {
       warnings.push(
         `gate stage "${stage.id}" (from ${stage.fromStation}) is not registered in .har/stages.json — ` +
-          'install the plugin that provides it, or add it to the line bundle.',
+          'install the plugin that provides it, or add it to the pipeline bundle.',
       );
     }
   }
@@ -410,8 +410,8 @@ function applyLineFromDir(
   const otherScope = installedLineScopes(resolved, manifest.id).find((s) => s !== scope);
   if (otherScope) {
     throw new Error(
-      `Line "${manifest.id}" is already installed as ${otherScope} (${lineDirRel(manifest.id, otherScope)}). ` +
-        'An id must be unique across team and personal lines — remove that one first, or install under a different id.',
+      `Pipeline "${manifest.id}" is already installed as ${otherScope} (${lineDirRel(manifest.id, otherScope)}). ` +
+        'An id must be unique across team and personal pipelines — remove that one first, or install under a different id.',
     );
   }
   if (scope === 'personal') {
@@ -424,8 +424,8 @@ function applyLineFromDir(
   const stageIds = stages.map((s) => s.id);
 
   // Snapshot the verify plan across the whole apply, not just the registry write:
-  // the verificationStages list and the `verify` line's gate (a bundle file
-  // could overwrite it). Only the `verify` line itself may change its gate.
+  // the verificationStages list and the `verify` pipeline's gate (a bundle file
+  // could overwrite it). Only the `verify` pipeline itself may change its gate.
   const verifyPlan = (): string =>
     JSON.stringify({
       list: readStageRegistry(resolved).verificationStages ?? null,
@@ -446,8 +446,8 @@ function applyLineFromDir(
       });
     if (intoVerify.length > 0) {
       throw new Error(
-        `Line "${manifest.id}" would write into the verify line (${intoVerify.join(', ')}). ` +
-          'Only the verify line changes what har env verify runs; a check that gates every verify is a verification plugin.',
+        `Pipeline "${manifest.id}" would write into the verify pipeline (${intoVerify.join(', ')}). ` +
+          'Only the verify pipeline changes what har env verify runs; a check that gates every verify is a verification plugin.',
       );
     }
   }
@@ -457,13 +457,13 @@ function applyLineFromDir(
   }
 
   // The program always lands at <scope home>/<id>/line.json, whatever the
-  // bundle called it, so `har line describe` has one place to look.
+  // bundle called it, so `har pipeline describe` has one place to look.
   const programPathRel = lineProgramPathRel(manifest.id, scope);
   const programDest = path.join(scopeRoot(resolved, scope), programPathRel);
   const programSrc = path.join(bundleDir, manifest.program);
   if (path.resolve(programSrc) !== path.resolve(programDest)) {
     if (fs.existsSync(programDest) && !force) {
-      throw new Error(`Line already installed: ${programPathRel}. Use --force to replace.`);
+      throw new Error(`Pipeline already installed: ${programPathRel}. Use --force to replace.`);
     }
     ensureParentDir(programDest);
     fs.copyFileSync(programSrc, programDest);
@@ -483,8 +483,8 @@ function applyLineFromDir(
 
   if (verificationBefore !== verifyPlan()) {
     throw new Error(
-      "Line apply changed the verify plan (verificationStages or the verify line's gate) — this is a bug. " +
-        'Line gate stages must stay off `har env verify --full`.',
+      "Pipeline apply changed the verify plan (verificationStages or the verify pipeline's gate) — this is a bug. " +
+        'Pipeline gate stages must stay off `har env verify --full`.',
     );
   }
 
@@ -496,7 +496,7 @@ function applyLineFromDir(
   if (keptRequired && !program.stations.some((s) => s.id === keptRequired.station)) {
     warnings.push(
       `"${manifest.id}" is required up to station "${keptRequired.station}", which this version no longer has. ` +
-        `Run "har line require ${manifest.id} --station <station>" or "har line unrequire ${manifest.id}".`,
+        `Run "har pipeline require ${manifest.id} --station <station>" or "har pipeline unrequire ${manifest.id}".`,
     );
   }
 
@@ -527,8 +527,8 @@ function applyLineFromDir(
     manifest.nextSteps.length > 0
       ? manifest.nextSteps.map((step) => personalizeStep(step, manifest, scope))
       : [
-          `har line describe ${manifest.id}`,
-          `har line gate ${firstGatedStation} --line ${manifest.id}`,
+          `har pipeline describe ${manifest.id}`,
+          `har pipeline gate ${firstGatedStation} --pipeline ${manifest.id}`,
           `Adapt the program: ${programPathRel}`,
         ];
 
@@ -559,7 +559,7 @@ function applyLineFromDir(
     stampManifestWriter(resolved);
   }
 
-  success(`Applied line: ${manifest.id}${scope === 'personal' ? ' (personal — gitignored)' : ''}`);
+  success(`Applied pipeline: ${manifest.id}${scope === 'personal' ? ' (personal — gitignored)' : ''}`);
   info(`Stations: ${partial.stationIds.join(' → ')}`);
   info(
     stageIds.length > 0
@@ -610,7 +610,7 @@ export function listInstalledLineIds(repoPath: string): string[] {
   return [...new Set([...fromLedger, ...onDisk])].sort();
 }
 
-/** Install a factory line by bundled id, local id, path, npm package, or git URL. */
+/** Install a verification pipeline by bundled id, local id, path, npm package, or git URL. */
 export function applyLine(
   repoPath: string,
   lineSpec: string,

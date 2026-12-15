@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # session-history-s0 — snapshot and commit stay distinct
 #
-# Station S0 of the session-history factory line (#191).
+# Station S0 of the session-history verification pipeline (#191).
 # Registered in stages.json; deliberately ABSENT from verificationStages.
 #
 # Usage: ./.har/stages/session-history-s0.sh <agent-id>

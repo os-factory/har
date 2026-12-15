@@ -24,7 +24,7 @@ import { listSessionUsageForSlot, upsertSessionUsage } from '@/server/usage';
  * slot — a green run there can just mean the machine was clean.
  *
  * Excluded from `npm test` by vitest.lab.config.ts. Run it with:
- *   har line gate S3 --line occupancy-identity
+ *   har pipeline gate S3 --pipeline occupancy-identity
  */
 
 const HAR_CLI = process.env.LAB_HAR_CLI ?? path.resolve(__dirname, '../../../dist/index.js');

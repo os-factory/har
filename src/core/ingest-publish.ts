@@ -762,7 +762,7 @@ export async function publishCommitBinding(
 }
 
 // ---------------------------------------------------------------------------
-// Factory lines (extension records)
+// Verification pipelines (extension records)
 // ---------------------------------------------------------------------------
 
 /** The repository's credential-free `origin` URL, or undefined (no remote: nothing to key lines by). */
@@ -859,7 +859,7 @@ export function buildLineGateRunRecord(gate: LineGateRun, repositoryUrl: string 
 }
 
 /**
- * `har line create|add|promote|require`, an `unrequire` that drops a required
+ * `har pipeline create|add|promote|require`, an `unrequire` that drops a required
  * station, `har kerno connect`, `har kerno repos add`: queue the
  * repository's full team line list for Kerno when it takes records for it
  * (sent once Kerno lists `FactoryLines`, kept queued until then); the command's
@@ -955,7 +955,7 @@ export function lineFactoryRunBatch(gate: LineGateRun, input: LineFactoryRunInpu
 }
 
 /**
- * `har line gate`: the gate run of a team line, with the full line list ahead
+ * `har pipeline gate`: the gate run of a team line, with the full line list ahead
  * of it so a receiver that has not seen the line yet gets it, and, given
  * `factoryRun`, the run as a factory run (BE-3855). Both are sent until the
  * UIs read factory runs only. Never throws.
