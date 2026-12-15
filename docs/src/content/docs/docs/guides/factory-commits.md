@@ -51,7 +51,7 @@ The spec lists these limits, and optional mitigations, in
 
 HAR builds the predicate. The `git-factory` executable does everything else: the
 statement, the envelope, notes, trailers and verification. HAR installs it:
-`har env launch` and `har hooks install` put `@osfactory/factory-proof@0.4.0` in
+`har env launch` and `har hooks install` put `@osfactory/factory-proof@0.4.1` in
 `~/.har/factory-proof`, and replace a different version there. They install it only
 when the repository sets `HAR_FACTORY_PROOF` to `notes` or `notes+trailers`. A
 `git-factory` already on your machine (on `PATH`, or an older copy in
@@ -59,7 +59,9 @@ when the repository sets `HAR_FACTORY_PROOF` to `notes` or `notes+trailers`. A
 one.
 
 HAR needs **factory-proof 0.2.0 or newer**, 0.3.0 for carried proofs, and 0.4.0 for
-`har proof sync` and publishing notes on push. 0.2.0
+`har proof sync`, publishing notes on push and `har proof verify --wait`. With
+0.4.1, a statement that a rebase copied onto the new commit (`notes.rewriteRef`) is
+reported and skipped instead of failing the commit. 0.2.0
 renamed the trust values, and older and newer versions reject each other's
 statements, so HAR treats an older `git-factory` as missing. `har hooks status`
 shows the version HAR found.
