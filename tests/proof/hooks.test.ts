@@ -199,7 +199,7 @@ describe('har hooks install / uninstall with proofs opted in', () => {
     expect(result.factoryProof?.setup?.status).toBe('attested');
     expect(sh(dir, 'git config notes.rewriteRef')).toBe('refs/notes/factory');
     expect(sh(dir, 'git config --get-all remote.origin.fetch')).toContain('+refs/notes/factory:refs/notes/remotes/origin/factory');
-    expect(result.manualHooks?.map((h) => h.hook)).toEqual(['pre-commit', 'post-commit', 'commit-msg']);
+    expect(result.manualHooks?.map((h) => h.hook)).toEqual(['pre-commit', 'post-commit', 'commit-msg', 'pre-push']);
     expect(result.manualHooks?.[2].block).toContain('hooks/har-commit-msg" "$1" || true');
     expect(fs.existsSync(path.join(dir, '.git', 'hooks', 'har-commit-msg'))).toBe(true);
     expect(getHooksStatus(dir)).toMatchObject({ wiring: 'none', commitMsgInstalled: false });
@@ -536,6 +536,8 @@ describe('turning proofs off removes what HAR added for them, and keeps the note
     expect(getHooksStatus(dir).unusedProofPieces).toEqual([
       'commit-msg worker .git/hooks/har-commit-msg',
       'HAR block in .git/hooks/commit-msg',
+      'pre-push worker .git/hooks/har-pre-push',
+      'HAR block in .git/hooks/pre-push',
       'git config remote.origin.fetch +refs/notes/factory:refs/notes/remotes/origin/factory',
       'git config notes.rewriteRef refs/notes/factory',
     ]);
@@ -543,6 +545,8 @@ describe('turning proofs off removes what HAR added for them, and keeps the note
     expect(disabled.proofCleanup).toEqual([
       'commit-msg worker .git/hooks/har-commit-msg',
       'HAR block in .git/hooks/commit-msg',
+      'pre-push worker .git/hooks/har-pre-push',
+      'HAR block in .git/hooks/pre-push',
       'git config remote.origin.fetch +refs/notes/factory:refs/notes/remotes/origin/factory',
       'git config notes.rewriteRef refs/notes/factory',
     ]);

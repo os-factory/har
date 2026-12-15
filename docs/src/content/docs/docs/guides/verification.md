@@ -194,7 +194,12 @@ HAR_FACTORY_PROOF=notes            # off | notes | notes+trailers (unset: off)
     verify adds it to HEAD's note itself;
   - `har hooks install` runs `git factory setup` (a fetch refspec into the
     tracking ref `refs/notes/remotes/<remote>/factory`, `notes.rewriteRef`), and
-    `har hooks uninstall` undoes it. Publish notes with `har proof sync`.
+    `har hooks uninstall` undoes it;
+  - `har hooks install` also adds a `pre-push` hook: on `git push`, it publishes
+    the pushed commits' proofs before the branch (notes with
+    `HAR_FACTORY_PROOF_PUSH=on`, Kerno when connected), never blocking the push.
+    `har proof publish` does the same without a push; see
+    [Push and fetch notes](/docs/guides/factory-commits/#push-and-fetch-notes).
 - `notes+trailers`: everything in `notes`, plus a managed commit-msg hook that
   adds `Factory-Run` and `Factory-Attestation` trailers for a verified tree, and a
   `Work-Unit` trailer when the slot was bound to a work unit (`--work-id` at
@@ -209,7 +214,7 @@ Proofs never block verify or a commit. When `git-factory` fails, or is missing
 under an explicit mode, HAR prints one line and carries on. Predicates never contain absolute paths,
 prompts, or work-unit titles or URLs.
 
-Under `notes` or `notes+trailers`, HAR installs factory-proof 0.4.0 in
+Under `notes` or `notes+trailers`, HAR installs factory-proof 0.4.1 in
 `~/.har/factory-proof` on `har env launch` and `har hooks install`, needs 0.2.0 or newer, and treats an older `git-factory` as
 missing; `har hooks status` shows what it found.
 Every HAR proof has `environment.trust: self-reported`, in CI too: the agent runs as
@@ -217,7 +222,8 @@ the developer, so a proof records what this checkout reports, not an independent
 attestation. See [Trust](/docs/guides/factory-commits/#trust-proofs-are-self-reported).
 
 Inspect and verify proofs with `har proof show [rev]` and
-`har proof verify [rev|A..B] [--min-level L0|L1|L2|L3] [--allowed-signers <file>] [--json]`.
+`har proof verify [rev|A..B] [--min-level L0|L1|L2|L3] [--allowed-signers <file>] [--covers <policy>[:<stage>]] [--wait <duration>] [--json]`
+(`--covers` and `--wait`: see [In CI](/docs/guides/factory-commits/#in-ci-skip-the-tests-a-proof-already-ran)).
 MCP agents use `har_proof_show` and `har_proof_verify`. Both pass `git factory`
 output and exit codes through. The minimum level defaults to L1 for one commit and
 for a range.

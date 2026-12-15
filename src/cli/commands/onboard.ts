@@ -720,7 +720,7 @@ export const onboardCommand = {
       })
       .option('proofs-push', {
         type: 'boolean',
-        describe: 'Push factory notes with the repository: har env complete runs har proof sync (--no-proofs-push: local only)',
+        describe: 'Push factory notes with the repository when a branch is pushed (pre-push hook; --no-proofs-push: local only)',
       })
       .option('gate-mode', {
         choices: ['block', 'warn'] as const,

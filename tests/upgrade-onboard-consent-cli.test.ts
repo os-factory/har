@@ -353,7 +353,7 @@ describe('har env maintain on a repository last maintained by 1.x', () => {
     expect(errorReportingJson().enabled).toBe(false);
 
     expect(output).toContain('Commit gate:   warn, hooks installed (change: har env maintain --commit-gate off|warn|block)');
-    expect(output).toContain('Proof notes:   pushed with the repository by har env complete');
+    expect(output).toContain('Proof notes:   pushed with the repository when a branch is pushed');
     expect(output).toMatch(/Checklist:\n.*\[ \] Commit the updated harness/);
     expect(output).toContain('[ ] Update .github/workflows/ci.yml');
     expect(output).toContain('[ ] Push the notes you already have: har proof sync');

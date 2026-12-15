@@ -649,6 +649,12 @@ export interface DrainOptions {
   maxAgeMs?: number;
   /** Resolve a queue's receiver (tests). Default: from the destination list. */
   resolveReceiver?: (name: string) => IngestReceiver | 'withdrawn' | { error: string };
+  /**
+   * Send entries still waiting for their backoff too (`har proof publish`, the
+   * pre-push hook: someone is waiting for them now). A failure still stops the
+   * destination and sets the next backoff.
+   */
+  ignoreBackoff?: boolean;
 }
 
 /**
@@ -819,7 +825,7 @@ export async function drainIngestQueues(options: DrainOptions = {}): Promise<Dra
             result.dead += 1;
             continue;
           }
-          if (entry.nextAttemptAt > now()) {
+          if (!options.ignoreBackoff && entry.nextAttemptAt > now()) {
             stopped = true;
             result.pending += 1;
             continue;
@@ -892,6 +898,73 @@ export async function drainIngestQueues(options: DrainOptions = {}): Promise<Dra
       } finally {
         release();
       }
+    }
+  } catch {
+    // fail-open
+  }
+  return result;
+}
+
+/** Whether any destination has an entry queued. Reads directory listings only. Never throws. */
+export function hasQueuedIngestEntries(env: NodeJS.ProcessEnv = process.env): boolean {
+  try {
+    const root = getIngestQueueRoot(env);
+    if (!root) return false;
+    return listIngestQueues(env).some((name) => listEntryNames(destinationDir(root, name)).length > 0);
+  } catch {
+    return false;
+  }
+}
+
+function countMatching(
+  root: string,
+  name: string,
+  select: (destination: string, entry: IngestQueueEntry) => boolean,
+): number {
+  let count = 0;
+  const dir = destinationDir(root, name);
+  for (const entryName of listEntryNames(dir)) {
+    const entry = readJson<IngestQueueEntry>(path.join(dir, entryName));
+    if (entry && select(name, entry)) count += 1;
+  }
+  return count;
+}
+
+export interface FlushResult {
+  /** Destinations that had a selected entry queued. */
+  destinations: string[];
+  /** Entries those destinations sent (selected or queued before them). */
+  sent: number;
+  /** Selected entries still queued afterwards. */
+  pending: number;
+  /** The last error of a destination that still holds selected entries. */
+  lastError?: string;
+}
+
+/**
+ * Send the entries the predicate selects now, backoff or not, within the
+ * budget: every destination holding one is drained in order (FIFO: what was
+ * queued before them goes first, as they may depend on it), under the usual
+ * consent rules. Destinations without a selected entry are left alone, so
+ * nothing is sent when nothing is selected. Never throws.
+ */
+export async function flushQueuedIngestEntries(
+  select: (destination: string, entry: IngestQueueEntry) => boolean,
+  options: Omit<DrainOptions, 'destinations' | 'ignoreBackoff'> = {},
+): Promise<FlushResult> {
+  const result: FlushResult = { destinations: [], sent: 0, pending: 0 };
+  try {
+    const env = options.env ?? process.env;
+    const root = getIngestQueueRoot(env);
+    if (!root) return result;
+    result.destinations = listIngestQueues(env).filter((name) => countMatching(root, name, select) > 0);
+    if (result.destinations.length === 0) return result;
+    const drain = await drainIngestQueues({ ...options, destinations: result.destinations, ignoreBackoff: true });
+    result.sent = drain.sent;
+    for (const name of result.destinations) {
+      const left = countMatching(root, name, select);
+      result.pending += left;
+      if (left > 0) result.lastError = readIngestQueueState(root, name).lastError ?? result.lastError;
     }
   } catch {
     // fail-open

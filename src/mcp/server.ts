@@ -37,6 +37,8 @@ import {
 } from '../core/lines';
 import { addWorkUnitLinks } from '../core/work-units';
 import { FACTORY_PROOF_LEVELS, type FactoryProofQueryResult, runFactoryProofCarry, runFactoryProofQuery } from '../core/proof';
+import { publishProofs } from '../core/proof-publish';
+import { MAX_PROOF_WAIT_MS, parseCoversSpec, runProofVerify } from '../core/proof-verify';
 import { summarizeRequiredLines, verifyLinesNextStep } from '../core/verify-lines';
 import { bindWorkUnit } from '../core/work-bind';
 import { resolveHarnessRoot } from '../harness/manifest';
@@ -79,6 +81,7 @@ import {
   ProofShowInputSchema,
   ProofVerifyInputSchema,
   ProofCarryInputSchema,
+  ProofPublishInputSchema,
   ControlUpInputSchema,
   ControlUpOutputSchema,
   GetStatusOutputSchema,
@@ -316,7 +319,7 @@ export const HAR_MCP_TOOLS: Tool[] = [
   {
     name: 'har_run_verification',
     description:
-      'Run the project verification pipeline for an agent slot. Returns status, timing, and failed-step output (passing steps omit logs; stdout is not the raw JSON dump), plus `proof` (Factory Commits outcome) after a full verify when a proof was attempted (only when HAR_FACTORY_PROOF=notes|notes+trailers in .har/harness.env; unset means off), and `proofNote` when that proof was also added to the note on HEAD because HEAD already had the verified tree (re-verify after a rebase or amend), and `proofHint` (one line) when that proof names no work unit because the slot is not bound to one — bind it with har_bind_work_unit and verify again so the proof and the Work-Unit trailer carry it. In a repo with the `verify` line (no verificationStages), this runs that line: up to `quick`, or with full: true up to `full` and then every other required line (`requiredLines`; one that fails fails the call — `verification.status` is `fail` and `code` 1 — as it fails the commit gate) — `line` names the station run. Otherwise factory line gates are never run here. After a pass, `lines` lists the installed lines (with the `verify` line: only optional lines not green yet) with runAll (station, force) for this slot — check what one covers with har_line_describe and run it with har_run_line_gate (line, runAll.station, runAll.force, agentId) if it covers your change.',
+      'Run the project verification pipeline for an agent slot. Returns status, timing, and failed-step output (passing steps omit logs; stdout is not the raw JSON dump), plus `proof` (Factory Commits outcome) after a full verify when a proof was attempted (only when HAR_FACTORY_PROOF=notes|notes+trailers in .har/harness.env; unset means off), and `proofNote` when that proof was also added to the note on HEAD because HEAD already had the verified tree (re-verify after a rebase or amend), `proofPublish` when that proof was published right away: to Kerno when connected, pushed or not, and, when HEAD was already pushed to its upstream, its note too with HAR_FACTORY_PROOF_PUSH=on (otherwise the pre-push hook publishes the note on git push); never push refs yourself, and `proofHint` (one line) when that proof names no work unit because the slot is not bound to one — bind it with har_bind_work_unit and verify again so the proof and the Work-Unit trailer carry it. In a repo with the `verify` line (no verificationStages), this runs that line: up to `quick`, or with full: true up to `full` and then every other required line (`requiredLines`; one that fails fails the call — `verification.status` is `fail` and `code` 1 — as it fails the commit gate) — `line` names the station run. Otherwise factory line gates are never run here. After a pass, `lines` lists the installed lines (with the `verify` line: only optional lines not green yet) with runAll (station, force) for this slot — check what one covers with har_line_describe and run it with har_run_line_gate (line, runAll.station, runAll.force, agentId) if it covers your change.',
     inputSchema: objectJsonSchema(
       {
         repo: repoJsonProperty,
@@ -435,7 +438,7 @@ export const HAR_MCP_TOOLS: Tool[] = [
   {
     name: 'har_proof_verify',
     description:
-      'Read-only. Verify Factory Commits proofs on a commit or range A..B (passes through `git factory verify --json`: per-commit level none|L0..L3 and problem codes). minLevel defaults to L1 for one commit and for a range. code 1 = below minLevel or problems found.',
+      "Verify Factory Commits proofs on a commit or range A..B (passes through `git factory verify --json`: per-commit level none|L0..L3 and problem codes). minLevel defaults to L1 for one commit and for a range. code 1 = below minLevel or problems found. `covers` (one commit only) adds `result.covers` (true only when the proof verified and the commit's own attestation for its exact tree passed under that policy, with that stage passed; never for a carried or copied proof) and `result.coverage` (reason, attestation); code 1 when it does not cover. `waitSeconds` keeps fetching the remote's notes (fetch and merge, never a push or an overwrite of local notes) and checking until the proof qualifies or the time runs out, then reports `result.wait` (for, outcome present|arrived|timed-out|stopped, fetches, sources). Read-only, except that waiting merges the remote's notes into refs/notes/factory.",
     inputSchema: objectJsonSchema({
       repo: repoJsonProperty,
       rev: { type: 'string', description: 'Commit or range A..B (default HEAD)' },
@@ -445,6 +448,15 @@ export const HAR_MCP_TOOLS: Tool[] = [
         type: 'boolean',
         description: 'Accept proofs carried across a patch-identical rebase: level L1 with carriedFrom (needs git-factory 0.3.0+). Default false.',
       },
+      covers: {
+        type: 'string',
+        description: "<policy>[:<stage>], e.g. har-verify-full:unit-tests: also require the commit's own proof to attest a passing run of its exact tree under that policy, with that stage passed. One commit only.",
+      },
+      waitSeconds: {
+        type: 'number',
+        description: `When the proof is not there yet, keep fetching the remote's notes and checking for up to this many seconds (at most ${MAX_PROOF_WAIT_MS / 1000})`,
+      },
+      remote: { type: 'string', description: "Remote waitSeconds fetches notes from (default: the branch's upstream remote, else origin)" },
     }),
   },
   {
@@ -461,6 +473,17 @@ export const HAR_MCP_TOOLS: Tool[] = [
       },
       ['original', 'base'],
     ),
+  },
+  {
+    name: 'har_proof_publish',
+    description:
+      "Publishes proofs only, never a branch. Publish the Factory Commits proofs of these commits (default HEAD) now: their factory notes to the remote when the repository sets HAR_FACTORY_PROOF_PUSH=on (fetch, merge, push without force, like har proof sync), and their proofs queued for Kerno when the repository is connected. The pre-push hook already does this on every git push, so call it only to publish without pushing (a branch pushed with --no-verify or before the hook was installed). Idempotent, bounded by a time limit, never throws: `ok` false with `warnings` when something could not be published. status: disabled (proofs off), nothing (no local proof), published, failed.",
+    inputSchema: objectJsonSchema({
+      repo: repoJsonProperty,
+      revs: { type: 'array', items: { type: 'string' }, description: 'Commits (default HEAD)' },
+      remote: { type: 'string', description: "Remote for the notes (default: the current branch's push remote, else origin)" },
+      timeoutSeconds: { type: 'number', description: 'Time limit in seconds (default 8, or HAR_PROOF_PUBLISH_TIMEOUT)' },
+    }),
   },
   {
     name: 'har_control_up',
@@ -865,6 +888,7 @@ export async function handleMcpToolCall(
           ...(result.proof ? { proof: result.proof } : {}),
           ...(result.proofNote ? { proofNote: result.proofNote } : {}),
           ...(result.proofHint ? { proofHint: result.proofHint } : {}),
+          ...(result.proofPublish ? { proofPublish: result.proofPublish } : {}),
           ...(result.verifyLine ? { line: `${result.verifyLine.lineId}@${result.verifyLine.station}` } : {}),
           ...(result.requiredLines ? { requiredLines: summarizeRequiredLines(result.requiredLines) } : {}),
           lines: passed
@@ -983,19 +1007,41 @@ export async function handleMcpToolCall(
       return jsonContent(GetRunOutputSchema.parse({ run }));
     }
 
-    case 'har_proof_show':
+    case 'har_proof_show': {
+      const query = ProofShowInputSchema.parse({ ...args, repo });
+      return proofResult(runFactoryProofQuery({ ...query, command: 'show', repoPath: path.resolve(query.repo) }));
+    }
+
     case 'har_proof_verify': {
-      const query =
-        toolName === 'har_proof_show'
-          ? { command: 'show' as const, ...ProofShowInputSchema.parse({ ...args, repo }) }
-          : { command: 'verify' as const, ...ProofVerifyInputSchema.parse({ ...args, repo }) };
-      const result = runFactoryProofQuery({ ...query, repoPath: path.resolve(query.repo) });
+      const { covers: coversRaw, waitSeconds, remote, ...query } = ProofVerifyInputSchema.parse({ ...args, repo });
+      const covers = coversRaw !== undefined ? parseCoversSpec(coversRaw) : undefined;
+      if (covers && 'error' in covers) {
+        return proofResult({ available: true, code: 2, stdout: '', stderr: covers.error, result: null });
+      }
+      const result = await runProofVerify({
+        ...query,
+        repoPath: path.resolve(query.repo),
+        ...(covers ? { covers } : {}),
+        ...(waitSeconds ? { waitMs: waitSeconds * 1000 } : {}),
+        ...(remote ? { remote } : {}),
+      });
       return proofResult(result);
     }
 
     case 'har_proof_carry': {
       const input = ProofCarryInputSchema.parse({ ...args, repo });
       return proofResult(runFactoryProofCarry({ ...input, repoPath: path.resolve(input.repo) }));
+    }
+
+    case 'har_proof_publish': {
+      const input = ProofPublishInputSchema.parse({ ...args, repo });
+      const result = await publishProofs({
+        repoPath: path.resolve(input.repo),
+        ...(input.revs ? { revs: input.revs } : {}),
+        ...(input.remote ? { remote: input.remote } : {}),
+        ...(input.timeoutSeconds !== undefined ? { timeoutMs: input.timeoutSeconds * 1000 } : {}),
+      });
+      return jsonContent(result);
     }
 
     case 'har_control_up': {

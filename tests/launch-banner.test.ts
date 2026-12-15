@@ -230,7 +230,7 @@ describe("managed tool versions in the launch banner", () => {
     expect(
       describeEnsureFactoryProof({ status: "failed", detail: "boom" }),
     ).toBe(
-      "git factory: could not install @osfactory/factory-proof@0.4.0: boom",
+      "git factory: could not install @osfactory/factory-proof@0.4.1: boom",
     );
   });
 });

@@ -71,6 +71,7 @@ import {
   publishWorkUnit,
   receiversTakeSlotlessAttempts,
 } from './ingest-publish';
+import { publishProofsIfPushed, sendVerifiedProof } from './proof-publish';
 import {
   appendTelemetryEnvToFile,
   buildSessionKey,
@@ -634,6 +635,7 @@ export class RunService {
     let proof: VerificationRunResult['proof'];
     let proofNote: VerificationRunResult['proofNote'];
     let proofHint: VerificationRunResult['proofHint'];
+    let proofPublish: VerificationRunResult['proofPublish'];
     let verifyLineOutcome: VerificationRunResult['verifyLine'];
     if (verification) {
       try {
@@ -739,6 +741,32 @@ export class RunService {
             evidence: options.full ?? false,
           },
         );
+        // #720: a passing full verify publishes its proof now. Kerno always (pushed or not), so a
+        // connected repository's proof is there before the pull request and its CI. Notes only when
+        // HEAD is already on its upstream (verify after push): otherwise the push's pre-push hook
+        // publishes them. Local checks first; no network unless there is something to send.
+        // Bounded, never throws.
+        if (options.full && verification.status === 'pass' && proofNote?.status !== 'failed' && validation.attestationDigest) {
+          const published = await publishProofsIfPushed({ repoPath: checkoutDir, treeHash: validation.treeHash });
+          if (published && published.status !== 'nothing' && published.status !== 'disabled') {
+            proofPublish = {
+              status: published.ok ? 'attested' : 'failed',
+              message: published.ok
+                ? `har: HEAD is already pushed — proof published (${published.message})`
+                : `har: HEAD is already pushed, but its proof was not published (${published.warnings.join('; ')}) — retry: har proof publish`,
+            };
+          } else if ((!published || published.status === 'nothing') && validation.treeHash) {
+            const sent = await sendVerifiedProof({ repoPath: checkoutDir, treeHash: validation.treeHash });
+            if (sent?.status === 'pending') {
+              proofPublish = {
+                status: 'failed',
+                message: `har: proof not sent yet (${sent.detail}) — it stays queued; git push and later commands retry it, or now: har proof publish`,
+              };
+            } else if (sent?.status === 'sent') {
+              proofPublish = { status: 'attested', message: `har: proof sent to ${sent.destinations.join(', ')}` };
+            }
+          }
+        }
       } catch {
         // hashing must never fail the verify (e.g. not a git checkout)
       }
@@ -755,6 +783,7 @@ export class RunService {
       ...(proof ? { proof } : {}),
       ...(proofNote ? { proofNote } : {}),
       ...(proofHint ? { proofHint } : {}),
+      ...(proofPublish ? { proofPublish } : {}),
       ...(verifyLineOutcome ? { verifyLine: verifyLineOutcome } : {}),
     };
 

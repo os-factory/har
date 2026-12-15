@@ -1,5 +1,7 @@
+import * as fs from 'fs';
 import * as path from 'path';
 import type { Argv } from 'yargs';
+import { publishProofsOnPush } from '../../core/proof-publish';
 import {
   checkCommitGate,
   GateHook,
@@ -52,6 +54,7 @@ const HOOK_ROLES: Record<GateHook, string> = {
   'pre-commit': 'commit gate',
   'post-commit': 'commit association and proof notes',
   'commit-msg': 'factory trailers',
+  'pre-push': 'proof publishing',
 };
 
 function reportManualWiring(result: InstallHooksResult): void {
@@ -99,6 +102,7 @@ function handleInstall(argv: RepoArgs & { force: boolean; claude: boolean; manag
       `pre-commit: ${result.preCommit}`,
       `post-commit: ${result.postCommit}`,
       ...(result.commitMsg ? [`commit-msg: ${result.commitMsg}`] : []),
+      ...(result.prePush ? [`pre-push: ${result.prePush}`] : []),
     ].join(', ');
     if (result.wiring === 'hooks-dir') {
       success(`Commit gate installed in ${result.hooksDir}`);
@@ -224,6 +228,20 @@ function handleStatus(argv: RepoArgs & { json: boolean }): void {
     if (status.factoryProofMode === 'notes+trailers' || status.commitMsgInstalled) {
       hookLine('commit-msg', `commit-msg:    ${where('commit-msg')} (factory trailers)`);
     }
+    if (status.factoryProofMode !== 'off' || status.prePushInstalled) {
+      if (status.factoryProofMode !== 'off' && !status.prePushInstalled) {
+        // Hooks installed by an older HAR have no pre-push: proofs then reach the remote only by hand.
+        warn('pre-push:      not installed — proofs are not published when a branch is pushed; run `har hooks install`');
+      } else {
+        const publishes =
+          status.factoryProofMode === 'off'
+            ? 'proofs are off: it does nothing'
+            : status.factoryProofPush === true
+              ? 'publishes proofs (notes and Kerno) on git push'
+              : 'sends queued proofs to Kerno on git push; notes stay local (HAR_FACTORY_PROOF_PUSH is not on)';
+        hookLine('pre-push', `pre-push:      ${where('pre-push')} (${publishes})`);
+      }
+    }
     if (status.factoryProofMode !== 'off') {
       info(`Factory proof: ${status.factoryProofMode} (HAR_FACTORY_PROOF in .har/harness.env)`);
     } else {
@@ -285,6 +303,28 @@ function handleCheck(): void {
 async function handleRecordCommit(): Promise<void> {
   const result = await recordCommitAssociation(process.cwd());
   if (result.proof) process.stderr.write(`${result.proof.message}\n`);
+}
+
+/**
+ * pre-push worker: publish the pushed commits' proofs before git sends the
+ * branch. Always exits 0 (one warning line on failure), and exits right away:
+ * no drain or sync on the way out, so with proofs off nothing reaches the network.
+ */
+async function handlePrePush(argv: { remote: string; url?: string }): Promise<void> {
+  let stdin = '';
+  try {
+    if (!process.stdin.isTTY) stdin = fs.readFileSync(0, 'utf8');
+  } catch {
+    // no stdin: the hook falls back to the current branch
+  }
+  try {
+    const outcome = await publishProofsOnPush({ cwd: process.cwd(), remote: argv.remote, stdin });
+    if (outcome.warning) process.stderr.write(`${outcome.warning}\n`);
+    else if (outcome.action === 'published' && outcome.result) process.stderr.write(`har: ${outcome.result.message}\n`);
+  } catch {
+    // never blocks the push
+  }
+  process.exit(0);
 }
 
 function handleCommitMsg(argv: { file: string }): void {
@@ -351,6 +391,15 @@ export const hooksCommand = {
         'commit-msg worker: add Factory Commits trailers (HAR_FACTORY_PROOF=notes+trailers only; never fails)',
         (y: Argv) => y.positional('file', { type: 'string', demandOption: true, describe: 'Commit message file' }),
         (argv) => handleCommitMsg(argv as unknown as { file: string }),
+      )
+      .command(
+        'pre-push <remote> [url]',
+        'pre-push worker: publish the proofs of the pushed commits (proofs on only; never blocks the push)',
+        (y: Argv) =>
+          y
+            .positional('remote', { type: 'string', demandOption: true, describe: 'Remote name (or URL) git pushes to' })
+            .positional('url', { type: 'string', describe: 'Remote URL' }),
+        (argv) => handlePrePush(argv as unknown as { remote: string; url?: string }),
       )
       .command(
         'record-commit',

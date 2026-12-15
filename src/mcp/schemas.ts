@@ -14,6 +14,7 @@ import {
   WorktreeModeSchema,
 } from '../harness/schema';
 import { FACTORY_PROOF_LEVELS } from '../core/proof';
+import { MAX_PROOF_WAIT_MS } from '../core/proof-verify';
 
 export const RepoPathInputSchema = z.object({
   repo: z.string().default('.').describe('Path to the repository'),
@@ -231,6 +232,8 @@ export const RunVerificationOutputSchema = ShellRunOutputSchema.extend({
   proofNote: FactoryProofOutcomeSchema.optional(),
   /** One line when the proof names no work unit: the slot is not bound to one (#581). */
   proofHint: z.string().optional(),
+  /** HEAD was already pushed: its proof was published right away (#720). */
+  proofPublish: FactoryProofOutcomeSchema.optional(),
   /** Set in a repo with the `verify` line: the line and station this verify ran (`verify@quick` / `verify@full`). */
   line: z.string().optional(),
   /** `full: true` with the `verify` line: the other required lines, run like `har line gate`. */
@@ -362,6 +365,23 @@ export const ProofVerifyInputSchema = z.object({
   minLevel: z.enum(FACTORY_PROOF_LEVELS).optional(),
   allowedSigners: z.string().optional().describe('ssh allowed_signers file (relative to repo) for L2'),
   acceptCarried: z.boolean().optional().describe('Accept proofs carried across a patch-identical rebase (git-factory 0.3.0+)'),
+  covers: z
+    .string()
+    .min(1)
+    .optional()
+    .describe("<policy>[:<stage>]: also require the commit's own proof to attest a passing run of its exact tree under that policy, with that stage passed"),
+  waitSeconds: z
+    .number()
+    .min(0)
+    .max(MAX_PROOF_WAIT_MS / 1000)
+    .optional()
+    .describe("When the proof is not there yet, keep fetching the remote's notes and checking for up to this many seconds"),
+  remote: z
+    .string()
+    .min(1)
+    .refine((remote) => !remote.startsWith('-'), 'remote must not start with "-"')
+    .optional()
+    .describe("Remote waitSeconds fetches notes from (default: the branch's upstream remote, else origin)"),
 });
 
 export const ProofCarryInputSchema = z.object({
@@ -370,6 +390,18 @@ export const ProofCarryInputSchema = z.object({
   rebased: FactoryProofRevSchema.optional().describe('Rebased commit (default HEAD)'),
   base: FactoryProofRevSchema.describe('Branch or commit the rebased commit is based on'),
   oldBase: FactoryProofRevSchema.optional().describe('Branch or commit the original was based on (default: base)'),
+});
+
+export const ProofPublishInputSchema = z.object({
+  repo: z.string().default('.'),
+  revs: z.array(FactoryProofRevSchema).optional().describe('Commits whose proofs to publish (default HEAD)'),
+  remote: z
+    .string()
+    .min(1)
+    .refine((remote) => !remote.startsWith('-'), 'remote must not start with "-"')
+    .optional()
+    .describe("Remote for the notes (default: the current branch's push remote, else origin)"),
+  timeoutSeconds: z.number().positive().max(120).optional().describe('Time limit (default 8, or HAR_PROOF_PUBLISH_TIMEOUT)'),
 });
 
 /** git-factory's exit code and its parsed `--json` output, passed through. */

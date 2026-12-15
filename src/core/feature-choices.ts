@@ -16,8 +16,8 @@ import {
  *
  * - the commit gate (`commitGate` in `.har/stages.json`, with `recordedBy`);
  * - proofs (`HAR_FACTORY_PROOF` in `.har/harness.env`);
- * - whether factory notes are pushed with the repository
- *   (`HAR_FACTORY_PROOF_PUSH` in `.har/harness.env`).
+ * - whether factory notes are pushed with the repository when a branch is
+ *   pushed (`HAR_FACTORY_PROOF_PUSH` in `.har/harness.env`).
  *
  * Telemetry consent and crash reports are per machine: see
  * `agent-hook-consent.ts` and `error-reporting-config.ts`.

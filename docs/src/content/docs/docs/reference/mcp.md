@@ -48,7 +48,7 @@ active session.
 | Tool | Inputs | Result |
 | --- | --- | --- |
 | `har_run_stage` | `stageId` or `kind`, optional `agentId`, `args` | Normalized generic stage result |
-| `har_run_verification` | `agentId`, `full` | Status, timing, and failed-step output (passing steps omit logs); `proof` outcome after a full verify when Factory Commits proofs are on, and `proofHint` when that proof names no work unit (the slot is not bound to one). In a repository with the `verify` line, it runs that line (`full: false` up to `quick`, `full: true` up to `full` and then the other required lines), and it returns `line` and `requiredLines` |
+| `har_run_verification` | `agentId`, `full` | Status, timing, and failed-step output (passing steps omit logs); `proof` outcome after a full verify when Factory Commits proofs are on, `proofHint` when that proof names no work unit (the slot is not bound to one), and `proofPublish` when that proof was sent to Kerno right away (pushed or not), or, with HEAD already on its upstream, published with its note; a `failed` one stays queued and is retried. In a repository with the `verify` line, it runs that line (`full: false` up to `quick`, `full: true` up to `full` and then the other required lines), and it returns `line` and `requiredLines` |
 | `har_doctor` | `repo` | Harness contract validation (same report as `har env doctor --json`): pass/fail checks plus findings with remedies; `isError` when the contract is broken |
 | `har_kerno_status` | — | Read-only: the Kerno login (never tokens) and the repositories Kerno receives with their scopes (`off`/`usage`/`outline`/`full`, text `none`/`redacted`/`masked`/`raw`), same as `har kerno status --json`. Logging in and choosing repositories are human-only (`har kerno connect`, `har kerno repos`). `har_hq_status`, the 2.x name, still answers but is no longer listed |
 
@@ -63,8 +63,9 @@ Stage kinds are `setup`, `launch`, `verify`, `test`, `inspect`, `reset`,
 | `har_list_runs` | optional `stageId`, `limit` | Persisted run records |
 | `har_get_run` | `runId` | One normalized run record |
 | `har_proof_show` | optional `rev` | Read-only: `git factory show --json` output (note and trailers) with its exit `code`; `isError` when `git-factory` is unavailable |
-| `har_proof_verify` | optional `rev` (or `A..B`), `minLevel`, `allowedSigners`, `acceptCarried` | Read-only: `git factory verify --json` output (level and problems for each commit, `carriedFrom` for a carried proof) with its exit `code` |
+| `har_proof_verify` | optional `rev` (or `A..B`), `minLevel`, `allowedSigners`, `acceptCarried`, `covers` (`<policy>[:<stage>]`, one commit), `waitSeconds`, `remote` | `git factory verify --json` output (level and problems for each commit, `carriedFrom` for a carried proof) with its exit `code`; with `covers`, `result.covers` and `result.coverage` (code `1` when it does not cover); with `waitSeconds`, `result.wait`. Read-only, except that waiting fetches the remote's notes and merges them into `refs/notes/factory` |
 | `har_proof_carry` | `original`, `base`, optional `rebased` (default HEAD), `oldBase` | Writes a local note: `git factory carry --json` output with its exit `code`; `isError` when it refuses (the change differs, no passing proof) or `git-factory` is older than 0.3.0 |
+| `har_proof_publish` | optional `revs` (default `[HEAD]`), `remote`, `timeoutSeconds` | Publishes proofs only, never a branch: the commits' notes when `HAR_FACTORY_PROOF_PUSH=on`, their proofs queued for Kerno when connected. The `pre-push` hook already does it on `git push`. `ok`, `status` (`disabled`, `nothing`, `published`, `failed`), `commits`, `notes`, `kerno`, `warnings`; never an error |
 
 ## Factory lines
 
