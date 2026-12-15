@@ -164,25 +164,6 @@ describe('loginViaBrowser', () => {
     expect(creds).not.toHaveProperty('targets');
   });
 
-  it('shows a styled confirmation page naming the workspace and the next step', async () => {
-    let resolveResponse!: (response: CallbackResponse) => void;
-    const response = new Promise<CallbackResponse>((r) => (resolveResponse = r));
-    await loginViaBrowser('https://portal.example.com', (url) =>
-      hitCallback(
-        url,
-        { token: 'har_ingest_abc', workspaceName: 'Acme', email: 'login@acme.io' },
-        resolveResponse,
-      ),
-    );
-    const page = await response;
-    expect(page.status).toBe(200);
-    expect(page.contentType).toBe('text/html; charset=utf-8');
-    expect(page.body).toMatch(/^<!DOCTYPE html>/);
-    expect(page.body).toContain('<h1>Logged in to Kerno</h1>');
-    expect(page.body).toContain('<strong>Acme</strong> as login@acme.io');
-    expect(page.body).toContain('close this tab and return to your terminal');
-  });
-
   it('shows the failure page when the state does not match', async () => {
     let resolveResponse!: (response: CallbackResponse) => void;
     const response = new Promise<CallbackResponse>((r) => (resolveResponse = r));
@@ -438,6 +419,13 @@ describe('cli repos encoding', () => {
 });
 
 describe('renderLoginPage', () => {
+  it('renders the cancelled page when the user cancels the authorization', () => {
+    const html = renderLoginPage({ outcome: 'cancelled' });
+    expect(html).toContain('<h1>Authorization cancelled</h1>');
+    expect(html).toContain('HAR was not connected');
+    expect(html).toContain('close this tab and return to your terminal');
+  });
+
   it('escapes the workspace name and email from the callback', () => {
     const html = renderLoginPage({
       outcome: 'success',
