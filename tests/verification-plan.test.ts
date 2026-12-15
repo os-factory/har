@@ -75,6 +75,13 @@ describe('deriveEcosystemDefaultStages', () => {
     expect(tests?.command).toContain('npm} test');
   });
 
+  it('skips lint when package.json has no lint script', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'har-eco-'));
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ scripts: { test: 'x' } }));
+    const lint = deriveEcosystemDefaultStages('node', dir).stages.find((s) => s.id === 'lint');
+    expect(lint?.command).toBe("echo 'No lint script configured; skipping.'");
+  });
+
   it('falls back to build smoke when no typecheck script exists', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'har-eco-'));
     fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ scripts: { build: 'x' } }));

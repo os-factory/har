@@ -441,7 +441,7 @@ export function compareHarnessToTemplate(repoPath: string): HarnessDriftResult {
       ) {
         continue;
       }
-      if (profile === 'cli' && CLI_EXPECTED_ABSENT.has(file)) {
+      if ((profile === 'cli' || profile === 'light') && CLI_EXPECTED_ABSENT.has(file)) {
         extra.push(file);
       } else if (isExpectedHarnessOnlyFile(file, templateFiles)) {
         continue;

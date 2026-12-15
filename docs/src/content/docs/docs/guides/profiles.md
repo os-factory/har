@@ -1,6 +1,6 @@
 ---
 title: Profiles and configuration
-description: Choose and adapt the web, CLI, or iOS harness profile.
+description: Choose and adapt the web, CLI, iOS, or light harness profile.
 ---
 
 ## Built-in profiles
@@ -10,6 +10,7 @@ description: Choose and adapt the web, CLI, or iOS harness profile.
 | `default` | Web applications and services | PM2 primary app, per-slot ports, optional shared Docker infrastructure |
 | `cli` | CLIs, libraries, packages | Worktree and toolchain only; no PM2 or preview-port assumptions |
 | `ios` | Xcode and Swift applications | `xcodebuild`, iOS Simulator settings, optional RocketSim flows |
+| `light` | Any repository, when agents only need static checks and unit tests | Worktree and toolchain only; starts no app, no containers, needs no Docker |
 
 Choose a profile once when you onboard:
 
@@ -17,6 +18,7 @@ Choose a profile once when you onboard:
 har onboard
 har onboard --profile cli
 har onboard --profile ios
+har onboard --profile light
 ```
 
 Profiles are **ordered compositions** of runtime bundles (shared kernel, optional
@@ -27,6 +29,22 @@ records the profile and bundle list in `.har/plugins.json`.
 Stack capabilities (PM2, Simulator, app ports) are detected from marker files and
 env vars, not from the profile name string. See [Plugins](/docs/guides/plugins/)
 for how verification plugins relate to profiles (same ledger, different layer).
+
+## The light profile
+
+The `light` profile verifies a change without running the project. Launch creates
+the worktree, installs dependencies, and writes `.env.agent.<id>`. It starts no
+app processes and no containers, so many slots across many repositories fit on
+one machine, and demos start in seconds.
+
+| Mode | Runs |
+| --- | --- |
+| `har env verify <id>` | Static checks: typecheck or compile, lint, and any security-scanner plugins |
+| `har env verify <id> --full` | Quick checks, plus unit tests that need no running service |
+
+Choose `light` when agents edit code and the tests run without a database or a
+server. When they need a running app, integration tests or browser tests, use
+`default`, which still shares supporting services between slots.
 
 ## Adaptation
 

@@ -1,6 +1,7 @@
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import * as path from 'path';
 import { LINE_SCOPES } from '../harness/line-scope';
+import { HARNESS_PROFILES } from '../harness/profiles';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import {
   CallToolRequestSchema,
@@ -112,7 +113,7 @@ export const HAR_MCP_TOOLS: Tool[] = [
       repo: repoJsonProperty,
       force: { type: 'boolean' },
       smoke: { type: 'boolean' },
-      profile: { type: 'string', enum: ['default', 'cli', 'ios'] },
+      profile: { type: 'string', enum: [...HARNESS_PROFILES] },
     }),
   },
   {

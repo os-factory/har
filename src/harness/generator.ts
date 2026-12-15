@@ -119,6 +119,8 @@ export function scaffoldHarnessBoilerplate(
       ? `CLI profile copied — ${SCAFFOLD_ADAPTATION_NOTE}`
       : profile === 'ios'
         ? `iOS profile copied — ${SCAFFOLD_ADAPTATION_NOTE}`
+        : profile === 'light'
+          ? `Light profile copied — ${SCAFFOLD_ADAPTATION_NOTE}`
         : `Boilerplate copied — ${SCAFFOLD_ADAPTATION_NOTE}`,
     undefined,
     profile,

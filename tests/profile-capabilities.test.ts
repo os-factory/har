@@ -16,6 +16,7 @@ import {
 } from '../src/harness/capabilities';
 import { detectProcessManager } from '../src/runtime/launch';
 import { scaffoldHarnessBoilerplate } from '../src/harness/generator';
+import { validateHarness } from '../src/harness/validator';
 import { resolveTemplatesDir } from '../src/utils/paths';
 
 const tmpDirs: string[] = [];
@@ -101,6 +102,24 @@ describe('capability resolution precedence', () => {
     expect(harnessUsesSimulator(repo)).toBe(true);
     expect(detectProcessManager(repo)).toBe('simulator');
     expect(harnessUsesPm2(repo)).toBe(false);
+  });
+
+  it('light profile scaffolds no infra, no ports and no setup stage, and validates', () => {
+    const repo = tmpDir('har-cap-light-');
+    scaffoldHarnessBoilerplate(repo, { profile: 'light' });
+    const har = path.join(repo, '.har');
+    expect(detectProcessManager(repo)).toBe('none');
+    expect(harnessAllocatesAppPorts(repo)).toBe(false);
+    expect(fs.existsSync(path.join(har, 'docker-compose.agent.yml'))).toBe(false);
+    const stages = JSON.parse(fs.readFileSync(path.join(har, 'stages.json'), 'utf8'));
+    const tiers = Object.fromEntries(stages.stages.map((s: { id: string; tier?: string }) => [s.id, s.tier]));
+    expect(tiers).not.toHaveProperty('setup-infra');
+    // Check stages come from the ecosystem defaults at init (they skip scripts the repo lacks).
+    expect(Object.keys(tiers)).not.toEqual(expect.arrayContaining(['typecheck', 'lint', 'unit-tests']));
+    const env = fs.readFileSync(path.join(har, 'harness.env'), 'utf8');
+    expect(env).not.toMatch(/PORT/);
+    expect(env).toMatch(/^export HARNESS_INFRA_SERVICES=""$/m);
+    expect(validateHarness(repo).issues.filter((i) => i.severity === 'error')).toEqual([]);
   });
 
   it('legacy harness without a recorded profile falls back to file presence', () => {

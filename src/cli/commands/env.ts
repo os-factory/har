@@ -8,6 +8,7 @@ import {
   listPluginIds,
 } from '../../harness/plugins';
 import { HarnessDriftResult } from '../../harness/drift';
+import { HARNESS_PROFILES, type HarnessProfile } from '../../harness/profiles';
 import { partitionHarnessExtras } from '../../harness/retired-files';
 import type { MaintainBundleReport } from '../../harness/maintain-bundle';
 import {
@@ -159,9 +160,10 @@ export const envCommand = {
             .option('smoke', { type: 'boolean', default: false, describe: 'Run `har env setup-infra` after adaptation' })
             .option('profile', {
               type: 'string',
-              choices: ['default', 'cli', 'ios'] as const,
+              choices: HARNESS_PROFILES,
               default: 'default' as const,
-              describe: 'Boilerplate profile: default (web app), cli (library/CLI, no PM2), ios (iOS mobile app)',
+              describe:
+                'Boilerplate profile: default (web app), cli (library/CLI, no PM2), ios (iOS mobile app), light (static checks and unit tests, starts nothing)',
             })
             .option('yes', {
               type: 'boolean',
@@ -707,7 +709,7 @@ export async function handleInit(argv: {
   force: boolean;
   smoke: boolean;
   yes: boolean;
-  profile: 'default' | 'cli' | 'ios';
+  profile: HarnessProfile;
   /** Tri-state from yargs: unset | --cursor-rule | --no-cursor-rule */
   cursorRule?: boolean;
   /** String from --agents=…, or `false` when --no-agents (yargs negation). */
@@ -1213,7 +1215,7 @@ export function resolveOnboardingOptions(argv: {
 async function emitManualAdaptationPrompt(
   repoPath: string,
   mode: 'init' | 'maintain',
-  profile: 'default' | 'cli' | 'ios' = 'default',
+  profile: HarnessProfile = 'default',
   bundleReport?: MaintainBundleReport,
   autoYes = false,
   print = true,

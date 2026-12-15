@@ -7,7 +7,7 @@ description: Install framework-specific verification bundles that register stage
 
 | Concept | What it is | Command |
 |---|---|---|
-| **Profile** | Ordered runtime bundles composing a stack scaffold (`default`, `cli`, `ios`) | `har onboard --profile …` |
+| **Profile** | Ordered runtime bundles composing a stack scaffold (`default`, `cli`, `ios`, `light`) | `har onboard --profile …` |
 | **Stage** | Runtime operation in `.har/stages.json` | `har_run_stage`, `har env verify` |
 | **Plugin** | Installable bundle that *registers* one or more stages **and adds them to verify** (the `verify` line, or `verificationStages`) | `har env add-plugin …` |
 | **Factory line** | Installable *program* — stations plus a cumulative gate. Registers stages but **never** joins `verificationStages` | `har line add …` |

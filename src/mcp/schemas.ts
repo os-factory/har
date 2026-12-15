@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { LINE_SCOPES } from '../harness/line-scope';
+import { HARNESS_PROFILES } from '../harness/profiles';
 import {
   EnvironmentStatusSchema,
   HAR_AGENT_SLOT_MIN,
@@ -64,7 +65,7 @@ export const InitHarnessInputSchema = z.object({
   repo: z.string().default('.'),
   force: z.boolean().default(false),
   smoke: z.boolean().default(false),
-  profile: z.enum(['default', 'cli', 'ios']).default('default'),
+  profile: z.enum(HARNESS_PROFILES).default('default'),
 });
 
 export const LaunchEnvironmentInputSchema = z.object({

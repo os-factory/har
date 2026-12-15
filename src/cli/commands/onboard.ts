@@ -2,7 +2,7 @@ import * as path from 'path';
 import type { Argv } from 'yargs';
 import { finishWithError } from '../finish-command';
 import { harnessExists } from '../../harness/parser';
-import type { HarnessProfile } from '../../harness/generator';
+import { HARNESS_PROFILES, type HarnessProfile } from '../../harness/profiles';
 import { PluginId } from '../../harness/plugins';
 import { detectAgentTargets, recordAgentsAnswered, scaffoldedAgents } from '../../harness/agent-skills';
 import {
@@ -647,7 +647,7 @@ export const onboardCommand = {
       })
       .option('profile', {
         type: 'string',
-        choices: ['default', 'cli', 'ios'] as const,
+        choices: HARNESS_PROFILES,
         describe: 'Harness profile when scaffolding (default: default)',
       })
       .option('telemetry', {

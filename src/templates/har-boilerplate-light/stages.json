@@ -1,0 +1,58 @@
+{
+  "version": "1",
+  "agentSlots": {
+    "min": 1,
+    "max": 3
+  },
+  "commitGate": {
+    "enabled": true,
+    "mode": "block",
+    "scope": "worktrees"
+  },
+  "stages": [
+    {
+      "id": "launch",
+      "kind": "launch",
+      "description": "Prepare agent slot (git worktree, deps, env file) \u2014 starts nothing",
+      "artifacts": [
+        {
+          "path": ".env.agent.{agentId}",
+          "kind": "file",
+          "description": "Generated per-agent environment file in the session work dir"
+        }
+      ]
+    },
+    {
+      "id": "verify",
+      "kind": "verify",
+      "description": "Verification: runs the verify line (.har/lines/verify) up to quick by default; --full runs it up to full, then the other required lines",
+      "acceptsArgs": [
+        "--full"
+      ],
+      "artifacts": [
+        {
+          "path": ".har/artifacts",
+          "kind": "directory",
+          "description": "Optional verification outputs"
+        }
+      ]
+    },
+    {
+      "id": "status",
+      "kind": "inspect",
+      "description": "Inspect agent slot status and worktree path",
+      "artifacts": [
+        {
+          "path": ".har/logs",
+          "kind": "directory",
+          "description": "Optional harness logs"
+        }
+      ]
+    },
+    {
+      "id": "teardown",
+      "kind": "teardown",
+      "description": "Remove worktree and env file for the slot"
+    }
+  ]
+}

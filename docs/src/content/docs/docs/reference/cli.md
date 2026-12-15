@@ -40,7 +40,7 @@ only), Kerno, then Mission Control.
 
 ```bash
 har onboard [--repo .] [--yes] [--skip-guide] [--skip-init]
-            [--profile default|cli|ios]
+            [--profile default|cli|ios|light]
             [--telemetry full|outline|usage|off] [--kerno-trajectory|--no-kerno-trajectory]
             [--control|--no-control]
             [--plugins playwright,cypress,rocketsim,kerno,gitleaks,hadolint,trivy,semgrep,sonarcloud,zap,ticket-review|--no-plugins]
@@ -183,7 +183,7 @@ scaffold (same `initHarness` core as onboard and `har_init_harness`) — use it
 for fixtures and `--force` wipes, not as the advertised first-run command.
 
 ```bash
-har env init [--profile default|cli|ios] [--yes]
+har env init [--profile default|cli|ios|light] [--yes]
              [--smoke] [--force] [--verbose]
              [--agents claude,cursor,codex] [--no-agents]
              [--cursor-rule|--no-cursor-rule]

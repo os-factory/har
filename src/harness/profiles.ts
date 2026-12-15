@@ -2,11 +2,12 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { z } from 'zod';
 import { resolveTemplatesDir } from '../utils/paths';
+import { HARNESS_PROFILES } from './schema';
 
 /** Shipped profile ids — CLI choices. Any manifest-backed id works at runtime (#236). */
-export type HarnessProfile = 'default' | 'cli' | 'ios';
+export { HARNESS_PROFILES };
 
-export const HARNESS_PROFILES = ['default', 'cli', 'ios'] as const;
+export type HarnessProfile = (typeof HARNESS_PROFILES)[number];
 
 const ProfileBundleRefSchema = z.object({
   /** Stable bundle id recorded in .har/plugins.json */

@@ -47,7 +47,7 @@ const artifactKinds = literals(
   ),
 );
 const profiles = literals(
-  block(schema, /profile:\s*z\.enum\(\[([\s\S]*?)\]\)/, 'harness profiles'),
+  block(schema, /HARNESS_PROFILES\s*=\s*\[([\s\S]*?)\]\s*as const/, 'harness profiles'),
 );
 const agentTargets = literals(
   block(

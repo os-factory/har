@@ -18,15 +18,16 @@ or invent new config files; every customization has a sanctioned home:
 
 ## HAR profiles (pick the right one at scaffold)
 
-The scaffold comes from one of three boilerplate profiles — **choose the profile that matches this repository**:
+The scaffold comes from one of four boilerplate profiles — **choose the profile that matches this repository**:
 
 | Profile | Best for | What you get |
 |---------|----------|--------------|
 | `default` | **SaaS / web apps** (Next.js, Rails, full-stack, etc.) | Docker Compose shared infra, PM2 for primary app, per-slot ports and preview URLs |
 | `cli` | **CLI tools, libraries, test-suite repos** (typical SWE-bench) | Git worktree by default, no PM2; optional Docker for databases; run project commands in isolation |
 | `ios` | **Mobile iOS / Swift** | xcodebuild + iOS Simulator; scheme/project/simulator in `harness.env` |
+| `light` | **Any repo where agents only need static checks and unit tests** (fast demos, many parallel slots) | Git worktree and toolchain only; starts no app and no containers, no Docker needed; quick = typecheck + lint, full = + unit tests |
 
-If you must re-scaffold (destructive): `har env init --force --profile default|cli|ios`.
+If you must re-scaffold (destructive): `har env init --force --profile default|cli|ios|light`.
 
 Do **not** disable worktrees, rewrite launch into repo-root-only mode, or pick the wrong profile unless the project truly requires it.
 

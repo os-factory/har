@@ -1,0 +1,20 @@
+# Agent harness shortcuts — requires `just` (https://github.com/casey/just)
+
+set shell := ["bash", "-cu"]
+
+repo := justfile_directory() + "/.."
+
+launch id:
+    har env launch {{id}} --repo {{repo}}
+
+teardown id:
+    har env teardown {{id}} --repo {{repo}}
+
+verify id:
+    har env verify {{id}} --repo {{repo}}
+
+verify-full id:
+    har env verify {{id}} --full --repo {{repo}}
+
+status:
+    har env status --repo {{repo}}

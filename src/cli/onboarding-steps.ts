@@ -226,6 +226,7 @@ const PROFILE_CHOICES: ReadonlyArray<{ name: string; value: HarnessProfile }> = 
   { name: 'default — web / full-stack apps', value: 'default' },
   { name: 'cli — libraries and CLI tools (no PM2)', value: 'cli' },
   { name: 'ios — Xcode / iOS Simulator', value: 'ios' },
+  { name: 'light — static checks and unit tests; starts no app and no Docker', value: 'light' },
 ];
 
 export async function stepRepository(

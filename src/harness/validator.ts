@@ -36,9 +36,12 @@ const REQUIRED_FILES_IOS = REQUIRED_FILES_DEFAULT.filter(
   (file) => file !== 'ecosystem.agent.template.cjs' && file !== 'env.template',
 );
 
+const REQUIRED_FILES_LIGHT = REQUIRED_FILES_CLI.filter((file) => file !== 'docker-compose.agent.yml');
+
 function getRequiredFiles(repoPath: string): string[] {
   const manifest = readManifest(repoPath);
   if (manifest?.profile === 'cli') return REQUIRED_FILES_CLI;
+  if (manifest?.profile === 'light') return REQUIRED_FILES_LIGHT;
   if (manifest?.profile === 'ios') return REQUIRED_FILES_IOS;
   return REQUIRED_FILES_DEFAULT;
 }
@@ -94,7 +97,7 @@ export function validateHarness(repoPath: string): ValidationResult {
   const profile = manifest?.profile ?? 'default';
 
   const ecosystemPath = path.join(harnessDir, 'ecosystem.agent.template.cjs');
-  if (profile !== 'cli' && fs.existsSync(ecosystemPath)) {
+  if (profile !== 'cli' && profile !== 'light' && fs.existsSync(ecosystemPath)) {
     const content = fs.readFileSync(ecosystemPath, 'utf8');
     if (!content.includes('module.exports')) {
       issues.push({

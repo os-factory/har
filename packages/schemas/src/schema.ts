@@ -45,6 +45,9 @@ export const ScaffoldedAgentFileSchema = z.object({
 export type ScaffoldedAgentFile = z.infer<typeof ScaffoldedAgentFileSchema>;
 
 /** Lightweight manifest — metadata only, not runtime behavior. */
+/** Shipped harness profile ids (`har env init --profile`), one per `templates/profiles/<id>/`. */
+export const HARNESS_PROFILES = ['default', 'cli', 'ios', 'light'] as const;
+
 export const HarnessManifestSchema = z.object({
   version: z.string(),
   /** Legacy field — ignored. Drift is file checksums vs bundled templates. */
@@ -60,7 +63,7 @@ export const HarnessManifestSchema = z.object({
     })
     .optional(),
   adaptationSummary: z.string().optional(),
-  profile: z.enum(['default', 'cli', 'ios']).optional(),
+  profile: z.enum(HARNESS_PROFILES).optional(),
   /**
    * Harness runtime-contract version (#241) — the shape of the installed
    * `.har/` surface (thin shims + pure config = '1.0.0'). Absent on pre-1.0
@@ -679,7 +682,7 @@ export const EnvironmentStatusSchema = z.object({
   repoPath: z.string(),
   harnessRoot: z.string(),
   gitRemote: z.string().optional(),
-  profile: z.enum(['default', 'cli', 'ios']).optional(),
+  profile: z.enum(HARNESS_PROFILES).optional(),
   /** What a new launch would do; a running slot reports its own `mode`. */
   worktreeMode: WorktreeModeSchema.optional(),
   slots: z.array(AgentSlotStatusSchema),

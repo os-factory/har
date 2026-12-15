@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { z } from 'zod';
+import { HARNESS_PROFILES } from './profiles';
 import { writeFileSafe } from '../utils/file-ops';
 import { DEFAULT_HAR_DIR } from './manifest';
 import { resolveTemplatesDir } from '../utils/paths';
@@ -28,7 +29,7 @@ export type PluginLedgerEntry = z.infer<typeof PluginLedgerEntrySchema>;
 export const PluginLedgerSchema = z.object({
   version: z.literal('1'),
   /** Profile used at init, when known. */
-  profile: z.enum(['default', 'cli', 'ios']).optional(),
+  profile: z.enum(HARNESS_PROFILES).optional(),
   /** Ordered runtime bundles that composed the harness scaffold. */
   bundles: z.array(z.string().min(1)).optional(),
   plugins: z.array(PluginLedgerEntrySchema).default([]),

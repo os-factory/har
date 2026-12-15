@@ -22,6 +22,8 @@ const PROFILE_HINTS: Record<HarnessProfile, string> = {
     'Web app profile (SaaS/full-stack) — Docker Compose for shared infra (HARNESS_INFRA_SERVICES), PM2 for the primary application only, git worktree per agent slot by default. Launch provisions toolchain via harness.env (HARNESS_ECOSYSTEM, HARNESS_INSTALL_CMD) and writes paths to .env.agent.<id>. Identify the primary app agents modify; run supporting services shared.',
   cli:
     'CLI/library profile (typical SWE-bench) — no PM2. Optional Docker Compose via HARNESS_INFRA_SERVICES. Git worktree by default. Launch provisions toolchain declaratively (HARNESS_ECOSYSTEM auto-detects common ecosystems); verify must use resolved tool paths from .env.agent.<id>, never hardcoded interpreter or package-manager paths.',
+  light:
+    'Light profile — static checks and unit tests only; starts nothing. No PM2, no Docker Compose, no port lanes. Git worktree by default. Launch provisions toolchain via harness.env (HARNESS_ECOSYSTEM, HARNESS_INSTALL_CMD) and writes paths to .env.agent.<id>. Keep verification static: quick = typecheck/compile + lint (+ security scanners), full = quick + fast unit tests that need no running service. Do NOT add launch, infra, PM2, compose, health-check or browser stages, and skip the supporting-services step — services the code depends on are out of scope here; a repo that needs them belongs on the default profile.',
   ios:
     'iOS mobile app profile — xcodebuild + iOS Simulator in an isolated git worktree. Set HARNESS_XCODE_SCHEME, workspace/project, HARNESS_SIMULATOR_NAME, HARNESS_BUNDLE_ID. Launch writes XCODEBUILD_BIN to .env.agent.<id>; verify uses it.',
 };

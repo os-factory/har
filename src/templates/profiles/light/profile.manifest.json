@@ -1,0 +1,52 @@
+{
+  "id": "light",
+  "description": "Light \u2014 shared kernel + static checks and unit tests; starts no app and no containers",
+  "bundles": [
+    {
+      "id": "shared-kernel",
+      "path": "runtime-bundles/shared-kernel"
+    },
+    {
+      "id": "runtime-light",
+      "path": "har-boilerplate-light"
+    }
+  ],
+  "capabilities": {
+    "processManager": "none",
+    "appPortLanes": false,
+    "infra": {
+      "defaultServices": [],
+      "portLanes": ""
+    },
+    "defaultStages": [
+      "launch",
+      "verify",
+      "status",
+      "teardown"
+    ],
+    "defaultEnvKeys": [
+      "HARNESS_PROJECT_NAME",
+      "HARNESS_USE_WORKTREE",
+      "HARNESS_AGENT_SLOT_MIN",
+      "HARNESS_AGENT_SLOT_MAX",
+      "HARNESS_ECOSYSTEM",
+      "HARNESS_INFRA_SERVICES"
+    ]
+  },
+  "docs": {
+    "README.md": [
+      "intro",
+      "what-s-in-here",
+      "quick-start",
+      "environment",
+      "verification-contract",
+      "definition-of-done",
+      "run-history",
+      "for-coding-agents",
+      "project-commands",
+      "do-not",
+      "maintaining-this-harness",
+      "session-lifecycle"
+    ]
+  }
+}
