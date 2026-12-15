@@ -1,3 +1,9 @@
+## [2.16.0](https://github.com/os-factory/har/compare/v2.15.1...v2.16.0) (2026-12-15)
+
+### Features
+
+* **proof:** publish proofs without pushing refs by hand, and let CI wait for them ([#731](https://github.com/os-factory/har/issues/731)) ([1948c9f](https://github.com/os-factory/har/commit/1948c9f5dc139ae539413d5891cb8479220adb9b)), closes [#720](https://github.com/os-factory/har/issues/720) [#721](https://github.com/os-factory/har/issues/721) [os-factory/factory-commits#21](https://github.com/os-factory/factory-commits/issues/21)
+
 ## [2.15.1](https://github.com/os-factory/har/compare/v2.15.0...v2.15.1) (2026-12-15)
 
 ### Bug Fixes
