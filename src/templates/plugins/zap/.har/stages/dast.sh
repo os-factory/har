@@ -161,21 +161,137 @@ def zap_started(zap, target):
     zap.network.set_http_proxy_enabled('true')
 PY
 
+# A TCP port that binds on 0.0.0.0 right now. zap-baseline's own check only
+# connects to 127.0.0.1, and on the Linux host network ZAP binds 0.0.0.0, so a
+# port can look free and then fail. The port is released before ZAP binds it.
+pick_free_port() {
+  node -e 'const net=require("net");function listen(host){return new Promise((resolve,reject)=>{const s=net.createServer();s.once("error",reject);s.listen(0,host,()=>{const p=s.address().port;s.close(()=>resolve(p));});});}listen("0.0.0.0").catch(()=>listen("127.0.0.1")).then((p)=>process.stdout.write(String(p)),()=>process.exit(1));'
+}
+
+# Last ZAP log line that says why startup stopped, or empty.
+proxy_failure_reason() {
+  local line reason=""
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in
+      *'Address already in use'*|*'unable to start the main proxy'*|*'Terminating ZAP'*) reason="$line" ;;
+    esac
+  done <"$ZAP_OUT"
+  reason="${reason#"${reason%%[![:space:]]*}"}"
+  printf '%s' "$reason"
+}
+
+proxy_bind_failed() {
+  local line
+  while IFS= read -r line; do
+    case "$line" in
+      *'Address already in use'*|*'unable to start the main proxy'*) return 0 ;;
+    esac
+  done <"$ZAP_OUT"
+  return 1
+}
+
+# zap-baseline waits 600s for a proxy that has already exited, and only then
+# prints zap.out. Mount that file and stop the container when ZAP terminates.
+# Returns 0 after the container exits (ZAP_EXIT set), 10 on a bind failure,
+# 11 when ZAP stopped for another reason.
+CONTAINER=""
+ZAP_PID=""
+cleanup_zap() {
+  if [ -n "${ZAP_PID:-}" ]; then
+    kill "$ZAP_PID" >/dev/null 2>&1 || true
+    ZAP_PID=""
+  fi
+  if [ -n "${CONTAINER:-}" ]; then
+    docker kill "$CONTAINER" >/dev/null 2>&1 || true
+    CONTAINER=""
+  fi
+}
+trap cleanup_zap EXIT
+
+run_zap_once() {
+  local port="$1"
+  local name="har-dast-agent-${AGENT_ID}-${port}"
+  local pid aborted=0 rc=0
+  : >"$SCAN_LOG"
+  : >"$ZAP_OUT"
+  chmod a+rw "$ZAP_OUT"
+  CONTAINER="$name"
+  # -silent: ZAP makes no calls home (no update or add-on checks).
+  # --autooff: the script waits on ZAP's passive scan queue itself. In the default
+  # automation-framework mode ZAP 2.17.1 sometimes writes its report before every
+  # finding is recorded (4 of 10 scans missed a stack trace on the sample app).
+  # PYTHONDONTWRITEBYTECODE: on Linux a __pycache__ for the hook would belong to the
+  # image's zap user and the next run could not clear the artifact directory.
+  # -P: the proxy port chosen above. zap.out is ZAP's own log (cwd /zap).
+  docker run --rm --name "$name" "${DOCKER_NET[@]}" -e PYTHONDONTWRITEBYTECODE=1 \
+    -v "$ARTIFACT_DIR:/zap/wrk:rw" -v "$ZAP_OUT:/zap/zap.out" "$ZAP_IMAGE" \
+    zap-baseline.py -t "$SCAN_TARGET" -m "$ZAP_MINUTES" --autooff -s ${SPIDER_ARGS[@]+"${SPIDER_ARGS[@]}"} \
+    -r report.html -J report.json ${RULE_ARGS[@]+"${RULE_ARGS[@]}"} \
+    --hook=/zap/wrk/zap_hooks.py -P "$port" -z "-silent" >"$SCAN_LOG" 2>&1 &
+  pid=$!
+  ZAP_PID=$pid
+  while kill -0 "$pid" 2>/dev/null; do
+    if grep -q "Terminating ZAP" "$ZAP_OUT" 2>/dev/null; then
+      aborted=1
+      docker kill "$name" >/dev/null 2>&1 || true
+      break
+    fi
+    sleep 1
+  done
+  wait "$pid" || rc=$?
+  ZAP_PID=""
+  CONTAINER=""
+  if [ "$aborted" = 1 ]; then
+    if [ -s "$ZAP_OUT" ]; then
+      printf '\n----- zap.out -----\n' >>"$SCAN_LOG"
+      cat "$ZAP_OUT" >>"$SCAN_LOG"
+    fi
+    if proxy_bind_failed; then
+      return 10
+    fi
+    return 11
+  fi
+  ZAP_EXIT=$rc
+  return 0
+}
+
 # ── Scan ──────────────────────────────────────────────────────────────────────
-log "ZAP baseline on $TARGET (${ZAP_MINUTES} min spider$([ "$ZAP_AJAX" = 1 ] && echo ", browser crawler"), ${ZAP_IMAGE})"
+ZAP_OUT="$ARTIFACT_DIR/zap.out"
 START=$(now_ms)
-set +e
-# -silent: ZAP makes no calls home (no update or add-on checks).
-# --autooff: the script waits on ZAP's passive scan queue itself. In the default
-# automation-framework mode ZAP 2.17.1 sometimes writes its report before every
-# finding is recorded (4 of 10 scans missed a stack trace on the sample app).
-# PYTHONDONTWRITEBYTECODE: on Linux a __pycache__ for the hook would belong to the
-# image's zap user and the next run could not clear the artifact directory.
-docker run --rm "${DOCKER_NET[@]}" -e PYTHONDONTWRITEBYTECODE=1 -v "$ARTIFACT_DIR:/zap/wrk:rw" "$ZAP_IMAGE" \
-  zap-baseline.py -t "$SCAN_TARGET" -m "$ZAP_MINUTES" --autooff -s ${SPIDER_ARGS[@]+"${SPIDER_ARGS[@]}"} \
-  -r report.html -J report.json ${RULE_ARGS[@]+"${RULE_ARGS[@]}"} --hook=/zap/wrk/zap_hooks.py -z "-silent" >"$SCAN_LOG" 2>&1
-ZAP_EXIT=$?
-set -e
+ATTEMPT=1
+TRIED=""
+while [ "$ATTEMPT" -le 2 ]; do
+  PORT="$(pick_free_port)" || result error "Could not choose a free port for ZAP's proxy" "$TARGET"
+  case "$PORT" in
+    ''|*[!0-9]*) result error "Could not choose a free port for ZAP's proxy" "$TARGET" ;;
+  esac
+  TRIED="${TRIED:+$TRIED, }$PORT"
+  if [ "$ATTEMPT" = 1 ]; then
+    log "ZAP baseline on $TARGET (proxy port $PORT, ${ZAP_MINUTES} min spider$([ "$ZAP_AJAX" = 1 ] && echo ", browser crawler"), ${ZAP_IMAGE})"
+  else
+    log "ZAP could not bind its proxy port; retrying on $PORT"
+  fi
+  rc=0
+  run_zap_once "$PORT" || rc=$?
+  case "$rc" in
+    0) break ;;
+    10)
+      if [ "$ATTEMPT" = 2 ]; then
+        TOTAL_MS=$(( $(now_ms) - START ))
+        result error "ZAP could not start its proxy (address already in use). Tried ports ${TRIED}. See .har/artifacts/dast/zap.log" "$TARGET"
+      fi
+      ;;
+    *)
+      TOTAL_MS=$(( $(now_ms) - START ))
+      REASON="$(proxy_failure_reason)" || true
+      if [ -n "$REASON" ]; then
+        result error "ZAP stopped while starting its proxy: ${REASON}. See .har/artifacts/dast/zap.log" "$TARGET"
+      fi
+      result error "ZAP stopped while starting its proxy. See .har/artifacts/dast/zap.log" "$TARGET"
+      ;;
+  esac
+  ATTEMPT=$((ATTEMPT + 1))
+done
 TOTAL_MS=$(( $(now_ms) - START ))
 
 # zap-baseline exits 0, 1 or 2 after a scan and 3 on error. Pass or fail comes
