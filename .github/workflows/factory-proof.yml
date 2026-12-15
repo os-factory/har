@@ -1,0 +1,85 @@
+name: Factory proof
+
+# Requires a Factory Commits proof that `har env verify --full` passed on the PR head's exact tree
+# (CONTRIBUTING.md, "Factory proof"). The proof is self-reported by the machine that ran it, so this
+# check sits next to the Verify workflow, which still runs the stages here; it never replaces it.
+
+on:
+  pull_request:
+    branches:
+      - main
+      - next
+      - 'release/**'
+      - 'v2/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: factory-proof-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  proof:
+    name: Factory proof
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      # Published versions, not this PR's build: the check must not depend on the code it checks.
+      HAR_VERSION: 2.16.0
+      FACTORY_PROOF_VERSION: 0.4.1
+      DO_NOT_TRACK: '1'
+    steps:
+      # The head commit, not the merge commit: only the head carries a proof. From the head's own
+      # repository, so `origin` is the fork on a fork PR, and the fork's notes are the ones read.
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ github.event.pull_request.head.repo.full_name }}
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - name: Install har and git-factory
+        run: npm install -g "@osfactory/har@$HAR_VERSION" "@osfactory/factory-proof@$FACTORY_PROOF_VERSION"
+      - name: Check the head commit's proof
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          IS_FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
+        run: |
+          set -uo pipefail
+          say() { printf '%s\n' "$*" | tee -a "$GITHUB_STEP_SUMMARY"; }
+
+          # Dependabot cannot run a local verify.
+          if [ "$PR_AUTHOR" = "dependabot[bot]" ]; then
+            say "Factory proof not required: pull request by $PR_AUTHOR."
+            exit 0
+          fi
+
+          # --wait fetches refs/notes/factory, and covers a proof that lands just after the push.
+          if har proof verify "$HEAD_SHA" --covers har-verify-full --wait 60s --remote origin --json > "$RUNNER_TEMP/proof.json"; then
+            say "Factory proof found for $HEAD_SHA: $(jq -r '.coverage.reason' "$RUNNER_TEMP/proof.json")."
+            say ""
+            say "| Stage | Status | Seconds |"
+            say "|---|---|---|"
+            DIGEST="$(jq -r '.coverage.attestation.digest' "$RUNNER_TEMP/proof.json")"
+            say "$(har proof show "$HEAD_SHA" --json | jq -r --arg digest "$DIGEST" '
+              .note.attestations[] | select(.digest == $digest) | .envelope.payload | @base64d | fromjson
+              | .predicate.stages[] | "| \(.id) | \(.status) | \((.durationMs // 0) / 1000 | round) |"')"
+            exit 0
+          fi
+
+          reason="$(jq -r '.coverage.reason // "the proof could not be checked"' "$RUNNER_TEMP/proof.json" 2>/dev/null || true)"
+          message="No passing factory proof for $HEAD_SHA: ${reason:-the proof could not be checked}"
+          say "$message."
+          say ""
+          say 'To fix it, run `har hooks install` once per clone, then `har env verify <slot> --full` on this commit.'
+          say '`git push` publishes the proof; if the commit is already pushed, run `har proof publish`. Then re-run this job.'
+          if [ "$IS_FORK" = "true" ]; then
+            # Contributors may not have HAR. The Verify workflow still runs every stage on this PR.
+            echo "::warning title=Factory proof::$message (not required on pull requests from forks)"
+            exit 0
+          fi
+          echo "::error title=Factory proof::$message"
+          exit 1

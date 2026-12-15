@@ -329,6 +329,10 @@ har env complete 1              # reuse last passing full validation + teardown;
 
 Or use MCP `har_run_verification` / `har_complete_environment` (preferred in Cursor). Prefer `complete` over bare `teardown` — it closes the work attempt.
 
+The pull request's **Factory proof** check needs the full verify's proof for the head commit. `git push`
+publishes it (`har hooks install` once per clone); never push `refs/notes/factory` by hand. See
+[CONTRIBUTING.md](./CONTRIBUTING.md#factory-proof).
+
 Do not end the session without a handoff prompt. Never autonomously run `complete`, push, or open a PR. The default handoff recommendation is complete + PR when tooling is available.
 
 If you changed `src/templates/`: `npm run build`, then `har env init --force --profile cli` on a fixture (or `--profile default` for web apps).

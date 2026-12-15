@@ -202,7 +202,14 @@ har env maintain
 
 The authoring agent updates scripts and this README. Review changes before committing.
 
-**Do not** put runtime behavior in YAML — edit the scripts directly.
+Customize through the contract: `harness.env`, stages (`stages.json` + `stages/`), `hooks/` and
+`plugins/`. `har env doctor` validates the result.
+
+## Factory proofs
+
+`HAR_FACTORY_PROOF=notes` in `harness.env` makes every passing full verify a proof in
+`refs/notes/factory`, and `git push` publishes it. Pull requests need one: see
+[CONTRIBUTING.md](../CONTRIBUTING.md#factory-proof).
 
 ## Session lifecycle
 
