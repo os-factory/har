@@ -1,3 +1,4 @@
+import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import { info, success, warn } from '../utils/logging';
@@ -149,6 +150,15 @@ export function readLineProgramFromDir(bundleDir: string, manifest: LineManifest
     );
   }
   return parsed.data;
+}
+
+/**
+ * sha256 hex of a line program as HAR parsed it: the `FactoryLines` record's
+ * `programHash`, and the `policy.digest` of a line run's factory run and proof,
+ * so a receiver can tell which program a run ran under.
+ */
+export function lineProgramHash(program: LineProgram): string {
+  return crypto.createHash('sha256').update(JSON.stringify(program)).digest('hex');
 }
 
 /**

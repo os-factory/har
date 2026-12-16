@@ -1,5 +1,6 @@
 import type { FactoryRun, Prisma, Run, StageResult } from '@prisma/client';
 import { prisma } from '@/lib/db';
+import { LINE_POLICY_PREFIX, VERIFY_QUICK_POLICY_ID, isFullVerifyPolicy, isLineRunPolicy } from '@/lib/run-policy';
 
 /**
  * The verify runs Mission Control shows (slot "last verify", History, the
@@ -17,7 +18,8 @@ import { prisma } from '@/lib/db';
  *
  * Only verify runs exist in v2: launch, teardown and other commands of a 2.0
  * CLI have no record, and a factory line's gate stages are read per stage from
- * the stage results (`latestStageRuns`).
+ * the stage results (`latestStageRuns`). A factory line's own run (policy
+ * `line:<line>/<station>`) is not a verify run and is left out.
  */
 export interface RunFilter {
   repositoryIds: string[];
@@ -36,6 +38,17 @@ export interface RunFilter {
 }
 
 type FactoryRunWithStages = FactoryRun & { stages: StageResult[] };
+
+export { LINE_POLICY_PREFIX, VERIFY_QUICK_POLICY_ID, isFullVerifyPolicy, isLineRunPolicy };
+
+/**
+ * Factory runs that are verifies: a line run (BE-3855) is not one. Its stages
+ * still count per stage (`latestStageRuns`). A run without a policy (1.x) is
+ * a verify; `NOT` alone would drop it, as SQL `NOT LIKE` is never true for null.
+ */
+export const VERIFY_RUN_POLICY: Prisma.FactoryRunWhereInput = {
+  OR: [{ policyId: null }, { NOT: { policyId: { startsWith: LINE_POLICY_PREFIX } } }],
+};
 
 const PASSED = new Set(['pass', 'passed', 'success']);
 
@@ -122,10 +135,14 @@ export async function listRuns(filter: RunFilter): Promise<Run[]> {
     }),
     wantsVerify
       ? prisma.factoryRun.findMany({
-          where: { ...commonWhere(filter, 'factoryRunId'), runId: null } as Prisma.FactoryRunWhereInput,
+          where: {
+            ...commonWhere(filter, 'factoryRunId'),
+            runId: null,
+            AND: VERIFY_RUN_POLICY,
+          } as Prisma.FactoryRunWhereInput,
           orderBy: { startedAt: direction },
           take: filter.take,
-        }).then((runs) => runs.filter((run) => run.runId == null))
+        }).then((runs) => runs.filter((run) => run.runId == null && !isLineRunPolicy(run.policyId)))
       : Promise.resolve([] as FactoryRun[]),
   ]);
   const stages = factoryRuns.length

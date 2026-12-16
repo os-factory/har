@@ -275,6 +275,12 @@ export const LineTreeStationResultSchema = z.object({
   gateRunId: z.guid(),
   scope: z.enum(['team', 'personal']),
   finishedAt: z.string(),
+  /**
+   * Digest of the Factory Commits proof this gate run produced
+   * (`.har/validations/<tree>.<line>@<station>.attestation.json`), when proofs
+   * are on and the attestation was written.
+   */
+  attestationDigest: z.string().optional(),
 });
 
 export type LineTreeStationResult = z.infer<typeof LineTreeStationResultSchema>;

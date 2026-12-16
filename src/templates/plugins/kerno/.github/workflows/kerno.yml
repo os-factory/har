@@ -7,7 +7,8 @@
 #   3. A Kerno agent bound to this checkout (`kerno init`) with a committed suite in .kerno/.
 #
 # The stage relies on the HAR stage runner (harness.env + slot env exported by `har env verify`),
-# so the supported path is to run it inside a launched HAR slot. Adapt the "start app" and
+# so the supported path is to run it through HAR inside a launched slot, never its script
+# directly. `har env verify --full` runs it with the rest of the verify. Adapt the "start app" and
 # "kerno init" steps for your stack. Remove `if: false` once wired up.
 name: Kerno backend validation
 
@@ -33,8 +34,8 @@ jobs:
       #   run: har env launch 1 && <start your app in the slot>
       # - name: Bind a Kerno agent to this checkout
       #   run: kerno init
-      # - name: Run backend validation
-      #   run: ./.har/stages/backend-validation.sh 1
+      # - name: Run the full verify (it includes backend validation)
+      #   run: har env verify 1 --full
       - name: Upload Kerno artifacts
         if: success() || failure()
         uses: actions/upload-artifact@v4

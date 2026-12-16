@@ -14,6 +14,7 @@ import {
   uninstallHooks,
 } from '../src/core/hooks';
 import { recordValidation, findValidation } from '../src/core/validations';
+import { ensureVerifyLine } from '../src/harness/verification';
 
 function sh(cwd: string, command: string, env: NodeJS.ProcessEnv = {}): string {
   return execSync(command, {
@@ -128,6 +129,10 @@ describe('checkCommitGate', () => {
     const partial = checkCommitGate(worktree);
     expect(partial.exitCode).toBe(1);
     expect(partial.messages.join('\n')).toContain('partial verify');
+    // No verify line here: running one would not be a verify, so the gate does not offer it.
+    expect(partial.messages.join('\n')).not.toContain('--line verify');
+    ensureVerifyLine(worktree);
+    expect(checkCommitGate(worktree).messages.join('\n')).toContain('har line gate full --line verify --agent');
   });
 
   it('partial staging of a verified batch is blocked', () => {

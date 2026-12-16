@@ -57,6 +57,11 @@ afterEach(() => {
 describe('har env doctor (#232)', () => {
   it('passes on a healthy 1.0 harness', () => {
     const repo = makeRepo();
+    // Now a healthy harness has no verificationStages list (BE-3859: doctor warns about one).
+    const registryPath = path.join(repo, '.har', 'stages.json');
+    const registry = JSON.parse(fs.readFileSync(registryPath, 'utf8'));
+    delete registry.verificationStages;
+    fs.writeFileSync(registryPath, JSON.stringify(registry, null, 2));
     const report = runDoctor(repo);
     expect(report.contract).toBe('1.0');
     expect(report.findings.filter((f) => f.severity === 'error')).toEqual([]);

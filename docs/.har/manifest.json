@@ -1,12 +1,12 @@
 {
   "version": "1",
-  "runtimeVersion": "1.0.0",
-  "cliVersion": "1.10.0",
   "outputDir": ".har",
   "createdAt": "2026-08-27T13:49:53.453Z",
-  "updatedAt": "2026-08-27T13:49:53.453Z",
+  "updatedAt": "2026-12-14T15:22:14.398Z",
   "adaptationSummary": "Instruction surface collapsed to AGENTS.md (#301): CLAUDE.agent.md lifted into this README, CLAUDE.md is @AGENTS.md",
   "profile": "default",
+  "runtimeVersion": "1.0.0",
+  "cliVersion": "2.13.1",
   "fileChecksums": {
     ".gitignore": "3d63903a846622b1",
     "README.md": "4744f0d918e05115",
@@ -25,17 +25,17 @@
     "stages/readiness.sh": "5ceb071438d92ea5"
   },
   "templateChecksums": {
+    ".gitignore": "3d63903a846622b1",
+    "README.md": "fc4cdedbe5404a4c",
     "STAGES.md": "4b1a83ce3a95aed3",
-    "stages/README.sh": "23b2e858dd2dc27a",
-    "stages/readiness.sh": "5ceb071438d92ea5",
+    "docker-compose.agent.yml": "391c6bd079f77ef5",
     "ecosystem.agent.template.cjs": "d61d6abc056ca32e",
     "env.template": "d219f0f4ae1e60a1",
-    "stages/api-health.sh": "935bdde7cf0f7cab",
-    "docker-compose.agent.yml": "391c6bd079f77ef5",
-    ".gitignore": "3d63903a846622b1",
     "harness.env": "3550d37d5464459d",
     "justfile": "e7c1048680a7a28c",
     "stages.json": "d8dbfe8458467f1f",
-    "README.md": "fc4cdedbe5404a4c"
+    "stages/README.sh": "23b2e858dd2dc27a",
+    "stages/api-health.sh": "935bdde7cf0f7cab",
+    "stages/readiness.sh": "5ceb071438d92ea5"
   }
 }

@@ -21,7 +21,8 @@ vi.mock('@/server/git-worktrees', () => ({
 
 import { prisma } from '@/lib/db';
 import { getAttemptRecord } from '@/server/attempt-record';
-import { listFactoryWorkUnits, loadLiveSlotTotals } from '@/server/work-units';
+import { getFactoryWorkUnitById, listFactoryWorkUnits, loadLiveSlotTotals } from '@/server/work-units';
+import { factoryProofsOf } from '@/server/factory-runs';
 
 const KEY = 'github.com/kernoio-benchmark/ghostfolio';
 const URL = 'https://github.com/kernoio-benchmark/ghostfolio';
@@ -149,5 +150,36 @@ describe('work unit liveness (#557)', () => {
     const repo = await prisma.repository.findFirstOrThrow({ where: { path: '/repos/ghostfolio' } });
     const record = await getAttemptRecord(repo.id, 'attempt::old-7900');
     expect(record?.attempt.live).toBe(false);
+  });
+});
+
+describe('factory line runs are not verifies (BE-3855)', () => {
+  it('leaves a line run out of validations and validation bindings, and labels its proof with its policy', async () => {
+    const line = await prisma.factoryRun.create({
+      data: {
+        factoryRunId: 'run-gf-1-security',
+        attemptId: 'gf-1',
+        workUnitId: 'GF-1',
+        repositoryKey: KEY,
+        tree: 'abc',
+        verdict: 'pass',
+        status: 'pass',
+        full: false,
+        policyId: 'line:security/scan',
+        factoryLine: 'security',
+        station: 'scan',
+        startedAt: new Date('2026-11-30T23:03:00Z'),
+        finishedAt: new Date('2026-11-30T23:04:00Z'),
+      },
+    });
+    const unit = await prisma.workUnit.findFirstOrThrow({ where: { workUnitId: 'GF-1' } });
+
+    const view = await getFactoryWorkUnitById(unit.id);
+
+    expect(view?.factoryRuns.map((run) => run.factoryRunId)).toContain('run-gf-1-security');
+    expect(view?.validations.map((batch) => batch.validationId)).not.toContain('run-gf-1-security');
+    expect(view?.validationBindings.map((run) => run.factoryRunId)).toEqual(['run-gf-1']);
+    const [proof] = await factoryProofsOf([line], new Map());
+    expect(proof.pipelineName).toBe('line:security/scan');
   });
 });

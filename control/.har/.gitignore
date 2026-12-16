@@ -21,3 +21,6 @@ ecosystem.agent.*.config.cjs
 work-units/
 work-attempts/
 validation-bindings/
+
+# Personal factory lines and their stage scripts (har line … --personal)
+local/

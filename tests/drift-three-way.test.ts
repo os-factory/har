@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { execSync } from 'child_process';
 import { maintainHarness } from '../src/core/harness';
 import { writeSlotRegistry } from '../src/core/slot-registry';
 import { handleMcpToolCall } from '../src/mcp/server';
@@ -196,5 +197,43 @@ describe('three-way template drift', () => {
     await maintainHarness({ repoPath, finalize: true });
     expect(fs.existsSync(path.join(repoPath, '.har', TEMPLATE_BASE_DIR, 'README.md'))).toBe(true);
     expect(compareHarnessToTemplate(repoPath).noMergeBase).toEqual([]);
+  });
+
+  it("reads drift in a slot's worktree as in the checkout that launched it", () => {
+    // The worktree has another directory name and no .har/.base/ (ignored): drift
+    // must still render the templates with the launching checkout's project name
+    // and merge from its stored base, so nothing looks changed upstream.
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'har-3way-slot-')));
+    tmpDirs.push(root);
+    const repoPath = path.join(root, 'app');
+    fs.mkdirSync(repoPath);
+    const sh = (cwd: string, command: string) => execSync(command, { cwd, stdio: 'pipe' });
+    sh(repoPath, 'git init -q -b main');
+    sh(repoPath, 'git config user.email har@test.local');
+    sh(repoPath, 'git config user.name har');
+    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'cli' });
+    finalizeHarness(repoPath, 'adapted');
+    sh(repoPath, 'git add -A');
+    sh(repoPath, 'git commit -q -m harness');
+    const slot = path.join(root, 'main-aa71-har-agent-1-5m74');
+    sh(repoPath, `git worktree add -q -b session ${slot}`);
+    writeSlotRegistry(repoPath, {
+      agentId: 1,
+      projectName: 'app',
+      mode: 'worktree',
+      workDir: slot,
+      worktreePath: slot,
+      status: 'active',
+      notifyControl: false,
+    });
+    expect(fs.existsSync(path.join(slot, '.har', TEMPLATE_BASE_DIR))).toBe(false);
+
+    const inMain = compareHarnessToTemplate(repoPath);
+    const inSlot = compareHarnessToTemplate(slot);
+
+    expect(inSlot.upstreamUpdated).toEqual(inMain.upstreamUpdated);
+    expect(inSlot.conflict).toEqual([]);
+    expect(inSlot.noMergeBase).toEqual([]);
+    expect(inSlot.files.filter((file) => file.upstreamUpdated).map((file) => file.file)).toEqual([]);
   });
 });

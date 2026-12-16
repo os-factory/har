@@ -10,6 +10,7 @@ import {
 } from './gitignore-template';
 import {
   computeFileChecksum,
+  findSessionWorktreeOwner,
   getHarnessDir,
   readManifest,
 } from './manifest';
@@ -184,8 +185,19 @@ export function missingPortDocumentationVars(
 
 const substituteProjectName = substituteTemplateTokens;
 
+/**
+ * The checkout a harness was generated in: the launching checkout when
+ * `repoPath` is a HAR slot's worktree, else `repoPath`. A slot's worktree has
+ * another directory name (`main-aa71-har-agent-1-…`) and no `.har/.base/`
+ * (ignored), so drift read from it would report every templated file as
+ * changed upstream, with no base to merge from.
+ */
+function generatedCheckout(resolvedRepoPath: string): string {
+  return findSessionWorktreeOwner(resolvedRepoPath)?.harnessRoot ?? resolvedRepoPath;
+}
+
 function projectNameFor(resolvedRepoPath: string): string {
-  return path.basename(resolvedRepoPath).toLowerCase().replace(/[^a-z0-9]/g, '_');
+  return path.basename(generatedCheckout(resolvedRepoPath)).toLowerCase().replace(/[^a-z0-9]/g, '_');
 }
 
 interface RenderedTemplate {
@@ -285,14 +297,15 @@ export function readTemplateBase(
   recordedChecksum: string | undefined,
 ): string | null {
   if (recordedChecksum === undefined) return null;
-  const basePath = path.join(
-    getHarnessDir(path.resolve(repoPath)),
-    TEMPLATE_BASE_DIR,
-    templateFileForHarness(harnessFile),
-  );
-  if (!fs.existsSync(basePath)) return null;
-  const content = fs.readFileSync(basePath, 'utf8');
-  return computeFileChecksum(content) === recordedChecksum ? content : null;
+  // The checkout's own base, else (a slot's worktree has none) the launching checkout's.
+  const resolved = path.resolve(repoPath);
+  for (const root of new Set([resolved, generatedCheckout(resolved)])) {
+    const basePath = path.join(getHarnessDir(root), TEMPLATE_BASE_DIR, templateFileForHarness(harnessFile));
+    if (!fs.existsSync(basePath)) continue;
+    const content = fs.readFileSync(basePath, 'utf8');
+    if (computeFileChecksum(content) === recordedChecksum) return content;
+  }
+  return null;
 }
 
 /**
