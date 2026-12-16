@@ -505,6 +505,11 @@ export async function handleHqConnect(argv: HqConnectArgs): Promise<void> {
   }
 }
 
+function savedPortal(): { portalUrl: string; source: string } {
+  const { url, source } = resolvePortalUrl();
+  return { portalUrl: url, source: PORTAL_SOURCE_LABEL[source] };
+}
+
 /**
  * The sign-in half of `har kerno connect`, for onboarding: the browser login and
  * the Kerno destination aligned with the org, without choosing repositories
@@ -516,11 +521,6 @@ export async function handleHqConnect(argv: HqConnectArgs): Promise<void> {
  * asks the browser to preselect its org, warns when another org was picked
  * there, and throws instead of returning null: onboarding cannot go on without it.
  */
-function savedPortal(): { portalUrl: string; source: string } {
-  const { url, source } = resolvePortalUrl();
-  return { portalUrl: url, source: PORTAL_SOURCE_LABEL[source] };
-}
-
 export async function signInToHq(options: { repoPath: string; target?: KernoOrgTarget }): Promise<{ label: string } | null> {
   const { target } = options;
   const { portalUrl, source } = target ? { portalUrl: target.portalUrl, source: '--kerno' } : savedPortal();
