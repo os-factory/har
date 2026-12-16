@@ -794,7 +794,7 @@ network. `git push --no-verify` skips it. `status` shows whether it is installed
 
 ```bash
 har proof show [rev] [--repo .] [--json]
-har proof verify [rev|A..B] [--min-level L0|L1|L2|L3] [--allowed-signers <file>] [--accept-carried] [--covers <policy>[:<stage>]] [--wait <duration>] [--remote <name>] [--repo .] [--json]
+har proof verify [rev|A..B] [--min-level L0|L1|L2|L3] [--allowed-signers <file>] [--accept-carried] [--covers <policy>[:<stage>]] [--wait <duration>] [--remote <name>] [--store all|notes|kerno] [--repo .] [--json]
 har proof carry <original> [rebased] --base <rev> [--old-base <rev>] [--repo .] [--json]
 har proof publish [rev...] [--remote <name>] [--timeout <seconds>] [--repo .] [--json]
 har proof sync [remote] [--no-push] [--repo .] [--json]
@@ -832,6 +832,18 @@ It prints what it waited for and how it ended, and `--json` adds `wait`: `for`,
 `arrived`, `timed-out`, or `stopped`: no remote to ask, or `verify` could not run) and the
 last answer of each `sources` entry. Once the time runs out, the exit code is what it
 would be without `--wait`.
+
+`--store` names where `verify` reads proofs: `notes`, `kerno` or `all` (the default).
+With `all`, the local notes come first. When they do not prove the commit and the
+repository is connected to Kerno with a scope above `off`, or `HAR_PORTAL_TOKEN` is set
+(CI: a portal API key; `HAR_PORTAL_URL` for a Kerno other than the hosted one), HAR asks
+Kerno for the proofs it holds for that commit and its tree: once, or on every round with
+`--wait`. Only the commit and tree ids are sent. Kerno gives envelopes, not a verdict:
+the same `git factory verify` checks each one, on a throwaway copy of the notes, so
+nothing is written to `refs/notes/factory`. `coverage.attestation.source` says `notes` or
+`kerno`, and `--json` adds `kerno` (`status`, `detail`, `proofs`, and the ones `refused`,
+with their problem code) when it was asked. Kerno down, or a rejected key, is one warning
+and the answer is the notes'. A range reads the notes only.
 
 `--accept-carried` also accepts proofs carried across a rebase: level L1, printed as
 `(carried from <commit>)`. `carry` carries the passing proof of `<original>` onto its

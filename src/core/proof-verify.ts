@@ -1,8 +1,10 @@
 import { spawnSync } from 'child_process';
+import * as path from 'path';
 import { abortStaleNotesMerge, callFactoryProofBounded } from './proof-publish';
 import {
   FACTORY_PROOF_SYNC_MIN_VERSION,
   FACTORY_RUN_PREDICATE_TYPE,
+  type FactoryAttestationEntry,
   type FactoryProofQueryInput,
   type FactoryProofQueryResult,
   factoryProofInstallHint,
@@ -12,6 +14,7 @@ import {
   resolveFactoryProofBin,
   runFactoryProofQuery,
 } from './proof';
+import { kernoProofSource, resolveKernoProofReceiver, withScratchNotes } from './proof-store-kerno';
 
 /**
  * `har proof verify --covers <policy>[:<stage>] --wait <duration>` (#721).
@@ -25,8 +28,12 @@ import {
  * `--wait` covers the race where CI starts before the proof arrives: it asks
  * each {@link ProofSource} for news (today the remote's factory notes, fetched
  * and merged the way `git factory sync --no-push` does) and checks again until
- * the proof qualifies or the time runs out. Another store (SPEC §7.4) plugs in
- * as one more source; the checks here stay the same.
+ * the proof qualifies or the time runs out.
+ *
+ * Kerno is a second source (SPEC §7.4) when the repository is connected to it
+ * or `HAR_PORTAL_TOKEN` is set. It is asked only when the local notes are not
+ * enough, once without `--wait`, and what it answers goes through the same
+ * verifier.
  */
 
 /** `--covers` value: the policy an attestation must carry, and optionally a stage that must have passed. */
@@ -62,6 +69,8 @@ export function formatCoversSpec(spec: CoversSpec): string {
 export const MAX_PROOF_WAIT_MS = 10 * 60_000;
 /** Pause between two fetches while waiting. */
 export const PROOF_WAIT_POLL_MS = 3_000;
+/** Longest a verify without `--wait` spends asking Kerno. */
+const PROOF_LOOKUP_ONCE_MS = 5_000;
 
 /** `--wait` value: `90`, `90s`, `1.5m`, `500ms`. Seconds without a unit; at most {@link MAX_PROOF_WAIT_MS}. */
 export function parseWaitDuration(raw: string | number): number | { error: string } {
@@ -81,7 +90,7 @@ export function parseWaitDuration(raw: string | number): number | { error: strin
 
 /** One attestation as a store holds it; never trusted until the checks below and the verifier ran. */
 export interface SourcedAttestation {
-  /** Where it came from (`notes` today). */
+  /** Where it came from: `notes` or `kerno`. */
   source: string;
   digest?: string;
   /** Base64 DSSE payload: the in-toto statement. */
@@ -112,7 +121,14 @@ export interface ProofSource {
   refresh(timeoutMs: number): Promise<ProofSourceRefresh>;
   /** The attestations this store holds for `commit`. Never throws. */
   attestations(commit: string): SourcedAttestation[];
+  /** Asked once even without `--wait`: nothing it holds is here until it is asked. */
+  readonly remote?: boolean;
+  /** Entries it answered that are in no local note; the verifier reads them from a throwaway copy of the notes. */
+  held?(): readonly FactoryAttestationEntry[];
 }
+
+export const PROOF_STORES = ['all', 'notes', 'kerno'] as const;
+export type ProofStore = (typeof PROOF_STORES)[number];
 
 const NOTES_REF = 'refs/notes/factory';
 
@@ -303,7 +319,9 @@ export interface ProofVerifyInput extends Omit<FactoryProofQueryInput, 'command'
   remote?: string;
   /** Pause between fetches (default {@link PROOF_WAIT_POLL_MS}). */
   pollIntervalMs?: number;
-  /** Stores asked while waiting (default: the factory notes). */
+  /** Which stores to read (default `all`: the notes, and Kerno when connected). Kerno is never asked for a range. */
+  store?: ProofStore;
+  /** Stores to read instead of the ones `store` names (tests). */
   sources?: ProofSource[];
   /** Called once, when the proof is not there yet and the wait starts. */
   onWait?: (message: string) => void;
@@ -335,6 +353,15 @@ export interface ProofVerifyResult extends FactoryProofQueryResult {
   covers?: boolean;
   coverage?: ProofCoverage;
   wait?: ProofWaitReport;
+  /** What Kerno answered, when it was asked. */
+  kerno?: KernoProofReport;
+}
+
+export interface KernoProofReport extends ProofSourceRefresh {
+  /** Proofs it returned for the commit or its tree. */
+  proofs: number;
+  /** Those the verifier refused, each with its problem code. */
+  refused: string[];
 }
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, Math.max(0, ms)));
@@ -350,30 +377,83 @@ function usage(message: string): ProofVerifyResult {
 }
 
 /**
- * `git factory verify` plus `--covers` and `--wait`. Without either it is
- * exactly {@link runFactoryProofQuery}. Exit code: the verifier's (0, 1, 2);
- * with `covers`, 1 also when the proof verified but does not cover. Never throws.
+ * `git factory verify` plus `--covers`, `--wait` and Kerno as a second store.
+ * Without any of them it is exactly {@link runFactoryProofQuery}. Exit code: the
+ * verifier's (0, 1, 2); with `covers`, 1 also when the proof verified but does
+ * not cover. Kerno failing changes no exit code. Never throws.
  */
 export async function runProofVerify(input: ProofVerifyInput): Promise<ProofVerifyResult> {
   const waitMs = Math.max(0, Math.min(input.waitMs ?? 0, MAX_PROOF_WAIT_MS));
-  const query = () => runFactoryProofQuery({ ...input, command: 'verify' });
-  if (!input.covers && waitMs === 0) return query();
-
+  const store = input.store ?? 'all';
   const rev = input.rev ?? 'HEAD';
-  if (input.covers && rev.includes('..')) return usage('--covers checks one commit, not a range');
-  if (rev.startsWith('-')) return usage(`invalid revision: ${rev}`);
-  let target: { commit: string; tree: string } | undefined;
-  if (input.covers) {
-    target = resolveCommitAndTree(input.repoPath, rev);
-    if (!target) return usage(`unknown revision: ${rev}`);
+  const range = rev.includes('..');
+  if (store === 'kerno' && range) return usage('--store kerno checks one commit, not a range');
+  const env = { ...process.env, ...input.env };
+  const receiver = store === 'notes' || range || input.sources ? undefined : resolveKernoProofReceiver(input.repoPath, env);
+  if (store === 'kerno' && !receiver && !input.sources) {
+    return usage('--store kerno: not connected to Kerno for this repository (har kerno connect, or HAR_PORTAL_TOKEN)');
   }
-  const sources = input.sources ?? [factoryNotesSource(input)];
+  const query = () => runFactoryProofQuery({ ...input, command: 'verify' });
+  if (!input.covers && waitMs === 0 && !receiver && !input.sources) return query();
+
+  if (input.covers && range) return usage('--covers checks one commit, not a range');
+  if (rev.startsWith('-')) return usage(`invalid revision: ${rev}`);
+  const target = range ? undefined : resolveCommitAndTree(input.repoPath, rev);
+  if (!target && (input.covers || store === 'kerno')) return usage(`unknown revision: ${rev}`);
+  const sources = input.sources ?? [
+    ...(store === 'kerno' ? [] : [factoryNotesSource(input)]),
+    ...(receiver && target ? [kernoProofSource({ receiver, target })] : []),
+  ];
+  const last = new Map<string, ProofSourceRefresh>();
+  let refused: string[] = [];
+
+  /** The verifier's answer and the attestations it read: the notes, plus what the remote stores hold. */
+  const read = (): { verified: FactoryProofQueryResult; attestations: SourcedAttestation[] } => {
+    const held = sources.flatMap((source) => (source.held?.() ?? []).map((entry) => ({ source: source.name, entry })));
+    const own = target ? sources.flatMap((source) => source.attestations(target.commit)) : [];
+    const bin = input.bin ?? resolveFactoryProofBin(input.env);
+    if (!target || !bin || (held.length === 0 && store !== 'kerno')) return { verified: query(), attestations: own };
+    const inNotes = new Set(own.map((entry) => entry.digest));
+    try {
+      return withScratchNotes(
+        {
+          repoPath: input.repoPath,
+          bin,
+          commit: target.commit,
+          entries: held.map(({ entry }) => entry),
+          withNotes: store !== 'kerno',
+          env: input.env,
+        },
+        (scratch) => {
+          refused = scratch.refused;
+          const verified = runFactoryProofQuery({
+            ...input,
+            command: 'verify',
+            repoPath: scratch.repoPath,
+            rev: target.commit,
+            bin,
+            env: scratch.env,
+            ...(input.allowedSigners ? { allowedSigners: path.resolve(input.repoPath, input.allowedSigners) } : {}),
+          });
+          const attestations = readNoteAttestations(scratch.repoPath, target.commit).map((entry) => ({
+            ...entry,
+            source: inNotes.has(entry.digest) ? 'notes' : (held.find((h) => h.entry.digest === entry.digest)?.source ?? 'notes'),
+          }));
+          return { verified, attestations };
+        },
+      );
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err);
+      for (const name of new Set(held.map((h) => h.source))) last.set(name, { source: name, status: 'failed', detail });
+      return { verified: query(), attestations: own };
+    }
+  };
 
   const check = () => {
-    const verified = query();
+    const { verified, attestations } = read();
     if (!input.covers || !target) return { verified, ok: verified.code === 0, coverage: undefined };
     const spec = input.covers;
-    const found = evaluateCovers(sources.flatMap((source) => source.attestations(target!.commit)), target, spec);
+    const found = evaluateCovers(attestations, target, spec);
     const coverage: ProofCoverage = {
       policy: spec.policy,
       stage: spec.stage ?? null,
@@ -393,19 +473,27 @@ export async function runProofVerify(input: ProofVerifyInput): Promise<ProofVeri
   const label = input.covers
     ? `a proof of ${target!.commit.slice(0, 12)} covering ${formatCoversSpec(input.covers)}`
     : `a proof of ${rev} at ${input.minLevel ?? 'L1'} or above`;
+  const ask = async (asked: ProofSource[], timeoutMs: number) => {
+    const answers = await Promise.all(asked.map((source) => source.refresh(timeoutMs)));
+    for (const answer of answers) last.set(answer.source, answer);
+    return asked.filter((_, i) => answers[i].status !== 'unavailable');
+  };
   let state = check();
   let fetches = 0;
   let outcome: ProofWaitOutcome = state.ok ? 'present' : 'timed-out';
-  const last = new Map<string, ProofSourceRefresh>();
-  if (!state.ok && state.verified.code !== 2 && waitMs > 0) {
+  if (!state.ok && state.verified.code !== 2 && waitMs === 0) {
+    const remote = sources.filter((source) => source.remote);
+    if (remote.length > 0) {
+      await ask(remote, PROOF_LOOKUP_ONCE_MS);
+      state = check();
+    }
+  } else if (!state.ok && state.verified.code !== 2) {
     const names = sources.map((source) => source.name).join(', ');
     input.onWait?.(`Waiting up to ${Math.round(waitMs / 100) / 10}s for ${label} (asking: ${names})`);
     let live = [...sources];
     while (Date.now() < deadline) {
       fetches += 1;
-      const answers = await Promise.all(live.map((source) => source.refresh(deadline - Date.now())));
-      for (const answer of answers) last.set(answer.source, answer);
-      live = live.filter((_, i) => answers[i].status !== 'unavailable');
+      live = await ask(live, deadline - Date.now());
       state = check();
       if (state.ok) {
         outcome = 'arrived';
@@ -417,7 +505,7 @@ export async function runProofVerify(input: ProofVerifyInput): Promise<ProofVeri
       }
       await sleep(Math.min(input.pollIntervalMs ?? PROOF_WAIT_POLL_MS, deadline - Date.now()));
     }
-  } else if (!state.ok && state.verified.code === 2 && waitMs > 0) {
+  } else if (!state.ok && waitMs > 0) {
     outcome = 'stopped';
   }
 
@@ -427,16 +515,16 @@ export async function runProofVerify(input: ProofVerifyInput): Promise<ProofVeri
     waitMs > 0
       ? { for: label, timeoutMs: waitMs, elapsedMs: Date.now() - started, fetches, outcome, sources: [...last.values()] }
       : undefined;
-  const base = typeof verified.result === 'object' && verified.result !== null ? (verified.result as object) : {};
-  return {
-    ...verified,
-    code,
-    result: {
-      ...base,
-      ...(coverage ? { covers: state.ok, coverage } : {}),
-      ...(wait ? { wait } : {}),
-    },
+  const answer = last.get('kerno');
+  const kerno: KernoProofReport | undefined = answer
+    ? { ...answer, proofs: sources.find((source) => source.name === 'kerno')?.held?.().length ?? 0, refused }
+    : undefined;
+  const extra = {
     ...(coverage ? { covers: state.ok, coverage } : {}),
     ...(wait ? { wait } : {}),
+    ...(kerno ? { kerno } : {}),
   };
+  if (Object.keys(extra).length === 0) return { ...verified, code };
+  const base = typeof verified.result === 'object' && verified.result !== null ? (verified.result as object) : {};
+  return { ...verified, code, result: { ...base, ...extra }, ...extra };
 }
