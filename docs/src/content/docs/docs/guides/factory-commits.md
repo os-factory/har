@@ -87,8 +87,8 @@ write the line (`--proofs off|notes|notes+trailers` answers without asking).
 HAR reads the mode from the main checkout's `.har/harness.env`, also inside slot
 worktrees. Set it there once: verify, the commit hooks and `har hooks status` in every
 slot use the same mode, even when a worktree's own copy of `harness.env` lacks the line.
-The stage list and the `.har/stages.json` digest in a slot's proof come from the slot's
-own tree instead, so the proof describes the configuration that tree carries (the main
+The stage list and the policy digest in a slot's proof come from the slot's own tree
+instead, so the proof describes the configuration that tree carries (the main
 checkout's copy is used only when the slot has no `.har/stages.json`).
 
 - **Unset (the default)** is `off`, whatever is installed on the machine. The launch
@@ -501,8 +501,10 @@ History is permanent and often public. A HAR proof contains:
 - the tree hash, the HAR validation id and its start and end times;
 - when the slot is bound to a work unit: the work unit id and tracker (for example
   `github`), and the attempt id;
-- the verify policy (`har-verify-full`) and a hash of `.har/stages.json`, or for a line
-  run its policy (`line:<line>/<station>`) and a hash of its program; and each
+- the verify policy (`har-verify-full`) and a hash of what defines it: the `verify`
+  line's program, or `.har/stages.json` in a repository that still lists
+  `verificationStages`; or for a line run its policy (`line:<line>/<station>`) and a
+  hash of its program; and each
   stage's id, kind, status and duration;
 - the HAR version and whether it ran locally or in CI.
 

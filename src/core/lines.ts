@@ -576,8 +576,10 @@ function resolveLineId(repoPath: string, station: string, lineHint: LineHint, li
  * Run the cumulative gate for one station.
  *
  * Runs the tagged stages through `RunService.runStage` — the same executor and
- * the same `.har/runs/` records as any other stage. It never calls verify and
- * never adds these stages to the verify plan.
+ * the same `.har/runs/` records as any other stage, and never adds them to the
+ * verify plan. The team's `verify` line at one of verify's stations is the
+ * exception: it is a verify, so it runs through `har env verify`
+ * (`options.runVerifyLine`).
  */
 export async function runLineGate(options: RunLineGateOptions): Promise<RunLineGateResult> {
   const repoPath = path.resolve(options.repoPath);

@@ -1,3 +1,4 @@
+import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -21,7 +22,9 @@ import { listLineGateRuns } from '../src/core/line-gates';
 import { checkRequiredLines } from '../src/core/line-results';
 import { resolveVerifyLineStation } from '../src/core/line-programs';
 import { buildVerifyPlan } from '../src/runtime';
-import { getVerifyStageIds, listImplicitLineIds, resolveVerifyLinePlan } from '../src/harness/verify-line';
+import { getVerifyStageIds, listImplicitLineIds, readVerifyLineProgram, resolveVerifyLinePlan } from '../src/harness/verify-line';
+import { lineProgramHash } from '../src/harness/lines';
+import { readPolicyDigest } from '../src/core/proof';
 
 // Reuse of an earlier pass is under test, which happens outside CI only
 // (ci.lines: rerun makes CI run every line): run as on a developer's machine.
@@ -189,6 +192,23 @@ describe('the verify line plan', () => {
     expect(getVerifyStageIds(slot)).toEqual(['legacy']);
     const plan = buildVerifyPlan(slot, 1, ['--full'], process.env);
     expect(plan.shellCommand).toContain('unset HAR_VERIFY_STAGES HAR_VERIFY_LINE');
+  });
+
+  it("the verify policy digest is the verify line's program hash, and changes with its gate", () => {
+    const { slot } = makeRepo();
+    const before = readPolicyDigest(slot);
+    expect(before).toBe(lineProgramHash(readVerifyLineProgram(slot)!));
+
+    setGate(slot, 'verify', [['smoke', 'quick']]);
+    const after = readPolicyDigest(slot);
+    expect(after).toBe(lineProgramHash(readVerifyLineProgram(slot)!));
+    expect(after).not.toBe(before);
+  });
+
+  it('a repo that lists verificationStages keeps the digest of .har/stages.json', () => {
+    const { slot } = makeRepo({ legacy: true });
+    const bytes = fs.readFileSync(path.join(slot, '.har', 'stages.json'));
+    expect(readPolicyDigest(slot)).toBe(crypto.createHash('sha256').update(bytes).digest('hex'));
   });
 
   it('hands the runner the station stage ids', () => {
