@@ -1,3 +1,9 @@
+## [2.17.0](https://github.com/os-factory/har/compare/v2.16.0...v2.17.0) (2026-12-16)
+
+### Features
+
+* **lines:** HAR 2.1, factory lines replace verification pipelines ([#700](https://github.com/os-factory/har/issues/700)) ([9fe8661](https://github.com/os-factory/har/commit/9fe86613e53b24d04407c9d50aa15cc8165aae60)), closes [#686](https://github.com/os-factory/har/issues/686) [#688](https://github.com/os-factory/har/issues/688) [#693](https://github.com/os-factory/har/issues/693) [#695](https://github.com/os-factory/har/issues/695) [#686](https://github.com/os-factory/har/issues/686) [#688](https://github.com/os-factory/har/issues/688) [#693](https://github.com/os-factory/har/issues/693) [#695](https://github.com/os-factory/har/issues/695) [#701](https://github.com/os-factory/har/issues/701) [kernoio/becore#2727](https://github.com/kernoio/becore/issues/2727) [kernoio/becore#2727](https://github.com/kernoio/becore/issues/2727)
+
 ## [2.16.0](https://github.com/os-factory/har/compare/v2.15.1...v2.16.0) (2026-12-15)
 
 ### Features
