@@ -109,6 +109,21 @@ In Cursor, prefer MCP tools (`har_launch_environment`, `har_run_verification`, `
 
 With `har hooks install`, `git commit` is blocked unless the staged tree matches a state that passed full verify (a tree hash under `.har/validations/`). Any edit after verify requires re-running `har env verify <id> --full`. Stage everything you verified (`git add -A`); do not bypass the gate (`--no-verify`, `HAR_SKIP_GATE=1`).
 
+### Factory proof
+
+Pull requests need a [Factory Commits proof](https://harproject.dev/docs/guides/factory-commits/): a record, in git notes, that a full verify passed on the head commit's exact tree. The **Factory proof** check ([`factory-proof.yml`](.github/workflows/factory-proof.yml)) looks for it. Any of the three harnesses' full verify counts.
+
+Run `har hooks install` once per clone. After that it is automatic: `har env verify <id> --full` writes the proof, the commit gets it as a note, and `git push` publishes the note before the branch. If the check is red:
+
+- **No proof on this commit:** run the full verify on it (after a rebase, an amend or GitHub's "Update branch" too, since each makes a new tree).
+- **The proof exists but was not published** (verified after the push, hook missing, push offline): run `har proof publish`.
+
+Then re-run the job: pushing notes starts no workflow.
+
+The proof says what ran on the author's machine, and the author could alter it. CI therefore still runs the stages itself in the Verify workflow.
+
+**From a fork**, the same steps publish the proof to your fork, and the check reads it there. A missing proof is only a warning on fork pull requests, so you do not need HAR to contribute. Dependabot pull requests need none.
+
 ## Running the CLI locally
 
 Pick one of these approaches:

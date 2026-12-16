@@ -3,7 +3,7 @@
 > **This monorepo:** root `.har/` is the CLI profile (no Playwright). Browser E2E is registered in [`control/.har/stages.json`](../control/.har/stages.json).
 
 Stages are the harness's single vocabulary for runnable checks and lifecycle
-actions. Everything — shipped plugins (`playwright`, `rocketsim`, `kerno`, `gitleaks`, `trivy`, `semgrep`), your
+actions. Everything — shipped plugins (`playwright`, `cypress`, `rocketsim`, `kerno`, `gitleaks`, `hadolint`, `trivy`, `semgrep`, `sonarcloud`, `zap`, `ticket-review`), your
 project's test/lint commands, bespoke validation scripts — registers in
 `.har/stages.json` with the same schema, and agents interact with stages only
 through that registry (CLI `har env verify`, MCP `har_run_stage` /
@@ -35,25 +35,36 @@ Philosophy: *plugins install stages; agents only talk to the stage registry.*
 ```
 
 Optional stage fields: `cwd` (working directory), `env` (extra env vars),
-`group`, `acceptsArgs` (extra CLI args the stage accepts, e.g. `["--full"]`).
+`group`, `acceptsArgs` (extra CLI args the stage accepts, e.g. `["--full"]`),
+`timeoutMs` (time limit in ms).
+
+Every stage run is time-limited: its `timeoutMs`, else
+`HARNESS_STAGE_TIMEOUT_MS` in `harness.env`, else 30 minutes. Past the limit
+HAR kills the stage's whole process tree (SIGTERM, then SIGKILL) and records
+the stage as failed with reason `timeout`. Raise `timeoutMs` for a stage that
+legitimately runs longer; do not rely on it to end a command that never exits.
 
 ## Two ways to define a stage
 
 **Command stages** — the default for simple checks (`npm test`, `swiftlint`,
-`make check`). One JSON entry, zero files:
+`make check`). One JSON entry in `.har/stages.json`, zero files:
 
-```bash
-har env add-stage unit-tests-fast --custom --kind test --command "npm test" --verification
+```json
+{ "id": "unit-tests-fast", "kind": "test", "command": "npm test", "tier": "quick" }
 ```
+
+(add the id to `verificationStages` to run it during verify).
 
 **Script stages** — for anything that needs the slot's env, ports, or
-artifacts. Scaffold a contract-compliant skeleton:
+artifacts. Scaffold a project-owned plugin with a contract-compliant skeleton:
 
 ```bash
-har env add-stage db-integrity --custom --script --description "Check DB invariants"
+har plugin create db-integrity --description "Check DB invariants"
+har env add-plugin db-integrity
 ```
 
-then implement the TODO block in `.har/stages/db-integrity.sh`.
+then implement the TODO block in `.har/plugins/db-integrity/stages/db-integrity.sh`
+and reinstall with `har env add-plugin db-integrity --force`.
 
 ## The stage script contract
 
@@ -75,10 +86,17 @@ The scaffolded skeleton implements all of this — replace its TODO block.
 
 ## Verification membership
 
-Listing a stage id in `verificationStages` is what includes it in
-`har env verify <id> --full`. Ids that match a registered stage run via their
-script/command; ids without a registry entry (e.g. `typecheck`, `api-health`)
-are inline steps owned by `har env verify`. Lifecycle kinds
+`verificationStages` is the single namespace for the verification pipeline:
+every id listed must resolve to a registered stage of kind `test` or `custom`,
+and the list order is the execution order. There are no inline steps — the
+ecosystem defaults (`typecheck`, `unit-tests`, `lint`, `readiness`, and
+`api-health` on web profiles) are ordinary registered stages, written at init
+from `HARNESS_ECOSYSTEM`.
+
+Each stage may declare `"tier": "quick" | "full"` (default `full`). Plain
+`har env verify <id>` runs the `quick`-tier stages; `--full` runs the whole
+list. Unresolvable ids are reported by validation (and `har env doctor`) and
+skipped with a warning at run time. Lifecycle kinds
 (`setup`/`launch`/`reset`/`teardown`/`inspect`) and `verify` itself never run
 as part of verification, even if listed.
 
@@ -94,9 +112,16 @@ committed.
 `har env add-plugin --list` shows available plugins; `har env add-plugin
 playwright` (web), `har env add-plugin rocketsim` (iOS), or `har env
 add-plugin kerno` (backend), `har env add-plugin gitleaks` (secrets scanning, any
-stack), or `har env add-plugin trivy` (dependency + IaC security scan, any stack),
+stack), or `har env add-plugin hadolint` (Dockerfile lint, any stack),
+or `har env add-plugin trivy` (dependency + IaC security scan, any stack),
 or `har env add-plugin semgrep` (SAST, any stack),
-or `har env add-plugin cypress` (browser e2e)
+or `har env add-plugin sonarcloud` (SonarQube Cloud quality gate, any stack),
+or `har env add-plugin zap` (OWASP ZAP passive scan of the running app),
+or `har env add-plugin cypress` (browser e2e),
+or `har env add-plugin ticket-review` (checks the change against its ticket's acceptance criteria, any stack)
 installs one. A
 plugin is just packaging: it copies files, merges `package.json` fragments,
-and registers stages through the exact same registry as `add-stage --custom`.
+and registers stages through the exact same registry as everything else.
+Project-owned plugins live in `.har/plugins/<id>/` (`har plugin create <id>`)
+and install from any of four sources — bundled, local, npm, or git — with the
+same format.
