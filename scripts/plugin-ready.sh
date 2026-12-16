@@ -37,7 +37,7 @@ for id in $IDS; do
     continue
   fi
   echo "==> plugin-ready: $id"
-  PLUGIN="$id" HAR_SRC="$ROOT" node "$ROOT/dist/index.js" line gate ${STATION:+"$STATION"} --pipeline plugin-ready --repo "$ROOT" --rerun || STATUS=1
+  PLUGIN="$id" HAR_SRC="$ROOT" node "$ROOT/dist/index.js" pipeline gate ${STATION:+"$STATION"} --pipeline plugin-ready --repo "$ROOT" --rerun || STATUS=1
 done
 [ -n "$IDS" ] || echo "No plugins to check."
 exit $STATUS
