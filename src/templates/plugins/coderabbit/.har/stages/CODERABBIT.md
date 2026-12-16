@@ -1,53 +1,60 @@
 # CodeRabbit code review (`code-review` stage)
 
 Installed by `har env add-plugin coderabbit`. The `code-review` stage (kind
-`custom`, tier `full`) makes a [CodeRabbit CLI](https://docs.coderabbit.ai/cli)
-review of the session part of `har env verify --full`.
+`test`, tier `full`) runs a [CodeRabbit CLI](https://docs.coderabbit.ai/cli)
+review of the slot's diff on every `har env verify --full`.
 
-HAR never calls a model, and this stage never runs CodeRabbit. The coding agent
-runs `coderabbit review --agent` and saves its output. The stage reads that file
-and checks it.
+## What it runs
 
-## Workflow
+In the slot's work dir:
 
-1. **Get the command.** When the change is done, run
-   `har env run-stage <slot> code-review`. With no review saved it fails and
-   prints the command for this slot:
+```bash
+coderabbit review --agent --base-commit <slot base> --include-untracked
+```
 
-   ```bash
-   coderabbit review --agent --base-commit <slot base> --include-untracked \
-     > .har/artifacts/code-review/review.ndjson
-   ```
+`--base-commit` is the commit the slot was launched from, so the review covers
+the whole session: committed, uncommitted and new files. Before the review the
+stage runs `coderabbit auth status --agent`, and fails straight away when the
+CLI is not signed in (otherwise the CLI would start a browser login and wait).
+With no changes in the session, the stage skips and passes without calling
+CodeRabbit.
 
-   Run it in the slot's work dir. `--base-commit` is the commit the slot was
-   launched from, so the review covers the whole session: committed,
-   uncommitted and new files. A review can take several minutes. Sign in
-   first (`coderabbit auth status`): without a saved sign-in the CLI starts a
-   browser login and ends without a review.
-2. **Handle findings.** Run the stage again. It lists every finding at or above
-   the gate with a short id. For each one, either:
-   - fix it, then run the review again (a fixed finding is no longer reported), or
-   - decline it with a reason in `.har/artifacts/code-review/declined.json`:
+Run it on its own with `./.har/stages/code-review.sh <slot>` or
+`har env run-stage <slot> code-review`.
 
-     ```json
-     { "3f2a9c1d0b": "The input is validated by the caller in api/routes.ts" }
-     ```
+## Setup
 
-3. **Verify.** `har env verify <slot> --full` runs the stage.
+1. Install: `curl -fsSL https://cli.coderabbit.ai/install.sh | sh`, or
+   `brew install coderabbit`.
+2. Sign in: `coderabbit auth login`. On headless machines and in CI, use an
+   Agentic API key: `coderabbit auth login --api-key <key>`.
+3. Optional: `.coderabbit.yaml` at the repo root configures the review itself
+   (profile, path filters, instructions); the CLI reads it.
 
 ## What fails the stage
 
 | Check | Fails when |
 |---|---|
-| Review saved | `review.ndjson` is missing (the error also says when the `coderabbit` CLI is not installed) |
-| Review is current | a file the session changed was modified after `review.ndjson` was saved |
-| Review is complete | CodeRabbit reported an `error`, stopped to wait for a person (`action_required`: sign-in or paid-review confirmation), there is no `complete` event, the outcome is `failed`, files were left unreviewed, or the review ran in another directory than the slot's work dir |
+| CLI | `coderabbit` (or `CODERABBIT_BIN`) is not found, or is not signed in |
+| Review is complete | the CLI printed no `--agent` output, reported an `error`, stopped to wait for a person (`action_required`: sign-in or paid-review confirmation), printed no `complete` event, reported outcome `failed` or unreviewed files, exited non-zero, or hit the time limit |
 | Findings | a finding at or above `CODE_REVIEW_GATE` is not declined with a reason |
 
-With no changes in the session, the stage skips and passes. Findings below the
-gate are listed in the report and never block. A `reused: true` review, findings
-declined that the latest review no longer reports, and lines that are not JSON
-are warnings.
+Findings below the gate are listed in the report and never block. A review
+CodeRabbit reused (`reused: true`) and lines that are not JSON are warnings.
+
+## Declining a finding
+
+When a finding at or above the gate does not apply, add its id (from the stage
+output, `findings.json` or `report.md`) and a reason to
+`.har/artifacts/code-review/declined.json` in the work dir:
+
+```json
+{ "3f2a9c1d0b": "The input is validated by the caller in api/routes.ts" }
+```
+
+The stage keeps this file across runs. A finding id is a hash of the file name
+and the finding's title, so it stays the same when a later review reports the
+same issue again. The report shows each declined finding with its reason.
 
 ## Configuration
 
@@ -56,38 +63,38 @@ In `.har/harness.env`:
 | Variable | Default | Meaning |
 |---|---|---|
 | `CODE_REVIEW_GATE` | `major` | Lowest severity that blocks: `critical`, `major`, `minor`, `trivial` or `info` |
-
-Review behaviour itself (profile, path filters, instructions) is configured in
-CodeRabbit's own `.coderabbit.yaml`, which the CLI reads.
+| `CODE_REVIEW_TIMEOUT_MS` | `1500000` (25 min) | Time limit for the review. The stage's own `timeoutMs` in `stages.json` is 30 min; raise both together |
+| `CODERABBIT_BIN` | `coderabbit` on PATH | CLI to run; a relative path is taken from the work dir |
 
 ## Files
 
 Per slot, under `<work dir>/.har/artifacts/code-review/`:
 
-| File | Written by | Content |
-|---|---|---|
-| `review.ndjson` | the agent | `coderabbit review --agent` output |
-| `declined.json` | the agent | `{ "<finding id>": "<reason>" }` |
-| `findings.json` | the stage | every finding: id, severity, location, title, whether it blocks |
-| `report.json` | the stage | the stage result |
-| `report.md` | the stage | a summary and the findings table |
+| File | Content |
+|---|---|
+| `review.ndjson` | `coderabbit review --agent` output of the last run |
+| `coderabbit.log` | the CLI's stderr |
+| `declined.json` | yours, optional: `{ "<finding id>": "<reason>" }` |
+| `findings.json` | every finding: id, severity, location, title, whether it blocks |
+| `report.json` | the stage result |
+| `report.md` | a summary and the findings table |
 
-A finding id is a hash of the file name and the finding's title, so it stays the
-same when a later review reports the same issue again.
+## What CodeRabbit receives, and what it costs
 
-## What CodeRabbit receives
+The review uploads the slot's diff to CodeRabbit's service, where a model
+reviews it. Every run of the stage is a new review and uses your
+organization's review allowance (or usage credits, depending on your plan), and
+can take several minutes. If your code must not leave the machine, do not
+install this plugin. See CodeRabbit's docs for data handling, the EU region
+(`coderabbit auth login --region eu`) and self-hosted installs.
 
-Running `coderabbit review` uploads the selected diff to CodeRabbit's service,
-where a model reviews it, and uses your organization's review allowance. HAR
-does not send anything to CodeRabbit: the agent's own run of the CLI does. If
-your code must not leave the machine, do not install this plugin. See
-CodeRabbit's docs for data handling, the EU region (`coderabbit auth login
---region eu`) and self-hosted installs.
+The stage only reads the review. It never comments on or edits a PR, and HAR
+does not send the report anywhere.
 
 ## Using the report
 
-The plugin only produces evidence. Where `report.md` goes is up to your team.
-To have it on your PRs, say so in your own `AGENTS.md`, for example:
+Where `report.md` goes is up to your team. To have it on your PRs, say so in
+your own `AGENTS.md`, for example:
 
 ```markdown
 When you open a PR, include .har/artifacts/code-review/report.md in its description.

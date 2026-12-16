@@ -6,16 +6,15 @@
  * Plain CommonJS, no dependencies: it runs on any Node >= 18 without an install
  * step, and exports its pure helpers for tests.
  *
- * HAR never calls a model, and this stage never runs CodeRabbit. The coding
- * agent already in the session runs `coderabbit review --agent` and saves its
- * NDJSON output. The stage checks that the saved review covers the session as
- * it is now, that CodeRabbit finished it, and that every finding at or above
- * the gate was fixed (a later review no longer reports it) or declined with a
- * reason.
+ * The stage runs `coderabbit review --agent` on the slot's diff (everything since
+ * the slot's base commit, including uncommitted and untracked files), saves the
+ * NDJSON output, and fails when the review did not complete or reports a finding
+ * at or above the gate that is not declined with a reason.
  *
  * Files, per slot, under <work dir>/.har/artifacts/code-review/:
- *   review.ndjson   `coderabbit review --agent` output (written by the agent)
- *   declined.json   { "<finding id>": "why it does not apply" } (written by the agent)
+ *   review.ndjson   `coderabbit review --agent` output (this run)
+ *   coderabbit.log  the CLI's stderr
+ *   declined.json   optional, kept across runs: { "<finding id>": "why it does not apply" }
  *   findings.json   every finding with its id, severity and whether it blocks
  *   report.json     the stage result, for the evidence pipeline
  *   report.md       a short summary and the findings table
@@ -25,15 +24,19 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { execFileSync, spawnSync } = require('child_process');
 
 const STAGE_ID = 'code-review';
 const SEVERITIES = ['none', 'info', 'trivial', 'minor', 'major', 'critical'];
 const GATES = ['critical', 'major', 'minor', 'trivial', 'info'];
 const DEFAULT_GATE = 'major';
+const DEFAULT_TIMEOUT_MS = 25 * 60 * 1000;
 const REVIEW_FILE = 'review.ndjson';
+const LOG_FILE = 'coderabbit.log';
 const DECLINED_FILE = 'declined.json';
 const LIST_MAX = 20;
+const INSTALL_HELP =
+  'Install the CodeRabbit CLI (curl -fsSL https://cli.coderabbit.ai/install.sh | sh, or brew install coderabbit), then sign in with coderabbit auth login';
 
 function log(message) {
   process.stderr.write(`==> [${STAGE_ID}] ${message}\n`);
@@ -60,22 +63,6 @@ function writeJson(file, value) {
   fs.writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`);
 }
 
-function mtime(file) {
-  try {
-    return fs.statSync(file).mtimeMs;
-  } catch {
-    return 0;
-  }
-}
-
-function realpath(p) {
-  try {
-    return fs.realpathSync(p);
-  } catch {
-    return path.resolve(p);
-  }
-}
-
 function resolveBase(workDir, harnessDir, agentId) {
   const slot = harnessDir ? readJson(path.join(harnessDir, 'slots', `agent-${agentId}.json`)) : null;
   if (slot && slot.baseCommit) return slot.baseCommit;
@@ -96,22 +83,57 @@ function changedFiles(workDir, base) {
   return [...files].filter((f) => !f.startsWith('.har/')).sort();
 }
 
-function onPath(command, env) {
-  for (const dir of String(env.PATH || '').split(path.delimiter)) {
-    if (!dir) continue;
+/** The CLI to run: CODERABBIT_BIN (relative paths are from the work dir), else coderabbit on PATH. */
+function resolveCli(env, workDir) {
+  const configured = String(env.CODERABBIT_BIN || '').trim();
+  const candidates = [];
+  if (configured) {
+    if (configured.includes('/')) candidates.push(path.resolve(workDir, configured));
+    else for (const dir of String(env.PATH || '').split(path.delimiter)) if (dir) candidates.push(path.join(dir, configured));
+  } else {
+    for (const dir of String(env.PATH || '').split(path.delimiter)) {
+      if (!dir) continue;
+      candidates.push(path.join(dir, 'coderabbit'), path.join(dir, 'cr'));
+    }
+  }
+  for (const file of candidates) {
     try {
-      fs.accessSync(path.join(dir, command), fs.constants.X_OK);
-      return true;
+      fs.accessSync(file, fs.constants.X_OK);
+      if (fs.statSync(file).isFile()) return file;
     } catch {
       /* keep looking */
     }
   }
-  return false;
+  return '';
 }
 
-function reviewCommand(base) {
-  const scope = base ? ` --base-commit ${base}` : '';
-  return `coderabbit review --agent${scope} --include-untracked > .har/artifacts/code-review/${REVIEW_FILE}`;
+function reviewArgs(base) {
+  return ['review', '--agent', ...(base ? ['--base-commit', base] : []), '--include-untracked'];
+}
+
+function parseLines(text) {
+  const events = [];
+  for (const raw of String(text).split('\n')) {
+    const line = raw.trim();
+    if (!line) continue;
+    try {
+      const event = JSON.parse(line);
+      if (event && typeof event === 'object') events.push(event);
+    } catch {
+      /* not JSON */
+    }
+  }
+  return events;
+}
+
+/** true / false from `coderabbit auth status --agent`, or undefined when it cannot tell. */
+function parseAuthStatus(text) {
+  let authenticated;
+  for (const event of parseLines(text)) {
+    if (typeof event.authenticated === 'boolean') authenticated = event.authenticated;
+    if (event.reviewCredentialStatus === 'reauthentication_required') authenticated = false;
+  }
+  return authenticated;
 }
 
 function severityRank(severity) {
@@ -136,7 +158,7 @@ function firstLine(text, max = 100) {
 
 /** Parse `coderabbit review --agent` NDJSON. Unknown event types are ignored. */
 function parseReview(text) {
-  const parsed = { context: null, findings: [], complete: null, errors: [], actionRequired: null, badLines: 0, events: 0 };
+  const parsed = { findings: [], complete: null, errors: [], actionRequired: null, badLines: 0, events: 0 };
   for (const raw of String(text).split('\n')) {
     const line = raw.trim();
     if (!line) continue;
@@ -152,8 +174,7 @@ function parseReview(text) {
       continue;
     }
     parsed.events += 1;
-    if (event.type === 'review_context') parsed.context = event;
-    else if (event.type === 'finding') parsed.findings.push(event);
+    if (event.type === 'finding') parsed.findings.push(event);
     else if (event.type === 'complete') parsed.complete = event;
     else if (event.type === 'error') parsed.errors.push(event);
     else if (event.type === 'action_required') parsed.actionRequired = event;
@@ -161,7 +182,7 @@ function parseReview(text) {
   return parsed;
 }
 
-/** Why the saved review cannot be trusted as a whole review of the session. */
+/** Why the review cannot be trusted as a whole review of the diff. */
 function incompleteReasons(parsed) {
   const reasons = [];
   for (const error of parsed.errors) {
@@ -201,7 +222,7 @@ function normalizeDeclined(raw) {
   return { declined, problems };
 }
 
-/** The gate decision, from the parsed review and the agent's declined findings. */
+/** The gate decision, from the parsed review and the declined findings. */
 function evaluate({ parsed, gate, declined }) {
   const gateRank = severityRank(gate);
   const findings = parsed.findings.map((event) => {
@@ -256,17 +277,31 @@ function renderMarkdown(result) {
     lines.push('');
   }
   for (const reason of result.incomplete || []) lines.push(`- Incomplete: ${reason}`);
-  if ((result.stale_files || []).length) lines.push(`- Changed after the review: ${result.stale_files.join(', ')}`);
+  if (result.error) lines.push(`- Error: ${result.error}`);
   return `${lines.join('\n').trimEnd()}\n`;
 }
 
-function run(env = process.env) {
+function defaultExec(cli, args, { cwd, env, timeoutMs, stdoutFile, stderrFile }) {
+  const out = fs.openSync(stdoutFile, 'w');
+  const err = fs.openSync(stderrFile, 'a');
+  try {
+    const r = spawnSync(cli, args, { cwd, env, stdio: ['ignore', out, err], timeout: timeoutMs, killSignal: 'SIGTERM' });
+    return { code: r.status, timedOut: Boolean(r.error && r.error.code === 'ETIMEDOUT'), error: r.error };
+  } finally {
+    fs.closeSync(out);
+    fs.closeSync(err);
+  }
+}
+
+function run(env = process.env, deps = {}) {
+  const exec = deps.exec || defaultExec;
   const agentId = env.AGENT_ID || '';
   const workDir = env.WORK_DIR;
   if (!workDir) throw new Error(`No slot work dir for agent ${agentId}: run har env launch ${agentId} first`);
   const harnessDir = env.HAR_HARNESS_DIR || '';
   const outDir = path.join(workDir, '.har', 'artifacts', STAGE_ID);
   const reviewPath = path.join(outDir, REVIEW_FILE);
+  const logPath = path.join(outDir, LOG_FILE);
   const declinedPath = path.join(outDir, DECLINED_FILE);
   const artifacts = [{ path: `.har/artifacts/${STAGE_ID}`, kind: 'directory' }];
 
@@ -275,19 +310,23 @@ function run(env = process.env) {
   let gate = DEFAULT_GATE;
   if (requested && GATES.includes(requested)) gate = requested;
   else if (requested) warnings.push(`CODE_REVIEW_GATE=${requested} is not one of ${GATES.join(', ')}; using ${DEFAULT_GATE}`);
+  const timeoutMs = Number(env.CODE_REVIEW_TIMEOUT_MS) > 0 ? Number(env.CODE_REVIEW_TIMEOUT_MS) : DEFAULT_TIMEOUT_MS;
+
+  fs.mkdirSync(outDir, { recursive: true });
+  for (const file of [REVIEW_FILE, LOG_FILE, 'findings.json', 'report.json', 'report.md']) {
+    fs.rmSync(path.join(outDir, file), { force: true });
+  }
 
   const base = resolveBase(workDir, harnessDir, agentId);
   const changed = changedFiles(workDir, base);
-  const command = reviewCommand(base);
-  const result = { status: 'pass', stageId: STAGE_ID, kind: 'custom', gate, base: base || undefined, command };
+  const args = reviewArgs(base);
+  const result = { status: 'pass', stageId: STAGE_ID, kind: 'test', gate, base: base || undefined };
 
   const finish = (fields) => {
     Object.assign(result, fields);
     if (warnings.length) result.warnings = warnings;
     result.artifacts = artifacts;
-    fs.mkdirSync(outDir, { recursive: true });
-    const report = { ...result };
-    writeJson(path.join(outDir, 'report.json'), report);
+    writeJson(path.join(outDir, 'report.json'), result);
     fs.writeFileSync(path.join(outDir, 'report.md'), renderMarkdown(result));
     delete result.findingsList;
     return result;
@@ -298,37 +337,39 @@ function run(env = process.env) {
     return finish({ summary: 'No changes in this session, nothing to review.', skipped: true });
   }
 
-  if (!fs.existsSync(reviewPath)) {
-    const actions = [`In ${workDir}, run: ${command}`, 'It can take several minutes. Then run this stage again.'];
-    if (!onPath('coderabbit', env)) {
-      log('✗ No saved review, and the coderabbit CLI is not on PATH.');
-      log('  Install it: curl -fsSL https://cli.coderabbit.ai/install.sh | sh   (or brew install coderabbit)');
-      log('  Sign in:    coderabbit auth login   (headless: coderabbit auth login --api-key <key>)');
-      for (const a of actions) log(`  ${a}`);
-      return finish({
-        status: 'fail',
-        summary: 'No CodeRabbit review saved for this session.',
-        error: 'coderabbit CLI not found on PATH. Install it from https://cli.coderabbit.ai/install.sh (or brew install coderabbit), sign in with coderabbit auth login, then save a review',
-        changed_files: changed.length,
-        actions,
-      });
-    }
-    log(`✗ No saved review. ${actions[0]}`);
-    log(`  ${actions[1]}`);
-    return finish({
-      status: 'fail',
-      summary: 'No CodeRabbit review saved for this session.',
-      error: `no review at .har/artifacts/${STAGE_ID}/${REVIEW_FILE}`,
-      changed_files: changed.length,
-      actions,
-    });
+  const cli = resolveCli(env, workDir);
+  if (!cli) {
+    const what = env.CODERABBIT_BIN ? `CODERABBIT_BIN=${env.CODERABBIT_BIN} is not an executable file` : 'coderabbit CLI not found on PATH';
+    log(`✗ ${what}`);
+    log(`  ${INSTALL_HELP}`);
+    return finish({ status: 'fail', summary: 'CodeRabbit CLI not available.', error: `${what}. ${INSTALL_HELP}`, changed_files: changed.length });
+  }
+  result.command = [path.basename(cli), ...args].join(' ');
+
+  // Without a saved sign-in, `review` starts a browser login and waits; check first.
+  const authFile = path.join(outDir, 'auth-status.ndjson');
+  exec(cli, ['auth', 'status', '--agent'], { cwd: workDir, env, timeoutMs: 60000, stdoutFile: authFile, stderrFile: logPath });
+  const authenticated = parseAuthStatus(fs.existsSync(authFile) ? fs.readFileSync(authFile, 'utf8') : '');
+  fs.rmSync(authFile, { force: true });
+  if (authenticated === false) {
+    const error = 'CodeRabbit CLI is not signed in. Run coderabbit auth login (headless machines: coderabbit auth login --api-key <key>)';
+    log(`✗ ${error}`);
+    return finish({ status: 'fail', summary: 'CodeRabbit CLI is not signed in.', error, changed_files: changed.length });
   }
 
-  const parsed = parseReview(fs.readFileSync(reviewPath, 'utf8'));
+  log(`${result.command} on ${changed.length} changed file(s); this can take several minutes`);
+  const ran = exec(cli, args, { cwd: workDir, env, timeoutMs, stdoutFile: reviewPath, stderrFile: logPath });
+  const parsed = parseReview(fs.existsSync(reviewPath) ? fs.readFileSync(reviewPath, 'utf8') : '');
+
   if (parsed.events === 0) {
-    const error = `.har/artifacts/${STAGE_ID}/${REVIEW_FILE} is not coderabbit review --agent output (no JSON events)`;
+    const why = ran.timedOut
+      ? `timed out after ${Math.round(timeoutMs / 60000)}m (CODE_REVIEW_TIMEOUT_MS)`
+      : ran.error
+        ? ran.error.message
+        : `exited ${ran.code} without --agent output`;
+    const error = `coderabbit review ${why}, see .har/artifacts/${STAGE_ID}/${LOG_FILE}`;
     log(`✗ ${error}`);
-    return finish({ status: 'fail', summary: 'The saved review could not be read.', error, actions: [`Run: ${command}`] });
+    return finish({ status: 'fail', summary: 'CodeRabbit produced no review.', error, changed_files: changed.length });
   }
   if (parsed.badLines) warnings.push(`${parsed.badLines} line(s) of ${REVIEW_FILE} are not JSON and were skipped`);
   if (parsed.complete && parsed.complete.reused) {
@@ -336,14 +377,8 @@ function run(env = process.env) {
   }
 
   const incomplete = incompleteReasons(parsed);
-
-  const reviewedDir = parsed.context && parsed.context.workingDirectory;
-  if (reviewedDir && realpath(reviewedDir) !== realpath(workDir)) {
-    incomplete.push(`the review ran in ${reviewedDir}, not in this slot's work dir ${workDir}`);
-  }
-
-  const reviewedAt = mtime(reviewPath);
-  const stale = changed.filter((f) => mtime(path.join(workDir, f)) > reviewedAt);
+  if (ran.timedOut) incomplete.push(`coderabbit review timed out after ${Math.round(timeoutMs / 60000)}m (CODE_REVIEW_TIMEOUT_MS)`);
+  else if (ran.code !== 0 && ran.code !== null && incomplete.length === 0) incomplete.push(`coderabbit review exited ${ran.code}`);
 
   const declinedRaw = fs.existsSync(declinedPath) ? readJson(declinedPath) : undefined;
   const { declined, problems } = normalizeDeclined(declinedRaw);
@@ -351,33 +386,24 @@ function run(env = process.env) {
   warnings.push(...problems);
   const outcome = evaluate({ parsed, gate, declined });
   if (outcome.unknownDeclined.length) {
-    warnings.push(`${DECLINED_FILE} lists finding(s) the latest review does not report: ${outcome.unknownDeclined.join(', ')}`);
+    warnings.push(`${DECLINED_FILE} lists finding(s) this review does not report: ${outcome.unknownDeclined.join(', ')}`);
   }
 
   writeJson(path.join(outDir, 'findings.json'), outcome.findings);
 
-  const actions = [];
-  if (incomplete.length) actions.push(`Fix the cause, then run the review again: ${command}`);
-  if (stale.length) actions.push(`Files changed after the review was saved. Run it again: ${command}`);
-  if (outcome.blocking.length) {
-    actions.push(
-      `Fix each blocking finding and run the review again, or record why it does not apply in .har/artifacts/${STAGE_ID}/${DECLINED_FILE} as { "<id>": "<reason>" }`,
-    );
-  }
-
-  const fail = incomplete.length > 0 || stale.length > 0 || outcome.blocking.length > 0;
+  const fail = incomplete.length > 0 || outcome.blocking.length > 0;
   const parts = [`${outcome.findings.length} finding(s)`, `${outcome.blocking.length} blocking at ${gate} or above`];
   if (outcome.declinedAtGate.length) parts.push(`${outcome.declinedAtGate.length} declined`);
   if (incomplete.length) parts.push('review incomplete');
-  if (stale.length) parts.push(`${stale.length} file(s) changed after the review`);
   const summary = `${parts.join(', ')}.`;
 
   if (fail) {
     log(`✗ ${summary}`);
     for (const reason of incomplete) log(`  incomplete: ${reason}`);
-    for (const f of stale.slice(0, LIST_MAX)) log(`  changed after review: ${f}`);
     for (const f of outcome.blocking.slice(0, LIST_MAX)) log(`  blocking ${f.id} [${f.severity}] ${location(f)}: ${f.title}`);
-    for (const a of actions) log(`  → ${a}`);
+    if (outcome.blocking.length) {
+      log(`  Each blocking finding fails the stage until the code no longer has it, or it is declined with a reason in .har/artifacts/${STAGE_ID}/${DECLINED_FILE}`);
+    }
   } else {
     log(`✓ ${summary}`);
   }
@@ -386,15 +412,12 @@ function run(env = process.env) {
     status: fail ? 'fail' : 'pass',
     summary,
     changed_files: changed.length,
-    reviewed_at: new Date(reviewedAt).toISOString(),
     findings_count: outcome.findings.length,
     by_severity: outcome.bySeverity,
     blocking_count: outcome.blocking.length,
     blocking: outcome.blocking.slice(0, LIST_MAX).map((f) => ({ id: f.id, severity: f.severity, location: location(f), title: f.title })),
     declined_count: outcome.declinedAtGate.length,
     incomplete: incomplete.length ? incomplete : undefined,
-    stale_files: stale.length ? stale.slice(0, LIST_MAX) : undefined,
-    actions: actions.length ? actions : undefined,
     findingsList: outcome.findings,
   });
 }
@@ -409,7 +432,7 @@ if (require.main === module) {
   try {
     result = run();
   } catch (error) {
-    result = { status: 'fail', stageId: STAGE_ID, kind: 'custom', error: error.message };
+    result = { status: 'fail', stageId: STAGE_ID, kind: 'test', error: error.message };
   }
   process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
   process.exit(result.status === 'pass' ? 0 : 1);
@@ -420,10 +443,12 @@ module.exports = {
   SEVERITIES,
   findingId,
   parseReview,
+  parseAuthStatus,
   incompleteReasons,
   normalizeDeclined,
   evaluate,
-  reviewCommand,
+  reviewArgs,
+  resolveCli,
   renderMarkdown,
   run,
 };

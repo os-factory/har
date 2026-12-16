@@ -1,3 +1,0 @@
-{"type":"status","phase":"auth","status":"starting_login"}
-{"type":"status","phase":"auth","status":"automatic_login_failed","message":"Automatic login was cancelled."}
-{"type":"action_required","phase":"auth","action":"run_interactive_login","message":"This login attempt is closed. Ask the user to run coderabbit auth login in a user-controlled terminal on the machine that runs reviews.","command":"coderabbit auth login"}

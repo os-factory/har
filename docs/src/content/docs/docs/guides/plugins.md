@@ -388,33 +388,30 @@ own `AGENTS.md` (for example: "When you open a PR, add
 har env add-plugin coderabbit
 ```
 
-This adds a `code-review` custom stage (tier `full`) that makes a
-[CodeRabbit CLI](https://docs.coderabbit.ai/cli) review of the session part of
-verify. HAR never calls a model, and the stage never runs CodeRabbit: the coding
-agent runs the review and saves it, and the stage checks the saved file.
+This adds a `code-review` test stage (tier `full`) that runs a
+[CodeRabbit CLI](https://docs.coderabbit.ai/cli) review of the slot's diff on
+every `har env verify --full`:
 
-1. **Install and sign in** once: `curl -fsSL https://cli.coderabbit.ai/install.sh | sh`
-   (or `brew install coderabbit`), then `coderabbit auth login`
-   (`--api-key` on headless machines).
-2. **Review.** `har env launch` reminds the agent to run
-   `har env run-stage <slot> code-review` when the change is done. The stage
-   prints the command for the slot,
-   `coderabbit review --agent --base-commit <slot base> --include-untracked`,
-   with its output saved to `.har/artifacts/code-review/review.ndjson`.
-3. **Handle findings.** The agent fixes each finding at or above the gate and
-   reviews again, or declines it with a reason in
-   `.har/artifacts/code-review/declined.json` (`{ "<id>": "<reason>" }`).
-4. **Verify.** `har env verify <slot> --full` fails when the review is missing,
-   older than a changed file, incomplete (an error, no `complete` event, a
-   failed outcome or unreviewed files), or has an undeclined finding at or
-   above `CODE_REVIEW_GATE` (default `major`). It writes `report.md` and
-   `findings.json` next to the review.
+```bash
+coderabbit review --agent --base-commit <slot base> --include-untracked
+```
 
-With no changes in the session, the stage skips and passes. The review lives
-outside the tracked files, so the stage has `"reuse": false`. The agent's
-CodeRabbit run uploads the diff to CodeRabbit, where a model reviews it, and uses
-the organization's review allowance; HAR itself sends nothing. See
-`.har/stages/CODERABBIT.md` after install.
+The review covers everything since the slot's base commit, uncommitted and new
+files included. The stage fails when the CLI is missing or not signed in (it
+checks `coderabbit auth status` first, so it never waits on a browser login),
+when the review is incomplete (an error, a sign-in or payment prompt, no
+`complete` event, a failed outcome, unreviewed files or the time limit), or
+when a finding at or above `CODE_REVIEW_GATE` (default `major`) is not declined
+with a reason in `.har/artifacts/code-review/declined.json`. It writes
+`review.ndjson`, `findings.json` and `report.md` in the work dir. With no
+changes in the session it skips and passes without calling CodeRabbit.
+
+Install the CLI with `curl -fsSL https://cli.coderabbit.ai/install.sh | sh` (or
+`brew install coderabbit`) and sign in with `coderabbit auth login`
+(`--api-key` on headless machines and in CI). Each run uploads the diff to
+CodeRabbit, where a model reviews it, and uses the organization's review
+allowance. The review is a remote analysis, so the stage has `"reuse": false`.
+See `.har/stages/CODERABBIT.md` after install.
 
 ## Writing a plugin
 
@@ -434,7 +431,9 @@ evidence on PRs itself, once, for every plugin.
 
 - commits, pushes or merges;
 - opens, edits or comments on a PR, issue or ticket, or posts to a chat;
-- calls a language model;
+- calls a language model API itself. A stage may run a vendor's analysis tool
+  that uses one on the vendor's side (the coderabbit plugin runs CodeRabbit's
+  CLI), when the stage docs say what the tool sends and what it costs;
 - sends data anywhere but HAR's own evidence pipeline (run records, verification
   traces). If a tool it runs talks to its vendor (rule downloads, metrics, as
   Semgrep's `auto` config does), say so in the stage docs and offer a

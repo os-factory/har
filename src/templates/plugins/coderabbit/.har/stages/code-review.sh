@@ -1,16 +1,21 @@
 #!/usr/bin/env bash
-# CodeRabbit code review check for an agent slot.
-# The coding agent runs `coderabbit review --agent` and saves its output; this
-# stage checks that the saved review covers the session as it is now, finished,
-# and has no finding at or above the gate left unfixed or undeclined.
-# HAR never calls a model: this stage never runs CodeRabbit.
-# Outputs JSON to stdout, human-readable progress and actions to stderr.
+# CodeRabbit code review for an agent slot.
+# Runs `coderabbit review --agent` on the slot's diff (everything since the slot's
+# base commit, uncommitted and untracked files included), saves the findings, and
+# fails when the review is incomplete or reports a finding at or above the gate
+# that is not declined with a reason.
+# Outputs JSON to stdout, human-readable progress to stderr.
 #
 # Usage: ./.har/stages/code-review.sh <agent-id>
 #   (or: har env run-stage <agent-id> code-review)
 #
-# Config (.har/harness.env, optional):
+# Prerequisite: the CodeRabbit CLI, signed in (coderabbit auth login).
+# The CLI uploads the diff to CodeRabbit, where a model reviews it.
+#
+# Config (.har/harness.env, all optional):
 #   CODE_REVIEW_GATE=critical|major|minor|trivial|info   lowest blocking severity (default major)
+#   CODE_REVIEW_TIMEOUT_MS=<ms>                          review time limit (default 25 minutes)
+#   CODERABBIT_BIN=<path>                                CLI to run (default coderabbit on PATH)
 #
 # Files: <work dir>/.har/artifacts/code-review/ (see ./.har/stages/CODERABBIT.md)
 set -euo pipefail
@@ -34,7 +39,8 @@ WORK_DIR="${WORK_DIR:?No slot work dir for agent ${AGENT_ID}. Run har env launch
 START=$(now_ms)
 set +e
 OUTPUT="$(AGENT_ID="$AGENT_ID" WORK_DIR="$WORK_DIR" HAR_HARNESS_DIR="$HARNESS_DIR" \
-  CODE_REVIEW_GATE="${CODE_REVIEW_GATE:-}" node "$STAGES_DIR/code-review.cjs" run)"
+  CODE_REVIEW_GATE="${CODE_REVIEW_GATE:-}" CODE_REVIEW_TIMEOUT_MS="${CODE_REVIEW_TIMEOUT_MS:-}" \
+  CODERABBIT_BIN="${CODERABBIT_BIN:-}" node "$STAGES_DIR/code-review.cjs" run)"
 EXIT=$?
 set -e
 END=$(now_ms)
@@ -46,7 +52,7 @@ process.stdin.on('data', (d) => (s += d)).on('end', () => {
   try {
     out = JSON.parse(s);
   } catch {
-    out = { status: 'fail', stageId: 'code-review', kind: 'custom', error: 'code-review.cjs crashed, see stderr' };
+    out = { status: 'fail', stageId: 'code-review', kind: 'test', error: 'code-review.cjs crashed, see stderr' };
   }
   out.agent_id = Number(process.env.AGENT_ID);
   out.durationMs = Math.max(0, Number(process.env.DURATION_MS));

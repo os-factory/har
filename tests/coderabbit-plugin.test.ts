@@ -21,7 +21,7 @@ const finding = (severity: string, fileName: string, title: string) => ({
 const COMPLETE = { type: 'complete', status: 'review_completed', findings: 0 };
 
 describe('coderabbit review parsing', () => {
-  it('reads findings, the complete event and errors, and skips non-JSON lines', () => {
+  it('reads findings and the complete event, and skips non-JSON lines', () => {
     const parsed = review.parseReview(
       [
         JSON.stringify({ type: 'review_context', workingDirectory: '/w' }),
@@ -31,7 +31,6 @@ describe('coderabbit review parsing', () => {
         JSON.stringify(COMPLETE),
       ].join('\n'),
     );
-    expect(parsed.context).toMatchObject({ workingDirectory: '/w' });
     expect(parsed.findings).toHaveLength(1);
     expect(parsed.complete).toMatchObject({ status: 'review_completed' });
     expect(parsed.badLines).toBe(1);
@@ -88,6 +87,18 @@ describe('coderabbit review parsing', () => {
     expect(review.evaluate({ parsed, gate: 'minor', declined: new Map() }).blocking).toHaveLength(3);
   });
 
+  it('reads the sign-in state from auth status --agent', () => {
+    expect(review.parseAuthStatus('{"type":"status","phase":"auth","status":"not_authenticated","authenticated":false}\n')).toBe(false);
+    expect(review.parseAuthStatus('{"type":"status","authenticated":true}\n')).toBe(true);
+    expect(review.parseAuthStatus('{"authenticated":true,"reviewCredentialStatus":"reauthentication_required"}')).toBe(false);
+    expect(review.parseAuthStatus('not json')).toBeUndefined();
+  });
+
+  it('reviews the whole session from the slot base', () => {
+    expect(review.reviewArgs('abc123')).toEqual(['review', '--agent', '--base-commit', 'abc123', '--include-untracked']);
+    expect(review.reviewArgs('')).toEqual(['review', '--agent', '--include-untracked']);
+  });
+
   it('rejects declined entries without a reason', () => {
     expect(review.normalizeDeclined({ abc: '  ' }).problems).toEqual(['declined.json: finding abc has no reason']);
     expect(review.normalizeDeclined(['x']).problems[0]).toMatch(/must be an object/);
@@ -98,22 +109,22 @@ describe('coderabbit code-review stage run', () => {
   let root: string;
   let workDir: string;
   let harnessDir: string;
+  let fakeCli: string;
+  let baseCommit: string;
   let stderr: jest.SpyInstance;
   const gitEnv = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
 
   const out = (name: string) => path.join(workDir, '.har', 'artifacts', 'code-review', name);
-  const saveReview = (events: object[], context = true) => {
-    fs.mkdirSync(path.dirname(out('x')), { recursive: true });
-    const all = context ? [{ type: 'review_context', workingDirectory: workDir }, ...events] : events;
-    fs.writeFileSync(out('review.ndjson'), ndjson(all));
+  /** What the fake CLI prints for `review`, and what it says for `auth status`. */
+  const fake = (events: object[], opts: { signedIn?: boolean; exit?: number; sleep?: number } = {}) => {
+    fs.writeFileSync(path.join(root, 'review.ndjson'), ndjson(events));
+    fs.writeFileSync(path.join(root, 'auth.ndjson'), ndjson([{ type: 'status', phase: 'auth', authenticated: opts.signedIn ?? true }]));
+    fs.writeFileSync(path.join(root, 'exit'), String(opts.exit ?? 0));
+    fs.writeFileSync(path.join(root, 'sleep'), String(opts.sleep ?? 0));
   };
   const run = (extra: Record<string, string> = {}) =>
-    review.run({ AGENT_ID: '1', WORK_DIR: workDir, HAR_HARNESS_DIR: harnessDir, PATH: '', ...extra });
+    review.run({ AGENT_ID: '1', WORK_DIR: workDir, HAR_HARNESS_DIR: harnessDir, PATH: '/usr/bin:/bin', CODERABBIT_BIN: fakeCli, ...extra });
   const change = (file = 'src.ts', body = 'export const x = 1;\n') => fs.writeFileSync(path.join(workDir, file), body);
-  const age = (file: string, seconds: number) => {
-    const t = new Date(Date.now() - seconds * 1000);
-    fs.utimesSync(file, t, t);
-  };
 
   beforeEach(() => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), 'har-coderabbit-'));
@@ -126,8 +137,24 @@ describe('coderabbit code-review stage run', () => {
     fs.writeFileSync(path.join(workDir, 'README.md'), 'hi\n');
     execFileSync('git', ['add', '.'], { cwd: workDir, env: gitEnv });
     execFileSync('git', ['commit', '-qm', 'init'], { cwd: workDir, env: gitEnv });
-    const baseCommit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: workDir, encoding: 'utf8' }).trim();
+    baseCommit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: workDir, encoding: 'utf8' }).trim();
     fs.writeFileSync(path.join(harnessDir, 'slots', 'agent-1.json'), JSON.stringify({ baseCommit }));
+    fakeCli = path.join(root, 'coderabbit');
+    fs.writeFileSync(
+      fakeCli,
+      [
+        '#!/bin/sh',
+        `D='${root}'`,
+        'if [ "$1" = auth ]; then cat "$D/auth.ndjson"; exit 0; fi',
+        'pwd > "$D/cwd"; echo "$@" > "$D/args"',
+        'sleep "$(cat "$D/sleep")"',
+        'cat "$D/review.ndjson"; echo "cli stderr" >&2',
+        'exit "$(cat "$D/exit")"',
+        '',
+      ].join('\n'),
+      { mode: 0o755 },
+    );
+    fake([COMPLETE]);
     stderr = jest.spyOn(process.stderr, 'write').mockImplementation(() => true);
   });
 
@@ -136,44 +163,44 @@ describe('coderabbit code-review stage run', () => {
     fs.rmSync(root, { recursive: true, force: true });
   });
 
-  it('skips and passes when the session changed nothing', () => {
+  it('skips and passes without calling CodeRabbit when the session changed nothing', () => {
     expect(run()).toMatchObject({ status: 'pass', skipped: true });
+    expect(fs.existsSync(path.join(root, 'args'))).toBe(false);
   });
 
-  it('fails with install help when no review is saved and the CLI is missing', () => {
+  it('runs coderabbit review on the slot diff from the work dir and saves its output', () => {
     change();
-    const result = run();
-    expect(result.status).toBe('fail');
-    expect(result.error).toMatch(/coderabbit CLI not found/);
-    expect(result.command).toMatch(/^coderabbit review --agent --base-commit [0-9a-f]{40} --include-untracked > /);
-  });
-
-  it('fails with the command to run when the CLI is installed but no review is saved', () => {
-    change();
-    const bin = path.join(root, 'bin');
-    fs.mkdirSync(bin);
-    fs.writeFileSync(path.join(bin, 'coderabbit'), '#!/bin/sh\n', { mode: 0o755 });
-    const result = run({ PATH: bin });
-    expect(result.status).toBe('fail');
-    expect(result.error).toMatch(/no review at/);
-    expect(result.actions[0]).toContain(result.command);
-  });
-
-  it('passes a current, complete review with only findings below the gate, and writes the report', () => {
-    change();
-    age(path.join(workDir, 'src.ts'), 60);
-    saveReview([finding('minor', 'src.ts', 'Prefer const'), COMPLETE]);
+    fake([finding('minor', 'src.ts', 'Prefer const'), COMPLETE]);
     const result = run();
     expect(result).toMatchObject({ status: 'pass', findings_count: 1, blocking_count: 0, by_severity: { minor: 1 } });
+    expect(fs.readFileSync(path.join(root, 'args'), 'utf8').trim()).toBe(`review --agent --base-commit ${baseCommit} --include-untracked`);
+    expect(fs.realpathSync(fs.readFileSync(path.join(root, 'cwd'), 'utf8').trim())).toBe(workDir);
+    expect(fs.readFileSync(out('review.ndjson'), 'utf8')).toContain('Prefer const');
+    expect(fs.readFileSync(out('coderabbit.log'), 'utf8')).toContain('cli stderr');
     expect(fs.readFileSync(out('report.md'), 'utf8')).toMatch(/\*\*Pass\.\*\*[\s\S]*below gate/);
     expect(JSON.parse(fs.readFileSync(out('findings.json'), 'utf8'))).toHaveLength(1);
   });
 
+  it('fails with install help when the CLI is missing', () => {
+    change();
+    const result = run({ CODERABBIT_BIN: '' });
+    expect(result.status).toBe('fail');
+    expect(result.error).toMatch(/coderabbit CLI not found on PATH[\s\S]*install\.sh/);
+  });
+
+  it('fails without starting a review when the CLI is not signed in', () => {
+    change();
+    fake([COMPLETE], { signedIn: false });
+    const result = run();
+    expect(result.status).toBe('fail');
+    expect(result.error).toMatch(/not signed in. Run coderabbit auth login/);
+    expect(fs.existsSync(path.join(root, 'args'))).toBe(false);
+  });
+
   it('fails on a blocking finding, and passes once it is declined with a reason', () => {
     change();
-    age(path.join(workDir, 'src.ts'), 60);
     const f = finding('major', 'src.ts', 'Unchecked input');
-    saveReview([f, COMPLETE]);
+    fake([f, COMPLETE]);
     const failed = run();
     expect(failed.status).toBe('fail');
     expect(failed.blocking).toEqual([{ id: review.findingId(f), severity: 'major', location: 'src.ts:3-4', title: 'Unchecked input' }]);
@@ -181,46 +208,39 @@ describe('coderabbit code-review stage run', () => {
     fs.writeFileSync(out('declined.json'), JSON.stringify({ [review.findingId(f)]: 'Validated by the caller' }));
     expect(run()).toMatchObject({ status: 'pass', declined_count: 1 });
     expect(fs.readFileSync(out('report.md'), 'utf8')).toContain('declined: Validated by the caller');
+    expect(fs.existsSync(out('declined.json'))).toBe(true);
   });
 
   it('CODE_REVIEW_GATE changes which findings block, and a bad value warns', () => {
     change();
-    age(path.join(workDir, 'src.ts'), 60);
-    saveReview([finding('major', 'src.ts', 'Unchecked input'), COMPLETE]);
+    fake([finding('major', 'src.ts', 'Unchecked input'), COMPLETE]);
     expect(run({ CODE_REVIEW_GATE: 'critical' }).status).toBe('pass');
     const bad = run({ CODE_REVIEW_GATE: 'severe' });
     expect(bad).toMatchObject({ status: 'fail', gate: 'major' });
     expect(bad.warnings[0]).toMatch(/CODE_REVIEW_GATE=severe/);
   });
 
-  it('fails when a changed file is newer than the review', () => {
+  it('fails an incomplete review', () => {
     change();
-    saveReview([COMPLETE]);
-    age(out('review.ndjson'), 60);
-    const result = run();
-    expect(result.status).toBe('fail');
-    expect(result.stale_files).toEqual(['src.ts']);
-  });
-
-  it('fails an incomplete review and one run in another directory', () => {
-    change();
-    age(path.join(workDir, 'src.ts'), 60);
-    saveReview([{ type: 'error', errorType: 'rate_limit', message: 'Try again in 5 minutes' }]);
+    fake([{ type: 'error', errorType: 'rate_limit', message: 'Try again in 5 minutes' }], { exit: 1 });
     expect(run().incomplete).toEqual([
       'CodeRabbit reported an error (rate_limit): Try again in 5 minutes',
       'the review did not finish: no "complete" event in review.ndjson',
     ]);
-
-    saveReview([{ type: 'review_context', workingDirectory: '/somewhere/else' }, COMPLETE], false);
-    const elsewhere = run();
-    expect(elsewhere.status).toBe('fail');
-    expect(elsewhere.incomplete[0]).toMatch(/ran in \/somewhere\/else/);
   });
 
-  it('fails on a file that is not agent output', () => {
+  it('fails a non-zero exit even when the stream looks complete', () => {
     change();
-    fs.mkdirSync(path.dirname(out('x')), { recursive: true });
-    fs.writeFileSync(out('review.ndjson'), 'Review completed. 2 findings.\n');
-    expect(run().error).toMatch(/not coderabbit review --agent output/);
+    fake([COMPLETE], { exit: 3 });
+    expect(run().incomplete).toEqual(['coderabbit review exited 3']);
+  });
+
+  it('fails when the CLI prints no agent output, or runs past the time limit', () => {
+    change();
+    fs.writeFileSync(path.join(root, 'review.ndjson'), 'Review completed. 2 findings.\n');
+    expect(run().error).toMatch(/exited 0 without --agent output/);
+
+    fake([COMPLETE], { sleep: 5 });
+    expect(run({ CODE_REVIEW_TIMEOUT_MS: '300' }).error).toMatch(/timed out/);
   });
 });

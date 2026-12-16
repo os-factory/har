@@ -405,19 +405,19 @@ describe('plugins', () => {
     const registry = readStageRegistry(repoPath);
     expect(registry.stages.find((s) => s.id === 'code-review')).toMatchObject({
       id: 'code-review',
-      kind: 'custom',
+      kind: 'test',
       script: 'stages/code-review.sh',
       tier: 'full',
       reuse: false,
+      timeoutMs: 1800000,
     });
     expect(verifyGate(repoPath)).toContain('code-review@full');
     expect(findPhantomVerificationStageIds(registry)).toEqual([]);
 
     const entry = readPluginLedger(repoPath)?.plugins.find((p) => p.id === 'coderabbit');
     expect(entry).toMatchObject({ source: 'bundled', stageIds: ['code-review'] });
-    const notes = collectPluginSessionNotes(repoPath, 2)[0].notes.join('\n');
-    expect(notes).toMatch(/har env run-stage 2 code-review/);
-    expect(notes).toMatch(/declined\.json/);
+    // The stage runs CodeRabbit itself: nothing for the agent to do at launch.
+    expect(collectPluginSessionNotes(repoPath)).toEqual([]);
   });
 
   it('a bundled install whose ledger entry predates sessionNotes reads them from the bundled manifest', () => {
