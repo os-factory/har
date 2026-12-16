@@ -134,7 +134,8 @@ or `har env add-plugin semgrep` (SAST, any stack),
 or `har env add-plugin sonarcloud` (SonarQube Cloud quality gate, any stack),
 or `har env add-plugin zap` (OWASP ZAP passive scan of the running app),
 or `har env add-plugin cypress` (browser e2e),
-or `har env add-plugin ticket-review` (checks the change against its ticket's acceptance criteria, any stack)
+or `har env add-plugin ticket-review` (checks the change against its ticket's acceptance criteria, any stack),
+or `har env add-plugin qodo` (Qodo local review of the slot diff, any stack)
 installs one. A
 plugin is just packaging: it copies files, merges `package.json` fragments,
 and registers stages through the exact same registry as everything else.

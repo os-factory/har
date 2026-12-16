@@ -1,0 +1,7 @@
+#!/bin/sh
+if [ "${1:-}" = "--version" ]; then
+  printf '%s\n' '2.4.0'
+  exit 0
+fi
+printf '%s\n' 'not json'
+exit 0
