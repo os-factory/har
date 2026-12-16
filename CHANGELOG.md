@@ -1,3 +1,9 @@
+## [2.17.1](https://github.com/os-factory/har/compare/v2.17.0...v2.17.1) (2026-12-16)
+
+### Bug Fixes
+
+* **proof:** BE-3963 hash the verify pipeline's program for the har-verify-full policy digest ([#741](https://github.com/os-factory/har/issues/741)) ([31fb895](https://github.com/os-factory/har/commit/31fb8956498579256a46f1f0982e71084b780a7e)), closes [#700](https://github.com/os-factory/har/issues/700) [#739](https://github.com/os-factory/har/issues/739)
+
 ## [2.17.0](https://github.com/os-factory/har/compare/v2.16.0...v2.17.0) (2026-12-16)
 
 ### Features
