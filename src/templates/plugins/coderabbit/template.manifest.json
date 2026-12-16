@@ -1,0 +1,56 @@
+{
+  "id": "coderabbit",
+  "verificationStages": [
+    "code-review"
+  ],
+  "stages": [
+    {
+      "id": "code-review",
+      "kind": "custom",
+      "description": "CodeRabbit code review check: the agent saves a coderabbit review --agent run; the stage fails when it is missing, stale or incomplete, or has unfixed findings at or above the gate that were not declined",
+      "script": "stages/code-review.sh",
+      "requiresAgentId": true,
+      "reuse": false,
+      "artifacts": [
+        {
+          "path": ".har/artifacts/code-review",
+          "kind": "directory",
+          "description": "review.ndjson, declined.json, findings.json, report.json and report.md (per slot, in the work dir)"
+        },
+        {
+          "path": ".har/artifacts/code-review/report.md",
+          "kind": "report"
+        }
+      ],
+      "tier": "full"
+    }
+  ],
+  "files": [
+    {
+      "src": ".har/stages/code-review.sh",
+      "dest": ".har/stages/code-review.sh",
+      "executable": true
+    },
+    {
+      "src": ".har/stages/code-review.cjs",
+      "dest": ".har/stages/code-review.cjs"
+    },
+    {
+      "src": ".har/stages/CODERABBIT.md",
+      "dest": ".har/stages/CODERABBIT.md"
+    }
+  ],
+  "nextSteps": [
+    "Install the CodeRabbit CLI: curl -fsSL https://cli.coderabbit.ai/install.sh | sh (or brew install coderabbit)",
+    "Sign in: coderabbit auth login (headless machines: coderabbit auth login --api-key <key>)",
+    "har env launch 1",
+    "har env run-stage 1 code-review   # prints the coderabbit command for the slot",
+    "Optional, in .har/harness.env: CODE_REVIEW_GATE=critical|major|minor|trivial|info (default major)",
+    "Read .har/stages/CODERABBIT.md for the workflow, declined findings and what CodeRabbit receives"
+  ],
+  "docsPath": ".har/stages/CODERABBIT.md",
+  "sessionNotes": [
+    "code-review: when the change is done, run `har env run-stage <slot> code-review`. It prints the coderabbit review command for this slot; run it in the work dir (it can take several minutes) so it saves .har/artifacts/code-review/review.ndjson.",
+    "Fix findings at or above the gate (default major) and run the review again, or record why one does not apply in .har/artifacts/code-review/declined.json as { \"<id>\": \"<reason>\" }. `har env verify <slot> --full` fails on a missing, stale or incomplete review. Details: .har/stages/CODERABBIT.md"
+  ]
+}

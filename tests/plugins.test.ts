@@ -387,6 +387,39 @@ describe('plugins', () => {
     expect(collectPluginSessionNotes(repoPath, 3)[0].notes.join('\n')).toMatch(/har env run-stage 3 ticket-review/);
   });
 
+  it('applies coderabbit plugin to a scaffolded harness', () => {
+    const repoPath = makeTempRepo('har-coderabbit');
+    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'cli' });
+
+    const result = applyPlugin(repoPath, 'coderabbit', { skipCi: true });
+
+    expect(result.pluginId).toBe('coderabbit');
+    expect(result.stageId).toBe('code-review');
+    expect(result.docsPath).toBe('.har/stages/CODERABBIT.md');
+    for (const file of ['code-review.sh', 'code-review.cjs', 'CODERABBIT.md']) {
+      expect(fs.existsSync(path.join(repoPath, '.har', 'stages', file))).toBe(true);
+    }
+    const stat = fs.statSync(path.join(repoPath, '.har', 'stages', 'code-review.sh'));
+    expect(stat.mode & 0o111).not.toBe(0);
+
+    const registry = readStageRegistry(repoPath);
+    expect(registry.stages.find((s) => s.id === 'code-review')).toMatchObject({
+      id: 'code-review',
+      kind: 'custom',
+      script: 'stages/code-review.sh',
+      tier: 'full',
+      reuse: false,
+    });
+    expect(verifyGate(repoPath)).toContain('code-review@full');
+    expect(findPhantomVerificationStageIds(registry)).toEqual([]);
+
+    const entry = readPluginLedger(repoPath)?.plugins.find((p) => p.id === 'coderabbit');
+    expect(entry).toMatchObject({ source: 'bundled', stageIds: ['code-review'] });
+    const notes = collectPluginSessionNotes(repoPath, 2)[0].notes.join('\n');
+    expect(notes).toMatch(/har env run-stage 2 code-review/);
+    expect(notes).toMatch(/declined\.json/);
+  });
+
   it('a bundled install whose ledger entry predates sessionNotes reads them from the bundled manifest', () => {
     const repoPath = makeTempRepo('har-old-notes');
     scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'cli' });
@@ -477,7 +510,7 @@ describe('plugins', () => {
   it('every shipped plugin manifest passes schema validation', () => {
     const ids = listPluginIds();
     expect(ids).toEqual(
-      expect.arrayContaining(['playwright', 'rocketsim', 'kerno', 'gitleaks', 'trivy', 'semgrep', 'sonarcloud', 'cypress', 'ticket-review', 'hadolint', 'zap']),
+      expect.arrayContaining(['playwright', 'rocketsim', 'kerno', 'gitleaks', 'trivy', 'semgrep', 'sonarcloud', 'cypress', 'ticket-review', 'hadolint', 'zap', 'coderabbit']),
     );
 
     for (const id of ids) {

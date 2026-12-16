@@ -382,6 +382,40 @@ and it doesn't tell the agent to. To have the table on your PRs, say so in your
 own `AGENTS.md` (for example: "When you open a PR, add
 `.har/artifacts/ticket-review/report.md` to its description").
 
+## CodeRabbit code review
+
+```bash
+har env add-plugin coderabbit
+```
+
+This adds a `code-review` custom stage (tier `full`) that makes a
+[CodeRabbit CLI](https://docs.coderabbit.ai/cli) review of the session part of
+verify. HAR never calls a model, and the stage never runs CodeRabbit: the coding
+agent runs the review and saves it, and the stage checks the saved file.
+
+1. **Install and sign in** once: `curl -fsSL https://cli.coderabbit.ai/install.sh | sh`
+   (or `brew install coderabbit`), then `coderabbit auth login`
+   (`--api-key` on headless machines).
+2. **Review.** `har env launch` reminds the agent to run
+   `har env run-stage <slot> code-review` when the change is done. The stage
+   prints the command for the slot,
+   `coderabbit review --agent --base-commit <slot base> --include-untracked`,
+   with its output saved to `.har/artifacts/code-review/review.ndjson`.
+3. **Handle findings.** The agent fixes each finding at or above the gate and
+   reviews again, or declines it with a reason in
+   `.har/artifacts/code-review/declined.json` (`{ "<id>": "<reason>" }`).
+4. **Verify.** `har env verify <slot> --full` fails when the review is missing,
+   older than a changed file, incomplete (an error, no `complete` event, a
+   failed outcome or unreviewed files), or has an undeclined finding at or
+   above `CODE_REVIEW_GATE` (default `major`). It writes `report.md` and
+   `findings.json` next to the review.
+
+With no changes in the session, the stage skips and passes. The review lives
+outside the tracked files, so the stage has `"reuse": false`. The agent's
+CodeRabbit run uploads the diff to CodeRabbit, where a model reviews it, and uses
+the organization's review allowance; HAR itself sends nothing. See
+`.har/stages/CODERABBIT.md` after install.
+
 ## Writing a plugin
 
 A plugin produces evidence, and nothing else. Its stages check the change and
