@@ -317,6 +317,29 @@ describe('plugins', () => {
     expect(findPhantomVerificationStageIds(registry)).toEqual([]);
   });
 
+  it('applies trufflehog plugin to a scaffolded harness', () => {
+    const repoPath = makeTempRepo('har-trufflehog');
+    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'default' });
+
+    const result = applyPlugin(repoPath, 'trufflehog', { skipCi: true });
+
+    expect(result.pluginId).toBe('trufflehog');
+    expect(result.stageId).toBe('secrets-trufflehog');
+    expect(result.docsPath).toBe('.har/stages/TRUFFLEHOG.md');
+    expect(fs.existsSync(path.join(repoPath, '.har', 'stages', 'TRUFFLEHOG.md'))).toBe(true);
+    const stat = fs.statSync(path.join(repoPath, '.har', 'stages', 'secrets-trufflehog.sh'));
+    expect(stat.mode & 0o111).not.toBe(0);
+
+    const registry = readStageRegistry(repoPath);
+    expect(registry.stages.find((s) => s.id === 'secrets-trufflehog')).toMatchObject({
+      id: 'secrets-trufflehog',
+      kind: 'test',
+      script: 'stages/secrets-trufflehog.sh',
+    });
+    expect(verifyGate(repoPath)).toContain('secrets-trufflehog@quick');
+    expect(findPhantomVerificationStageIds(registry)).toEqual([]);
+  });
+
   it('sonarcloud keeps an existing sonar-project.properties', () => {
     const repoPath = makeTempRepo('har-sonarcloud-existing');
     scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'cli' });
@@ -477,7 +500,7 @@ describe('plugins', () => {
   it('every shipped plugin manifest passes schema validation', () => {
     const ids = listPluginIds();
     expect(ids).toEqual(
-      expect.arrayContaining(['playwright', 'rocketsim', 'kerno', 'gitleaks', 'trivy', 'semgrep', 'sonarcloud', 'cypress', 'ticket-review', 'hadolint', 'zap']),
+      expect.arrayContaining(['playwright', 'rocketsim', 'kerno', 'gitleaks', 'trivy', 'semgrep', 'sonarcloud', 'cypress', 'ticket-review', 'hadolint', 'zap', 'trufflehog']),
     );
 
     for (const id of ids) {
