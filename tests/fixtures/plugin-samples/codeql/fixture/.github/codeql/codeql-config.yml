@@ -1,0 +1,4 @@
+# CodeQL settings for this repo (see .har/stages/CODEQL.md)
+name: plugin-ready fixture
+paths-ignore:
+  - vendor

@@ -1,0 +1,53 @@
+{
+  "id": "codeql",
+  "verificationStages": [
+    "code-scan"
+  ],
+  "stages": [
+    {
+      "id": "code-scan",
+      "kind": "test",
+      "description": "CodeQL code scanning (detects the languages, builds a database, runs the security suite)",
+      "script": "stages/code-scan.sh",
+      "requiresAgentId": true,
+      "artifacts": [
+        {
+          "path": ".har/artifacts/code-scan",
+          "kind": "directory",
+          "description": "CodeQL SARIF reports (one per language) and log"
+        },
+        {
+          "path": ".har/artifacts/code-scan/codeql.log",
+          "kind": "log"
+        }
+      ],
+      "tier": "full"
+    }
+  ],
+  "files": [
+    {
+      "src": ".har/stages/code-scan.sh",
+      "dest": ".har/stages/code-scan.sh",
+      "executable": true
+    },
+    {
+      "src": ".har/stages/CODEQL.md",
+      "dest": ".har/stages/CODEQL.md"
+    }
+  ],
+  "nextSteps": [
+    "The CodeQL CLI is free for open-source code; scanning private code needs a GitHub Advanced Security licence",
+    "Put codeql on PATH, or let the stage download the pinned CodeQL bundle once (about 1 GB) into ~/.cache/har/codeql",
+    "har env launch 1",
+    "./.har/stages/code-scan.sh 1",
+    "Open .har/artifacts/code-scan/ for the SARIF reports",
+    "Accept known findings in .github/codeql/codeql-config.yml and set HARNESS_CODEQL_SEVERITY in .har/harness.env. Read .har/stages/CODEQL.md for the adaptation guide"
+  ],
+  "docsPath": ".har/stages/CODEQL.md",
+  "detect": {
+    "paths": [
+      ".github/codeql/codeql-config.yml",
+      ".github/codeql/codeql-config.yaml"
+    ]
+  }
+}

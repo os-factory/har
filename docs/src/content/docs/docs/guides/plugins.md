@@ -280,6 +280,31 @@ For compliance evidence (e.g. Vanta's native Semgrep integration), set the
 `SEMGREP_APP_TOKEN` secret so the CI workflow publishes to the Semgrep AppSec
 Platform. Local runs are invisible to compliance platforms by design.
 
+## CodeQL
+
+```bash
+har env add-plugin codeql
+```
+
+This adds a `code-scan` test stage that runs
+[CodeQL](https://codeql.github.com/) on the agent work dir. It detects the
+languages from the files in the work dir, builds a CodeQL database for them and
+runs the standard security suite (`code-scanning`, the one GitHub's default
+setup uses). Findings at high severity or above fail it; set
+`HARNESS_CODEQL_SEVERITY` in `.har/harness.env` to change the threshold. Building
+the database takes minutes, so it joins the `verify` line at `full`.
+
+The CodeQL CLI is free for open-source code. Scanning private code needs a
+GitHub Advanced Security licence. Compiled languages (Go, Java, C#, C/C++,
+Swift) need a working build to create the database.
+
+The stage uses `codeql` on PATH, and otherwise downloads the pinned CodeQL bundle
+(about 1 GB) once into `~/.cache/har/codeql`, checking its SHA-256. There is no
+official CodeQL Docker image. Reports (SARIF, one per language) land in
+`.har/artifacts/code-scan/`. Accept known findings in
+`.github/codeql/codeql-config.yml`, the same file GitHub code scanning reads.
+See `.har/stages/CODEQL.md` after install.
+
 ## SonarQube Cloud
 
 ```bash
