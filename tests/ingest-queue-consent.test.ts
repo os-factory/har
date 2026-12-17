@@ -313,6 +313,29 @@ describe('ingest queue: evidence a receiver cannot store, and Kerno consent at s
       expect(hqConnectionIdentity()).toBeUndefined();
     });
 
+    describe('queued before the saved portal address lost its /har', () => {
+      const queuedAs = (org: string) => ({ identity: `https://portal.kerno.io/har#${org}`, repositoryUrl: REPO_URL });
+
+      beforeEach(() => {
+        delete process.env.HAR_PORTAL_URL;
+        delete process.env.HAR_PORTAL_TOKEN;
+        connectPortal({ portalUrl: 'https://portal.kerno.io/har', workspaceId: 'org-a', token: 't1' });
+        writeDestinations({ version: 2, destinations: [hqFor(tmp)] });
+      });
+
+      it.each([
+        ['org-a', 1],
+        ['org-b', 0],
+      ])('for %s while signed in to org-a: %i sent from the queue and the spool', async (org, sent) => {
+        enqueueIngest('hq', 'records', records(), { consent: queuedAs(org) });
+        spoolOtlpPayload({ kind: 'destination', name: 'hq' }, { resourceSpans: [] }, [], { consent: queuedAs(org) });
+        const receiver = fakeFetch();
+
+        expect(await drainIngestQueues({ fetchImpl: receiver.fetchImpl })).toMatchObject({ sent });
+        expect(await flushTelemetrySpool({ fetchImpl: receiver.fetchImpl, now: later() })).toMatchObject({ sent });
+      });
+    });
+
     describe('purge', () => {
       const spoolHqCopy = (consent?: { identity: string; repositoryUrl?: string }) =>
         spoolOtlpPayload({ kind: 'destination', name: 'hq' }, { resourceSpans: [] }, [], consent ? { consent } : {});

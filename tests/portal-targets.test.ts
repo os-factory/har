@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 
-import { getPortalTarget } from '../src/core/control-config';
+import { getPortalTarget, resolvePortalUrl } from '../src/core/control-config';
 import {
   attachRepoToPortal,
   connectPortal,
@@ -349,5 +349,76 @@ describe('token refresh', () => {
       updatePortalTargetTokens(recordToPortalTarget(record).identityKey, { token: 'late' }),
     ).toBeNull();
     expect(getActivePortalConnection()).toMatchObject({ workspaceId: 'org_b', token: 'b-token' });
+  });
+});
+
+describe('a connection saved with the old /har portal address', () => {
+  const repos = ['/work/app', '/work/api'];
+
+  function saveHarConnection(portalUrl = 'https://portal.kerno.io/har'): void {
+    fs.writeFileSync(
+      portalTargetsPath(),
+      JSON.stringify({
+        version: 1,
+        defaultTarget: 'acme',
+        targets: [
+          {
+            alias: 'acme',
+            portalUrl,
+            workspaceId: 'org-1',
+            workspaceName: 'Acme',
+            token: 'old',
+            refreshToken: 'refresh',
+            trajectoryForwarding: true,
+            createdAt: '2026-11-20T00:00:00.000Z',
+          },
+        ],
+        repoTargets: Object.fromEntries(repos.map((repo) => [repo, ['acme']])),
+      }),
+    );
+  }
+
+  it('is read and saved back without /har, with everything else kept', () => {
+    saveHarConnection();
+
+    expect(resolvePortalUrl()).toEqual({ url: 'https://portal.kerno.io', source: 'saved' });
+    expect(readPortalConnectionState()).toMatchObject({
+      connection: { portalUrl: 'https://portal.kerno.io', workspaceId: 'org-1', token: 'old', refreshToken: 'refresh' },
+      attachedRepos: repos,
+    });
+    expect(readFile()).toMatchObject({ targets: [{ portalUrl: 'https://portal.kerno.io', token: 'old' }] });
+  });
+
+  it('stays the same connection when the user signs in again', () => {
+    saveHarConnection();
+
+    const { record, replaced, detachedRepos } = connectPortal({
+      portalUrl: resolvePortalUrl().url,
+      workspaceId: 'org-1',
+      token: 'new',
+    });
+
+    expect(replaced).toBeNull();
+    expect(detachedRepos).toEqual([]);
+    expect(record).toMatchObject({ createdAt: '2026-11-20T00:00:00.000Z', trajectoryForwarding: true });
+    expect(listAttachedRepos()).toEqual(repos);
+  });
+
+  it('still takes a refreshed token', () => {
+    saveHarConnection();
+    const { identityKey } = resolvePortalTarget()!;
+
+    expect(updatePortalTargetTokens(identityKey, { token: 'rotated' })).toMatchObject({ token: 'rotated' });
+  });
+
+  it('drops /har from HAR_PORTAL_URL and --portal too', () => {
+    process.env.HAR_PORTAL_URL = 'https://portal.kerno.io/har/';
+    expect(resolvePortalUrl()).toEqual({ url: 'https://portal.kerno.io', source: 'env' });
+    expect(resolvePortalUrl('https://portal.dev.kerno.io/har')).toEqual({ url: 'https://portal.dev.kerno.io', source: 'flag' });
+  });
+
+  it('keeps the path on a portal that is not Kerno\'s', () => {
+    saveHarConnection('http://localhost:3020/har');
+    expect(resolvePortalUrl().url).toBe('http://localhost:3020/har');
   });
 });

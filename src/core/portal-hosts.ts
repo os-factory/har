@@ -8,6 +8,22 @@ const KERNO_API_BY_PORTAL_HOST: Readonly<Record<string, string>> = {
   'api.dev.kerno.io': 'https://api.dev.kerno.io',
 };
 
+const KERNO_PORTAL_HOSTS: ReadonlySet<string> = new Set(['portal.kerno.io', 'portal.dev.kerno.io']);
+
+/**
+ * CLIs 1.16.2 to 2.13.0 used `https://portal.kerno.io/har` as the default and
+ * saved it. The portal now serves everything from its root.
+ */
+export function dropLegacyHarPath(portalUrl: string): string {
+  try {
+    const { hostname, origin, pathname, search, hash } = new URL(portalUrl);
+    const legacy = KERNO_PORTAL_HOSTS.has(hostname) && /^\/har\/*$/.test(pathname) && !search && !hash;
+    return legacy ? origin : portalUrl;
+  } catch {
+    return portalUrl;
+  }
+}
+
 /** Where Kerno's portal-api serves the har ingest routes. */
 export const KERNO_INGEST_PREFIX = '/api/har/ingest';
 

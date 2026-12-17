@@ -1,4 +1,7 @@
+import * as fs from 'fs';
 import * as http from 'http';
+import * as os from 'os';
+import * as path from 'path';
 
 import {
   cliLoginDoneUrl,
@@ -7,6 +10,7 @@ import {
   loginViaBrowser,
   PortalLoginDeniedError,
 } from '../src/core/portal-login';
+import { resolvePortalUrl } from '../src/core/control-config';
 import { renderLoginPage } from '../src/core/portal-login-page';
 
 type CallbackResponse = { status: number; contentType: string; body: string };
@@ -446,5 +450,58 @@ describe('renderLoginPage', () => {
   it('loads nothing from the network', () => {
     const html = renderLoginPage({ outcome: 'success', workspaceName: 'Acme' });
     expect(html).not.toMatch(/https?:\/\//);
+  });
+});
+
+describe('signing in from a connection saved with the old /har address', () => {
+  const ENV_KEYS = ['HAR_PORTAL_URL', 'HAR_PORTAL_TARGETS_PATH', 'HAR_CREDENTIALS_PATH'] as const;
+  const saved = Object.fromEntries(ENV_KEYS.map((key) => [key, process.env[key]]));
+  let tmpDir: string;
+
+  beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'har-login-'));
+    delete process.env.HAR_PORTAL_URL;
+    process.env.HAR_PORTAL_TARGETS_PATH = path.join(tmpDir, 'portal-targets.json');
+    process.env.HAR_CREDENTIALS_PATH = path.join(tmpDir, 'credentials.json');
+  });
+
+  afterEach(() => {
+    for (const key of ENV_KEYS) {
+      if (saved[key] === undefined) delete process.env[key];
+      else process.env[key] = saved[key];
+    }
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it('opens /cli/login and finishes on /cli/login/done', async () => {
+    fs.writeFileSync(
+      process.env.HAR_PORTAL_TARGETS_PATH as string,
+      JSON.stringify({
+        version: 1,
+        targets: [
+          {
+            alias: 'acme',
+            portalUrl: 'https://portal.kerno.io/har',
+            workspaceId: 'org-1',
+            token: 'old',
+            createdAt: '2026-11-20T00:00:00.000Z',
+          },
+        ],
+      }),
+    );
+    let opened = '';
+    let answer!: Promise<CallbackAnswer>;
+
+    await loginViaBrowser(resolvePortalUrl().url, {
+      machineName: null,
+      openUrl: (url) => {
+        opened = url;
+        answer = answerOf(url, { token: 'har_ingest_new' });
+      },
+    });
+
+    const { origin, pathname } = new URL(opened);
+    expect(`${origin}${pathname}`).toBe('https://portal.kerno.io/cli/login');
+    expect(await answer).toMatchObject({ status: 302, location: 'https://portal.kerno.io/cli/login/done' });
   });
 });
