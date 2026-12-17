@@ -338,6 +338,37 @@ the stage refuses any other host, so it never crawls a shared environment. ZAP r
 `.har/artifacts/dast/`. See `.har/stages/ZAP.md` after install for choosing which
 rules fail.
 
+## Nuclei
+
+```bash
+har env add-plugin nuclei
+```
+
+This adds:
+
+- a `nuclei-scan` test stage that runs [Nuclei](https://github.com/projectdiscovery/nuclei)
+  templates against the slot's running app: exposed files (`.env`, `.git/config`,
+  backups, logs), debug pages and other misconfigurations. The requests are real,
+  so it only scans an app on this machine. It joins the `verify` line at `full`;
+- a `.nuclei/config.yaml` (Nuclei's own flags file) that picks the templates and
+  lists accepted findings under `exclude-matchers` (skipped if the repo already
+  has one).
+
+Templates come from a pinned
+[nuclei-templates](https://github.com/projectdiscovery/nuclei-templates) release
+(`NUCLEI_TEMPLATES_VERSION`, default `v10.5.4`), downloaded once to
+`~/.cache/har/nuclei-templates/`, so a scan gives the same result until you move
+the pin. Every result records the template and engine versions. Findings at or
+above `NUCLEI_FAIL_ON` (default `medium`) fail the stage; lower ones are reported.
+
+The stage uses `nuclei` on PATH and otherwise runs the official
+`projectdiscovery/nuclei` Docker image. It scans `NUCLEI_TARGET` when set,
+otherwise the first slot port that answers (`FE_PORT`, then `API_PORT`), and
+refuses any host that is not `localhost`, `127.0.0.1` or `[::1]`. Nuclei runs
+with no interactsh callbacks, no redirects and no update checks. Reports land in
+`.har/artifacts/nuclei-scan/`. See `.har/stages/NUCLEI.md` after install for
+choosing templates and accepting findings.
+
 ## Ticket review
 
 ```bash
