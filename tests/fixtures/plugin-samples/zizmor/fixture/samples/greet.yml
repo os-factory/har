@@ -1,0 +1,9 @@
+# Copied into .github/workflows/ by the plugin-ready samples.
+name: greet
+on: issues
+permissions: {}
+jobs:
+  greet:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Thanks for ${{ github.event.issue.title }}"
