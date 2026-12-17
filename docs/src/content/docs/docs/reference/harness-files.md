@@ -78,8 +78,8 @@ Run history is written in the main checkout even when execution occurs in a sess
 worktree. Each record includes `workDir` so the two locations remain traceable.
 
 The committed definition is read from the tree under test. `har env verify`,
-`har env run-stage` and `har line gate --agent <id>` take `.har/stages.json`,
-the stage scripts, `.har/hooks/pre-verify.sh` and the line programs from the
+`har env run-stage` and `har pipeline gate --agent <id>` take `.har/stages.json`,
+the stage scripts, `.har/hooks/pre-verify.sh` and the pipeline programs from the
 slot's work dir when it has its own `.har/stages.json`, and from the main
 checkout only when it does not (a harness not committed yet). `harness.env`,
 the slot registry, run records, validations and `.har/local/` always come from
