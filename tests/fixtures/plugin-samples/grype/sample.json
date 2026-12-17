@@ -1,0 +1,31 @@
+{
+  "profile": "default",
+  "cases": [
+    { "kind": "pass", "name": "pinned clean dependencies pass and the database date is recorded",
+      "expect": { "exit": 0, "status": "pass", "match": ["\"stageId\": \"grype-scan\"", "\"matches_count\": 0", "\"built\": \"20\\d\\d-", "\"age_hours\": \\d+"] } },
+    { "kind": "fail", "name": "critical vulnerability in a new lockfile fails",
+      "setup": "mkdir -p services/worker && printf 'pyyaml==5.3.1\\n' > services/worker/requirements.txt",
+      "expect": { "exit": 1, "status": "fail", "match": ["GHSA-8q59-q68h-6hv4", "CVE-2020-14343", "\"location\": \"services/worker/requirements.txt\"", "\"failing_count\": 1"] } },
+    { "kind": "pass", "name": "medium findings are reported but pass at the default threshold",
+      "setup": "printf 'requests==2.31.0\\n' >> requirements.txt",
+      "expect": { "exit": 0, "status": "pass", "match": ["GHSA-9wx4-h78v-vm56", "\"failing_count\": 0", "\"Medium\": [1-9]"] } },
+    { "kind": "fail", "name": "HARNESS_GRYPE_SEVERITY=medium fails on the same findings",
+      "setup": "printf 'requests==2.31.0\\n' >> requirements.txt",
+      "env": { "HARNESS_GRYPE_SEVERITY": "medium" },
+      "expect": { "exit": 1, "status": "fail", "match": ["GHSA-9wx4-h78v-vm56", "\"severity\": \"medium\"", "\"failing_count\": [1-9]"] } },
+    { "kind": "pass", "name": "finding accepted by an ignore rule in .grype.yaml passes",
+      "setup": "printf 'pyyaml==5.3.1\\n' >> requirements.txt && printf 'ignore:\\n  - vulnerability: GHSA-8q59-q68h-6hv4\\n    reason: only loads trusted config files\\n' >> .grype.yaml",
+      "expect": { "exit": 0, "status": "pass", "match": ["\"matches_count\": 0", "\"ignored_count\": 1", "\"reason\": \"only loads trusted config files\""] } },
+    { "kind": "fail", "name": "unknown threshold is refused",
+      "env": { "HARNESS_GRYPE_SEVERITY": "severe" },
+      "expect": { "exit": 1, "match": ["must be negligible, low, medium, high or critical"] } },
+    { "kind": "pass", "name": "nothing to scan passes",
+      "setup": "git rm -q requirements.txt",
+      "expect": { "exit": 0, "status": "pass", "match": ["\"matches_count\": 0", "\"failing_count\": 0"] } },
+    { "kind": "tool-missing", "name": "no grype and Docker down",
+      "run": "direct",
+      "env": { "HARNESS_GRYPE_BIN": "/nonexistent/grype" },
+      "setup": "printf '#!/bin/sh\\nexit 1\\n' > \"$SHIM/docker\" && chmod +x \"$SHIM/docker\"",
+      "expect": { "exit": 1, "match": ["Docker is not running", "brew install grype"] } }
+  ]
+}
