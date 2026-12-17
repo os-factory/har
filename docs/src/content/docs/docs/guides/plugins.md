@@ -236,6 +236,34 @@ The local stage is pre-merge shift-left; the CI workflow feeds GitHub code
 scanning, the org-level evidence layer that compliance platforms such as Vanta
 ingest. Keep both.
 
+## OSV-Scanner
+
+```bash
+har env add-plugin osv-scanner
+```
+
+This adds a `dependency-scan` test stage that runs
+[OSV-Scanner](https://github.com/google/osv-scanner) on every lockfile in the
+agent work dir and checks it against the [OSV database](https://osv.dev). Every
+finding fails it by default; set `HARNESS_OSV_SEVERITY` (`low`, `medium`, `high`
+or `critical`, by CVSS score) in `.har/harness.env` to change the threshold, and
+accept a vulnerability with a reason in the tool's own `osv-scanner.toml`. A repo
+with no lockfile passes. It joins the `verify` line at `quick`, so it runs on
+every verify. Onboarding adds it when the repo has an `osv-scanner.toml`.
+
+The stage uses `osv-scanner` on PATH (`brew install osv-scanner`) and otherwise
+runs the official `ghcr.io/google/osv-scanner` Docker image. It fails fast with
+an install hint when neither is available. It sends package names and versions
+to osv.dev, so it needs internet; `HARNESS_OSV_OFFLINE=1` matches against a
+local copy of the database instead. Reports land in `.har/artifacts/dependency-scan/`.
+
+OSV-Scanner and Trivy both check lockfiles. OSV-Scanner checks dependencies only,
+on every verify, and fails on any finding like GitHub's dependency review, so
+pick it when pull requests are gated by dependency review. Trivy runs on full
+verify and also checks Terraform, Dockerfiles and Kubernetes manifests. See
+`.har/stages/OSV-SCANNER.md` after install for accepting vulnerabilities,
+offline mode and running both.
+
 ## Hadolint
 
 ```bash

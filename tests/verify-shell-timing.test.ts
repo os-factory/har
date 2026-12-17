@@ -52,6 +52,7 @@ describe('plugin template stage scripts follow the 1.0 stage surface', () => {
     'src/templates/plugins/hadolint/.har/stages/dockerfile-lint.sh',
     'src/templates/plugins/shellcheck/.har/stages/shell-lint.sh',
     'src/templates/plugins/trivy/.har/stages/vuln-scan.sh',
+    'src/templates/plugins/osv-scanner/.har/stages/dependency-scan.sh',
     'src/templates/plugins/semgrep/.har/stages/sast.sh',
     'src/templates/plugins/sonarcloud/.har/stages/code-quality.sh',
     'src/templates/plugins/zap/.har/stages/dast.sh',
