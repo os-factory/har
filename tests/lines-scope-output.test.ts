@@ -165,8 +165,8 @@ describe('pipeline scope in every output (BE-3802)', () => {
     expect(lineScopeAudience('team')).toMatch(/team and CI/);
   });
 
-  it('exposes the scope filter on har_line_list', () => {
-    const tool = HAR_MCP_TOOLS.find((t) => t.name === 'har_line_list');
+  it('exposes the scope filter on har_pipeline_list', () => {
+    const tool = HAR_MCP_TOOLS.find((t) => t.name === 'har_pipeline_list');
     expect(tool?.inputSchema).toMatchObject({
       properties: { scope: { type: 'string', enum: ['team', 'personal'] } },
     });

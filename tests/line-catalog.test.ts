@@ -139,19 +139,19 @@ describe('har pipeline describe', () => {
   });
 });
 
-describe('line catalog over MCP', () => {
-  it('har_line_list and har_line_describe return the core results', async () => {
+describe('pipeline catalog over MCP', () => {
+  it('har_pipeline_list and har_pipeline_describe return the core results', async () => {
     const repoPath = makeRepo('har-lc-mcp', 'two');
 
-    const list = await handleMcpToolCall('har_line_list', { repo: repoPath });
+    const list = await handleMcpToolCall('har_pipeline_list', { repo: repoPath });
     expect(JSON.parse(list.content[0].text)).toEqual(JSON.parse(JSON.stringify(listLines(repoPath))));
 
-    const described = await handleMcpToolCall('har_line_describe', { repo: repoPath, line: 'alpha-line' });
+    const described = await handleMcpToolCall('har_pipeline_describe', { repo: repoPath, pipeline: 'alpha-line' });
     expect(JSON.parse(described.content[0].text)).toEqual(
       JSON.parse(JSON.stringify(describeLine(repoPath, 'alpha-line'))),
     );
 
-    const all = await handleMcpToolCall('har_line_describe', { repo: repoPath });
+    const all = await handleMcpToolCall('har_pipeline_describe', { repo: repoPath });
     expect(JSON.parse(all.content[0].text)).toEqual(JSON.parse(JSON.stringify({ lines: describeLines(repoPath) })));
   });
 });

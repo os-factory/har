@@ -208,11 +208,11 @@ describe('doctor: required pipelines', () => {
   });
 });
 
-describe('MCP har_line_require / har_line_unrequire', () => {
+describe('MCP har_pipeline_require / har_pipeline_unrequire', () => {
   it('match the CLI core', async () => {
     const repo = repoWithTeamLine('har-require-mcp');
 
-    const required = await handleMcpToolCall('har_line_require', { repo, line: 'example-line', station: 'S2' });
+    const required = await handleMcpToolCall('har_pipeline_require', { repo, pipeline: 'example-line', station: 'S2' });
     expect(JSON.parse(required.content[0].text)).toEqual({
       lineId: 'example-line',
       station: 'S2',
@@ -220,10 +220,10 @@ describe('MCP har_line_require / har_line_unrequire', () => {
     });
     expect(readLineLedger(repo, 'team')?.lines[0].required).toEqual({ station: 'S2' });
 
-    const list = await handleMcpToolCall('har_line_list', { repo });
+    const list = await handleMcpToolCall('har_pipeline_list', { repo });
     expect(JSON.parse(list.content[0].text).installed[0].required).toEqual({ station: 'S2' });
 
-    const dropped = await handleMcpToolCall('har_line_unrequire', { repo, line: 'example-line' });
+    const dropped = await handleMcpToolCall('har_pipeline_unrequire', { repo, pipeline: 'example-line' });
     expect(JSON.parse(dropped.content[0].text)).toMatchObject({ lineId: 'example-line', previousStation: 'S2' });
   });
 
@@ -231,7 +231,7 @@ describe('MCP har_line_require / har_line_unrequire', () => {
     const repo = makeGitRepo('har-require-mcp-personal');
     applyLine(repo, 'example-line', { scope: 'personal' });
 
-    await expect(handleMcpToolCall('har_line_require', { repo, line: 'example-line' })).rejects.toThrow(
+    await expect(handleMcpToolCall('har_pipeline_require', { repo, pipeline: 'example-line' })).rejects.toThrow(
       /only team pipelines can be required/,
     );
   });
