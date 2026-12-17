@@ -338,6 +338,32 @@ the stage refuses any other host, so it never crawls a shared environment. ZAP r
 `.har/artifacts/dast/`. See `.har/stages/ZAP.md` after install for choosing which
 rules fail.
 
+## Bandit
+
+```bash
+har env add-plugin bandit
+```
+
+This adds a `python-sast` test stage that runs
+[Bandit](https://github.com/PyCQA/bandit) on every Python file in the agent work
+dir (new files included, `.gitignore` respected). A finding fails it when its
+severity and confidence both reach medium; set `HARNESS_BANDIT_SEVERITY` and
+`HARNESS_BANDIT_CONFIDENCE` in `.har/harness.env` to change the thresholds.
+Accept known findings with `# nosec B<id>` on the line, or with `skips` and
+`exclude_dirs` in `.bandit`, `bandit.yaml` or `[tool.bandit]` in `pyproject.toml`.
+A repository with no Python passes. It joins the `verify` line at `quick`, so it
+runs on every verify.
+
+The stage uses `bandit` on PATH (`pipx install bandit`) and otherwise installs a
+pinned Bandit once into `~/.cache/har/bandit` and runs it in the official
+`python:3.14-slim` Docker image. It fails fast with an install hint when neither
+is available. Reports land in `.har/artifacts/python-sast/`.
+
+Bandit overlaps with the Python rules of the Semgrep plugin. Pick Bandit for a
+Python repository that wants a small offline check with no account or rule
+downloads, and Semgrep for several languages, custom rules or taint rules. See
+`.har/stages/BANDIT.md` after install for both.
+
 ## Ticket review
 
 ```bash

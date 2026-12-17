@@ -1,0 +1,53 @@
+{
+  "id": "bandit",
+  "verificationStages": [
+    "python-sast"
+  ],
+  "stages": [
+    {
+      "id": "python-sast",
+      "kind": "test",
+      "description": "Bandit Python security lint (every Python file in the work dir)",
+      "script": "stages/python-sast.sh",
+      "requiresAgentId": true,
+      "artifacts": [
+        {
+          "path": ".har/artifacts/python-sast",
+          "kind": "directory",
+          "description": "Bandit JSON findings report and log"
+        },
+        {
+          "path": ".har/artifacts/python-sast/report.json",
+          "kind": "report"
+        }
+      ],
+      "tier": "quick"
+    }
+  ],
+  "files": [
+    {
+      "src": ".har/stages/python-sast.sh",
+      "dest": ".har/stages/python-sast.sh",
+      "executable": true
+    },
+    {
+      "src": ".har/stages/BANDIT.md",
+      "dest": ".har/stages/BANDIT.md"
+    }
+  ],
+  "nextSteps": [
+    "Install Bandit: keep Docker running and the stage installs a pinned Bandit once into ~/.cache/har/bandit, or pipx install bandit",
+    "har env launch 1",
+    "./.har/stages/python-sast.sh 1",
+    "Open .har/artifacts/python-sast/report.json for findings",
+    "Accept findings with # nosec or in .bandit, bandit.yaml or [tool.bandit] in pyproject.toml, and set HARNESS_BANDIT_SEVERITY and HARNESS_BANDIT_CONFIDENCE in .har/harness.env. Read .har/stages/BANDIT.md for the adaptation guide"
+  ],
+  "docsPath": ".har/stages/BANDIT.md",
+  "detect": {
+    "paths": [
+      ".bandit",
+      "bandit.yaml",
+      "bandit.yml"
+    ]
+  }
+}
