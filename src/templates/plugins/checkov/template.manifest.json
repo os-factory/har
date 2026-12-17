@@ -1,0 +1,52 @@
+{
+  "id": "checkov",
+  "verificationStages": [
+    "iac-scan"
+  ],
+  "stages": [
+    {
+      "id": "iac-scan",
+      "kind": "test",
+      "description": "Checkov infrastructure-as-code misconfiguration scan (Terraform, CloudFormation, Kubernetes, Helm, Dockerfile, GitHub Actions; offline)",
+      "script": "stages/iac-scan.sh",
+      "requiresAgentId": true,
+      "artifacts": [
+        {
+          "path": ".har/artifacts/iac-scan",
+          "kind": "directory",
+          "description": "Checkov JSON report and log"
+        },
+        {
+          "path": ".har/artifacts/iac-scan/report.json",
+          "kind": "report"
+        }
+      ],
+      "tier": "quick"
+    }
+  ],
+  "files": [
+    {
+      "src": ".har/stages/iac-scan.sh",
+      "dest": ".har/stages/iac-scan.sh",
+      "executable": true
+    },
+    {
+      "src": ".har/stages/CHECKOV.md",
+      "dest": ".har/stages/CHECKOV.md"
+    }
+  ],
+  "nextSteps": [
+    "Install Checkov: keep Docker running and the stage uses the bridgecrew/checkov image, or pipx install checkov, or brew install checkov",
+    "har env launch 1",
+    "./.har/stages/iac-scan.sh 1",
+    "Open .har/artifacts/iac-scan/report.json for findings",
+    "Accept known findings with #checkov:skip comments or skip-check / soft-fail-on in .checkov.yaml. Read .har/stages/CHECKOV.md for the adaptation guide"
+  ],
+  "docsPath": ".har/stages/CHECKOV.md",
+  "detect": {
+    "paths": [
+      ".checkov.yaml",
+      ".checkov.yml"
+    ]
+  }
+}

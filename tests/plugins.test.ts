@@ -317,6 +317,29 @@ describe('plugins', () => {
     expect(findPhantomVerificationStageIds(registry)).toEqual([]);
   });
 
+  it('applies checkov plugin to a scaffolded harness', () => {
+    const repoPath = makeTempRepo('har-checkov');
+    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'default' });
+
+    const result = applyPlugin(repoPath, 'checkov', { skipCi: true });
+
+    expect(result.pluginId).toBe('checkov');
+    expect(result.stageId).toBe('iac-scan');
+    expect(result.docsPath).toBe('.har/stages/CHECKOV.md');
+    expect(fs.existsSync(path.join(repoPath, '.har', 'stages', 'CHECKOV.md'))).toBe(true);
+    const stat = fs.statSync(path.join(repoPath, '.har', 'stages', 'iac-scan.sh'));
+    expect(stat.mode & 0o111).not.toBe(0);
+
+    const registry = readStageRegistry(repoPath);
+    expect(registry.stages.find((s) => s.id === 'iac-scan')).toMatchObject({
+      id: 'iac-scan',
+      kind: 'test',
+      script: 'stages/iac-scan.sh',
+    });
+    expect(verifyGate(repoPath)).toContain('iac-scan@quick');
+    expect(findPhantomVerificationStageIds(registry)).toEqual([]);
+  });
+
   it('sonarcloud keeps an existing sonar-project.properties', () => {
     const repoPath = makeTempRepo('har-sonarcloud-existing');
     scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'cli' });
@@ -477,7 +500,7 @@ describe('plugins', () => {
   it('every shipped plugin manifest passes schema validation', () => {
     const ids = listPluginIds();
     expect(ids).toEqual(
-      expect.arrayContaining(['playwright', 'rocketsim', 'kerno', 'gitleaks', 'trivy', 'semgrep', 'sonarcloud', 'cypress', 'ticket-review', 'hadolint', 'zap']),
+      expect.arrayContaining(['playwright', 'rocketsim', 'kerno', 'gitleaks', 'trivy', 'semgrep', 'sonarcloud', 'cypress', 'ticket-review', 'hadolint', 'zap', 'checkov']),
     );
 
     for (const id of ids) {
