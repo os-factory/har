@@ -17,7 +17,6 @@ import {
   type IngestV2RecordsBody,
 } from '../harness/schema';
 import { destinationAcceptsRepository, type RepositoryTarget } from './destination-scopes';
-import { isSamePortalIdentity } from './portal-targets';
 import {
   destinationIngestBaseUrl,
   hqConnectionIdentity,
@@ -713,7 +712,7 @@ export function resolveQueueReceiver(
 function consentHolds(receiver: IngestReceiver, entry: IngestQueueEntry): boolean {
   if (!receiver.consent) return true;
   const consent = entry.consent;
-  if (!consent || !isSamePortalIdentity(consent.identity, receiver.consent.currentIdentity())) return false;
+  if (!consent || consent.identity !== receiver.consent.currentIdentity()) return false;
   if (!consent.repoPath && !consent.repositoryUrl) return false;
   return receiver.consent.accepts(
     {

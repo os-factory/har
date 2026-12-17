@@ -4,7 +4,6 @@ import * as path from 'path';
 import { parseBoolean } from '../utils/parse-boolean';
 import { canonicalizeControlRepoPath } from './control-repo-path';
 import { listRegisteredRepos, setRepoPortalSync } from './control-registry';
-import { dropLegacyHarPath } from './portal-hosts';
 import { readTelemetryPreference } from './telemetry-config';
 import { markAllRegisteredDirty } from './sync-context';
 import { includeInSyncSelection } from './control-sync-selection';
@@ -64,25 +63,12 @@ export interface PortalTargetResolution {
 const ALIAS_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/i;
 
 export function normalizePortalUrl(url: string): string {
-  return dropLegacyHarPath(url.replace(/\/+$/, ''));
+  // CLIs up to 2.13.0 saved the portal as https://portal.kerno.io/har.
+  return url.replace(/\/+$/, '').replace(/^(https:\/\/portal\.(?:dev\.)?kerno\.io)\/har$/, '$1');
 }
 
 export function portalTargetIdentityKey(portalUrl: string, workspaceId: string): string {
   return `${normalizePortalUrl(portalUrl)}#${workspaceId}`;
-}
-
-/**
- * Whether two identity keys name the same connection. Keys stored with queued
- * data before the portal address lost its `/har` still match.
- */
-export function isSamePortalIdentity(a: string | undefined, b: string | undefined): boolean {
-  if (a === undefined || b === undefined) return false;
-  return normalizeIdentityKey(a) === normalizeIdentityKey(b);
-}
-
-function normalizeIdentityKey(key: string): string {
-  const separator = key.indexOf('#');
-  return separator === -1 ? key : portalTargetIdentityKey(key.slice(0, separator), key.slice(separator + 1));
 }
 
 function recordIdentityKey(record: PortalTargetRecord): string {
@@ -141,8 +127,7 @@ export function collapsePortalTargetsFile(raw: unknown): PortalConnectionState {
     typeof file.defaultTarget === 'string'
       ? targets.find((entry) => entry.alias === file.defaultTarget)
       : undefined;
-  const chosen = byDefault ?? [...targets].sort((a, b) => recencyOf(b) - recencyOf(a))[0];
-  const connection = { ...chosen, portalUrl: normalizePortalUrl(chosen.portalUrl) };
+  const connection = byDefault ?? [...targets].sort((a, b) => recencyOf(b) - recencyOf(a))[0];
   return { connection, attachedRepos: reposAttachedTo(file.repoTargets, connection.alias) };
 }
 
@@ -171,7 +156,7 @@ function emptyState(): PortalConnectionState {
   return { connection: null, attachedRepos: [] };
 }
 
-/** Read the active connection, persisting a collapsed multi-connection store or a normalized portal address. */
+/** Read the active connection, collapsing (and persisting) a multi-connection store. */
 export function readPortalConnectionState(): PortalConnectionState {
   migrateLegacyCredentialsIfNeeded();
   const file = portalTargetsPath();
@@ -185,7 +170,7 @@ export function readPortalConnectionState(): PortalConnectionState {
 
   const state = collapsePortalTargetsFile(raw);
   if (JSON.stringify(toFile(state)) !== JSON.stringify(raw)) {
-    // Persist right away so the dropped connections' tokens leave disk.
+    // Persist the collapse right away so the dropped connections' tokens leave disk.
     try {
       writeState(state);
       if (state.connection) syncLegacyCredentialsFile(state.connection);

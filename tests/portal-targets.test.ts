@@ -378,15 +378,9 @@ describe('a connection saved with the old /har portal address', () => {
     );
   }
 
-  it('is read and saved back without /har, with everything else kept', () => {
+  it('is read without /har', () => {
     saveHarConnection();
-
     expect(resolvePortalUrl()).toEqual({ url: 'https://portal.kerno.io', source: 'saved' });
-    expect(readPortalConnectionState()).toMatchObject({
-      connection: { portalUrl: 'https://portal.kerno.io', workspaceId: 'org-1', token: 'old', refreshToken: 'refresh' },
-      attachedRepos: repos,
-    });
-    expect(readFile()).toMatchObject({ targets: [{ portalUrl: 'https://portal.kerno.io', token: 'old' }] });
   });
 
   it('stays the same connection when the user signs in again', () => {
@@ -402,6 +396,7 @@ describe('a connection saved with the old /har portal address', () => {
     expect(detachedRepos).toEqual([]);
     expect(record).toMatchObject({ createdAt: '2026-11-20T00:00:00.000Z', trajectoryForwarding: true });
     expect(listAttachedRepos()).toEqual(repos);
+    expect(readFile()).toMatchObject({ targets: [{ portalUrl: 'https://portal.kerno.io' }] });
   });
 
   it('still takes a refreshed token', () => {
@@ -417,8 +412,11 @@ describe('a connection saved with the old /har portal address', () => {
     expect(resolvePortalUrl('https://portal.dev.kerno.io/har')).toEqual({ url: 'https://portal.dev.kerno.io', source: 'flag' });
   });
 
-  it('keeps the path on a portal that is not Kerno\'s', () => {
-    saveHarConnection('http://localhost:3020/har');
-    expect(resolvePortalUrl().url).toBe('http://localhost:3020/har');
-  });
+  it.each(['http://localhost:3020/har', 'https://portal.example.com/har', 'https://portal.kerno.io/harness'])(
+    'leaves %s as it is',
+    (portalUrl) => {
+      saveHarConnection(portalUrl);
+      expect(resolvePortalUrl().url).toBe(portalUrl);
+    },
+  );
 });
