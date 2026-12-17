@@ -317,6 +317,29 @@ describe('plugins', () => {
     expect(findPhantomVerificationStageIds(registry)).toEqual([]);
   });
 
+  it('applies grype plugin to a scaffolded harness', () => {
+    const repoPath = makeTempRepo('har-grype');
+    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'default' });
+
+    const result = applyPlugin(repoPath, 'grype', { skipCi: true });
+
+    expect(result.pluginId).toBe('grype');
+    expect(result.stageId).toBe('grype-scan');
+    expect(result.docsPath).toBe('.har/stages/GRYPE.md');
+    expect(fs.existsSync(path.join(repoPath, '.har', 'stages', 'GRYPE.md'))).toBe(true);
+    const stat = fs.statSync(path.join(repoPath, '.har', 'stages', 'grype-scan.sh'));
+    expect(stat.mode & 0o111).not.toBe(0);
+
+    const registry = readStageRegistry(repoPath);
+    expect(registry.stages.find((s) => s.id === 'grype-scan')).toMatchObject({
+      id: 'grype-scan',
+      kind: 'test',
+      script: 'stages/grype-scan.sh',
+    });
+    expect(verifyGate(repoPath)).toContain('grype-scan@quick');
+    expect(findPhantomVerificationStageIds(registry)).toEqual([]);
+  });
+
   it('sonarcloud keeps an existing sonar-project.properties', () => {
     const repoPath = makeTempRepo('har-sonarcloud-existing');
     scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'cli' });
@@ -477,7 +500,7 @@ describe('plugins', () => {
   it('every shipped plugin manifest passes schema validation', () => {
     const ids = listPluginIds();
     expect(ids).toEqual(
-      expect.arrayContaining(['playwright', 'rocketsim', 'kerno', 'gitleaks', 'trivy', 'semgrep', 'sonarcloud', 'cypress', 'ticket-review', 'hadolint', 'zap']),
+      expect.arrayContaining(['playwright', 'rocketsim', 'kerno', 'gitleaks', 'trivy', 'semgrep', 'sonarcloud', 'cypress', 'ticket-review', 'hadolint', 'zap', 'grype']),
     );
 
     for (const id of ids) {
