@@ -293,6 +293,29 @@ describe('plugins', () => {
     expect(findPhantomVerificationStageIds(registry)).toEqual([]);
   });
 
+  it('applies osv-scanner plugin to a scaffolded harness', () => {
+    const repoPath = makeTempRepo('har-osv-scanner');
+    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'default' });
+
+    const result = applyPlugin(repoPath, 'osv-scanner', { skipCi: true });
+
+    expect(result.pluginId).toBe('osv-scanner');
+    expect(result.stageId).toBe('dependency-scan');
+    expect(result.docsPath).toBe('.har/stages/OSV-SCANNER.md');
+    expect(fs.existsSync(path.join(repoPath, '.har', 'stages', 'OSV-SCANNER.md'))).toBe(true);
+    const stat = fs.statSync(path.join(repoPath, '.har', 'stages', 'dependency-scan.sh'));
+    expect(stat.mode & 0o111).not.toBe(0);
+
+    const registry = readStageRegistry(repoPath);
+    expect(registry.stages.find((s) => s.id === 'dependency-scan')).toMatchObject({
+      id: 'dependency-scan',
+      kind: 'test',
+      script: 'stages/dependency-scan.sh',
+    });
+    expect(verifyGate(repoPath)).toContain('dependency-scan@quick');
+    expect(findPhantomVerificationStageIds(registry)).toEqual([]);
+  });
+
   it('applies zap plugin to a scaffolded harness', () => {
     const repoPath = makeTempRepo('har-zap');
     scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'default' });
@@ -477,7 +500,7 @@ describe('plugins', () => {
   it('every shipped plugin manifest passes schema validation', () => {
     const ids = listPluginIds();
     expect(ids).toEqual(
-      expect.arrayContaining(['playwright', 'rocketsim', 'kerno', 'gitleaks', 'trivy', 'semgrep', 'sonarcloud', 'cypress', 'ticket-review', 'hadolint', 'zap']),
+      expect.arrayContaining(['playwright', 'rocketsim', 'kerno', 'gitleaks', 'trivy', 'osv-scanner', 'semgrep', 'sonarcloud', 'cypress', 'ticket-review', 'hadolint', 'zap']),
     );
 
     for (const id of ids) {

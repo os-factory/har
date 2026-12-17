@@ -1,0 +1,51 @@
+{
+  "id": "osv-scanner",
+  "verificationStages": [
+    "dependency-scan"
+  ],
+  "stages": [
+    {
+      "id": "dependency-scan",
+      "kind": "test",
+      "description": "OSV-Scanner dependency vulnerability scan (every lockfile in the work dir)",
+      "script": "stages/dependency-scan.sh",
+      "requiresAgentId": true,
+      "artifacts": [
+        {
+          "path": ".har/artifacts/dependency-scan",
+          "kind": "directory",
+          "description": "OSV-Scanner JSON report and log"
+        },
+        {
+          "path": ".har/artifacts/dependency-scan/report.json",
+          "kind": "report"
+        }
+      ],
+      "tier": "quick"
+    }
+  ],
+  "files": [
+    {
+      "src": ".har/stages/dependency-scan.sh",
+      "dest": ".har/stages/dependency-scan.sh",
+      "executable": true
+    },
+    {
+      "src": ".har/stages/OSV-SCANNER.md",
+      "dest": ".har/stages/OSV-SCANNER.md"
+    }
+  ],
+  "nextSteps": [
+    "Install OSV-Scanner: keep Docker running and the stage uses the ghcr.io/google/osv-scanner image, or brew install osv-scanner",
+    "har env launch 1",
+    "./.har/stages/dependency-scan.sh 1",
+    "Open .har/artifacts/dependency-scan/report.json for findings",
+    "Accept vulnerabilities in osv-scanner.toml with a reason and set HARNESS_OSV_SEVERITY in .har/harness.env. Read .har/stages/OSV-SCANNER.md for the adaptation guide"
+  ],
+  "docsPath": ".har/stages/OSV-SCANNER.md",
+  "detect": {
+    "paths": [
+      "osv-scanner.toml"
+    ]
+  }
+}
