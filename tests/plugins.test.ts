@@ -433,6 +433,29 @@ describe('plugins', () => {
     expect(findPhantomVerificationStageIds(registry)).toEqual([]);
   });
 
+  it('applies bandit plugin to a scaffolded harness', () => {
+    const repoPath = makeTempRepo('har-bandit');
+    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'default' });
+
+    const result = applyPlugin(repoPath, 'bandit', { skipCi: true });
+
+    expect(result.pluginId).toBe('bandit');
+    expect(result.stageId).toBe('python-sast');
+    expect(result.docsPath).toBe('.har/stages/BANDIT.md');
+    expect(fs.existsSync(path.join(repoPath, '.har', 'stages', 'BANDIT.md'))).toBe(true);
+    const stat = fs.statSync(path.join(repoPath, '.har', 'stages', 'python-sast.sh'));
+    expect(stat.mode & 0o111).not.toBe(0);
+
+    const registry = readStageRegistry(repoPath);
+    expect(registry.stages.find((s) => s.id === 'python-sast')).toMatchObject({
+      id: 'python-sast',
+      kind: 'test',
+      script: 'stages/python-sast.sh',
+    });
+    expect(verifyGate(repoPath)).toContain('python-sast@quick');
+    expect(findPhantomVerificationStageIds(registry)).toEqual([]);
+  });
+
   it('sonarcloud keeps an existing sonar-project.properties', () => {
     const repoPath = makeTempRepo('har-sonarcloud-existing');
     scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'cli' });
@@ -656,7 +679,7 @@ describe('plugins', () => {
   it('every shipped plugin manifest passes schema validation', () => {
     const ids = listPluginIds();
     expect(ids).toEqual(
-      expect.arrayContaining(['playwright', 'rocketsim', 'kerno', 'gitleaks', 'trivy', 'osv-scanner', 'semgrep', 'sonarcloud', 'cypress', 'ticket-review', 'hadolint', 'shellcheck', 'codeql', 'zap', 'coderabbit', 'zizmor', 'nuclei']),
+      expect.arrayContaining(['playwright', 'rocketsim', 'kerno', 'gitleaks', 'trivy', 'osv-scanner', 'semgrep', 'sonarcloud', 'cypress', 'ticket-review', 'hadolint', 'shellcheck', 'codeql', 'zap', 'coderabbit', 'zizmor', 'nuclei', 'bandit']),
     );
 
     for (const id of ids) {
