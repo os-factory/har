@@ -58,6 +58,7 @@ describe('onboarding welcome', () => {
     expect(ids).toContain('semgrep');
     expect(ids).toContain('sonarcloud');
     expect(ids).toContain('zap');
+    expect(ids).toContain('zizmor');
     expect(ids).toContain('cypress');
     expect(ids).toContain('ticket-review');
     expect(ids).toContain('qodo');

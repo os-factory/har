@@ -1,0 +1,52 @@
+{
+  "id": "zizmor",
+  "verificationStages": [
+    "actions-security"
+  ],
+  "stages": [
+    {
+      "id": "actions-security",
+      "kind": "test",
+      "description": "zizmor GitHub Actions security audit (every workflow and composite action in the work dir, offline)",
+      "script": "stages/actions-security.sh",
+      "requiresAgentId": true,
+      "artifacts": [
+        {
+          "path": ".har/artifacts/actions-security",
+          "kind": "directory",
+          "description": "zizmor JSON findings report and log"
+        },
+        {
+          "path": ".har/artifacts/actions-security/report.json",
+          "kind": "report"
+        }
+      ],
+      "tier": "quick"
+    }
+  ],
+  "files": [
+    {
+      "src": ".har/stages/actions-security.sh",
+      "dest": ".har/stages/actions-security.sh",
+      "executable": true
+    },
+    {
+      "src": ".har/stages/ZIZMOR.md",
+      "dest": ".har/stages/ZIZMOR.md"
+    }
+  ],
+  "nextSteps": [
+    "Install zizmor: keep Docker running and the stage uses the ghcr.io/zizmorcore/zizmor image, or brew install zizmor, or pipx install zizmor",
+    "har env launch 1",
+    "./.har/stages/actions-security.sh 1",
+    "Open .har/artifacts/actions-security/report.json for findings",
+    "Accept known findings in zizmor.yml and set HARNESS_ZIZMOR_SEVERITY in .har/harness.env. Read .har/stages/ZIZMOR.md for the adaptation guide"
+  ],
+  "docsPath": ".har/stages/ZIZMOR.md",
+  "detect": {
+    "paths": [
+      "zizmor.yml",
+      ".github/zizmor.yml"
+    ]
+  }
+}

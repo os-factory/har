@@ -316,6 +316,29 @@ describe('plugins', () => {
     expect(findPhantomVerificationStageIds(registry)).toEqual([]);
   });
 
+  it('applies zizmor plugin to a scaffolded harness', () => {
+    const repoPath = makeTempRepo('har-zizmor');
+    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'default' });
+
+    const result = applyPlugin(repoPath, 'zizmor', { skipCi: true });
+
+    expect(result.pluginId).toBe('zizmor');
+    expect(result.stageId).toBe('actions-security');
+    expect(result.docsPath).toBe('.har/stages/ZIZMOR.md');
+    expect(fs.existsSync(path.join(repoPath, '.har', 'stages', 'ZIZMOR.md'))).toBe(true);
+    const stat = fs.statSync(path.join(repoPath, '.har', 'stages', 'actions-security.sh'));
+    expect(stat.mode & 0o111).not.toBe(0);
+
+    const registry = readStageRegistry(repoPath);
+    expect(registry.stages.find((s) => s.id === 'actions-security')).toMatchObject({
+      id: 'actions-security',
+      kind: 'test',
+      script: 'stages/actions-security.sh',
+    });
+    expect(verifyGate(repoPath)).toContain('actions-security@quick');
+    expect(findPhantomVerificationStageIds(registry)).toEqual([]);
+  });
+
   it('applies zap plugin to a scaffolded harness', () => {
     const repoPath = makeTempRepo('har-zap');
     scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'default' });
@@ -563,7 +586,7 @@ describe('plugins', () => {
   it('every shipped plugin manifest passes schema validation', () => {
     const ids = listPluginIds();
     expect(ids).toEqual(
-      expect.arrayContaining(['playwright', 'rocketsim', 'kerno', 'gitleaks', 'trivy', 'semgrep', 'sonarcloud', 'cypress', 'ticket-review', 'hadolint', 'shellcheck', 'zap', 'coderabbit']),
+      expect.arrayContaining(['playwright', 'rocketsim', 'kerno', 'gitleaks', 'trivy', 'semgrep', 'sonarcloud', 'cypress', 'ticket-review', 'hadolint', 'shellcheck', 'zap', 'coderabbit', 'zizmor']),
     );
 
     for (const id of ids) {
