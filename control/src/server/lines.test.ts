@@ -64,7 +64,7 @@ function scaffoldRepo(options: { verificationStages?: string[]; installLine?: bo
       JSON.stringify({
         contractVersion: 1,
         id: 'demo-line',
-        title: 'Demo line',
+        title: 'Demo pipeline',
         description: 'Two stations and a growing gate.',
         skills: [{ id: 'factory-line', role: 'orchestrator' }],
         mcp: [{ name: 'github', required: false }],
@@ -102,7 +102,7 @@ afterEach(() => {
   if (repoPath) rmSync(repoPath, { recursive: true, force: true });
 });
 
-describe('factory line board', () => {
+describe('verification pipeline board', () => {
   it('reads stations and the cumulative gate from the installed bundle', async () => {
     repoPath = scaffoldRepo();
     repositoryFindUnique.mockResolvedValue({ path: repoPath });
@@ -141,7 +141,7 @@ describe('factory line board', () => {
     expect(board.latestGateRuns).toHaveLength(1);
   });
 
-  it('reports no verify leak when line stages stay off the verify plan', async () => {
+  it('reports no verify leak when pipeline stages stay off the verify plan', async () => {
     repoPath = scaffoldRepo();
     repositoryFindUnique.mockResolvedValue({ path: repoPath });
 
@@ -151,7 +151,7 @@ describe('factory line board', () => {
     expect(board.verifyLeaks).toEqual([]);
   });
 
-  it('flags a line stage that leaked into verificationStages', async () => {
+  it('flags a pipeline stage that leaked into verificationStages', async () => {
     repoPath = scaffoldRepo({ verificationStages: ['typecheck', 'demo-s1'] });
     repositoryFindUnique.mockResolvedValue({ path: repoPath });
 
@@ -179,7 +179,7 @@ describe('factory line board', () => {
     expect(board.stations[1].green).toBe(false);
   });
 
-  it('returns an empty board for a harness with no line bundle', async () => {
+  it('returns an empty board for a harness with no pipeline bundle', async () => {
     repoPath = scaffoldRepo({ installLine: false });
     repositoryFindUnique.mockResolvedValue({ path: repoPath });
 
@@ -201,7 +201,7 @@ describe('factory line board', () => {
     ]);
   });
 
-  it('never claims a line ships on its own', async () => {
+  it('never claims a pipeline ships on its own', async () => {
     repoPath = scaffoldRepo();
     repositoryFindUnique.mockResolvedValue({ path: repoPath });
 

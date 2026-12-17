@@ -8,11 +8,11 @@ import { listLineBoards, repositoryHasHarness } from '@/server/lines';
 export const dynamic = 'force-dynamic';
 
 /**
- * Factory line board (#305) — read-only view of the lines installed in a repo.
+ * Verification pipeline board (#305) — read-only view of the lines installed in a repo.
  *
- * Explainable from `har line describe`: same ledger, same program, same run
+ * Explainable from `har pipeline describe`: same ledger, same program, same run
  * records. Installing a line here is not offered on purpose — that is
- * `har line add` plus the adaptation prompt it writes.
+ * `har pipeline add` plus the adaptation prompt it writes.
  */
 export default async function RepoLinesPage({
   params,
@@ -32,7 +32,7 @@ export default async function RepoLinesPage({
   return (
     <div className="space-y-6 p-6" data-testid="line-board-page">
       <div>
-        <h1 className="text-2xl font-semibold">Factory lines</h1>
+        <h1 className="text-2xl font-semibold">Verification pipelines</h1>
         <p className="text-sm text-muted-foreground">
           <Link href={`/repos/${id}`} className="underline">
             {repoName}
@@ -44,26 +44,26 @@ export default async function RepoLinesPage({
       {boards.length === 0 ? (
         <Card data-testid="line-board-empty">
           <CardHeader>
-            <CardTitle>No factory line installed</CardTitle>
+            <CardTitle>No verification pipeline installed</CardTitle>
             <CardDescription>
               {hasHarness
-                ? 'This repository has a harness but no line installed.'
+                ? 'This repository has a harness but no pipeline installed.'
                 : 'Mission Control has not received a harness for this repository yet. Run har control sync from the repository.'}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-2 text-sm text-muted-foreground">
             <p>
-              A factory line is a program: an ordered set of stations plus a cumulative gate.
+              A verification pipeline is a program: an ordered set of stations plus a cumulative gate.
               Installing one adds stages for the gate without changing routine verification.
             </p>
             <pre className="overflow-x-auto rounded-md border bg-muted/40 p-3 text-xs">
               <code>
-                har line create my-line{'\n'}
-                har line add github:os-factory/har-line
+                har pipeline create my-line{'\n'}
+                har pipeline add github:os-factory/har-line
               </code>
             </pre>
             <p>
-              Lines are installed from the CLI, not from Mission Control — the install writes an
+              Pipelines are installed from the CLI, not from Mission Control — the install writes an
               adaptation prompt for your coding agent.
             </p>
           </CardContent>
