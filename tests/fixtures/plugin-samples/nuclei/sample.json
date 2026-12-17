@@ -1,0 +1,177 @@
+{
+  "profile": "default",
+  "cases": [
+    {
+      "kind": "pass",
+      "name": "clean app passes and records the pinned versions",
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"fail_count\": 0",
+          "\"templates_run\": 3",
+          "\"templates_version\": \"v10\\.5\\.4\"",
+          "\"nuclei_version\": \"v\\d+\\.\\d+\\.\\d+\"",
+          "\"target\": \"http://localhost:\\d+\""
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "exposed .env file (high, repo template) fails",
+      "setup": "echo env > .sample-mode",
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"template\": \"exposed-env-file\"",
+          "\"severity\": \"high\"",
+          "\"level\": \"FAIL\"",
+          "\"path\": \"/\\.env\""
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "exposed .git/config (medium, pinned public template) fails",
+      "setup": "echo git > .sample-mode",
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"template\": \"git-config\"",
+          "\"severity\": \"medium\"",
+          "\"level\": \"FAIL\""
+        ]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "low finding is reported and passes at the default threshold",
+      "setup": "echo powered > .sample-mode",
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"fail_count\": 0",
+          "\"warn_count\": 1",
+          "\"template\": \"x-powered-by-header\"",
+          "\"level\": \"WARN\""
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "NUCLEI_FAIL_ON=low fails on the same finding",
+      "setup": "echo powered > .sample-mode",
+      "env": {
+        "NUCLEI_FAIL_ON": "low"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"fail_on\": \"low\"",
+          "\"template\": \"x-powered-by-header\"",
+          "\"level\": \"FAIL\""
+        ]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "finding accepted in .nuclei/config.yaml passes",
+      "setup": "echo env > .sample-mode && printf 'exclude-matchers:\\n  - exposed-env-file\\n' >> .nuclei/config.yaml",
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"fail_count\": 0",
+          "\"templates_run\": 3"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "unknown NUCLEI_FAIL_ON is refused",
+      "env": {
+        "NUCLEI_FAIL_ON": "severe"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "error",
+        "match": [
+          "NUCLEI_FAIL_ON must be info, low, medium, high or critical"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "NUCLEI_TARGET off this machine is refused",
+      "env": {
+        "NUCLEI_TARGET": "https://staging.example.com"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "error",
+        "match": [
+          "NUCLEI_TARGET https://staging.example.com is not on this machine"
+        ]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "NUCLEI_TARGET overrides the slot ports",
+      "env": {
+        "NUCLEI_TARGET": "http://127.0.0.1:${API_PORT}"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"target\": \"http://127.0.0.1:${API_PORT}\""
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "NUCLEI_TARGET that does not answer is an error",
+      "env": {
+        "NUCLEI_TARGET": "http://localhost:18099"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "error",
+        "match": [
+          "NUCLEI_TARGET http://localhost:18099 does not answer"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "app not answering is an error naming the ports",
+      "setup": "echo down > .sample-mode",
+      "expect": {
+        "exit": 1,
+        "status": "error",
+        "match": [
+          "No app answers on the slot's ports",
+          "har env launch ${SLOT}"
+        ]
+      }
+    },
+    {
+      "kind": "tool-missing",
+      "name": "no nuclei and Docker down",
+      "run": "direct",
+      "setup": "printf '#!/bin/sh\\nexit 1\\n' > \"$SHIM/docker\" && chmod +x \"$SHIM/docker\"",
+      "expect": {
+        "exit": 1,
+        "match": [
+          "nuclei not found on PATH and Docker is not running",
+          "projectdiscovery/nuclei",
+          "brew install nuclei"
+        ]
+      }
+    }
+  ]
+}
