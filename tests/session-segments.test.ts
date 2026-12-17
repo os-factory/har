@@ -488,7 +488,7 @@ describe('run service: launch, teardown, complete, verify', () => {
     writeSlot();
     await expect(
       runVerification({ repoPath: repo, agentId: 1, full: true, capture: true, station: 'nope' }),
-    ).rejects.toThrow(/No factory line installed/);
+    ).rejects.toThrow(/No verification pipeline installed/);
   });
 });
 
@@ -577,7 +577,7 @@ describe('boundaries at the write decision, and locked files', () => {
   });
 });
 
-describe('factory line and station on the factory run', () => {
+describe('verification pipeline and station on the factory run', () => {
   it('records the station a verify ran at', async () => {
     applyLine(repo, 'example-line');
     sh(repo, 'git add -A && git commit -q -m line');

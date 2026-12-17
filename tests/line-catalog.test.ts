@@ -28,7 +28,7 @@ function makeRepo(name: string, lines: 'none' | 'two'): string {
   return repoPath;
 }
 
-describe('har line list', () => {
+describe('har pipeline list', () => {
   it('lists installed lines with what they cover and how to run every station', () => {
     const list = listLines(makeRepo('har-lc-list', 'two'));
 
@@ -41,25 +41,25 @@ describe('har line list', () => {
       allGreen: false,
       optInEnv: null,
       // example-gate runs in a slot; list does not know which one.
-      runAll: { station: 'S3', force: false, command: 'har line gate S3 --line example-line --agent <slot>' },
+      runAll: { station: 'S3', force: false, command: 'har pipeline gate S3 --pipeline example-line --agent <slot>' },
     });
     // An opt-in line still runs when picked on purpose.
     expect(list.installed.find((l) => l.lineId === 'alpha-line')?.runAll).toEqual({
       station: 'S2',
       force: true,
-      command: 'har line gate S2 --line alpha-line --agent <slot> --force',
+      command: 'har pipeline gate S2 --pipeline alpha-line --agent <slot> --force',
     });
     expect(list.available.map((l) => l.lineId)).not.toContain('example-line');
   });
 
-  it('offers bundled lines as available when nothing is installed', () => {
+  it('offers bundled pipelines as available when nothing is installed', () => {
     const list = listLines(makeRepo('har-lc-empty', 'none'));
 
     expect(list.installed).toEqual([]);
     expect(list.available).toContainEqual({ lineId: 'example-line', source: 'bundled' });
   });
 
-  it('lists a malformed line as unreadable instead of failing', () => {
+  it('lists a malformed pipeline as unreadable instead of failing', () => {
     const repoPath = makeRepo('har-lc-malformed', 'two');
     fs.writeFileSync(path.join(repoPath, '.har', 'lines', 'alpha-line', 'line.json'), '{ not json');
 
@@ -71,7 +71,7 @@ describe('har line list', () => {
     expect(list.installed.find((l) => l.lineId === 'example-line')?.unreadable).toBeUndefined();
   });
 
-  it('lists a ledger line whose program was removed as unreadable', () => {
+  it('lists a ledger pipeline whose program was removed as unreadable', () => {
     const repoPath = makeRepo('har-lc-removed', 'two');
     fs.rmSync(path.join(repoPath, '.har', 'lines', 'alpha-line'), { recursive: true, force: true });
 
@@ -81,7 +81,7 @@ describe('har line list', () => {
   });
 });
 
-describe('har line describe', () => {
+describe('har pipeline describe', () => {
   it('shows stations, gate stages with descriptions, and run commands', () => {
     const line = describeLine(makeRepo('har-lc-describe', 'two'), 'example-line');
 
@@ -101,16 +101,16 @@ describe('har line describe', () => {
         lastRunStatus: undefined,
       },
     ]);
-    expect(line.runAll?.command).toBe('har line gate S3 --line example-line --agent <slot>');
-    expect(line.runStationCommand).toBe('har line gate <station> --line example-line --agent <slot>');
+    expect(line.runAll?.command).toBe('har pipeline gate S3 --pipeline example-line --agent <slot>');
+    expect(line.runStationCommand).toBe('har pipeline gate <station> --pipeline example-line --agent <slot>');
     expect(line.nextStationId).toBe('S2');
-    // What `har line status` used to show.
+    // What `har pipeline status` used to show.
     expect(line.registeredStageIds).toEqual(['example-gate']);
     expect(line.verifyLeaks).toEqual([]);
     expect(line.slotsInFlight).toEqual([]);
   });
 
-  it('describes every installed line when no id is given, keeping a broken one as unreadable', () => {
+  it('describes every installed pipeline when no id is given, keeping a broken one as unreadable', () => {
     const repoPath = makeRepo('har-lc-describe-all', 'two');
     fs.writeFileSync(path.join(repoPath, '.har', 'lines', 'alpha-line', 'line.json'), '{ not json');
 
@@ -121,7 +121,7 @@ describe('har line describe', () => {
     expect(lines[1]).toMatchObject({ lineId: 'example-line', nextStationId: 'S2' });
   });
 
-  it('flags a line stage that leaked onto the verify plan', () => {
+  it('flags a pipeline stage that leaked onto the verify plan', () => {
     const repoPath = makeRepo('har-lc-leak', 'two');
     const stagesPath = path.join(repoPath, '.har', 'stages.json');
     const registry = JSON.parse(fs.readFileSync(stagesPath, 'utf8'));
@@ -135,7 +135,7 @@ describe('har line describe', () => {
   });
 
   it('fails clearly for a line that is not installed', () => {
-    expect(() => describeLine(makeRepo('har-lc-missing', 'none'), 'nope')).toThrow(/Line not installed: nope/);
+    expect(() => describeLine(makeRepo('har-lc-missing', 'none'), 'nope')).toThrow(/Pipeline not installed: nope/);
   });
 });
 

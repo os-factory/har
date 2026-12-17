@@ -66,14 +66,14 @@ function short(sha: unknown): string {
 
 /** What a proof is for: `line <line>/<station>`, else its policy id. */
 function proofLabel(proof: NoteProof): string {
-  if (proof.lineId && proof.stationId) return `line ${proof.lineId}/${proof.stationId}`;
+  if (proof.lineId && proof.stationId) return `pipeline ${proof.lineId}/${proof.stationId}`;
   return proof.policyId ?? 'unknown policy';
 }
 
 function printProofs(proofs: NoteProof[] | undefined): void {
   if (!proofs?.length) return;
   const lines = proofs.filter((proof) => proof.lineId);
-  info(`Proofs: ${proofs.length}${lines.length ? ` (lines: ${[...new Set(lines.map((p) => `${p.lineId}/${p.stationId}`))].join(', ')})` : ''}`);
+  info(`Proofs: ${proofs.length}${lines.length ? ` (pipelines: ${[...new Set(lines.map((p) => `${p.lineId}/${p.stationId}`))].join(', ')})` : ''}`);
   for (const proof of proofs) {
     info(`  ${proof.digest.slice(0, 19)}…  ${proofLabel(proof)}  ${proof.verdict ?? '?'}${proof.runId ? `  run ${proof.runId.slice(0, 8)}` : ''}`);
   }

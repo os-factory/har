@@ -22,7 +22,7 @@ function makeRepo(name: string, lines: 'none' | 'two'): string {
   return repoPath;
 }
 
-describe('factory lines as a next step after verify', () => {
+describe('verification pipelines as a next step after verify', () => {
   it('lists every installed line with a command that runs it in the verified slot', () => {
     const lines = verifyLinesNextStep(makeRepo('har-vl-next', 'two'), 3);
 
@@ -35,7 +35,7 @@ describe('factory lines as a next step after verify', () => {
         nextStationId: 'S1',
         allGreen: false,
         // Opt-in line: running it on purpose needs --force.
-        runAll: { station: 'S2', force: true, command: 'har line gate S2 --line alpha-line --agent 3 --force' },
+        runAll: { station: 'S2', force: true, command: 'har pipeline gate S2 --pipeline alpha-line --agent 3 --force' },
       },
       {
         lineId: 'example-line',
@@ -44,16 +44,16 @@ describe('factory lines as a next step after verify', () => {
         stationIds: ['S1', 'S2', 'S3'],
         nextStationId: 'S2',
         allGreen: false,
-        runAll: { station: 'S3', force: false, command: 'har line gate S3 --line example-line --agent 3' },
+        runAll: { station: 'S3', force: false, command: 'har pipeline gate S3 --pipeline example-line --agent 3' },
       },
     ]);
   });
 
-  it('offers nothing when no line is installed', () => {
+  it('offers nothing when no pipeline is installed', () => {
     expect(verifyLinesNextStep(makeRepo('har-vl-none', 'none'), 1)).toEqual([]);
   });
 
-  it('leaves out a line it cannot read and never throws', () => {
+  it('leaves out a pipeline it cannot read and never throws', () => {
     const repoPath = makeRepo('har-vl-malformed', 'two');
     fs.writeFileSync(path.join(repoPath, '.har', 'lines', 'alpha-line', 'line.json'), '{ not json');
 
@@ -64,12 +64,12 @@ describe('factory lines as a next step after verify', () => {
     const lines = verifyLinesNextStep(makeRepo('har-vl-render', 'two'), 1);
 
     expect(renderLinesNextStep(lines)).toEqual([
-      'Optional next step — factory lines installed (not run by verify):',
+      'Optional next step — verification pipelines installed (not run by verify):',
       '  alpha-line    Alpha [team] (S1 → S2, next: S1)',
-      '    har line gate S2 --line alpha-line --agent 1 --force',
+      '    har pipeline gate S2 --pipeline alpha-line --agent 1 --force',
       '  example-line  Example factory line [team] (S1 → S2 → S3, next: S2)',
-      '    har line gate S3 --line example-line --agent 1',
-      'What a line checks: har line describe <id>',
+      '    har pipeline gate S3 --pipeline example-line --agent 1',
+      'What a pipeline checks: har pipeline describe <id>',
     ]);
     expect(renderLinesNextStep([])).toEqual([]);
   });

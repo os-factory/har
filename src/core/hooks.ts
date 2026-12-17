@@ -755,7 +755,7 @@ export function checkCommitGate(cwd: string): GateCheckResult {
 
   const record = findValidation(checkout, stagedTree);
   const verified = !!record && record.status === 'pass' && record.full;
-  // Required lines (`har line require`) must also have passed on this tree.
+  // Required lines (`har pipeline require`) must also have passed on this tree.
   const lines = checkRequiredLines(harnessCheckout, checkout, stagedTree);
   if (verified && lines.satisfied) {
     return { exitCode: 0, messages: [formatVerifiedTreeMessage(stagedTree, record!)] };
@@ -765,10 +765,10 @@ export function checkCommitGate(cwd: string): GateCheckResult {
     return {
       exitCode: mode === 'block' ? 1 : 0,
       messages: [
-        `har: ${verb} — required lines have not passed on this exact change batch (tree ${stagedTree.slice(0, 8)}).`,
+        `har: ${verb} — required pipelines have not passed on this exact change batch (tree ${stagedTree.slice(0, 8)}).`,
         ...describeUnmetRequiredLines(lines).map((line) => `  ${line}`),
-        '  Run them:                har line gate --agent <agentId>',
-        '  Note: line gates hash the WORKING TREE — stage exactly what they ran on (git add -A).',
+        '  Run them:                har pipeline gate --agent <agentId>',
+        '  Note: pipeline gates hash the WORKING TREE — stage exactly what they ran on (git add -A).',
         '  Bypass (humans only):    HAR_SKIP_GATE=1 git commit …   or   git commit --no-verify',
       ],
     };
@@ -801,12 +801,12 @@ export function checkCommitGate(cwd: string): GateCheckResult {
     );
     // Only where the verify line is the verify plan: next to a verificationStages list it is no verify.
     if (resolveVerifyLinePlan(harnessCheckout, { full: true })) {
-      messages.push('  A full run of the verify line counts too: har line gate full --line verify --agent <agentId>');
+      messages.push('  A full run of the verify pipeline counts too: har pipeline gate full --pipeline verify --agent <agentId>');
     }
   }
   messages.push('  Run the full pipeline:   har env verify <agentId> --full');
   if (!lines.satisfied) {
-    messages.push('  Then the required lines: har line gate --agent <agentId>');
+    messages.push('  Then the required pipelines: har pipeline gate --agent <agentId>');
   }
   messages.push(
     '  Note: verify hashes the WORKING TREE — stage exactly what you verified (git add -A).',

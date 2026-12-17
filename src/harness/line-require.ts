@@ -7,7 +7,7 @@ import type { LineLedger, LineRequired } from './schema';
  * Required lines (BE-3803): a team marks a line as required up to a station.
  * The policy is a `required` block on the line's entry in the committed team
  * ledger (`.har/lines.json`) — not the line program, which is a shared bundle.
- * `har line check` (CI) reads it; nothing here runs a gate.
+ * `har pipeline check` (CI) reads it; nothing here runs a gate.
  */
 
 export interface RequireLineResult {
@@ -35,19 +35,19 @@ function teamLedgerRel(repoPath: string): string {
 function teamEntryFor(repoPath: string, lineId: string): { ledger: LineLedger; index: number } {
   const scope = locateInstalledLine(repoPath, lineId);
   if (!scope) {
-    throw new Error(`Line not installed: ${lineId}. Install it with "har line add ${lineId}".`);
+    throw new Error(`Pipeline not installed: ${lineId}. Install it with "har pipeline add ${lineId}".`);
   }
   if (scope === 'personal') {
     throw new Error(
-      `Line "${lineId}" is personal — only team lines can be required (CI and teammates cannot see personal lines). ` +
-        `Share it first with "har line promote ${lineId}".`,
+      `Pipeline "${lineId}" is personal — only team pipelines can be required (CI and teammates cannot see personal pipelines). ` +
+        `Share it first with "har pipeline promote ${lineId}".`,
     );
   }
   const ledger = readLineLedger(repoPath, 'team');
   const index = ledger?.lines.findIndex((l) => l.id === lineId) ?? -1;
   if (!ledger || index < 0) {
     throw new Error(
-      `Line "${lineId}" is not in .har/lines.json. Reinstall it with "har line add ${lineId} --force" so it has a ledger entry.`,
+      `Pipeline "${lineId}" is not in .har/lines.json. Reinstall it with "har pipeline add ${lineId} --force" so it has a ledger entry.`,
     );
   }
   return { ledger, index };
@@ -59,12 +59,12 @@ export function requireLine(repoPath: string, lineId: string, station?: string):
   const { ledger, index } = teamEntryFor(resolved, lineId);
   const program = readInstalledLineProgram(resolved, lineId, 'team');
   if (!program) {
-    throw new Error(`Line "${lineId}" has no readable program. Reinstall it with "har line add ${lineId} --force".`);
+    throw new Error(`Pipeline "${lineId}" has no readable program. Reinstall it with "har pipeline add ${lineId} --force".`);
   }
   const stationIds = program.stations.map((s) => s.id);
   const target = station ?? stationIds[stationIds.length - 1];
   if (!stationIds.includes(target)) {
-    throw new Error(`Unknown station "${target}" for line "${lineId}". Stations: ${stationIds.join(', ')}`);
+    throw new Error(`Unknown station "${target}" for pipeline "${lineId}". Stations: ${stationIds.join(', ')}`);
   }
 
   const entry = ledger.lines[index];

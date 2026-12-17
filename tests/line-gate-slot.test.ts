@@ -60,7 +60,7 @@ function makeRepo(name: string, body: string[], launched: boolean): { repoPath: 
   return { repoPath, workDir };
 }
 
-describe('line gate against a slot', () => {
+describe('pipeline gate against a slot', () => {
   it('gives the gate stage the slot environment, so it can pass', async () => {
     const { repoPath } = makeRepo(
       'har-gate-slot-pass',

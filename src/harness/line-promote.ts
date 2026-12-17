@@ -93,10 +93,10 @@ export function promoteLine(repoPath: string, lineId: string): PromoteLineResult
 
   const scope = locateInstalledLine(repo, lineId);
   if (scope === null) {
-    throw new Error(`Line not installed: ${lineId}. Personal lines are listed by: har line list`);
+    throw new Error(`Pipeline not installed: ${lineId}. Personal pipelines are listed by: har pipeline list`);
   }
   if (scope === 'team') {
-    throw new Error(`Line "${lineId}" is already a team line (${lineDirRel(lineId, 'team')}).`);
+    throw new Error(`Pipeline "${lineId}" is already a team pipeline (${lineDirRel(lineId, 'team')}).`);
   }
 
   const personalRoot = scopeRoot(repo, 'personal');
@@ -197,7 +197,7 @@ export function promoteLine(repoPath: string, lineId: string): PromoteLineResult
       writeStageRegistry(repo, { ...committed, stages: [...committed.stages, ...movedStages] });
     }
     if (JSON.stringify(readCommittedStageRegistry(repo).verificationStages ?? null) !== verificationBefore) {
-      throw new Error('Promote changed verificationStages — this is a bug. Line stages must stay off verify.');
+      throw new Error('Promote changed verificationStages — this is a bug. Pipeline stages must stay off verify.');
     }
 
     // 3. Ledgers: into the team one, then out of the personal one.
@@ -237,8 +237,8 @@ export function promoteLine(repoPath: string, lineId: string): PromoteLineResult
     warnings,
     nextSteps: [
       `git add ${filesToCommit.join(' ')}`,
-      `git commit -m "chore(lines): share the ${lineId} line with the team"`,
-      `har line gate <station> --line ${lineId}   # teammates and CI now see it`,
+      `git commit -m "chore(pipelines): share the ${lineId} line with the team"`,
+      `har pipeline gate <station> --pipeline ${lineId}   # teammates and CI now see it`,
     ],
   };
 }

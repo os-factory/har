@@ -50,11 +50,11 @@ function renderSkeleton(templatePath: string, tokens: Record<string, string>): s
 }
 
 /**
- * Scaffold a project-owned factory line at `.har/lines/<id>/` (team) or
+ * Scaffold a project-owned verification pipeline at `.har/lines/<id>/` (team) or
  * `.har/local/lines/<id>/` (personal, gitignored).
  *
  * The output is a complete, publishable bundle — the same shape
- * `os-factory/har-line` ships (#322) — so `har line add <id>` installs it
+ * `os-factory/har-line` ships (#322) — so `har pipeline add <id>` installs it
  * unchanged and publishing it to npm/git later needs no format change.
  */
 export function createLine(repoPath: string, options: CreateLineOptions): CreateLineResult {
@@ -66,7 +66,7 @@ export function createLine(repoPath: string, options: CreateLineOptions): Create
   const id = options.id.trim();
   if (!LINE_ID_PATTERN.test(id)) {
     throw new Error(
-      `Invalid line id "${id}". Use lowercase letters, digits, dots, dashes (e.g. "onboarding-line").`,
+      `Invalid pipeline id "${id}". Use lowercase letters, digits, dots, dashes (e.g. "onboarding-line").`,
     );
   }
 
@@ -81,12 +81,12 @@ export function createLine(repoPath: string, options: CreateLineOptions): Create
     installedLineScopes(resolved, id).includes(otherScope)
   ) {
     throw new Error(
-      `Line "${id}" already exists as ${otherScope} (${otherDirRel}/). ` +
+      `Pipeline "${id}" already exists as ${otherScope} (${otherDirRel}/). ` +
         'An id must be unique across team and personal lines.',
     );
   }
   if (fs.existsSync(lineDir) && !options.force) {
-    throw new Error(`Line already exists: ${lineDirRel}/. Use --force to overwrite.`);
+    throw new Error(`Pipeline already exists: ${lineDirRel}/. Use --force to overwrite.`);
   }
   if (scope === 'personal') {
     ensureHarLocalIgnored(scopeRoot(resolved, scope));
@@ -94,7 +94,7 @@ export function createLine(repoPath: string, options: CreateLineOptions): Create
   const personalFlag = scope === 'personal' ? ' --personal' : '';
 
   const stationIds = options.stations?.length ? options.stations : ['S1', 'S2'];
-  const title = options.title ?? `${id} factory line`;
+  const title = options.title ?? `${id} verification pipeline`;
   const gateStageId = `${id}-gate`;
   const withGateStage = options.gateStage ?? true;
 
@@ -170,8 +170,8 @@ export function createLine(repoPath: string, options: CreateLineOptions): Create
       ...(withGateStage
         ? [`Edit ${lineDirRel}/stages/${gateStageId}.sh — replace the TODO with the real gate`]
         : []),
-      `har line describe ${id}`,
-      `har line gate ${stationIds[0]} --line ${id}`,
+      `har pipeline describe ${id}`,
+      `har pipeline gate ${stationIds[0]} --pipeline ${id}`,
     ],
     docsPath: `${lineDirRel}/README.md`,
   });
@@ -213,7 +213,7 @@ export function createLine(repoPath: string, options: CreateLineOptions): Create
       ...(withGateStage
         ? [`Edit ${lineDirRel}/stages/${gateStageId}.sh — replace the TODO with the real gate`]
         : []),
-      `Install it: har line add ${id}${personalFlag}   (re-run with --force after changes)`,
+      `Install it: har pipeline add ${id}${personalFlag}   (re-run with --force after changes)`,
       `Installing writes ${scope === 'personal' ? '.har/local/' : '.har/'}${lineAdaptationPromptFile(id)} — a ready adaptation prompt for your coding agent`,
       'Publishing later (npm/git) needs zero format changes — see the README',
     ],
@@ -233,7 +233,7 @@ function scopeNeutralScript(script: string, stageId: string): string {
     .join(`echo "TODO: implement \${BASH_SOURCE[0]}"`);
 }
 
-/** The scaffolded README's personal-scope note (`har line promote` strips it). */
+/** The scaffolded README's personal-scope note (`har pipeline promote` strips it). */
 export const PERSONAL_LINE_README_NOTE = `\nThis is a **personal** line: it lives in the gitignored \`.har/local/\` and is
 not shared with the team or CI.\n`;
 
@@ -251,14 +251,14 @@ function renderLineReadme(
   return `# ${title}
 ${scopeNote}
 
-A HAR **factory line**: an ordered program of stations plus a cumulative gate.
+A HAR **verification pipeline**: an ordered program of stations plus a cumulative gate.
 
-A line is not a verification plugin. Installing it registers stages but never
+A pipeline is not a verification plugin. Installing it registers stages but never
 adds them to \`verificationStages\` — default \`har env verify --full\` stays
-exactly as fast as it was. Line gate stages run on demand:
+exactly as fast as it was. Pipeline gate stages run on demand:
 
 \`\`\`bash
-har line gate ${stationIds[0]} --line ${id}
+har pipeline gate ${stationIds[0]} --pipeline ${id}
 \`\`\`
 
 If a check should gate *every* verify, it belongs in a verification plugin
@@ -268,7 +268,7 @@ If a check should gate *every* verify, it belongs in a verification plugin
 
 \`\`\`text
 ${id}/
-├── line.manifest.json   # kind: line — what \`har line add\` applies
+├── line.manifest.json   # kind: pipeline — what \`har pipeline add\` applies
 ├── line.json            # the program: stations, gate, handoff
 ${withGateStage ? `├── stages/${gateStageId}.sh   # extra gate stage — registered, NOT on verify\n` : ''}└── README.md
 \`\`\`
@@ -286,10 +286,10 @@ stages — that is what \`gate.cumulative: true\` means, and it is contract.
 ## Install channels
 
 \`\`\`bash
-har line add ${id}${personalFlag}${' '.repeat(Math.max(1, 24 - personalFlag.length))}# this repo (${home})
-har line add ./${id}                      # local path
-har line add github:acme/${id}            # git
-har line add @acme/${id}                  # npm
+har pipeline add ${id}${personalFlag}${' '.repeat(Math.max(1, 24 - personalFlag.length))}# this repo (${home})
+har pipeline add ./${id}                      # local path
+har pipeline add github:acme/${id}            # git
+har pipeline add @acme/${id}                  # npm
 \`\`\`
 
 Publishing needs no format change: add a \`package.json\` and push.

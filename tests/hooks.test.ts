@@ -130,9 +130,9 @@ describe('checkCommitGate', () => {
     expect(partial.exitCode).toBe(1);
     expect(partial.messages.join('\n')).toContain('partial verify');
     // No verify line here: running one would not be a verify, so the gate does not offer it.
-    expect(partial.messages.join('\n')).not.toContain('--line verify');
+    expect(partial.messages.join('\n')).not.toContain('--pipeline verify');
     ensureVerifyLine(worktree);
-    expect(checkCommitGate(worktree).messages.join('\n')).toContain('har line gate full --line verify --agent');
+    expect(checkCommitGate(worktree).messages.join('\n')).toContain('har pipeline gate full --pipeline verify --agent');
   });
 
   it('partial staging of a verified batch is blocked', () => {

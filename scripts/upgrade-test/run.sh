@@ -184,7 +184,7 @@ JSON
   SYNC_FULL_RC=$RC
   step sync-cloud-20 har control sync --cloud
   SYNC_CLOUD_RC=$RC
-  step line-status-20 har line status
+  step line-status-20 har pipeline status
   LINE_STATUS_RC=$RC
   AGENTS_AFTER_20=$(snapshot_agents)
   TWO_OUT=$(for s in maintain-20 commit-maintain-20 launch-20 verify-20 commit-20; do sed 's/\x1b\[[0-9;]*m//g' "$LOGS/$SCEN.$s.log"; done)
@@ -246,7 +246,7 @@ JSON
   check row-sync-cloud "$([ "$SYNC_CLOUD_RC" != 0 ] && has sync-cloud-20 'removed in 2\.0' && echo PASS || echo FAIL)" \
     "har control sync --cloud fails with a pointer"
   check row-line-status "$([ "$LINE_STATUS_RC" != 0 ] && has line-status-20 'describe' && echo PASS || echo FAIL)" \
-    "har line status (1.31) fails; describe is listed"
+    "har pipeline status (1.31) fails; describe is listed"
   check row-proofs "$(two_has 'proofs not enabled' && echo PASS || echo FAIL)" "launch says proofs are off and how to enable them"
   if [ "$SCEN" = declined ]; then
     check row-consent "$(two_has 'Telemetry hooks are not installed' && echo PASS || echo FAIL)" "launch says hooks are not installed and how to enable"

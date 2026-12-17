@@ -207,11 +207,11 @@ export function readPluginManifestFromDir(pluginDir: string, expectedId?: string
   const raw = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as Record<string, unknown>;
 
   // Poka-yoke (#304): add-plugin always appends to verificationStages, so a
-  // factory line must never travel this path — its stages are opt-in.
+  // verification pipeline must never travel this path — its stages are opt-in.
   if (raw.kind === LINE_BUNDLE_KIND || path.basename(manifestPath) === 'line.manifest.json') {
     throw new Error(
-      `${path.basename(manifestPath)} declares "kind": "line" — this is a factory line bundle, ` +
-        'not a verification plugin. Install it with: har line add <spec>',
+      `${path.basename(manifestPath)} declares "kind": "line" — this is a verification pipeline bundle, ` +
+        'not a verification plugin. Install it with: har pipeline add <spec>',
     );
   }
 
@@ -310,7 +310,7 @@ function patchStageRegistry(
   verificationStageIds: string[],
   force: boolean,
 ): void {
-  // No verificationStages list: the plugin's stages go on the `verify` line
+  // No verificationStages list: the plugin's stages go on the `verify` pipeline
   // (BE-3857), created first when the repo has neither.
   const onVerifyLine = !hasVerificationStagesList(readCommittedStageRegistry(repoPath));
   if (onVerifyLine) ensureVerifyLine(repoPath);
