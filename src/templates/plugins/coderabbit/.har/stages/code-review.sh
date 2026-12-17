@@ -17,6 +17,10 @@
 #   CODE_REVIEW_TIMEOUT_MS=<ms>                          review time limit (default 25 minutes)
 #   CODERABBIT_BIN=<path>                                CLI to run (default coderabbit on PATH)
 #
+# Environment (shell or CI secret, never .har/harness.env):
+#   CODERABBIT_API_KEY=<key>   review with this Agentic API key instead of a saved sign-in
+#   CODERABBIT_REGION=us|eu    region for that key (default us)
+#
 # Files: <work dir>/.har/artifacts/code-review/ (see ./.har/stages/CODERABBIT.md)
 set -euo pipefail
 

@@ -16,6 +16,8 @@ coderabbit review --agent --base-commit <slot base> --include-untracked
 the whole session: committed, uncommitted and new files. Before the review the
 stage runs `coderabbit auth status --agent`, and fails straight away when the
 CLI is not signed in (otherwise the CLI would start a browser login and wait).
+With `CODERABBIT_API_KEY` set, it skips that check and adds
+`--api-key <key>` (and `--region` from `CODERABBIT_REGION`) to the review.
 With no changes in the session, the stage skips and passes without calling
 CodeRabbit.
 
@@ -26,8 +28,14 @@ Run it on its own with `./.har/stages/code-review.sh <slot>` or
 
 1. Install: `curl -fsSL https://cli.coderabbit.ai/install.sh | sh`, or
    `brew install coderabbit`.
-2. Sign in: `coderabbit auth login`. On headless machines and in CI, use an
-   Agentic API key: `coderabbit auth login --api-key <key>`.
+2. Sign in, one of:
+   - `coderabbit auth login` (browser);
+   - save an Agentic API key once: `coderabbit auth login --api-key <key>`
+     (EU: add `--region eu`);
+   - export `CODERABBIT_API_KEY` (and `CODERABBIT_REGION=eu` for EU accounts)
+     from your shell profile or CI secret. The stage then passes the key to
+     `coderabbit review --api-key` and needs no saved sign-in. Keep the key out
+     of `.har/harness.env`, which is committed.
 3. Optional: `.coderabbit.yaml` at the repo root configures the review itself
    (profile, path filters, instructions); the CLI reads it.
 
@@ -35,7 +43,7 @@ Run it on its own with `./.har/stages/code-review.sh <slot>` or
 
 | Check | Fails when |
 |---|---|
-| CLI | `coderabbit` (or `CODERABBIT_BIN`) is not found, or is not signed in |
+| CLI | `coderabbit` (or `CODERABBIT_BIN`) is not found, or is not signed in and `CODERABBIT_API_KEY` is not set |
 | Review is complete | the CLI printed no `--agent` output, reported an `error`, stopped to wait for a person (`action_required`: sign-in or paid-review confirmation), printed no `complete` event, reported outcome `failed` or unreviewed files, exited non-zero, or hit the time limit |
 | Findings | a finding at or above `CODE_REVIEW_GATE` is not declined with a reason |
 
@@ -65,6 +73,18 @@ In `.har/harness.env`:
 | `CODE_REVIEW_GATE` | `major` | Lowest severity that blocks: `critical`, `major`, `minor`, `trivial` or `info` |
 | `CODE_REVIEW_TIMEOUT_MS` | `1500000` (25 min) | Time limit for the review. The stage's own `timeoutMs` in `stages.json` is 30 min; raise both together |
 | `CODERABBIT_BIN` | `coderabbit` on PATH | CLI to run; a relative path is taken from the work dir |
+
+In the environment (shell profile or CI secret, never `harness.env`):
+
+| Variable | Meaning |
+|---|---|
+| `CODERABBIT_API_KEY` | Agentic API key to review with instead of a saved sign-in |
+| `CODERABBIT_REGION` | `us` (default) or `eu`, for that key |
+
+The key is masked as `***` in the stage output, `report.json` and the saved
+CLI output. While the review runs it is on the CLI's command line, so other
+processes on the same machine can see it; on a shared machine, prefer saving it
+with `coderabbit auth login --api-key`.
 
 ## Files
 

@@ -97,6 +97,9 @@ describe('coderabbit review parsing', () => {
   it('reviews the whole session from the slot base', () => {
     expect(review.reviewArgs('abc123')).toEqual(['review', '--agent', '--base-commit', 'abc123', '--include-untracked']);
     expect(review.reviewArgs('')).toEqual(['review', '--agent', '--include-untracked']);
+    const withKey = review.reviewArgs('abc123', { apiKey: 'cr-secret', region: 'eu' });
+    expect(withKey.slice(-4)).toEqual(['--region', 'eu', '--api-key', 'cr-secret']);
+    expect(review.redactArgs(withKey).join(' ')).not.toContain('cr-secret');
   });
 
   it('rejects declined entries without a reason', () => {
@@ -148,7 +151,7 @@ describe('coderabbit code-review stage run', () => {
         'if [ "$1" = auth ]; then cat "$D/auth.ndjson"; exit 0; fi',
         'pwd > "$D/cwd"; echo "$@" > "$D/args"',
         'sleep "$(cat "$D/sleep")"',
-        'cat "$D/review.ndjson"; echo "cli stderr" >&2',
+        'cat "$D/review.ndjson"; echo "cli stderr $*" >&2',
         'exit "$(cat "$D/exit")"',
         '',
       ].join('\n'),
@@ -193,8 +196,31 @@ describe('coderabbit code-review stage run', () => {
     fake([COMPLETE], { signedIn: false });
     const result = run();
     expect(result.status).toBe('fail');
-    expect(result.error).toMatch(/not signed in. Run coderabbit auth login/);
+    expect(result.error).toMatch(/not signed in. Run coderabbit auth login[\s\S]*CODERABBIT_API_KEY/);
     expect(fs.existsSync(path.join(root, 'args'))).toBe(false);
+  });
+
+  it('reviews with CODERABBIT_API_KEY without a saved sign-in, and never writes the key out', () => {
+    change();
+    fake([finding('minor', 'src.ts', 'Prefer const'), COMPLETE], { signedIn: false });
+    const result = run({ CODERABBIT_API_KEY: 'cr-secret-123', CODERABBIT_REGION: 'eu' });
+    expect(result).toMatchObject({ status: 'pass', auth: 'api-key' });
+    expect(fs.readFileSync(path.join(root, 'args'), 'utf8').trim()).toBe(
+      `review --agent --base-commit ${baseCommit} --include-untracked --region eu --api-key cr-secret-123`,
+    );
+    expect(result.command).toMatch(/--api-key \*\*\*$/);
+    expect(JSON.stringify(result)).not.toContain('cr-secret-123');
+    for (const file of fs.readdirSync(out(''))) {
+      expect(fs.readFileSync(out(file), 'utf8')).not.toContain('cr-secret-123');
+    }
+    expect(fs.readFileSync(out('coderabbit.log'), 'utf8')).toContain('--api-key ***');
+  });
+
+  it('ignores an unknown CODERABBIT_REGION with a warning', () => {
+    change();
+    const result = run({ CODERABBIT_API_KEY: 'k', CODERABBIT_REGION: 'mars' });
+    expect(result.warnings[0]).toMatch(/CODERABBIT_REGION=mars/);
+    expect(fs.readFileSync(path.join(root, 'args'), 'utf8')).not.toContain('--region');
   });
 
   it('fails on a blocking finding, and passes once it is declined with a reason', () => {

@@ -407,8 +407,11 @@ with a reason in `.har/artifacts/code-review/declined.json`. It writes
 changes in the session it skips and passes without calling CodeRabbit.
 
 Install the CLI with `curl -fsSL https://cli.coderabbit.ai/install.sh | sh` (or
-`brew install coderabbit`) and sign in with `coderabbit auth login`
-(`--api-key` on headless machines and in CI). Each run uploads the diff to
+`brew install coderabbit`) and sign in with `coderabbit auth login`, or save an
+Agentic API key with `coderabbit auth login --api-key <key>`. To review without
+a saved sign-in (CI, fresh machines), export `CODERABBIT_API_KEY` (and
+`CODERABBIT_REGION=eu` for EU accounts): the stage passes it to
+`coderabbit review --api-key` and masks it in its output. Each run uploads the diff to
 CodeRabbit, where a model reviews it, and uses the organization's review
 allowance. The review is a remote analysis, so the stage has `"reuse": false`.
 See `.har/stages/CODERABBIT.md` after install.

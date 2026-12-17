@@ -13,7 +13,7 @@
  *
  * Files, per slot, under <work dir>/.har/artifacts/code-review/:
  *   review.ndjson   `coderabbit review --agent` output (this run)
- *   coderabbit.log  the CLI's stderr
+ *   coderabbit.log  the CLI's stderr (an API key from CODERABBIT_API_KEY is masked)
  *   declined.json   optional, kept across runs: { "<finding id>": "why it does not apply" }
  *   findings.json   every finding with its id, severity and whether it blocks
  *   report.json     the stage result, for the evidence pipeline
@@ -30,6 +30,7 @@ const STAGE_ID = 'code-review';
 const SEVERITIES = ['none', 'info', 'trivial', 'minor', 'major', 'critical'];
 const GATES = ['critical', 'major', 'minor', 'trivial', 'info'];
 const DEFAULT_GATE = 'major';
+const REGIONS = ['us', 'eu'];
 const DEFAULT_TIMEOUT_MS = 25 * 60 * 1000;
 const REVIEW_FILE = 'review.ndjson';
 const LOG_FILE = 'coderabbit.log';
@@ -107,8 +108,23 @@ function resolveCli(env, workDir) {
   return '';
 }
 
-function reviewArgs(base) {
-  return ['review', '--agent', ...(base ? ['--base-commit', base] : []), '--include-untracked'];
+function reviewArgs(base, { apiKey = '', region = '' } = {}) {
+  const args = ['review', '--agent', ...(base ? ['--base-commit', base] : []), '--include-untracked'];
+  if (apiKey) args.push(...(region ? ['--region', region] : []), '--api-key', apiKey);
+  return args;
+}
+
+function redactFile(file, secret) {
+  try {
+    const text = fs.readFileSync(file, 'utf8');
+    if (text.includes(secret)) fs.writeFileSync(file, text.split(secret).join('***'));
+  } catch {
+    /* nothing written */
+  }
+}
+
+function redactArgs(args) {
+  return args.map((arg, i) => (args[i - 1] === '--api-key' ? '***' : arg));
 }
 
 function parseLines(text) {
@@ -311,6 +327,12 @@ function run(env = process.env, deps = {}) {
   if (requested && GATES.includes(requested)) gate = requested;
   else if (requested) warnings.push(`CODE_REVIEW_GATE=${requested} is not one of ${GATES.join(', ')}; using ${DEFAULT_GATE}`);
   const timeoutMs = Number(env.CODE_REVIEW_TIMEOUT_MS) > 0 ? Number(env.CODE_REVIEW_TIMEOUT_MS) : DEFAULT_TIMEOUT_MS;
+  const apiKey = String(env.CODERABBIT_API_KEY || '').trim();
+  let region = String(env.CODERABBIT_REGION || '').trim().toLowerCase();
+  if (region && !REGIONS.includes(region)) {
+    warnings.push(`CODERABBIT_REGION=${region} is not one of ${REGIONS.join(', ')}; ignored`);
+    region = '';
+  }
 
   fs.mkdirSync(outDir, { recursive: true });
   for (const file of [REVIEW_FILE, LOG_FILE, 'findings.json', 'report.json', 'report.md']) {
@@ -319,7 +341,7 @@ function run(env = process.env, deps = {}) {
 
   const base = resolveBase(workDir, harnessDir, agentId);
   const changed = changedFiles(workDir, base);
-  const args = reviewArgs(base);
+  const args = reviewArgs(base, { apiKey, region });
   const result = { status: 'pass', stageId: STAGE_ID, kind: 'test', gate, base: base || undefined };
 
   const finish = (fields) => {
@@ -344,21 +366,28 @@ function run(env = process.env, deps = {}) {
     log(`  ${INSTALL_HELP}`);
     return finish({ status: 'fail', summary: 'CodeRabbit CLI not available.', error: `${what}. ${INSTALL_HELP}`, changed_files: changed.length });
   }
-  result.command = [path.basename(cli), ...args].join(' ');
+  result.command = [path.basename(cli), ...redactArgs(args)].join(' ');
+  result.auth = apiKey ? 'api-key' : 'saved-login';
 
   // Without a saved sign-in, `review` starts a browser login and waits; check first.
+  // An API key from the environment needs no saved sign-in.
   const authFile = path.join(outDir, 'auth-status.ndjson');
-  exec(cli, ['auth', 'status', '--agent'], { cwd: workDir, env, timeoutMs: 60000, stdoutFile: authFile, stderrFile: logPath });
-  const authenticated = parseAuthStatus(fs.existsSync(authFile) ? fs.readFileSync(authFile, 'utf8') : '');
-  fs.rmSync(authFile, { force: true });
+  let authenticated;
+  if (!apiKey) {
+    exec(cli, ['auth', 'status', '--agent'], { cwd: workDir, env, timeoutMs: 60000, stdoutFile: authFile, stderrFile: logPath });
+    authenticated = parseAuthStatus(fs.existsSync(authFile) ? fs.readFileSync(authFile, 'utf8') : '');
+    fs.rmSync(authFile, { force: true });
+  }
   if (authenticated === false) {
-    const error = 'CodeRabbit CLI is not signed in. Run coderabbit auth login (headless machines: coderabbit auth login --api-key <key>)';
+    const error =
+      'CodeRabbit CLI is not signed in. Run coderabbit auth login, save an API key with coderabbit auth login --api-key <key>, or export CODERABBIT_API_KEY';
     log(`✗ ${error}`);
     return finish({ status: 'fail', summary: 'CodeRabbit CLI is not signed in.', error, changed_files: changed.length });
   }
 
   log(`${result.command} on ${changed.length} changed file(s); this can take several minutes`);
   const ran = exec(cli, args, { cwd: workDir, env, timeoutMs, stdoutFile: reviewPath, stderrFile: logPath });
+  if (apiKey) for (const file of [reviewPath, logPath]) redactFile(file, apiKey);
   const parsed = parseReview(fs.existsSync(reviewPath) ? fs.readFileSync(reviewPath, 'utf8') : '');
 
   if (parsed.events === 0) {
@@ -448,6 +477,7 @@ module.exports = {
   normalizeDeclined,
   evaluate,
   reviewArgs,
+  redactArgs,
   resolveCli,
   renderMarkdown,
   run,

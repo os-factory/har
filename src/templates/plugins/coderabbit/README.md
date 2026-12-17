@@ -8,7 +8,7 @@ raw `review.ndjson`.
 ```bash
 har env add-plugin coderabbit
 curl -fsSL https://cli.coderabbit.ai/install.sh | sh   # or: brew install coderabbit
-coderabbit auth login
+coderabbit auth login       # or save an API key: coderabbit auth login --api-key <key>
 har env launch 1
 ./.har/stages/code-review.sh 1
 ```
@@ -16,6 +16,9 @@ har env launch 1
 - One stage, `code-review` (kind `test`, tier `full`). It runs
   `coderabbit review --agent --base-commit <slot base> --include-untracked`
   in the work dir. No core logic, no CodeRabbit-specific MCP tool.
+- Sign in once, or export `CODERABBIT_API_KEY` (an Agentic API key, plus
+  `CODERABBIT_REGION=eu` for EU accounts) to review without a saved sign-in,
+  for example in CI.
 - Fails when the CLI is missing or not signed in, the review is incomplete,
   or a finding at or above `CODE_REVIEW_GATE` (default `major`) is not
   declined with a reason in `.har/artifacts/code-review/declined.json`.
