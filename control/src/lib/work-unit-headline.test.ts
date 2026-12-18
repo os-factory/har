@@ -16,7 +16,7 @@ describe('workUnitHeadline', () => {
     ).toEqual({ attempts: 2, verified: 1, costUsd: 0.72 });
   });
 
-  it('does not count an attempt whose only passing run is a factory line run as verified', () => {
+  it('does not count an attempt whose only passing run is a verification pipeline run as verified', () => {
     expect(
       workUnitHeadline({
         legacy: { attempts: 0, verified: 0, costUsd: null },
