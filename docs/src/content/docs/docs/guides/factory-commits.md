@@ -348,6 +348,18 @@ as the proof qualifies, says what it waited for and how long, and once the time 
 out exits as it would have without `--wait`. CI checkouts do not fetch notes, so
 `--wait` also brings them in on the first round.
 
+A passing full verify also sends its proof to Kerno when the repository is connected, so
+CI can read it there when the notes were never pushed. Give the job a portal API key:
+
+```yaml
+env:
+  HAR_PORTAL_TOKEN: ${{ secrets.HAR_PORTAL_TOKEN }}   # unset: notes only
+```
+
+Kerno is only a second place to read from: every envelope is checked on the runner by the
+same `git factory verify`, and a key that is missing or rejected leaves the notes' answer.
+Pull requests from forks get no secrets, so they use the notes.
+
 ## Push and fetch notes
 
 Git does not push or fetch notes by default, and pushing `refs/notes/factory` starts

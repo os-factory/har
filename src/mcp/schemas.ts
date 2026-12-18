@@ -14,7 +14,7 @@ import {
   WorktreeModeSchema,
 } from '../harness/schema';
 import { FACTORY_PROOF_LEVELS } from '../core/proof';
-import { MAX_PROOF_WAIT_MS } from '../core/proof-verify';
+import { MAX_PROOF_WAIT_MS, PROOF_STORES } from '../core/proof-verify';
 
 export const RepoPathInputSchema = z.object({
   repo: z.string().default('.').describe('Path to the repository'),
@@ -382,6 +382,7 @@ export const ProofVerifyInputSchema = z.object({
     .refine((remote) => !remote.startsWith('-'), 'remote must not start with "-"')
     .optional()
     .describe("Remote waitSeconds fetches notes from (default: the branch's upstream remote, else origin)"),
+  store: z.enum(PROOF_STORES).optional().describe('Proof stores to read: the factory notes, Kerno, or all (default: the notes, then Kerno when this repository is connected or HAR_PORTAL_TOKEN is set)'),
 });
 
 export const ProofCarryInputSchema = z.object({
