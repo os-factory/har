@@ -14,6 +14,8 @@ import {
   uninstallHooks,
 } from '../src/core/hooks';
 import { recordValidation, findValidation } from '../src/core/validations';
+import { listGateSkips } from '../src/core/gate-skips';
+import { resolveHarnessRoot } from '../src/harness/manifest';
 import { ensureVerifyLine } from '../src/harness/verification';
 
 function sh(cwd: string, command: string, env: NodeJS.ProcessEnv = {}): string {
@@ -491,7 +493,23 @@ describe('end-to-end git commit with installed hooks', () => {
     const worktree = addAgentWorktree(dir);
     fs.writeFileSync(path.join(worktree, 'a.txt'), 'skipped\n');
     sh(worktree, 'git add -A');
-    sh(worktree, 'git commit -q -m skipped', { HAR_SKIP_GATE: '1' });
+    sh(worktree, 'git commit -q -m skipped', { HAR_SKIP_GATE: '1', HAR_SKIP_GATE_REASON: 'release hotfix' });
+    const skipped = sh(worktree, 'git rev-parse HEAD');
+
+    // BE-3893: both ways past the gate leave a record; a gated commit leaves none.
+    fs.writeFileSync(path.join(worktree, 'a.txt'), 'no verify\n');
+    sh(worktree, 'git add -A && git commit -q --no-verify -m nv');
+    const noVerify = sh(worktree, 'git rev-parse HEAD');
+    fs.writeFileSync(path.join(worktree, 'a.txt'), 'verified\n');
+    recordValidation({ checkoutDir: worktree, harnessRoot: dir, status: 'pass', full: true });
+    sh(worktree, 'git add -A && git commit -q -m gated', { HAR_CONTROL_DISABLED: 'true' });
+
+    const skips = listGateSkips(resolveHarnessRoot(worktree));
+    const byVia = (a: { via: string }, b: { via: string }) => a.via.localeCompare(b.via);
+    expect(skips.map(({ commitSha, via, reason }) => ({ commitSha, via, reason })).sort(byVia)).toEqual([
+      { commitSha: noVerify, via: 'no-verify', reason: undefined },
+      { commitSha: skipped, via: 'skip-env', reason: 'release hotfix' },
+    ]);
   });
 });
 

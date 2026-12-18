@@ -166,6 +166,26 @@ Stage everything that was verified. A partially staged tree is a different batch
 and should not pass the gate. Never bypass hooks to force an agent commit; run the
 required validation against the intended state.
 
+### Commits past the gate are recorded
+
+A human can get past the gate in two ways, and while the gate is on HAR records
+both:
+
+```bash
+HAR_SKIP_GATE=1 HAR_SKIP_GATE_REASON="hotfix for the outage" git commit -m "…"
+git commit --no-verify -m "…"
+```
+
+The post-commit hook writes one record per commit under `.har/gate-skips/` in the
+main checkout: the commit, its tree, branch, author, commit time, how it got past
+(`skip-env` or `no-verify`) and the reason from `HAR_SKIP_GATE_REASON` (none when
+it is unset), plus the slot's agent and work unit when the commit was made in one.
+A `--no-verify` commit is the one the pre-commit gate never ran for: git still runs
+post-commit. Initial and merge commits, and commits made by rebase, cherry-pick or
+revert, are not recorded, since the gate does not check them either. Kerno gets
+each record as a `CommitGateSkip`, once it takes them, and again when the repository
+is chosen for it.
+
 The first harness commit is the exception: it lands in the main checkout before a
 slot exists, so it has no proof yet. See
 [Quick start](/docs/getting-started/quick-start/#2-adapt-then-commit-the-harness).

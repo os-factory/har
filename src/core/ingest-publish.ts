@@ -8,6 +8,7 @@ import {
   INGEST_V2_MAX_RECORDS_PER_BATCH,
   IngestV2ExtensionRecordSchema,
   IngestV2RecordSchema,
+  type CommitGateSkip,
   type DsseEnvelope,
   type FactoryRunSessionRef,
   type HarDestination,
@@ -190,7 +191,7 @@ export function invalidIngestRecords(records: readonly unknown[]): Array<{ recor
   return out;
 }
 
-/** Keep the extension records (`FactoryLines`, `LineGateRun`) that parse with their schemas. */
+/** Keep the extension records (`FactoryLines`, `LineGateRun`, `CommitGateSkip`) that parse with their schemas. */
 export function validIngestExtensionRecords(records: readonly unknown[]): IngestV2ExtensionRecord[] {
   const out: IngestV2ExtensionRecord[] = [];
   for (const record of records) {
@@ -974,6 +975,66 @@ export async function publishLineGateRun(
     const extensionRecords = record ? [...(lines ? [lines] : []), record] : [];
     if (extensionRecords.length === 0 && run.records.length === 0) return { queued: [] };
     return await publishIngest({ records: run.records, proofs: run.proofs, extensionRecords }, { repoPath, ...options });
+  } catch {
+    return { queued: [] };
+  }
+}
+
+const GIT_OBJECT_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+
+/**
+ * `CommitGateSkip` from a gate skip record (`.har/gate-skips/…`), with the
+ * repository URL in place of every local path (BE-3893). Undefined for a
+ * repository without a remote, which keeps it local.
+ */
+export function buildCommitGateSkipRecord(skip: CommitGateSkip, repositoryUrl: string | undefined): unknown {
+  if (!repositoryUrl || !GIT_OBJECT_ID.test(skip.commitSha) || !GIT_OBJECT_ID.test(skip.tree)) return undefined;
+  const committedAt = Date.parse(skip.committedAt);
+  return {
+    type: 'CommitGateSkip',
+    repositoryUrl,
+    commitSha: skip.commitSha,
+    tree: skip.tree,
+    branch: nullable(skip.branch)?.slice(0, 256) ?? null,
+    authorName: nullable(skip.authorName)?.slice(0, 256) ?? null,
+    authorEmail: nullable(skip.authorEmail)?.slice(0, 320) ?? null,
+    committedAt: new Date(Number.isNaN(committedAt) ? Date.parse(skip.recordedAt) : committedAt).toISOString(),
+    via: skip.via,
+    reason: skip.via === 'skip-env' ? nullable(skip.reason)?.slice(0, GATE_REASON_MAX) ?? null : null,
+    agentId: skip.agentId ?? null,
+    workUnitId: nullable(skip.workUnitId),
+    attemptId: nullable(skip.attemptId),
+  };
+}
+
+/** Queue gate skip records for Kerno (sent once it lists `CommitGateSkip`). Never throws. */
+export function queueCommitGateSkips(
+  harnessRoot: string,
+  skips: readonly CommitGateSkip[],
+  options: PublishOptions = {},
+): string[] {
+  try {
+    if (!getIngestQueueRoot(options.env) || skips.length === 0) return [];
+    const repositoryUrl = originUrl(harnessRoot);
+    const records = skips.map((skip) => buildCommitGateSkipRecord(skip, repositoryUrl)).filter((record) => record !== undefined);
+    const queued = new Set<string>();
+    for (let i = 0; i < records.length; i += INGEST_V2_MAX_RECORDS_PER_BATCH) {
+      queueIngest({ extensionRecords: records.slice(i, i + INGEST_V2_MAX_RECORDS_PER_BATCH) }, { repoPath: harnessRoot, ...options })
+        .forEach((name) => queued.add(name));
+    }
+    return [...queued];
+  } catch {
+    return [];
+  }
+}
+
+/** Post-commit: send one commit made past the gate (queued for Kerno, bounded, fail-open). Never throws. */
+export async function publishCommitGateSkip(skip: CommitGateSkip, options: PublishOptions = {}): Promise<PublishResult> {
+  try {
+    if (!getIngestQueueRoot(options.env)) return { queued: [] };
+    const record = buildCommitGateSkipRecord(skip, originUrl(skip.harnessRoot));
+    if (!record) return { queued: [] };
+    return await publishIngest({ extensionRecords: [record] }, { repoPath: skip.harnessRoot, ...options });
   } catch {
     return { queued: [] };
   }

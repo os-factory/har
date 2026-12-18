@@ -46,7 +46,7 @@ import {
  * receiver is not queued or sent. `404`/`405` still mean "no ingest v2 yet" and
  * are retried.
  *
- * Extension records (`FactoryLines`, `LineGateRun`) are queued in their own
+ * Extension records (`FactoryLines`, `LineGateRun`, `CommitGateSkip`) are queued in their own
  * `records` entries, for Kerno only, and sent only once its capabilities list
  * them (`extensionRecordTypes`, checked at most hourly and remembered in
  * `state.json`). Until then they stay queued, up to the maximum age, so what

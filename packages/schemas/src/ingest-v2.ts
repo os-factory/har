@@ -63,7 +63,7 @@ export type IngestV2RecordType = (typeof INGEST_V2_RECORD_TYPES)[number];
  * never sent a body it cannot parse. They are queued for Kerno only, and kept
  * queued until it lists them.
  */
-export const INGEST_V2_EXTENSION_RECORD_TYPES = ['FactoryLines', 'LineGateRun'] as const;
+export const INGEST_V2_EXTENSION_RECORD_TYPES = ['FactoryLines', 'LineGateRun', 'CommitGateSkip'] as const;
 export type IngestV2ExtensionRecordType = (typeof INGEST_V2_EXTENSION_RECORD_TYPES)[number];
 
 /** OTLP signals a receiver may accept (`otel/v1/<signal>`). */
@@ -429,9 +429,42 @@ export const IngestV2LineGateRunRecordSchema = z.object({
   finishedAt: IngestV2TimestampSchema,
 });
 
+/**
+ * How a commit got past the commit gate: `skip-env` is `HAR_SKIP_GATE=1`;
+ * `no-verify` is a commit whose pre-commit gate never ran (`git commit
+ * --no-verify`), seen by the post-commit hook. Single source of truth.
+ */
+export const INGEST_V2_COMMIT_GATE_SKIP_VIA = ['skip-env', 'no-verify'] as const;
+export type IngestV2CommitGateSkipVia = (typeof INGEST_V2_COMMIT_GATE_SKIP_VIA)[number];
+
+/**
+ * Key: `repositoryUrl` + `commitSha`. A commit made past the commit gate, by
+ * whom, when and why. Sent again on every backfill; a resend updates the
+ * stored record. The receiver gets no local path.
+ */
+export const IngestV2CommitGateSkipRecordSchema = z.object({
+  type: z.literal('CommitGateSkip'),
+  repositoryUrl: RequiredRepositoryUrlSchema,
+  commitSha: GitObjectIdSchema,
+  tree: GitObjectIdSchema,
+  branch: OptionalText(256),
+  authorName: OptionalText(256),
+  authorEmail: OptionalText(320),
+  /** The commit's committer date. */
+  committedAt: IngestV2TimestampSchema,
+  via: z.enum(INGEST_V2_COMMIT_GATE_SKIP_VIA),
+  /** `HAR_SKIP_GATE_REASON`; null when none was given (always null for `no-verify`). */
+  reason: OptionalText(4096),
+  /** The slot the commit was made in, when it was made in one. */
+  agentId: z.number().int().nonnegative().nullable().optional(),
+  workUnitId: IngestV2IdSchema.nullable().optional(),
+  attemptId: IngestV2IdSchema.nullable().optional(),
+});
+
 export const IngestV2ExtensionRecordSchema = z.discriminatedUnion('type', [
   IngestV2FactoryLinesRecordSchema,
   IngestV2LineGateRunRecordSchema,
+  IngestV2CommitGateSkipRecordSchema,
 ]);
 export type IngestV2ExtensionRecord = z.infer<typeof IngestV2ExtensionRecordSchema>;
 
@@ -448,6 +481,8 @@ export function ingestV2ExtensionRecordKey(record: IngestV2ExtensionRecord): str
       return JSON.stringify([record.repositoryUrl]);
     case 'LineGateRun':
       return JSON.stringify([record.gateRunId]);
+    case 'CommitGateSkip':
+      return JSON.stringify([record.repositoryUrl, record.commitSha]);
   }
 }
 

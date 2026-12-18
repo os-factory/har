@@ -4,6 +4,7 @@ export * from './usage-authority';
 export * from './usage-pricing';
 export * from './pricing-vectors';
 export * from './line';
+export * from './gate-skip';
 export * from './session-history';
 export * from './session-attribution';
 export * from './occupancy';

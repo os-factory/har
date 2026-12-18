@@ -151,7 +151,7 @@ export function backfillHqRepositories(
   entries: readonly DestinationRepository[] = listHqRepositories(),
   options: HqBackfillOptions & { registered?: readonly string[] } = {},
 ): HqBackfillResult {
-  const total: HqBackfillResult = { factoryRuns: 0, sessions: 0, attempts: 0, queued: [] };
+  const total: HqBackfillResult = { factoryRuns: 0, sessions: 0, attempts: 0, gateSkips: 0, queued: [] };
   try {
     const sent = entries.filter((entry) => entry.scope !== 'off');
     if (sent.length === 0) return total;
@@ -165,6 +165,7 @@ export function backfillHqRepositories(
       total.factoryRuns += result.factoryRuns;
       total.sessions += result.sessions;
       total.attempts += result.attempts;
+      total.gateSkips += result.gateSkips;
       for (const name of result.queued) if (!total.queued.includes(name)) total.queued.push(name);
     }
   } catch {

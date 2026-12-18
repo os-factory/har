@@ -170,7 +170,7 @@ export const COMMIT_GATE_EXPLANATION = [
   '  warn   unverified commits go through, with a warning',
   '  block  unverified commits are refused in agent slots (the main checkout gets a warning)',
   ...COMMIT_GATE_HOOKS_LINES,
-  'Anyone can bypass it: HAR_SKIP_GATE=1 git commit …, or git commit --no-verify.',
+  'Anyone can bypass it: HAR_SKIP_GATE=1 git commit …, or git commit --no-verify. Both are recorded.',
 ] as const;
 
 /**
