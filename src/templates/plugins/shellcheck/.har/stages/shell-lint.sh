@@ -80,9 +80,13 @@ while IFS= read -r -d '' file; do
 done < <(git -C "$WORK_DIR" ls-files -z -co --exclude-standard)
 
 # ── Lint and report ───────────────────────────────────────────────────────────
-# One shellcheck process per file, several at a time. A single run over many
+# One shellcheck process per file, four at a time. A single run over many
 # files slows down sharply when they source a large script that is also on the
 # command line (each source re-analyses it), so files are never batched.
+# Each process may use at most 1 GB, so a run never uses more than 4 GB:
+# ShellCheck's extended analysis can take 6 to 8 GB on a single large script
+# (acme.sh, nvm.sh). Docker enforces the limit; natively a watchdog stops the
+# process. A file that hits it fails the stage, naming the file.
 # Exit codes per file: 0 (clean), 1 (findings), 2+ (bad options, unreadable
 # file). Findings at or above HARNESS_SHELLCHECK_SEVERITY fail; the rest stay
 # in the report.
@@ -99,41 +103,64 @@ LIST="$LIST" REPORT_PATH="$REPORT_PATH" LINT_LOG="$LINT_LOG" WORK_DIR="$WORK_DIR
 AGENT_ID="$AGENT_ID" RUNNER="$RUNNER" SEVERITY="$SEVERITY" SHELLCHECK_BIN="$SHELLCHECK_BIN" \
 SHELLCHECK_IMAGE="$SHELLCHECK_IMAGE" node - <<'JS' && STAGE_EXIT=0 || STAGE_EXIT=$?
 const fs = require('fs');
-const os = require('os');
-const { spawn } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 const env = process.env;
 const RANK = { error: 0, warning: 1, info: 2, style: 3 };
+const LIMIT_MB = 1024;
+const JOBS = 4;
 const files = fs.readFileSync(env.LIST, 'utf8').split('\0').filter(Boolean);
 fs.rmSync(env.LIST, { force: true });
 // Paths stay relative to the work dir so .shellcheckrc is found and report
 // paths are repo-relative in both modes.
 const command = (file) => env.RUNNER === 'native'
   ? [env.SHELLCHECK_BIN, ['-f', 'json1', file]]
-  : ['docker', ['run', '--rm', '-v', env.WORK_DIR + ':/mnt:ro', '-w', '/mnt', env.SHELLCHECK_IMAGE, '-f', 'json1', file]];
+  : ['docker', ['run', '--rm', '--memory', LIMIT_MB + 'm', '--memory-swap', LIMIT_MB + 'm', '--cpus', '1', '-v', env.WORK_DIR + ':/mnt:ro', '-w', '/mnt', env.SHELLCHECK_IMAGE, '-f', 'json1', file]];
+const running = new Map();
+const watchdog = env.RUNNER === 'native' && setInterval(() => {
+  if (!running.size) return;
+  const ps = spawnSync('ps', ['-o', 'pid=,rss=', '-p', [...running.keys()].join(',')], { encoding: 'utf8' });
+  for (const line of (ps.stdout || '').trim().split('\n')) {
+    const [pid, rssKb] = line.trim().split(/\s+/).map(Number);
+    const child = running.get(pid);
+    if (child && rssKb > LIMIT_MB * 1024) { child.overLimit = true; child.kill('SIGKILL'); }
+  }
+}, 200);
 const lintOne = (file) => new Promise((resolve) => {
   const [cmd, args] = command(file);
   const child = spawn(cmd, args, { cwd: env.WORK_DIR });
+  running.set(child.pid, child);
   let out = '';
   let err = '';
   child.stdout.on('data', (d) => { out += d; });
   child.stderr.on('data', (d) => { err += d; });
-  child.on('error', (e) => resolve({ file, code: 127, out, err: String(e) }));
-  child.on('close', (code) => resolve({ file, code, out, err }));
+  child.on('error', (e) => { running.delete(child.pid); resolve({ file, code: 127, out, err: String(e) }); });
+  child.on('close', (code) => {
+    running.delete(child.pid);
+    // Docker's out-of-memory kill exits 137.
+    resolve({ file, code, out, err, overLimit: Boolean(child.overLimit) || code === 137 });
+  });
 });
 
 (async () => {
   const start = Date.now();
   const results = [];
-  const jobs = Math.max(1, Math.min(env.RUNNER === 'native' ? os.cpus().length : 4, files.length));
+  const jobs = Math.max(1, Math.min(JOBS, files.length));
   let next = 0;
   await Promise.all(Array.from({ length: jobs }, async () => {
     while (next < files.length) results.push(await lintOne(files[next++]));
   }));
+  if (watchdog) clearInterval(watchdog);
 
   const comments = [];
   const failedFiles = [];
+  const overLimit = [];
   let log = '';
   for (const r of results) {
+    if (r.overLimit) {
+      overLimit.push(r.file);
+      log += r.file + ': stopped, needed more than ' + LIMIT_MB + ' MB of memory\n';
+      continue;
+    }
     if (r.err) log += r.err.endsWith('\n') ? r.err : r.err + '\n';
     let parsed = null;
     try { parsed = JSON.parse(r.out); } catch { /* not JSON: tool error */ }
@@ -148,7 +175,7 @@ const lintOne = (file) => new Promise((resolve) => {
     line: c.line, message: c.message,
   }));
   const failing = findings.filter((f) => RANK[f.level] <= RANK[env.SEVERITY]);
-  const status = failedFiles.length ? 'error' : failing.length ? 'fail' : 'pass';
+  const status = failedFiles.length || overLimit.length ? 'error' : failing.length ? 'fail' : 'pass';
   const byLevel = {};
   for (const f of findings) byLevel[f.level] = (byLevel[f.level] || 0) + 1;
   const out = {
@@ -159,14 +186,20 @@ const lintOne = (file) => new Promise((resolve) => {
     total_ms: Date.now() - start,
     runner: env.RUNNER,
     severity: env.SEVERITY,
-    files_checked: files.length,
+    files_checked: files.length - overLimit.length - failedFiles.length,
+    memory_limit_mb: LIMIT_MB,
+    over_memory_limit: overLimit.length ? overLimit : undefined,
     findings_count: findings.length,
     failing_count: failing.length,
     by_level: byLevel,
     findings: failing.concat(findings.filter((f) => !failing.includes(f))).slice(0, 50),
-    error: failedFiles.length
-      ? 'shellcheck could not check ' + failedFiles.length + ' file(s) (first: ' + failedFiles[0] + '), see .har/artifacts/shell-lint/shellcheck.log'
-      : undefined,
+    error: [
+      overLimit.length && 'shellcheck needed more than ' + LIMIT_MB + ' MB of memory on ' + overLimit.length
+        + ' file(s) (first: ' + overLimit[0] + ') and was stopped. To check it with less memory, add'
+        + ' "# shellcheck extended-analysis=false" at the top of that file (it skips the checks that need'
+        + ' the deeper analysis there), see .har/stages/SHELLCHECK.md',
+      failedFiles.length && 'shellcheck could not check ' + failedFiles.length + ' file(s) (first: ' + failedFiles[0] + '), see .har/artifacts/shell-lint/shellcheck.log',
+    ].filter(Boolean).join('; ') || undefined,
     artifacts: [{ path: '.har/artifacts/shell-lint', kind: 'directory' }],
   };
   process.stdout.write(JSON.stringify(out, null, 2) + '\n');
