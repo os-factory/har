@@ -274,9 +274,11 @@ in `.har/harness.env` to change the threshold. It joins the `verify` line at
 
 The stage uses `shellcheck` on PATH (`brew install shellcheck`, `apt-get install
 shellcheck`) and otherwise runs the official `koalaman/shellcheck` Docker image.
-It fails fast with an install hint when neither is available. Reports land in
-`.har/artifacts/shell-lint/`. See `.har/stages/SHELLCHECK.md` after install for
-disabling rules in `.shellcheckrc`.
+It fails fast with an install hint when neither is available. Each file gets at
+most 1 GB of memory, four at a time; a file that needs more fails the stage and
+is named in the error. Reports land in `.har/artifacts/shell-lint/`. See
+`.har/stages/SHELLCHECK.md` after install for disabling rules in `.shellcheckrc`
+and checking very large scripts.
 
 ## Semgrep
 

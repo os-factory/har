@@ -33,9 +33,29 @@ shebang (scripts in `bin/`, for example). ShellCheck does not support zsh or fis
 so those scripts are skipped, and so is HAR's own `.har/` folder. A repo with no shell scripts passes with
 `files_checked: 0`.
 
-Each file is checked in its own ShellCheck run, several at a time. On nvm (about
-540 scripts) that takes about a minute with `shellcheck` on PATH and two minutes
-with Docker.
+Each file is checked in its own ShellCheck run, four at a time. On nvm (about
+540 scripts) that takes about 6 seconds with `shellcheck` on PATH and under a
+minute with Docker.
+
+## Memory limit
+
+Each ShellCheck run may use at most 1 GB of memory, so the stage never uses more
+than 4 GB. Docker enforces the limit; with `shellcheck` on PATH the stage stops
+the process. ShellCheck's extended analysis can need 6 to 8 GB on one very large
+script (`acme.sh` in acme.sh, `nvm.sh` in nvm). A file that goes over the limit
+is not checked: the stage reports `status: "error"`, lists it under
+`over_memory_limit` and names it in `error`.
+
+To check such a file, add this at the top, after the shebang:
+
+```bash
+# shellcheck extended-analysis=false
+```
+
+ShellCheck then skips the data-flow checks for that file only (for example
+SC2218 and SC2319) and stays under the limit. `extended-analysis=false` in
+`.shellcheckrc` does the same for every file, which drops those checks
+repo-wide: on nvm, 3 warnings in its tests.
 
 ## Artifacts
 
