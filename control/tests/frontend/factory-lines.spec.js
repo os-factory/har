@@ -4,11 +4,11 @@ const os = require('node:os');
 const path = require('node:path');
 
 /**
- * Factory line board (#305).
+ * Verification pipeline board (#305).
  *
  * The board is a view over the installed line bundle plus records Mission
  * Control already has. Two things it must never do: offer to install a line
- * (that is `har line add`), and draw line gate stages as if they belonged to
+ * (that is `har pipeline add`), and draw line gate stages as if they belonged to
  * the verify pipeline — they are off it by design, and reporting them as
  * missing verification stages would call a healthy pipeline broken.
  *
@@ -60,7 +60,7 @@ function writeFixtureRepo() {
     JSON.stringify({
       contractVersion: 1,
       id: 'demo-line',
-      title: 'Demo line',
+      title: 'Demo pipeline',
       description: 'Two stations and a gate that only grows.',
       skills: [{ id: 'factory-line', role: 'orchestrator' }],
       mcp: [{ name: 'github', why: 'tracker', required: false }],
@@ -100,12 +100,12 @@ test.afterAll(async ({ request }) => {
   if (fixtureDir) fs.rmSync(fixtureDir, { recursive: true, force: true });
 });
 
-test.describe('Factory line board', () => {
+test.describe('Verification pipeline board', () => {
   test('draws stations, the cumulative gate, and the off-verify callout', async ({ page }) => {
     await page.goto(`/repos/${repoId}/lines`);
 
     await expect(page.getByTestId('line-board-page')).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Factory lines' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Verification pipelines' })).toBeVisible();
     await expect(page.getByTestId('line-board-demo-line')).toBeVisible();
 
     // The traveler: both stations visible, earlier ones never hidden.
@@ -153,7 +153,7 @@ test.describe('Factory line board', () => {
 
     const empty = page.getByTestId('line-board-empty');
     await expect(empty).toBeVisible();
-    await expect(empty).toContainText('har line add');
+    await expect(empty).toContainText('har pipeline add');
     await expect(empty).toContainText('without changing routine verification');
     await expect(page.getByRole('button', { name: /install/i })).toHaveCount(0);
 

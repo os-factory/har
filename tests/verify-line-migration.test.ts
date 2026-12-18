@@ -62,7 +62,7 @@ const gate = (repo: string) =>
   readVerifyLineProgram(repo)?.gate.stages.map((stage) => `${stage.id}@${stage.fromStation}`) ?? [];
 
 describe('migrateVerificationStagesToVerifyLine', () => {
-  it('moves the default list to the verify line, required at full, and removes the list', () => {
+  it('moves the default list to the verify pipeline, required at full, and removes the list', () => {
     const repo = makeRepo();
     const result = migrateVerificationStagesToVerifyLine(repo);
 
@@ -101,7 +101,7 @@ describe('migrateVerificationStagesToVerifyLine', () => {
     expect(readCommittedStageRegistry(repo).commitGate).toEqual({ enabled: false, mode: 'warn', scope: 'all' });
   });
 
-  it('renames an existing verify line and keeps it required', () => {
+  it('renames an existing verify pipeline and keeps it required', () => {
     const repo = makeRepo();
     createLine(repo, { id: 'verify', title: 'Our verify', stations: ['S1', 'S2'] });
     applyLine(repo, 'verify');
@@ -129,7 +129,7 @@ describe('migrateVerificationStagesToVerifyLine', () => {
     expect(gate(repo)).toEqual(['typecheck@quick', 'unit-tests@full', 'lint@full', 'readiness@full']);
   });
 
-  it("adds a list written back next to HAR's own verify line to that line, and never renames it", () => {
+  it("adds a list written back next to HAR's own verify pipeline to that line, and never renames it", () => {
     const repo = makeRepo();
     migrateVerificationStagesToVerifyLine(repo);
     // An agent following old docs writes the list back, with one new stage.
@@ -185,7 +185,7 @@ describe('migrateVerificationStagesToVerifyLine', () => {
 });
 
 describe('har env maintain upgrades the repo (BE-3859)', () => {
-  it('moves the list to the verify line and reports it; doctor warned before and not after', async () => {
+  it('moves the list to the verify pipeline and reports it; doctor warned before and not after', async () => {
     const repo = makeRepo();
     const warning = (report: ReturnType<typeof runDoctor>) =>
       report.findings.some((finding) => finding.message.includes('still lists verificationStages'));
@@ -242,7 +242,7 @@ describe('a full verify recorded before the upgrade counts as verify@full', () =
     expect(checkRequiredLines(repo, repo, tree).lines[0]).toMatchObject({ requiredStation: 'e2e', state: 'not-run' });
   });
 
-  it('does not count while a verificationStages list is back next to the line', () => {
+  it('does not count while a verificationStages list is back next to the pipeline', () => {
     // An agent added a stage to the list after the move: verify runs the list,
     // so its full pass says nothing about the verify line's own stages.
     const repo = makeRepo(undefined, true);
@@ -259,7 +259,7 @@ describe('a full verify recorded before the upgrade counts as verify@full', () =
     expect(checkRequiredLines(repo, repo, tree).lines[0]).toMatchObject({ lineId: 'verify', state: 'not-run' });
   });
 
-  it("does not count in a slot whose branch put a list back next to the line", () => {
+  it("does not count in a slot whose branch put a list back next to the pipeline", () => {
     const repo = makeRepo(undefined, true);
     migrateVerificationStagesToVerifyLine(repo);
     sh(repo, 'git add -A');

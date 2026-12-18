@@ -53,18 +53,18 @@ afterEach(() => {
   fs.rmSync(repoPath, { recursive: true, force: true });
 });
 
-describe('runLineGates: required lines by default', () => {
-  it('runs nothing and passes when no line is required (outside CI)', async () => {
+describe('runLineGates: required pipelines by default', () => {
+  it('runs nothing and passes when no pipeline is required (outside CI)', async () => {
     const savedCi = process.env.CI;
     delete process.env.CI;
     const result = await runLineGates({ repoPath });
     if (savedCi !== undefined) process.env.CI = savedCi;
     expect(result).toMatchObject({ selection: 'required', targets: [], lines: [], pass: true });
-    expect(result.message).toContain('No required lines');
+    expect(result.message).toContain('No required pipelines');
     expect(runStageMock).not.toHaveBeenCalled();
   });
 
-  it('runs a required line up to its required station only', async () => {
+  it('runs a required pipeline up to its required station only', async () => {
     requireLine(repoPath, 'alpha-line', 'S1');
     const result = await runLineGates({ repoPath });
     expect(result.targets).toEqual([{ lineId: 'alpha-line', station: 'S1', required: true }]);
@@ -73,7 +73,7 @@ describe('runLineGates: required lines by default', () => {
     expect(result.pass).toBe(true);
   });
 
-  it('runs every required line even when one fails, and fails overall', async () => {
+  it('runs every required pipeline even when one fails, and fails overall', async () => {
     requireLine(repoPath, 'alpha-line');
     requireLine(repoPath, 'beta-line');
     runStageMock.mockImplementation(async ({ stageId }) => (stageId === 'alpha-line-gate' ? failed() : passed()));
@@ -87,7 +87,7 @@ describe('runLineGates: required lines by default', () => {
     expect(result.pass).toBe(false);
   });
 
-  it('counts a skipped required line as not passed', async () => {
+  it('counts a skipped required pipeline as not passed', async () => {
     const programPath = path.join(repoPath, '.har', 'lines', 'beta-line', 'line.json');
     const program = JSON.parse(fs.readFileSync(programPath, 'utf8'));
     program.gate.optInEnv = 'HAR_TEST_MULTI_OPT_IN';
@@ -105,8 +105,8 @@ describe('runLineGates: required lines by default', () => {
   });
 });
 
-describe('runLineGates: named and all lines', () => {
-  it('runs each named line to its last station, in the order given', async () => {
+describe('runLineGates: named and all pipelines', () => {
+  it('runs each named pipeline to its last station, in the order given', async () => {
     const result = await runLineGates({ repoPath, lineIds: ['beta-line', 'alpha-line', 'beta-line'] });
     expect(result.selection).toBe('named');
     expect(result.targets.map((t) => [t.lineId, t.station])).toEqual([
@@ -116,20 +116,20 @@ describe('runLineGates: named and all lines', () => {
     expect(result.pass).toBe(true);
   });
 
-  it('runs one named line up to the given station', async () => {
+  it('runs one named pipeline up to the given station', async () => {
     const result = await runLineGates({ repoPath, lineIds: ['example-line'], station: 'S1' });
     // example-gate starts at S2: nothing is required at S1.
     expect(result.lines[0]).toMatchObject({ lineId: 'example-line', station: 'S1', stages: [], pass: true });
   });
 
-  it('refuses a station with several lines, and --all with --line', async () => {
+  it('refuses a station with several lines, and --all with --pipeline', async () => {
     await expect(runLineGates({ repoPath, lineIds: ['alpha-line', 'beta-line'], station: 'S1' })).rejects.toThrow(
-      'exactly one --line',
+      'exactly one --pipeline',
     );
-    await expect(runLineGates({ repoPath, lineIds: ['alpha-line'], all: true })).rejects.toThrow('either --all or --line');
+    await expect(runLineGates({ repoPath, lineIds: ['alpha-line'], all: true })).rejects.toThrow('either --all or --pipeline');
   });
 
-  it('--all runs every team line but no personal line', async () => {
+  it('--all runs every team pipeline but no personal pipeline', async () => {
     createLine(repoPath, { id: 'mine-line', title: 'Mine', stations: ['S1'], scope: 'personal' });
     applyLine(repoPath, 'mine-line', { scope: 'personal' });
     const result = await runLineGates({ repoPath, all: true, agentId: 1 });
@@ -137,7 +137,7 @@ describe('runLineGates: named and all lines', () => {
     expect(result.targets.map((t) => t.lineId)).toEqual(['alpha-line', 'beta-line', 'example-line']);
   });
 
-  it('runs a named personal line', async () => {
+  it('runs a named personal pipeline', async () => {
     createLine(repoPath, { id: 'mine-line', title: 'Mine', stations: ['S1'], scope: 'personal' });
     applyLine(repoPath, 'mine-line', { scope: 'personal' });
     const result = await runLineGates({ repoPath, lineIds: ['mine-line'], agentId: 1 });
@@ -156,6 +156,6 @@ describe('runLineGates: named and all lines', () => {
   });
 
   it('refuses a line that is not installed', async () => {
-    await expect(runLineGates({ repoPath, lineIds: ['nope-line'] })).rejects.toThrow('Line not installed: nope-line');
+    await expect(runLineGates({ repoPath, lineIds: ['nope-line'] })).rejects.toThrow('Pipeline not installed: nope-line');
   });
 });

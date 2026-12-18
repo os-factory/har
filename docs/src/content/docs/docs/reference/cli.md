@@ -480,7 +480,7 @@ What a line checks: har line describe <id>
 `stationIds`, `nextStationId`, `allGreen`, `runAll: { station, force, command }`).
 With the `verify` line, the list shows only the optional lines that are not
 green yet, because full verify already ran the required ones. Use `har line
-describe <id>` (MCP: `har_line_describe`) to decide whether a line covers your
+describe <id>` (MCP: `har_pipeline_describe`) to decide whether a line covers your
 change.
 
 ### Doctor

@@ -225,7 +225,7 @@ describe('a stage that reads input outside the tree (reuse: false)', () => {
     expect(second.lines.every((l) => l.reusedFrom === undefined)).toBe(true);
   });
 
-  it('leaves a line without such a stage reusable', async () => {
+  it('leaves a pipeline without such a stage reusable', async () => {
     markReadsOutsideTree('beta-line-gate');
     await runLineGates({ repoPath, lineIds: ['alpha-line', 'beta-line'] });
     runStageMock.mockClear();

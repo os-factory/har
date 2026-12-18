@@ -70,7 +70,7 @@ jobs:
       - run: node dist/index.js env verify 1 --full
 
   usage-integrity:
-    # Factory line usage-integrity up to S1 (FE-2058): its invariant tests, then
+    # Verification pipeline usage-integrity up to S1 (FE-2058): its invariant tests, then
     # Mission Control from source + the built CLI + a capture portal; no Docker,
     # no model. Not a required line, so CI runs it by name.
     name: Usage integrity
@@ -98,10 +98,10 @@ jobs:
       # dependencies above are installed.
       - run: node dist/index.js env launch 1 --no-worktree
       - name: Usage integrity line
-        run: node dist/index.js line gate S1 --line usage-integrity --agent 1
+        run: node dist/index.js pipeline gate S1 --pipeline usage-integrity --agent 1
 
   plugin-ready:
-    # Factory line plugin-ready: every bundled plugin this PR changes passes its four
+    # Verification pipeline plugin-ready: every bundled plugin this PR changes passes its four
     # stations (static, install, behaviour in a real slot, verify). Docker is needed
     # for plugins whose stage runs a container.
     name: Plugin ready

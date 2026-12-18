@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // plugin-ready: the four stations a HAR plugin must pass before it ships.
-//   static    files, scripts, contract, registration in HAR tests and docs, built dist
+//   static    files, scripts, contract, harness.env settings, registration in HAR tests and docs, built dist
 //   install   onboarding detection, add-plugin result, verify line, re-install refused
 //   behaviour every sample case in a real slot through `har env run-stage`
 //   verify    `har env verify` passes on the clean sample and fails on the bad one
@@ -209,6 +209,18 @@ const stations = {
     }
     const dashed = files.filter((f) => /\.(md|json|ya?ml)$/.test(f) && fs.readFileSync(f, 'utf8').includes('—'));
     check('no em dashes in user-facing files', !dashed.length, dashed.map((f) => path.relative(BUNDLE, f)).join(', '));
+    // Every HARNESS_* setting the plugin mentions must pass the harness.env check that gates har env launch.
+    // Names a stage script assigns itself (HARNESS_DIR=...) are local variables, not settings.
+    const texts = files.map((f) => fs.readFileSync(f, 'utf8'));
+    const assigned = new Set(texts.flatMap((t, i) => files[i].endsWith('.sh')
+      ? [...t.matchAll(/^\s*(HARNESS_[A-Z0-9_]+)=/gm)].map((m) => m[1]) : []));
+    const settings = [...new Set(texts.flatMap((t) => t.match(/\bHARNESS_[A-Z0-9_]*[A-Z0-9]\b/g) || []))].filter((k) => !assigned.has(k));
+    const probe = run('npx', ['tsx', '-e', `import { validateHarnessEnv } from './packages/schemas/src/harness-env.ts';
+      const { issues } = validateHarnessEnv(Object.fromEntries(${JSON.stringify(settings)}.map((k) => [k, ''])));
+      console.log(JSON.stringify(issues.filter((i) => i.message.startsWith('Unknown key')).map((i) => i.key)));`], { cwd: HAR_SRC });
+    const unknown = parseJson(probe.out.trim());
+    check('har env launch accepts every HARNESS_* setting it documents', Array.isArray(unknown) && !unknown.length,
+      !Array.isArray(unknown) ? (probe.err || probe.out).slice(-300) : unknown.length ? `missing from packages/schemas/src/harness-env.ts: ${unknown.join(', ')}` : '');
 
     const read = (rel) => (fs.existsSync(path.join(HAR_SRC, rel)) ? fs.readFileSync(path.join(HAR_SRC, rel), 'utf8') : '');
     check('apply test in tests/plugins.test.ts', new RegExp(`applies ${PLUGIN} plugin`).test(read('tests/plugins.test.ts')));

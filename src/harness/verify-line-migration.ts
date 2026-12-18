@@ -19,7 +19,7 @@ import {
 
 /**
  * Moving to the verify line (BE-3859): a repo that still lists `verificationStages` in
- * `.har/stages.json` moves to the `verify` line. The list becomes the line's
+ * `.har/stages.json` moves to the `verify` pipeline. The list becomes the line's
  * gate in the same order — tier `quick` stages from `quick`, the rest from
  * `full` — the line is required at `full`, and the list is removed. Exactly
  * the listed stages: nothing is added, so a full verify recorded before the
@@ -27,14 +27,14 @@ import {
  * `commitGate` and installed hooks are untouched.
  */
 export interface VerifyLineMigration {
-  /** The list was converted to the `verify` line. */
+  /** The list was converted to the `verify` pipeline. */
   migrated: boolean;
   /** Stage ids the line's gate got, in order. */
   stageIds: string[];
   /** A line that was already called `verify`, renamed out of the way. */
   renamed: Array<{ from: string; to: string; scope: LineScope }>;
   /**
-   * Set when the repo already had HAR's own `verify` line next to the list (a
+   * Set when the repo already had HAR's own `verify` pipeline next to the list (a
    * list written back by hand or by an older HAR): the listed stages the line's
    * gate did not have yet, added to it. The line is kept, never renamed.
    */
@@ -73,7 +73,7 @@ export function renameInstalledLine(repoPath: string, from: string, to: string, 
   const root = scopeRoot(repoPath, scope);
   const fromDir = path.join(root, lineDirRel(from, scope));
   const toDir = path.join(root, lineDirRel(to, scope));
-  if (fs.existsSync(toDir)) throw new Error(`Cannot rename line "${from}" to "${to}": ${toDir} exists`);
+  if (fs.existsSync(toDir)) throw new Error(`Cannot rename pipeline "${from}" to "${to}": ${toDir} exists`);
   if (fs.existsSync(fromDir)) {
     fs.renameSync(fromDir, toDir);
     rewriteJson(path.join(toDir, 'line.json'), (program) => {
@@ -124,7 +124,7 @@ function removeVerificationStagesList(repoPath: string): void {
 }
 
 /**
- * Whether the team `verify` line is the one HAR writes (writeVerifyLine): its
+ * Whether the team `verify` pipeline is the one HAR writes (writeVerifyLine): its
  * stations are exactly `quick` then `full`. A line a team named `verify` before
  * HAR had one has stations of its own, and is renamed out of the way.
  */
@@ -135,7 +135,7 @@ function isHarVerifyLine(repoPath: string): boolean {
 }
 
 /**
- * Convert `verificationStages` to the required `verify` line. Does nothing
+ * Convert `verificationStages` to the required `verify` pipeline. Does nothing
  * when the repo has no list (running it twice changes nothing the second
  * time) or when the list names an unknown stage (reported, list kept).
  */
@@ -197,7 +197,7 @@ export function describeVerifyLineMigration(
     lines.push({
       level: 'warn',
       text:
-        `verificationStages was not moved to the verify line: ${migration.unknownStageIds.join(', ')} ` +
+        `verificationStages was not moved to the verify pipeline: ${migration.unknownStageIds.join(', ')} ` +
         'resolve to no registered runnable stage. Register or remove them in .har/stages.json, then run har env maintain again.',
     });
   }
@@ -205,8 +205,8 @@ export function describeVerifyLineMigration(
     lines.push({
       level: 'warn',
       text:
-        `Renamed the existing ${rename.scope} line "${rename.from}" to "${rename.to}" to make room for the verify line. ` +
-        `Scripts and CI that run \`--line ${rename.from}\` for it must now use \`--line ${rename.to}\`.`,
+        `Renamed the existing ${rename.scope} pipeline "${rename.from}" to "${rename.to}" to make room for the verify line. ` +
+        `Scripts and CI that run \`--pipeline ${rename.from}\` for it must now use \`--pipeline ${rename.to}\`.`,
     });
   }
   if (migration.migrated && migration.addedToVerifyLine) {
@@ -214,15 +214,15 @@ export function describeVerifyLineMigration(
     lines.push({
       level: 'info',
       text:
-        `stages.json listed verificationStages next to the verify line: ` +
-        (added.length > 0 ? `added ${added.join(', ')} to the verify line's gate, ` : 'the verify line already had them all, ') +
-        'and removed the list (a list overrides the line). Commit the .har/ changes.',
+        `stages.json listed verificationStages next to the verify pipeline: ` +
+        (added.length > 0 ? `added ${added.join(', ')} to the verify pipeline's gate, ` : 'the verify pipeline already had them all, ') +
+        'and removed the list (a list overrides the pipeline). Commit the .har/ changes.',
     });
   } else if (migration.migrated) {
     lines.push({
       level: 'info',
       text:
-        `Moved verificationStages to the verify line (.har/lines/verify/), required at full: ${migration.stageIds.join(', ') || '(no stages)'}. ` +
+        `Moved verificationStages to the verify pipeline (.har/lines/verify/), required at full: ${migration.stageIds.join(', ') || '(no stages)'}. ` +
         'Commit the .har/ changes.',
     });
   }

@@ -4,7 +4,7 @@ import { DEFAULT_HAR_DIR } from './manifest';
 import { owningCheckout } from './slot-owner';
 
 /**
- * Where a factory line lives.
+ * Where a verification pipeline lives.
  *
  * - `team`: `.har/lines/<id>/` + `.har/lines.json` — committed, shared with
  *   the team and CI (the only scope before personal lines existed).
@@ -130,7 +130,7 @@ export function ensureHarLocalIgnored(repoPath: string): boolean {
   const separator = content.length === 0 || content.endsWith('\n') ? '' : '\n';
   fs.writeFileSync(
     gitignorePath,
-    `${content}${separator}\n# Personal factory lines and their stage scripts (har line … --personal)\n${LOCAL_PREFIX}\n`,
+    `${content}${separator}\n# Personal verification pipelines and their stage scripts (har pipeline … --personal)\n${LOCAL_PREFIX}\n`,
   );
   return true;
 }

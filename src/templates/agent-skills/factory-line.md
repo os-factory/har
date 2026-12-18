@@ -20,7 +20,7 @@ This workflow is the same on Claude Code (`/factory-line`), Cursor
 
 Resolve these before doing anything (ask only if not inferable):
 
-1. **Line** — run `har line describe` (or MCP `har_line_describe`). One installed
+1. **Line** — run `har line describe` (or MCP `har_pipeline_describe`). One installed
    line: use it. Several: ask which. **None installed**: stop and offer
    `har line create <id>` or `har line add <spec>` — do not invent GitHub
    issue numbers, a fixture repo, or a program of your own.

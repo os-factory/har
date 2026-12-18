@@ -46,7 +46,7 @@ function dropCommittedStage(repo: string, stageId: string): void {
   writeStageRegistry(repo, { ...registry, stages: registry.stages.filter((s) => s.id !== stageId) });
 }
 
-describe('har line require', () => {
+describe('har pipeline require', () => {
   it('defaults to the last station and records the policy in the team ledger', () => {
     const repo = repoWithTeamLine('har-require-default');
 
@@ -73,15 +73,15 @@ describe('har line require', () => {
     expect(readLineLedger(repo, 'team')?.lines[0].required).toBeUndefined();
   });
 
-  it('refuses a personal line and points at promote', () => {
+  it('refuses a personal pipeline and points at promote', () => {
     const repo = makeGitRepo('har-require-personal');
     applyLine(repo, 'example-line', { scope: 'personal' });
-    expect(() => requireLine(repo, 'example-line')).toThrow(/personal.*har line promote example-line/);
+    expect(() => requireLine(repo, 'example-line')).toThrow(/personal.*har pipeline promote example-line/);
   });
 
   it('refuses a line that is not installed', () => {
     const repo = makeGitRepo('har-require-missing');
-    expect(() => requireLine(repo, 'nope')).toThrow(/Line not installed: nope/);
+    expect(() => requireLine(repo, 'nope')).toThrow(/Pipeline not installed: nope/);
   });
 
   it('survives a forced reinstall', () => {
@@ -134,8 +134,8 @@ describe('har line require', () => {
   });
 });
 
-describe('doctor: required lines', () => {
-  it('fails on a personal line marked required', () => {
+describe('doctor: required pipelines', () => {
+  it('fails on a personal pipeline marked required', () => {
     const repo = makeGitRepo('har-doctor-req-personal');
     applyLine(repo, 'example-line', { scope: 'personal' });
     const ledger = readLineLedger(repo, 'personal');
@@ -150,7 +150,7 @@ describe('doctor: required lines', () => {
 
     expect(report.ok).toBe(false);
     expect(lineFindings(report, 'error').map((f) => f.message)).toEqual([
-      expect.stringMatching(/personal line "example-line" is marked required/),
+      expect.stringMatching(/personal pipeline "example-line" is marked required/),
     ]);
   });
 
@@ -177,7 +177,7 @@ describe('doctor: required lines', () => {
 
     expect(report.ok).toBe(false);
     expect(lineFindings(report, 'error').map((f) => f.message)).toEqual([
-      expect.stringMatching(/required line "example-line" gate stage "example-gate" .*not registered/),
+      expect.stringMatching(/required pipeline "example-line" gate stage "example-gate" .*not registered/),
     ]);
   });
 
@@ -203,16 +203,16 @@ describe('doctor: required lines', () => {
 
     expect(lineFindings(report, 'error')).toEqual([]);
     expect(lineFindings(report, 'warning').map((f) => f.message)).toEqual([
-      expect.stringMatching(/^line "example-line" gate stage "example-gate"/),
+      expect.stringMatching(/^pipeline "example-line" gate stage "example-gate"/),
     ]);
   });
 });
 
-describe('MCP har_line_require / har_line_unrequire', () => {
+describe('MCP har_pipeline_require / har_pipeline_unrequire', () => {
   it('match the CLI core', async () => {
     const repo = repoWithTeamLine('har-require-mcp');
 
-    const required = await handleMcpToolCall('har_line_require', { repo, line: 'example-line', station: 'S2' });
+    const required = await handleMcpToolCall('har_pipeline_require', { repo, pipeline: 'example-line', station: 'S2' });
     expect(JSON.parse(required.content[0].text)).toEqual({
       lineId: 'example-line',
       station: 'S2',
@@ -220,19 +220,19 @@ describe('MCP har_line_require / har_line_unrequire', () => {
     });
     expect(readLineLedger(repo, 'team')?.lines[0].required).toEqual({ station: 'S2' });
 
-    const list = await handleMcpToolCall('har_line_list', { repo });
+    const list = await handleMcpToolCall('har_pipeline_list', { repo });
     expect(JSON.parse(list.content[0].text).installed[0].required).toEqual({ station: 'S2' });
 
-    const dropped = await handleMcpToolCall('har_line_unrequire', { repo, line: 'example-line' });
+    const dropped = await handleMcpToolCall('har_pipeline_unrequire', { repo, pipeline: 'example-line' });
     expect(JSON.parse(dropped.content[0].text)).toMatchObject({ lineId: 'example-line', previousStation: 'S2' });
   });
 
-  it('refuses a personal line', async () => {
+  it('refuses a personal pipeline', async () => {
     const repo = makeGitRepo('har-require-mcp-personal');
     applyLine(repo, 'example-line', { scope: 'personal' });
 
-    await expect(handleMcpToolCall('har_line_require', { repo, line: 'example-line' })).rejects.toThrow(
-      /only team lines can be required/,
+    await expect(handleMcpToolCall('har_pipeline_require', { repo, pipeline: 'example-line' })).rejects.toThrow(
+      /only team pipelines can be required/,
     );
   });
 });

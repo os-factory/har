@@ -498,7 +498,7 @@ describe('work unit view', () => {
       });
     });
 
-    it('stores a factory line run as no full verify, and leaves it out of the verify runs and verified trees (BE-3855)', async () => {
+    it('stores a verification pipeline run as no full verify, and leaves it out of the verify runs and verified trees (BE-3855)', async () => {
       const line = {
         ...run('run-line-gate', { attemptId: null, repositoryUrl: 'https://github.com/acme/solo' }),
         policy: { id: 'line:security/scan', required: [] },

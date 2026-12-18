@@ -14,7 +14,8 @@ import {
 } from '../harness/schema';
 import { findLaunchingCheckout } from '../harness/slot-owner';
 import { readStageRegistry } from '../harness/stages';
-import { withVerifyLinePlan } from '../harness/verify-line';
+import { lineProgramHash } from '../harness/lines';
+import { readVerifyLineProgram, resolveVerifyLinePlan, withVerifyLinePlan } from '../harness/verify-line';
 import { resolveVerificationPlan } from '../harness/verification';
 import { canonicalizeControlRepoPath } from './control-repo-path';
 import { FACTORY_PROOF_PACKAGE, installManagedFactoryProof, managedFactoryProofBin } from './factory-proof-install';
@@ -451,7 +452,7 @@ export interface BuildFactoryRunPredicateInput {
   validation: Pick<ValidationRecord, 'validationId'>;
   verification: VerificationResult;
   registry: HarnessStageRegistry;
-  /** sha256 hex of the stages.json bytes the policy came from, when known. */
+  /** sha256 hex of the verify policy (`readPolicyDigest`), when known. */
   policyDigest?: string;
   run?: { startedAt?: string; finishedAt?: string };
   workUnit?: { id: string; source?: string; attemptId?: string };
@@ -691,9 +692,18 @@ export function buildLineRunPredicate(input: BuildLineRunPredicateInput): Factor
   };
 }
 
-/** sha256 hex of `.har/stages.json`, the file the verify policy is read from. */
+/**
+ * sha256 hex of the verify policy: the `verify` line's program
+ * (`lineProgramHash`, as a line run's digest) when that line is the verify
+ * plan, else `.har/stages.json`, where `verificationStages` lists it. Feeds the
+ * `har-verify-full` proof, the factory run and the trace alike.
+ */
 export function readPolicyDigest(harnessRoot: string): string | undefined {
   try {
+    if (resolveVerifyLinePlan(harnessRoot, { full: true })) {
+      const program = readVerifyLineProgram(harnessRoot);
+      if (program) return lineProgramHash(program);
+    }
     const bytes = fs.readFileSync(path.join(getHarnessDir(harnessRoot), 'stages.json'));
     return crypto.createHash('sha256').update(bytes).digest('hex');
   } catch {

@@ -380,7 +380,7 @@ export async function handleTelemetryFlush(argv: { json: boolean; budgetMs?: num
     }
     if (waiting > 0) {
       info(
-        `  ${queue.destination}: ${waiting} held until Kerno takes line records (sent once it does, kept 14 days)`,
+        `  ${queue.destination}: ${waiting} held until Kerno takes pipeline records (sent once it does, kept 14 days)`,
       );
     }
   }

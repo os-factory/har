@@ -55,8 +55,8 @@ function writeSlotlessBundle(dir: string, id: string, exitCode = 0): void {
       {
         contractVersion: 1,
         id,
-        title: `${id} line`,
-        description: 'test line',
+        title: `${id} pipeline`,
+        description: 'test pipeline',
         stations: [{ id: 'S1', title: 'Station 1', description: 'one', work: { source: 'none', ids: [], optional: true } }],
         gate: { cumulative: true, optInEnv: null, stages: [{ id: `${id}-gate`, fromStation: 'S1', tier: 'full' }] },
         extraStages: [],
@@ -73,7 +73,7 @@ function writeSlotlessBundle(dir: string, id: string, exitCode = 0): void {
       {
         kind: 'line',
         id,
-        title: `${id} line`,
+        title: `${id} pipeline`,
         program: 'line.json',
         files: [{ src: `stages/${id}-gate.sh`, dest: `.har/stages/${id}-gate.sh`, executable: true }],
         stages: [
@@ -93,7 +93,7 @@ function writeSlotlessBundle(dir: string, id: string, exitCode = 0): void {
   );
 }
 
-describe('personal factory lines', () => {
+describe('personal verification pipelines', () => {
   it('maps .har/ destinations into .har/local/', () => {
     expect(personalFileDest('.har/stages/x.sh')).toBe('.har/local/stages/x.sh');
     expect(personalFileDest('./.har/stages/x.sh')).toBe('.har/local/stages/x.sh');
@@ -116,7 +116,7 @@ describe('personal factory lines', () => {
     expect(lines).toContain('runs/');
   });
 
-  it('installs a personal line under .har/local/ with its own ledger', () => {
+  it('installs a personal pipeline under .har/local/ with its own ledger', () => {
     const repoPath = makeTempRepo('har-line-personal-apply');
     const verificationBefore = [...(readStageRegistry(repoPath).verificationStages ?? [])];
 
@@ -143,7 +143,7 @@ describe('personal factory lines', () => {
     expect(readLineLedger(repoPath, 'personal')?.lines[0]).not.toHaveProperty('scope');
   });
 
-  it('shows personal and team lines together, each with its scope', () => {
+  it('shows personal and team pipelines together, each with its scope', () => {
     const repoPath = makeTempRepo('har-line-personal-status');
     applyLine(repoPath, 'example-line', { scope: 'personal' });
     createLine(repoPath, { id: 'team-line', gateStage: false });
@@ -157,7 +157,7 @@ describe('personal factory lines', () => {
     expect(getLineStatus(repoPath, 'team-line').scope).toBe('team');
   });
 
-  it('reports scope in har line list and describe', () => {
+  it('reports scope in har pipeline list and describe', () => {
     const repoPath = makeTempRepo('har-line-personal-list');
     applyLine(repoPath, 'example-line', { scope: 'personal' });
     createLine(repoPath, { id: 'draft', scope: 'personal', gateStage: false });
@@ -174,14 +174,14 @@ describe('personal factory lines', () => {
     });
   });
 
-  it('creates a personal line and installs it by bare id with --personal', () => {
+  it('creates a personal pipeline and installs it by bare id with --personal', () => {
     const repoPath = makeTempRepo('har-line-personal-create');
     const created = createLine(repoPath, { id: 'my-flow', scope: 'personal' });
 
     expect(created.scope).toBe('personal');
     expect(created.lineDirRel).toBe('.har/local/lines/my-flow');
     expect(fs.existsSync(path.join(repoPath, '.har', 'local', 'lines', 'my-flow', 'line.manifest.json'))).toBe(true);
-    expect(created.nextSteps.join('\n')).toContain('har line add my-flow --personal');
+    expect(created.nextSteps.join('\n')).toContain('har pipeline add my-flow --personal');
 
     const applied = applyLine(repoPath, 'my-flow', { scope: 'personal' });
     expect(applied.source).toBe('local');
@@ -189,7 +189,7 @@ describe('personal factory lines', () => {
     expect(fs.existsSync(path.join(repoPath, '.har', 'local', 'stages', 'my-flow-gate.sh'))).toBe(true);
   });
 
-  it('runs a personal line gate from its gitignored stage script', async () => {
+  it('runs a personal pipeline gate from its gitignored stage script', async () => {
     const repoPath = makeTempRepo('har-line-personal-gate');
     const bundle = fs.mkdtempSync(path.join(os.tmpdir(), 'har-line-bundle-'));
     writeSlotlessBundle(bundle, 'solo');

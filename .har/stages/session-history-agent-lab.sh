@@ -26,7 +26,7 @@ START=$(now_ms)
 
 CLAUDE_BIN="${CLAUDE_BIN:-$(command -v claude || true)}"
 if [ -z "$CLAUDE_BIN" ]; then
-  emit fail "$(( $(now_ms) - START ))" "\"claude CLI not found — station S1 needs it (set CLAUDE_BIN, or run S0 with: har line gate S0 --line session-history)\""
+  emit fail "$(( $(now_ms) - START ))" "\"claude CLI not found — station S1 needs it (set CLAUDE_BIN, or run S0 with: har pipeline gate S0 --pipeline session-history)\""
   exit 1
 fi
 

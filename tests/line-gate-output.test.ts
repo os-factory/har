@@ -3,7 +3,7 @@ import { printGateStages } from '../src/cli/commands/line';
 import { printRequiredLines } from '../src/cli/commands/env';
 import type { RunLineGateResult, RunLineGatesResult } from '../src/core/lines';
 
-// What `har line gate` and `har env verify --full` print for a line that ran
+// What `har pipeline gate` and `har env verify --full` print for a line that ran
 // nothing because it already passed on the tree: said once, and never "nothing
 // ran" for the verify line the same verify just ran.
 
@@ -37,12 +37,12 @@ function printed(print: () => void): string[] {
 }
 
 describe('a line that already passed on the tree', () => {
-  it('har line gate prints which run it reused once, not "already passed" a second time', () => {
+  it('har pipeline gate prints which run it reused once, not "already passed" a second time', () => {
     const out = printed(() => printGateStages(line({ reusedFrom: EARLIER_RUN })));
     expect(out).toEqual(['  nothing ran: reuses gate run aaaaaaaa (--rerun runs it again)']);
   });
 
-  it('verify --full says the verify line passed in this run, and other reused lines already passed', () => {
+  it('verify --full says the verify pipeline passed in this run, and other reused pipelines already passed', () => {
     const result: RunLineGatesResult = {
       selection: 'required',
       targets: [],
@@ -58,7 +58,7 @@ describe('a line that already passed on the tree', () => {
 
     expect(out).toEqual([
       '',
-      'Required lines:',
+      'Required pipelines:',
       '  security up to scan: already passed on this tree',
       '  nothing ran: reuses gate run aaaaaaaa (--rerun runs it again)',
       '  verify up to full: passed (this run)',
