@@ -27,8 +27,9 @@ Plugins whose stage runs a container need Docker.
 | S4 Verify | `plugin-verify` | `har env verify` runs the stage, passes on the first pass case and fails on the first fail case (the profile's other stages are made no-ops in this fixture) |
 
 Stations 2 to 4 each build a fresh git repo from the sample and tear their slot down.
-The fixture slot is 5 (set `PLUGIN_READY_SLOT` to change it); slot 1 is the one most
-likely held by another repo on a dev machine.
+The fixture slot is 5 (set `PLUGIN_READY_SLOT` to change it), or the profile's
+highest slot when 5 is outside `agentSlots`. Slot 1 is the one most likely
+held by another repo on a dev machine.
 
 The gate runs the installed copies in `.har/stages/` (`plugin-ready.mjs`,
 `plugin-*.sh`), not the files in `stages/` here. Edit both, or edit here and run

@@ -15,6 +15,7 @@ describe('stage scripts use portable timing', () => {
     'src/templates/plugins/zap/.har/stages/dast.sh',
     'src/templates/plugins/cypress/.har/stages/cypress-e2e.sh',
     'src/templates/plugins/ticket-review/.har/stages/ticket-review.sh',
+    'src/templates/plugins/clearance/.har/stages/stored-review.sh',
     'control/.har/stages/browser-e2e.sh',
     'control/.har/stages/docker-build.sh',
     'docs/.har/stages/browser-e2e.sh',
