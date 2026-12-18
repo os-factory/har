@@ -58,7 +58,7 @@ afterEach(() => {
 });
 
 describe('the ci setting', () => {
-  it('defaults to rerun with requireLines off, and accepts no other lines value yet', () => {
+  it('defaults to rerun with requireLines off, and accepts no other pipelines value yet', () => {
     expect(CiConfigSchema.parse({})).toEqual({ lines: 'rerun', requireLines: false });
     expect(CiConfigSchema.parse({ requireLines: true })).toEqual({ lines: 'rerun', requireLines: true });
     expect(HarnessStageRegistrySchema.safeParse({ stages: [], ci: { lines: 'rerun' } }).success).toBe(true);
@@ -76,8 +76,8 @@ describe('the ci setting', () => {
   });
 });
 
-describe('har line gate in CI', () => {
-  it('runs a required line again where a local run takes the earlier pass on the tree', async () => {
+describe('har pipeline gate in CI', () => {
+  it('runs a required pipeline again where a local run takes the earlier pass on the tree', async () => {
     delete process.env.CI;
     await runLineGates({ repoPath });
     expect(runStageMock).toHaveBeenCalledTimes(1);
@@ -102,7 +102,7 @@ describe('har line gate in CI', () => {
     expect(runStageMock).toHaveBeenCalledTimes(2);
   });
 
-  it('warns when there is no required line to check, fails with ci.requireLines, and says how to fix it', async () => {
+  it('warns when there is no required pipeline to check, fails with ci.requireLines, and says how to fix it', async () => {
     const ledgerPath = path.join(repoPath, '.har', 'lines.json');
     const ledger = JSON.parse(fs.readFileSync(ledgerPath, 'utf8'));
     for (const line of ledger.lines) delete line.required;
@@ -117,7 +117,7 @@ describe('har line gate in CI', () => {
     // Default: a warning, and the CI step still passes.
     const warned = await runLineGates({ repoPath, requireLinesInCi: true });
     expect(warned).toMatchObject({ pass: true, warning: true, ciLines: 'rerun' });
-    expect(warned.message).toContain('har line require');
+    expect(warned.message).toContain('har pipeline require');
     expect(warned.message).toContain('"requireLines": true');
 
     // ci.requireLines: true makes it a failure.
@@ -128,7 +128,7 @@ describe('har line gate in CI', () => {
     const none = await runLineGates({ repoPath, requireLinesInCi: true });
     expect(none).toMatchObject({ pass: false, ciLines: 'rerun' });
     expect(none.warning).toBeUndefined();
-    expect(none.message).toContain('har line require');
+    expect(none.message).toContain('har pipeline require');
 
     registry.verificationStages = ['typecheck'];
     fs.writeFileSync(registryPath, JSON.stringify(registry, null, 2));
@@ -144,7 +144,7 @@ describe('har line gate in CI', () => {
     expect(runStageMock).toHaveBeenCalledTimes(1);
   });
 
-  it('fails when a required line fails', async () => {
+  it('fails when a required pipeline fails', async () => {
     process.env.CI = 'true';
     runStageMock.mockImplementation(async () => ({ status: 'fail', durationMs: 1, logs: [], data: {} }));
     const result = await runLineGates({ repoPath });

@@ -149,7 +149,7 @@ describe('three-way template drift', () => {
     const v131 = current
       .replace('line-gates/\n', '')
       .replace('session-bindings/\n', '')
-      .replace(/\n# Personal factory lines[^\n]*\nlocal\/\n$/, '');
+      .replace(/\n# Personal verification pipelines[^\n]*\nlocal\/\n$/, '');
     expect(v131).not.toBe(current);
     fs.writeFileSync(basePath, v131);
     // The repo's own entries, then the local/ block ensureHarLocalIgnored appends.

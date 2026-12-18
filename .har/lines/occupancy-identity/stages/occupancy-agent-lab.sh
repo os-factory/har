@@ -10,7 +10,7 @@
 # Nothing talks to a real model: ANTHROPIC_BASE_URL points at the local mock.
 #
 # Registered in stages.json and deliberately ABSENT from verificationStages.
-# Run it with: har line gate S3 --line occupancy-identity
+# Run it with: har pipeline gate S3 --pipeline occupancy-identity
 #
 # Usage: ./.har/stages/occupancy-agent-lab.sh <agent-id>
 set -euo pipefail
@@ -36,7 +36,7 @@ CLAUDE_BIN="${CLAUDE_BIN:-$(command -v claude || true)}"
 if [ -z "$CLAUDE_BIN" ]; then
   # A missing agent CLI is a real blocker for this station, not a pass. The
   # earlier stations still answer their questions without it.
-  emit fail "$(( $(now_ms) - START ))" "\"claude CLI not found — station S3's agent lab needs it (set CLAUDE_BIN, or run the unit stations with: har line gate S2 --line occupancy-identity)\""
+  emit fail "$(( $(now_ms) - START ))" "\"claude CLI not found — station S3's agent lab needs it (set CLAUDE_BIN, or run the unit stations with: har pipeline gate S2 --pipeline occupancy-identity)\""
   exit 1
 fi
 

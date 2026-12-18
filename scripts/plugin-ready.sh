@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run the plugin-ready factory line (.har/lines/plugin-ready) for bundled plugins.
+# Run the plugin-ready verification pipeline (.har/lines/plugin-ready) for bundled plugins.
 #
 #   scripts/plugin-ready.sh <plugin-id>...        those plugins
 #   scripts/plugin-ready.sh --changed <base-ref>  plugins changed since <base-ref>; all
@@ -37,7 +37,7 @@ for id in $IDS; do
     continue
   fi
   echo "==> plugin-ready: $id"
-  PLUGIN="$id" HAR_SRC="$ROOT" node "$ROOT/dist/index.js" line gate ${STATION:+"$STATION"} --line plugin-ready --repo "$ROOT" --rerun || STATUS=1
+  PLUGIN="$id" HAR_SRC="$ROOT" node "$ROOT/dist/index.js" pipeline gate ${STATION:+"$STATION"} --pipeline plugin-ready --repo "$ROOT" --rerun || STATUS=1
 done
 [ -n "$IDS" ] || echo "No plugins to check."
 exit $STATUS

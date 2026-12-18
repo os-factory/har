@@ -28,7 +28,7 @@ afterAll(() => {
 });
 
 // A run of the team's `verify` line is a verify, whichever command runs it:
-// `har line gate` runs it through `har env verify` (RunService.runVerification),
+// `har pipeline gate` runs it through `har env verify` (RunService.runVerification),
 // so it leaves exactly the records `har env verify` leaves — the validation the
 // commit gate reads with each stage's log, the `har-verify-full` proof, a verify
 // factory run — and no line proof or line factory run of its own.
@@ -185,7 +185,7 @@ function noteStatements(checkout: string): string[] {
   }
 }
 
-describe('har line gate on the verify line records a verify', () => {
+describe('har pipeline gate on the verify pipeline records a verify', () => {
   const saved: Record<string, string | undefined> = {};
   let tmp: string;
   let main: string;
@@ -324,7 +324,7 @@ describe('har line gate on the verify line records a verify', () => {
     expect(checkCommitGate(slot).exitCode).toBe(0);
   });
 
-  it('the required lines: the verify line runs once, as a verify, and the other line once', async () => {
+  it('the required lines: the verify pipeline runs once, as a verify, and the other pipeline once', async () => {
     const result = await runLineGates({ repoPath: main, agentId: 1, runVerifyLine: verifyLineRunner });
 
     expect(result.pass).toBe(true);
@@ -343,7 +343,7 @@ describe('har line gate on the verify line records a verify', () => {
     );
   });
 
-  it('without a slot (no --agent) it stays a line run', async () => {
+  it('without a slot (no --agent) it stays a pipeline run', async () => {
     const result = await runLineGate({ repoPath: main, lineId: 'verify', station: 'full' });
 
     expect(result.pass).toBe(true);

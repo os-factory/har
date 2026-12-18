@@ -170,7 +170,7 @@ const CHECK_LABELS: Record<HarnessDoctorCheckId, string> = {
   hooks: 'lifecycle hooks (.har/hooks)',
   'retired-machinery': 'no references to retired runtime machinery',
   'ejected-runtime': 'ejected runtime (user-owned)',
-  'factory-lines': 'only the verify line joins verify',
+  'factory-lines': 'only the verify pipeline joins verify',
   'node-toolchain': 'Node toolchain satisfies engines',
 };
 
@@ -370,7 +370,7 @@ export function runDoctor(repoPath: string, options: DoctorOptions = {}): Doctor
       severity: 'error',
       file: STAGE_OVERLAY_FILE,
       message: err instanceof Error ? err.message : String(err),
-      remedy: `Fix .har/${STAGE_OVERLAY_FILE} (it holds personal line stages only) or delete it and reinstall your personal lines`,
+      remedy: `Fix .har/${STAGE_OVERLAY_FILE} (it holds personal pipeline stages only) or delete it and reinstall your personal pipelines`,
     });
   }
   if (registry && overlayStages.length > 0) {
@@ -406,7 +406,7 @@ export function runDoctor(repoPath: string, options: DoctorOptions = {}): Doctor
           severity: 'warning',
           file: 'stages.json',
           message: `committed stage \`${stage.id}\` runs ${stage.script}, a gitignored personal script — teammates do not have it`,
-          remedy: `Reinstall the personal line (\`har line add <id> --personal --force\`) to move the stage to .har/${STAGE_OVERLAY_FILE}, then commit .har/stages.json`,
+          remedy: `Reinstall the personal pipeline (\`har pipeline add <id> --personal --force\`) to move the stage to .har/${STAGE_OVERLAY_FILE}, then commit .har/stages.json`,
         });
       }
     }
@@ -476,14 +476,14 @@ export function runDoctor(repoPath: string, options: DoctorOptions = {}): Doctor
       });
     }
 
-    // HAR now runs verify from the `verify` line (BE-3859): maintain moves the list there.
+    // HAR now runs verify from the `verify` pipeline (BE-3859): maintain moves the list there.
     if (contract === '1.0' && Array.isArray(registry.verificationStages)) {
       findings.push({
         check: 'verification-ids',
         severity: 'warning',
         file: 'stages.json',
-        message: 'stages.json still lists verificationStages; HAR now runs verify from the verify line',
-        remedy: 'Run `har env maintain` to move the list to the required verify line (.har/lines/verify/), then commit .har/',
+        message: 'stages.json still lists verificationStages; HAR now runs verify from the verify pipeline',
+        remedy: 'Run `har env maintain` to move the list to the required verify pipeline (.har/lines/verify/), then commit .har/',
       });
     }
   }
@@ -653,12 +653,12 @@ export function runDoctor(repoPath: string, options: DoctorOptions = {}): Doctor
     }
   }
 
-  // Factory lines (#304): a line registers stages but must never put them on
+  // Verification pipelines (#304): a line registers stages but must never put them on
   // the verify plan. A hand edit (or a bad bundle) that leaks one there turns
   // an opt-in station gate into a tax on every `verify --full` — the exact
   // failure mode the separate bundle kind exists to prevent. The verify plan
-  // is the verificationStages list, or the `verify` line's gate when the repo
-  // has no list: only the `verify` line itself joins verify.
+  // is the verificationStages list, or the `verify` pipeline's gate when the repo
+  // has no list: only the `verify` pipeline itself joins verify.
   // Team (.har/lines.json) and personal (.har/local/lines.json) ledgers alike.
   const lineEntries = readAllLineLedgerEntries(repoPath);
   if (lineEntries.length > 0) {
@@ -666,7 +666,7 @@ export function runDoctor(repoPath: string, options: DoctorOptions = {}): Doctor
     const verifyPlanIds = onList
       ? (registry?.verificationStages ?? [])
       : (readVerifyLineProgram(repoPath)?.gate.stages.map((stage) => stage.id) ?? []);
-    const verifyPlanName = onList ? 'verificationStages' : "the verify line's gate (.har/lines/verify/line.json)";
+    const verifyPlanName = onList ? 'verificationStages' : "the verify pipeline's gate (.har/lines/verify/line.json)";
     const registeredIds = new Set(
       [...(registry?.stages ?? []), ...overlayStages].map((stage) => stage.id),
     );
@@ -695,8 +695,8 @@ export function runDoctor(repoPath: string, options: DoctorOptions = {}): Doctor
             check: 'factory-lines',
             severity: 'error',
             file: onList ? 'stages.json' : 'lines/verify/line.json',
-            message: `line "${line.id}" stage "${stageId}" is in ${verifyPlanName}`,
-            remedy: `Remove it from ${verifyPlanName} — line gate stages run via \`har line gate <station>\`. If it must gate every verify, ship it as a verification plugin instead.`,
+            message: `pipeline "${line.id}" stage "${stageId}" is in ${verifyPlanName}`,
+            remedy: `Remove it from ${verifyPlanName} — pipeline gate stages run via \`har pipeline gate <station>\`. If it must gate every verify, ship it as a verification plugin instead.`,
           });
         }
       }
@@ -708,8 +708,8 @@ export function runDoctor(repoPath: string, options: DoctorOptions = {}): Doctor
           check: 'factory-lines',
           severity: 'error',
           file: ledgerFile,
-          message: `personal line "${line.id}" is marked required — only team lines can be required (CI and teammates cannot see it)`,
-          remedy: `Share it with \`har line promote ${line.id}\` and then \`har line require ${line.id}\`, or drop "required" from ${ledgerFile}`,
+          message: `personal pipeline "${line.id}" is marked required — only team pipelines can be required (CI and teammates cannot see it)`,
+          remedy: `Share it with \`har pipeline promote ${line.id}\` and then \`har pipeline require ${line.id}\`, or drop "required" from ${ledgerFile}`,
         });
       }
       const program = readInstalledLineProgram(repoPath, line.id, line.scope);
@@ -718,8 +718,8 @@ export function runDoctor(repoPath: string, options: DoctorOptions = {}): Doctor
           check: 'factory-lines',
           severity: 'warning',
           file: line.programPath,
-          message: `line "${line.id}" is in ${ledgerFile} but its program is missing or invalid`,
-          remedy: `Reinstall it (\`har line add ${line.id}${line.scope === 'personal' ? ' --personal' : ''}\`) or drop the entry from ${ledgerFile}`,
+          message: `pipeline "${line.id}" is in ${ledgerFile} but its program is missing or invalid`,
+          remedy: `Reinstall it (\`har pipeline add ${line.id}${line.scope === 'personal' ? ' --personal' : ''}\`) or drop the entry from ${ledgerFile}`,
         });
         continue;
       }
@@ -734,8 +734,8 @@ export function runDoctor(repoPath: string, options: DoctorOptions = {}): Doctor
           check: 'factory-lines',
           severity: 'error',
           file: ledgerFile,
-          message: `line "${line.id}" is required up to station "${line.required.station}", which its program does not have (stations: ${program.stations.map((s) => s.id).join(', ')})`,
-          remedy: `Re-run \`har line require ${line.id} --station <station>\` with an existing station, or \`har line unrequire ${line.id}\``,
+          message: `pipeline "${line.id}" is required up to station "${line.required.station}", which its program does not have (stations: ${program.stations.map((s) => s.id).join(', ')})`,
+          remedy: `Re-run \`har pipeline require ${line.id} --station <station>\` with an existing station, or \`har pipeline unrequire ${line.id}\``,
         });
       }
 
@@ -748,10 +748,10 @@ export function runDoctor(repoPath: string, options: DoctorOptions = {}): Doctor
             severity: blocksRequired ? 'error' : 'warning',
             file: line.programPath,
             message: blocksRequired
-              ? `required line "${line.id}" gate stage "${gateStage.id}" (from ${gateStage.fromStation}, required up to ${line.required?.station}) is not registered in the committed .har/stages.json`
-              : `line "${line.id}" gate stage "${gateStage.id}" (from ${gateStage.fromStation}) is not registered in stages.json`,
+              ? `required pipeline "${line.id}" gate stage "${gateStage.id}" (from ${gateStage.fromStation}, required up to ${line.required?.station}) is not registered in the committed .har/stages.json`
+              : `pipeline "${line.id}" gate stage "${gateStage.id}" (from ${gateStage.fromStation}) is not registered in stages.json`,
             remedy:
-              'Install the plugin that provides it, add it to the line bundle, or drop the gate tag',
+              'Install the plugin that provides it, add it to the pipeline bundle, or drop the gate tag',
           });
         }
       }

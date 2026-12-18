@@ -4,7 +4,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 
-// The gate's stages are not what is under test: what `har line gate` sends is.
+// The gate's stages are not what is under test: what `har pipeline gate` sends is.
 jest.mock('../src/core/stage-run', () => ({ runStage: jest.fn() }));
 
 import { scaffoldHarnessBoilerplate } from '../src/harness/generator';
@@ -128,7 +128,7 @@ const hqFor = (repoPath: string, scope: DestinationRepositoryScope): HarDestinat
   ],
 });
 
-describe('factory lines and line gate runs reach Kerno', () => {
+describe('verification pipelines and pipeline gate runs reach Kerno', () => {
   const saved: Record<string, string | undefined> = {};
   let tmp: string;
   let repoPath: string;
@@ -247,8 +247,8 @@ describe('factory lines and line gate runs reach Kerno', () => {
     });
   });
 
-  describe('har line gate', () => {
-    it('sends the team line gate run and the line list to a receiver that lists them, never to one that does not', async () => {
+  describe('har pipeline gate', () => {
+    it('sends the team pipeline gate run and the pipeline list to a receiver that lists them, never to one that does not', async () => {
       addLine(repoPath, 'example-line');
       writeDestinations({
         version: 2,
@@ -309,7 +309,7 @@ describe('factory lines and line gate runs reach Kerno', () => {
       expect(summarizeIngestQueues().every((queue) => queue.depth === 0)).toBe(true);
     });
 
-    it("keeps a personal line's gate run local", async () => {
+    it("keeps a personal pipeline's gate run local", async () => {
       addLine(repoPath, 'example-line', { scope: 'personal' });
       writeDestinations({
         version: 2,
@@ -461,7 +461,7 @@ describe('factory lines and line gate runs reach Kerno', () => {
       expect(summarizeIngestQueues().find((queue) => queue.destination === 'hq')).toMatchObject({ depth: 0, dead: 0 });
     });
 
-    it('har telemetry flush reports held line records apart from rejections, and does not fail on them', async () => {
+    it('har telemetry flush reports held pipeline records apart from rejections, and does not fail on them', async () => {
       const destinations = [hqFor(repoPath, 'outline')];
       writeDestinations({ version: 2, destinations });
       addLine(repoPath, 'example-line');
@@ -476,7 +476,7 @@ describe('factory lines and line gate runs reach Kerno', () => {
         const output = lines.join('\n');
         expect(output).toContain('0 rejected, withdrawn or expired');
         expect(output).toContain('1 held for Kerno');
-        expect(output).toContain('hq: 1 held until Kerno takes line records');
+        expect(output).toContain('hq: 1 held until Kerno takes pipeline records');
         expect(output).not.toContain('still queued');
         expect(process.exitCode).toBe(exitCode);
       } finally {
@@ -522,8 +522,8 @@ describe('factory lines and line gate runs reach Kerno', () => {
     });
   });
 
-  describe('line changes and HQ connect queue the full team line list', () => {
-    it('har line add: every team line, personal lines left out, no local path', () => {
+  describe('pipeline changes and HQ connect queue the full team pipeline list', () => {
+    it('har pipeline add: every team pipeline, personal pipelines left out, no local path', () => {
       const destinations = [hqFor(repoPath, 'usage')];
       writeDestinations({ version: 2, destinations });
       addLine(repoPath, 'example-line');
@@ -550,7 +550,7 @@ describe('factory lines and line gate runs reach Kerno', () => {
       expect(JSON.stringify(entries)).not.toContain(path.join(tmp, 'repo', '.har'));
     });
 
-    it("har line require and unrequire queue the line list with each line's policy", () => {
+    it("har pipeline require and unrequire queue the pipeline list with each line's policy", () => {
       writeDestinations({ version: 2, destinations: [hqFor(repoPath, 'usage')] });
       addLine(repoPath, 'example-line');
       const queued = () =>
@@ -573,7 +573,7 @@ describe('factory lines and line gate runs reach Kerno', () => {
       expect(queued()).toEqual([null]);
     });
 
-    it('har line add --personal queues nothing', () => {
+    it('har pipeline add --personal queues nothing', () => {
       writeDestinations({
         version: 2,
         destinations: [hqFor(repoPath, 'usage')],

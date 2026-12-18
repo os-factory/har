@@ -50,8 +50,8 @@ function writeCwdBundle(dir: string, id: string, marker: string): void {
     JSON.stringify({
       contractVersion: 1,
       id,
-      title: `${id} line`,
-      description: 'test line',
+      title: `${id} pipeline`,
+      description: 'test pipeline',
       stations: [{ id: 'S1', title: 'Station 1', description: 'one', work: { source: 'none', ids: [], optional: true } }],
       gate: { cumulative: true, optInEnv: null, stages: [{ id: `${id}-gate`, fromStation: 'S1', tier: 'full' }] },
       extraStages: [],
@@ -64,7 +64,7 @@ function writeCwdBundle(dir: string, id: string, marker: string): void {
     JSON.stringify({
       kind: 'line',
       id,
-      title: `${id} line`,
+      title: `${id} pipeline`,
       program: 'line.json',
       files: [{ src: `stages/${id}-gate.sh`, dest: `.har/stages/${id}-gate.sh`, executable: true }],
       stages: [
@@ -74,7 +74,7 @@ function writeCwdBundle(dir: string, id: string, marker: string): void {
   );
 }
 
-describe('personal lines inside worktree slots', () => {
+describe('personal pipelines inside worktree slots', () => {
   it('maps a linked-worktree path onto the main checkout, and leaves others alone', () => {
     const { main, slot } = makeRepoWithWorktree('har-wt-map');
     fs.mkdirSync(path.join(slot, 'docs'));
@@ -89,7 +89,7 @@ describe('personal lines inside worktree slots', () => {
     expect(personalHarRoot(main)).toBe(main);
   });
 
-  it('sees a personal line installed in the main checkout and runs its gate in the slot', async () => {
+  it('sees a personal pipeline installed in the main checkout and runs its gate in the slot', async () => {
     const { main, slot } = makeRepoWithWorktree('har-wt-gate');
     const bundle = fs.mkdtempSync(path.join(os.tmpdir(), 'har-wt-bundle-'));
     const marker = path.join(fs.realpathSync(os.tmpdir()), `har-wt-cwd-${process.pid}-${Date.now()}.txt`);

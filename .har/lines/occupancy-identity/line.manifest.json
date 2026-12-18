@@ -137,9 +137,9 @@
     }
   ],
   "nextSteps": [
-    "har line describe occupancy-identity",
-    "har line gate S2 --line occupancy-identity   # unit stations, no Docker",
-    "har line gate S3 --line occupancy-identity   # adds the sandbox lab"
+    "har pipeline describe occupancy-identity",
+    "har pipeline gate S2 --pipeline occupancy-identity   # unit stations, no Docker",
+    "har pipeline gate S3 --pipeline occupancy-identity   # adds the sandbox lab"
   ],
   "docsPath": ".har/lines/occupancy-identity/README.md"
 }

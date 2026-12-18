@@ -31,8 +31,8 @@ function writeSlotlessBundle(dir: string, id: string): void {
     JSON.stringify({
       contractVersion: 1,
       id,
-      title: `${id} line`,
-      description: 'test line',
+      title: `${id} pipeline`,
+      description: 'test pipeline',
       stations: [{ id: 'S1', title: 'Station 1', description: 'one', work: { source: 'none', ids: [], optional: true } }],
       gate: { cumulative: true, optInEnv: null, stages: [{ id: `${id}-gate`, fromStation: 'S1', tier: 'full' }] },
       extraStages: [],
@@ -45,7 +45,7 @@ function writeSlotlessBundle(dir: string, id: string): void {
     JSON.stringify({
       kind: 'line',
       id,
-      title: `${id} line`,
+      title: `${id} pipeline`,
       program: 'line.json',
       files: [{ src: `stages/${id}-gate.sh`, dest: `.har/stages/${id}-gate.sh`, executable: true }],
       stages: [{ id: `${id}-gate`, kind: 'test', requiresAgentId: false, script: `stages/${id}-gate.sh`, tier: 'full' }],
@@ -63,8 +63,8 @@ function mixedRepo(name: string): string {
   return repo;
 }
 
-describe('line scope in every output (BE-3802)', () => {
-  it('tags every installed line with its scope and filters har line list by scope', () => {
+describe('pipeline scope in every output (BE-3802)', () => {
+  it('tags every installed line with its scope and filters har pipeline list by scope', () => {
     const repo = mixedRepo('har-scope-list');
 
     const all = listLines(repo);
@@ -79,7 +79,7 @@ describe('line scope in every output (BE-3802)', () => {
     expect(team.installed.map((l) => l.lineId)).toEqual(['example-line']);
   });
 
-  it('keeps bundled lines available under either filter and filters authored ones by home', () => {
+  it('keeps bundled pipelines available under either filter and filters authored ones by home', () => {
     const repo = makeTempRepo('har-scope-available');
     // Authored but not installed: the program is only in the manifest dir under a different name.
     createLine(repo, { id: 'team-draft', gateStage: false });
@@ -103,7 +103,7 @@ describe('line scope in every output (BE-3802)', () => {
     });
   });
 
-  it('keeps the scope of an unreadable line known from its ledger', () => {
+  it('keeps the scope of an unreadable pipeline known from its ledger', () => {
     const repo = mixedRepo('har-scope-unreadable');
     fs.writeFileSync(path.join(repo, '.har/local/lines/solo/line.json'), '{ not json');
 
@@ -112,7 +112,7 @@ describe('line scope in every output (BE-3802)', () => {
     expect(listLines(repo, { scope: 'personal' }).installed.map((l) => l.lineId)).toEqual(['solo']);
   });
 
-  it('reports scope on a gate run and in the post-verify line offer', async () => {
+  it('reports scope on a gate run and in the post-verify pipeline offer', async () => {
     const repo = mixedRepo('har-scope-gate');
 
     const gate = await runLineGate({ repoPath: repo, lineId: 'solo', station: 'S1' });
@@ -172,7 +172,7 @@ describe('line scope in every output (BE-3802)', () => {
     });
   });
 
-  it('har line list --scope on the CLI: filtered JSON, tagged text, invalid value refused', () => {
+  it('har pipeline list --scope on the CLI: filtered JSON, tagged text, invalid value refused', () => {
     const repo = mixedRepo('har-scope-cli');
 
     const json = JSON.parse(

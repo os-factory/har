@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# occupancy-lab — station S3 of the occupancy-identity factory line (#316).
+# occupancy-lab — station S3 of the occupancy-identity verification pipeline (#316).
 #
 # Two occupancies of slot 1 driven by the REAL har CLI against a real Mission
 # Control database, inside a container with an isolated HOME. On a laptop,
@@ -9,7 +9,7 @@
 #
 # Registered in stages.json and deliberately ABSENT from verificationStages:
 # routine `har env verify --full` must never start Docker. Run it with:
-#   har line gate S3 --line occupancy-identity
+#   har pipeline gate S3 --pipeline occupancy-identity
 #
 # Usage: ./.har/stages/occupancy-lab.sh <agent-id>
 set -euo pipefail
@@ -37,7 +37,7 @@ START=$(now_ms)
 
 if ! docker info >/dev/null 2>&1; then
   # A missing Docker daemon is a real blocker for this station, not a pass.
-  emit fail "$(( $(now_ms) - START ))" "\"Docker daemon is not reachable — station S3 needs it. Start Docker, or run the earlier stations with: har line gate S2 --line occupancy-identity\""
+  emit fail "$(( $(now_ms) - START ))" "\"Docker daemon is not reachable — station S3 needs it. Start Docker, or run the earlier stations with: har pipeline gate S2 --pipeline occupancy-identity\""
   exit 1
 fi
 

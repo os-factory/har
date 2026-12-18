@@ -123,6 +123,7 @@ import {
   LAUNCH_RESUME_DESCRIBE,
 } from '../help-text';
 import { noteSessionWorktreeRedirect } from '../session-worktree-note';
+import { noteDeprecatedLineFlag } from '../deprecated-names';
 import { cliLineHint, shellArg } from '../../core/line-programs';
 import { HarUsageError } from '../../core/expected-errors';
 
@@ -230,7 +231,7 @@ export const envCommand = {
               type: 'boolean',
               default: false,
               describe:
-                'Create the verify line, required at full, when the repo has neither it nor a verificationStages list (commits then need it to pass)',
+                'Create the verify pipeline, required at full, when the repo has neither it nor a verificationStages list (commits then need it to pass)',
             })
             .option('cursor-rule', {
               type: 'boolean',
@@ -479,13 +480,14 @@ export const envCommand = {
             .positional('id', { type: 'number', describe: 'Agent slot id (see .har/stages.json agentSlots)' })
             .option('repo', { type: 'string', default: '.' })
             .option('full', { type: 'boolean', default: false })
-            .option('line', {
+            .option('pipeline', {
+              alias: 'line',
               type: 'string',
-              describe: 'Factory line this verify runs under (needs --station; optional when one line is installed)',
+              describe: 'Verification pipeline this verify runs under (needs --station; optional when one pipeline is installed)',
             })
             .option('station', {
               type: 'string',
-              describe: 'Station of the line, recorded on the factory run',
+              describe: 'Station of the pipeline, recorded on the factory run',
             })
             .option('json', {
               type: 'boolean',
@@ -851,14 +853,14 @@ export async function handleMaintain(argv: {
     });
 
     if (result.verifyLine === 'created') {
-      info('Created the verify line (.har/lines/verify/), required at full: commit the .har/ changes.');
+      info('Created the verify pipeline (.har/lines/verify/), required at full: commit the .har/ changes.');
     } else if (result.verifyLine === 'missing') {
       warn(VERIFY_LINE_MISSING_MESSAGE);
     }
     if (result.stagesMarkedNoReuse) {
       info(
         `Marked ${result.stagesMarkedNoReuse.join(', ')} "reuse": false in .har/stages.json: ` +
-          'they read input outside the files, so a line gate always runs them. Commit the change.',
+          'they read input outside the files, so a pipeline gate always runs them. Commit the change.',
       );
     }
     if (result.removedStaleRunner) {
@@ -1614,7 +1616,7 @@ export async function handleRecover(argv: { id?: number; repo: string }): Promis
 }
 
 /**
- * Installed factory lines as an optional next step after a passing verify.
+ * Installed verification pipelines as an optional next step after a passing verify.
  * Verify never runs them and never asks; these are the commands to run each
  * one against the slot that was just verified.
  */
@@ -1622,7 +1624,7 @@ export function renderLinesNextStep(lines: VerifyNextStepLine[]): string[] {
   if (lines.length === 0) return [];
   const width = Math.max(...lines.map((line) => line.lineId.length));
   return [
-    'Optional next step — factory lines installed (not run by verify):',
+    'Optional next step — verification pipelines installed (not run by verify):',
     ...lines.flatMap((line) => {
       const progress = line.allGreen ? 'all stations green' : `next: ${line.nextStationId}`;
       return [
@@ -1630,19 +1632,19 @@ export function renderLinesNextStep(lines: VerifyNextStepLine[]): string[] {
         `    ${line.runAll.command}`,
       ];
     }),
-    'What a line checks: har line describe <id>',
+    'What a pipeline checks: har pipeline describe <id>',
   ];
 }
 
 /**
  * One section per required line a full verify ran (BE-3858). `verifyGateRunId`
- * is the `verify` line's run this verify just made: that line "passed (this
+ * is the `verify` pipeline's run this verify just made: that line "passed (this
  * run)", not "already passed".
  */
 export function printRequiredLines(result: RunLineGatesResult, verifyGateRunId?: string): void {
   if (result.lines.length === 0 && result.errors.length === 0) return;
   console.error('');
-  console.error('Required lines:');
+  console.error('Required pipelines:');
   for (const line of result.lines) {
     const verdict = line.skipped
       ? 'skipped'
@@ -1657,7 +1659,7 @@ export function printRequiredLines(result: RunLineGatesResult, verifyGateRunId?:
     printGateStages(line, { thisRun: verifyGateRunId });
   }
   for (const failure of result.errors) error(`  ${failure.lineId} (${failure.station}): ${failure.error}`);
-  if (!result.pass) error('Required lines did not pass: the commit gate will refuse this change.');
+  if (!result.pass) error('Required pipelines did not pass: the commit gate will refuse this change.');
 }
 
 export async function handleVerify(argv: {
@@ -1665,9 +1667,10 @@ export async function handleVerify(argv: {
   repo: string;
   full: boolean;
   json?: boolean;
-  line?: string;
+  pipeline?: string;
   station?: string;
 }): Promise<void> {
+  noteDeprecatedLineFlag();
   const repo = path.resolve(argv.repo);
   const agentId = validateAgentId(argv.id, repo);
   let result: Awaited<ReturnType<typeof runVerification>>;
@@ -1677,11 +1680,11 @@ export async function handleVerify(argv: {
       agentId,
       full: argv.full,
       capture: Boolean(argv.json),
-      line: argv.line,
+      line: argv.pipeline,
       station: argv.station,
       lineHint: cliLineHint((id) =>
         [
-          `har env verify ${agentId} --line ${id} --station ${shellArg(argv.station ?? '')}`,
+          `har env verify ${agentId} --pipeline ${id} --station ${shellArg(argv.station ?? '')}`,
           argv.repo !== '.' ? `--repo ${shellArg(argv.repo)}` : '',
           argv.full ? '--full' : '',
           argv.json ? '--json' : '',
@@ -1691,7 +1694,7 @@ export async function handleVerify(argv: {
       ),
     });
   } catch (err) {
-    // A usage mistake (e.g. --line left out with several lines) is one line, not yargs' help and a stack.
+    // A usage mistake (e.g. --pipeline left out with several lines) is one line, not yargs' help and a stack.
     if (err instanceof HarUsageError) return finishWithError(err);
     throw err;
   }
@@ -1724,7 +1727,7 @@ export async function handleVerify(argv: {
       success(`Verification ${result.verification.status}${elapsed}`);
     }
   }
-  if (result.verifyLine) dim(`  ran line ${result.verifyLine.lineId} up to ${result.verifyLine.station}`);
+  if (result.verifyLine) dim(`  ran pipeline ${result.verifyLine.lineId} up to ${result.verifyLine.station}`);
   // The verify's own proof first, then the required lines: a line that failed
   // ends the output with "Required lines did not pass", not with a passing proof.
   if (result.proof) {
