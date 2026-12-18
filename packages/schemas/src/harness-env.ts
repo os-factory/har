@@ -90,6 +90,10 @@ export const HarnessEnvSchema = z.object({
   HARNESS_SEMGREP_CONFIG: z.string().optional(),
   HARNESS_TRIVY_SCANNERS: z.string().optional(),
   HARNESS_TRIVY_SEVERITY: z.string().optional(),
+  // OSV-Scanner plugin
+  HARNESS_OSV_BIN: z.string().optional(),
+  HARNESS_OSV_OFFLINE: z.string().optional(),
+  HARNESS_OSV_SEVERITY: z.string().optional(),
   // SonarQube Cloud plugin (SONAR_TOKEN stays in the environment, never here)
   HARNESS_SONAR_ORGANIZATION: z.string().optional(),
   HARNESS_SONAR_PROJECT_KEY: z.string().optional(),
