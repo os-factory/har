@@ -301,8 +301,9 @@ open. Where the ADR was silent, Mission Control's behavior decided.
   `CommitGateSkip` (BE-3893), keyed by `repositoryUrl` + `commitSha`, is a
   commit made past the commit gate: its tree, branch, author name and email,
   committer date, `via` (`skip-env` for `HAR_SKIP_GATE=1`, `no-verify` for a
-  commit the pre-commit gate never ran for), `reason` (`HAR_SKIP_GATE_REASON`,
-  null when none was given) and the slot's agent, work unit and attempt. It is
+  commit the pre-commit gate never let through), `reason` (`HAR_SKIP_GATE_REASON`,
+  which the pre-commit hook requires for `HAR_SKIP_GATE=1`; null for
+  `no-verify` and for hooks installed before it asked) and the slot's agent, work unit and attempt. It is
   sent by the post-commit hook and when the repository is chosen for HAR HQ.
 - Read APIs (work unit view, factory run, proof by digest, evidence by digest)
   are not part of the ingest contract. Mission Control serves them under

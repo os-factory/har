@@ -30,7 +30,7 @@ import {
 } from './proof';
 import { resolveVerifyLinePlan } from '../harness/verify-line';
 import type { CommitGateSkip, IngestV2CommitGateSkipVia } from '../harness/schema';
-import { markGateRan, recordGateSkip, takeGateRanMarker } from './gate-skips';
+import { clearGateRanMarker, markGateRan, recordGateSkip, takeGateRanMarker } from './gate-skips';
 import { findSlotForPath } from './work-bind';
 
 const MARKER_START = '# >>> har commit gate (managed by `har hooks`) >>>';
@@ -46,7 +46,8 @@ const WORKERS = '$(git rev-parse --git-common-dir)/hooks';
 // hooks file (husky's .husky/<name>) is a no-op in a clone without HAR.
 const PRE_COMMIT_BLOCK = [
   MARKER_START,
-  `if [ "$HAR_SKIP_GATE" != "1" ] && [ -x "${WORKERS}/har-pre-commit" ]; then`,
+  // The worker runs even for HAR_SKIP_GATE=1: it refuses a skip without a reason (BE-3893).
+  `if [ -x "${WORKERS}/har-pre-commit" ]; then`,
   `  "${WORKERS}/har-pre-commit" || exit 1`,
   'fi',
   MARKER_END,
@@ -667,6 +668,10 @@ export function getHooksStatus(repoPath: string): HooksStatus {
 export interface GateCheckResult {
   exitCode: number;
   messages: string[];
+  /** The gate warned or blocked: the staged tree is not covered. */
+  stops?: boolean;
+  /** `HAR_SKIP_GATE=1` (with a reason) took the commit past a warning or a block. */
+  skipped?: boolean;
 }
 
 /**
@@ -722,22 +727,54 @@ export const HARNESS_ONLY_COMMIT_MESSAGE =
 export const BYPASS_HINT =
   '  Bypass (humans only, recorded): HAR_SKIP_GATE=1 HAR_SKIP_GATE_REASON="…" git commit …   or   git commit --no-verify';
 
+/** The pre-commit refusal of a `HAR_SKIP_GATE=1` commit without a reason. */
+export const SKIP_REASON_REQUIRED_MESSAGE =
+  'har: commit blocked — HAR_SKIP_GATE=1 needs a reason, which is recorded with the commit: HAR_SKIP_GATE=1 HAR_SKIP_GATE_REASON="…" git commit …';
+
 /**
- * Pre-commit worker: mark that the gate ran for this commit (the post-commit
- * hook tells a `--no-verify` commit by the missing mark), then check it.
+ * Pre-commit worker: check the gate, then mark that it let this commit through
+ * (the post-commit hook tells a `--no-verify` commit by the missing mark). A
+ * blocked commit leaves no mark, so a `--no-verify` retry is still recorded.
  */
-export function runPreCommitWorker(cwd: string): GateCheckResult {
+export function runPreCommitWorker(cwd: string, env: NodeJS.ProcessEnv = process.env): GateCheckResult {
+  const result = checkCommitGate(cwd, env);
   const checkout = resolveCheckoutRoot(cwd);
-  if (checkout) markGateRan(checkout);
-  return checkCommitGate(cwd);
+  if (checkout) {
+    if (result.exitCode === 0) markGateRan(checkout, { skipped: result.skipped === true });
+    else clearGateRanMarker(checkout);
+  }
+  return result;
 }
 
-/** Pre-commit gate: is the staged tree covered by a passing full verification? */
-export function checkCommitGate(cwd: string): GateCheckResult {
-  if (process.env.HAR_SKIP_GATE === '1') {
-    return { exitCode: 0, messages: ['har: commit gate skipped (HAR_SKIP_GATE=1)'] };
+/**
+ * Pre-commit gate: is the staged tree covered by a passing full verification?
+ * `HAR_SKIP_GATE=1` takes a commit past a warning or a block only with a
+ * `HAR_SKIP_GATE_REASON`; where the gate lets the commit through anyway, it
+ * changes nothing.
+ */
+export function checkCommitGate(cwd: string, env: NodeJS.ProcessEnv = process.env): GateCheckResult {
+  const result = evaluateCommitGate(cwd);
+  if (env.HAR_SKIP_GATE !== '1' || !result.stops) return result;
+  const reason = env.HAR_SKIP_GATE_REASON?.trim();
+  if (!reason) {
+    return {
+      exitCode: 1,
+      stops: true,
+      messages: [
+        SKIP_REASON_REQUIRED_MESSAGE,
+        ...(result.exitCode === 0 ? ['  Or commit without HAR_SKIP_GATE: the gate only warns here.'] : []),
+      ],
+    };
   }
+  return {
+    exitCode: 0,
+    stops: true,
+    skipped: true,
+    messages: [`har: commit gate skipped (HAR_SKIP_GATE=1) — recorded with reason: ${reason}`],
+  };
+}
 
+function evaluateCommitGate(cwd: string): GateCheckResult {
   const checkout = resolveCheckoutRoot(cwd);
   if (!checkout) return { exitCode: 0, messages: [] };
 
@@ -781,6 +818,7 @@ export function checkCommitGate(cwd: string): GateCheckResult {
   if (verified) {
     return {
       exitCode: mode === 'block' ? 1 : 0,
+      stops: true,
       messages: [
         `har: ${verb} — required pipelines have not passed on this exact change batch (tree ${stagedTree.slice(0, 8)}).`,
         ...describeUnmetRequiredLines(lines).map((line) => `  ${line}`),
@@ -833,23 +871,46 @@ export function checkCommitGate(cwd: string): GateCheckResult {
     '  Configure via har onboard --commit-gate off|warn|block, or commitGate { enabled, mode: block|warn, scope: worktrees|all } in .har/stages.json',
   );
 
-  return { exitCode: mode === 'block' ? 1 : 0, messages };
+  return { exitCode: mode === 'block' ? 1 : 0, stops: true, messages };
 }
 
 /**
- * How the commit HEAD now names got past the gate, if it did: `skip-env` for
- * `HAR_SKIP_GATE=1`, `no-verify` when the pre-commit gate never ran although
- * it is wired. Undefined when the gate would not have checked the commit
- * (gate off, no harness, initial or merge commit, rebase/cherry-pick/revert).
- * Takes the pre-commit mark either way.
+ * Whether the gate would have let HEAD's commit through: its tree is its
+ * parent's, it passed a full verify and every required pipeline, or it is a
+ * harness-only change in a main checkout where the gate warns.
+ */
+function headCommitCovered(checkout: string, harnessCheckout: string, mode: 'block' | 'warn'): boolean {
+  const tree = tryGit(checkout, 'rev-parse HEAD^{tree}');
+  if (!tree) return false;
+  if (tree === tryGit(checkout, 'rev-parse HEAD~1^{tree}')) return true;
+  const record = findValidation(checkout, tree);
+  if (record && record.status === 'pass' && record.full && checkRequiredLines(harnessCheckout, checkout, tree).satisfied) {
+    return true;
+  }
+  if (mode === 'warn' && !isAgentWorktree(checkout)) {
+    const files = (tryGit(checkout, 'diff --name-only --no-renames HEAD~1 HEAD') ?? '').split('\n').filter(Boolean);
+    const managed = harManagedAgentFiles();
+    if (files.length > 0 && files.every((file) => isHarnessOnboardingPath(file, managed))) return true;
+  }
+  return false;
+}
+
+/**
+ * How the commit HEAD now names got past the gate, if it did: `skip-env` when
+ * `HAR_SKIP_GATE=1` took it past a warning or a block, `no-verify` when the
+ * pre-commit gate never let it through although it is wired. Undefined when
+ * the gate would not have stopped the commit (gate off, no harness, tree
+ * covered, initial or merge commit, rebase/cherry-pick/revert). Takes the
+ * pre-commit mark either way.
  */
 export function detectGateSkip(
   checkout: string,
   env: NodeJS.ProcessEnv = process.env,
 ): IngestV2CommitGateSkipVia | undefined {
-  const gateRan = takeGateRanMarker(checkout);
+  const mark = takeGateRanMarker(checkout);
   const skipEnv = env.HAR_SKIP_GATE === '1';
-  if (!skipEnv && gateRan) return undefined;
+  // The gate ran and let the commit through: a skip only when HAR_SKIP_GATE took it past.
+  if (mark.ran && !(skipEnv && mark.skipped)) return undefined;
 
   // Only a plain `git commit` (or --amend) runs the pre-commit hook; the
   // sequencer (rebase, cherry-pick, revert) runs post-commit without it.
@@ -861,8 +922,14 @@ export function detectGateSkip(
 
   const harnessCheckout = resolveRecordCheckout(checkout);
   if (!fs.existsSync(path.join(harnessCheckout, '.har', 'stages.json'))) return undefined;
-  if (resolveEffectiveMode(checkout, getCommitGateConfig(harnessCheckout)) === 'off') return undefined;
+  const mode = resolveEffectiveMode(checkout, getCommitGateConfig(harnessCheckout));
+  if (mode === 'off') return undefined;
 
+  if (mark.ran) return 'skip-env';
+  // No mark: `--no-verify`, or a hook block from before BE-3893 that never runs
+  // the worker for HAR_SKIP_GATE=1. Nothing to record where the gate would
+  // have let the commit through anyway.
+  if (headCommitCovered(checkout, harnessCheckout, mode)) return undefined;
   if (skipEnv) return 'skip-env';
   try {
     return getHooksStatus(checkout).preCommitInstalled ? 'no-verify' : undefined;
@@ -885,7 +952,7 @@ export async function recordGateSkipForHead(
     const commitSha = getHeadSha(checkout);
     const tree = tryGit(checkout, 'rev-parse HEAD^{tree}');
     if (!commitSha || !tree) return undefined;
-    const [authorName, authorEmail, committedAt] = (tryGit(checkout, 'log -1 --format=%an%x00%ae%x00%cI') ?? '').split('\0');
+    const [authorName, authorEmail, committedAt] = (tryGit(checkout, 'log -1 --format=%aN%x00%aE%x00%cI') ?? '').split('\0');
     const branch = tryGit(checkout, 'rev-parse --abbrev-ref HEAD');
     const reason = via === 'skip-env' ? env.HAR_SKIP_GATE_REASON?.trim() : undefined;
     const harnessRoot = resolveHarnessRoot(checkout);

@@ -5,12 +5,15 @@ import * as path from 'path';
 import {
   BYPASS_HINT,
   detectGateSkip,
+  SKIP_REASON_REQUIRED_MESSAGE,
+  checkCommitGate,
   formatGateSkipMessage,
   installHooks,
   recordCommitAssociation,
   runPreCommitWorker,
 } from '../src/core/hooks';
 import { GATE_RAN_MARKER, listGateSkips, markGateRan, recordGateSkip } from '../src/core/gate-skips';
+import { recordValidation } from '../src/core/validations';
 import { buildCommitGateSkipRecord } from '../src/core/ingest-publish';
 import { queueHqBackfill } from '../src/core/hq-backfill';
 import { summarizeIngestQueues } from '../src/core/ingest-queue';
@@ -23,7 +26,6 @@ import {
   ingestV2ExtensionRecordKey,
   type CommitGateSkip,
 } from '../src/harness/schema';
-
 
 const REPO_URL = 'https://github.com/acme/app.git';
 
@@ -61,6 +63,82 @@ function commit(dir: string, content: string, flags = '', env: NodeJS.ProcessEnv
   sh(dir, `git add -A && git commit -q ${flags} -m change`, env);
 }
 
+/** A linked worktree on a `har-agent-<id>` branch: the gate blocks there. */
+function addAgentWorktree(dir: string, id = 1): string {
+  const worktree = path.join(fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'har-gate-skips-wt-')), 'wt');
+  sh(dir, `git worktree add -q "${worktree}" -b har-agent-${id}`);
+  return worktree;
+}
+
+function markerExists(checkout: string): boolean {
+  return fs.existsSync(path.resolve(checkout, sh(checkout, `git rev-parse --git-path ${GATE_RAN_MARKER}`)));
+}
+
+describe('pre-commit: a blocked commit leaves no mark; HAR_SKIP_GATE=1 needs a reason', () => {
+  it('blocked, then retried with --no-verify: recorded as no-verify', () => {
+    const dir = initRepo();
+    const worktree = addAgentWorktree(dir);
+    markGateRan(worktree); // an earlier attempt the gate let through
+    fs.writeFileSync(path.join(worktree, 'a.txt'), 'unverified\n');
+    sh(worktree, 'git add -A');
+    expect(runPreCommitWorker(worktree, {}).exitCode).toBe(1);
+    expect(markerExists(worktree)).toBe(false);
+    sh(worktree, 'git commit -q --no-verify -m retry');
+    expect(detectGateSkip(worktree, {})).toBe('no-verify');
+  });
+
+  it('HAR_SKIP_GATE=1 where the gate blocks: refused without a reason, let through and recorded with one', () => {
+    const dir = initRepo();
+    const worktree = addAgentWorktree(dir);
+    fs.writeFileSync(path.join(worktree, 'a.txt'), 'skipped\n');
+    sh(worktree, 'git add -A');
+
+    const refused = runPreCommitWorker(worktree, { HAR_SKIP_GATE: '1', HAR_SKIP_GATE_REASON: '   ' });
+    expect(refused).toMatchObject({ exitCode: 1, messages: [SKIP_REASON_REQUIRED_MESSAGE] });
+    expect(markerExists(worktree)).toBe(false);
+
+    const allowed = runPreCommitWorker(worktree, { HAR_SKIP_GATE: '1', HAR_SKIP_GATE_REASON: 'hotfix' });
+    expect(allowed).toMatchObject({ exitCode: 0, skipped: true });
+    expect(allowed.messages[0]).toMatch(/recorded with reason: hotfix/);
+    sh(worktree, 'git commit -q --no-verify -m skipped');
+    expect(detectGateSkip(worktree, { HAR_SKIP_GATE: '1' })).toBe('skip-env');
+  });
+
+  it('HAR_SKIP_GATE=1 where the gate only warns: refused without a reason, and says the warning alone would do', () => {
+    const dir = initRepo();
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'warned\n');
+    sh(dir, 'git add -A');
+    const refused = checkCommitGate(dir, { HAR_SKIP_GATE: '1' });
+    expect(refused.exitCode).toBe(1);
+    expect(refused.messages).toEqual([SKIP_REASON_REQUIRED_MESSAGE, expect.stringMatching(/without HAR_SKIP_GATE/)]);
+    expect(checkCommitGate(dir, {}).exitCode).toBe(0);
+  });
+
+  it('HAR_SKIP_GATE=1 where the gate passes anyway: no reason needed, nothing recorded', () => {
+    const dir = initRepo();
+    const worktree = addAgentWorktree(dir);
+    fs.writeFileSync(path.join(worktree, 'a.txt'), 'verified\n');
+    recordValidation({ checkoutDir: worktree, harnessRoot: dir, status: 'pass', full: true });
+    sh(worktree, 'git add -A');
+    const result = runPreCommitWorker(worktree, { HAR_SKIP_GATE: '1' });
+    expect(result.exitCode).toBe(0);
+    expect(result.skipped).toBeUndefined();
+    sh(worktree, 'git commit -q --no-verify -m verified');
+    expect(detectGateSkip(worktree, { HAR_SKIP_GATE: '1' })).toBeUndefined();
+  });
+
+  it('without a mark, a commit the gate would have let through is not recorded either way', () => {
+    const dir = initRepo();
+    const worktree = addAgentWorktree(dir);
+    fs.writeFileSync(path.join(worktree, 'a.txt'), 'verified\n');
+    recordValidation({ checkoutDir: worktree, harnessRoot: dir, status: 'pass', full: true });
+    sh(worktree, 'git add -A && git commit -q --no-verify -m verified');
+    expect(detectGateSkip(worktree, {})).toBeUndefined();
+    sh(worktree, 'git commit -q --no-verify --allow-empty -m empty');
+    expect(detectGateSkip(worktree, { HAR_SKIP_GATE: '1' })).toBeUndefined();
+  });
+});
+
 describe('detectGateSkip', () => {
   it('a commit the pre-commit gate ran for is not a skip, and the mark is taken', () => {
     const dir = initRepo();
@@ -91,7 +169,7 @@ describe('detectGateSkip', () => {
   it('a mark from an earlier, unfinished attempt does not count', () => {
     const dir = initRepo();
     commit(dir, 'late\n', '--no-verify');
-    markGateRan(dir, new Date(Date.now() - 2 * 60 * 60_000));
+    markGateRan(dir, { now: new Date(Date.now() - 20 * 60_000) });
     expect(detectGateSkip(dir, {})).toBe('no-verify');
   });
 
@@ -157,7 +235,7 @@ describe('post-commit records commits made past the gate', () => {
     expect(stored?.relativePath).toMatch(/^\d{4}-\d{2}-\d{2}\/[0-9a-f]{40}\.json$/);
   });
 
-  it('HAR_SKIP_GATE=1 without a reason is recorded as having none', async () => {
+  it('a HAR_SKIP_GATE=1 commit through a hook block from before BE-3893 (worker never ran) is recorded without a reason', async () => {
     const dir = initRepo();
     commit(dir, 'skipped\n');
     const saved = process.env.HAR_SKIP_GATE;
@@ -173,11 +251,26 @@ describe('post-commit records commits made past the gate', () => {
     }
   });
 
+  it('the author is the .mailmap identity', async () => {
+    const dir = initRepo();
+    fs.writeFileSync(path.join(dir, '.mailmap'), 'Real Name <real@test.local> Dev <dev@test.local>\n');
+    commit(dir, 'mapped\n');
+    const saved = process.env.HAR_SKIP_GATE;
+    process.env.HAR_SKIP_GATE = '1';
+    try {
+      const { skip } = await recordCommitAssociation(dir);
+      expect(skip).toMatchObject({ authorName: 'Real Name', authorEmail: 'real@test.local' });
+    } finally {
+      if (saved === undefined) delete process.env.HAR_SKIP_GATE;
+      else process.env.HAR_SKIP_GATE = saved;
+    }
+  });
+
   it('a commit the gate checked leaves no record', async () => {
     const dir = initRepo();
     fs.writeFileSync(path.join(dir, 'a.txt'), 'checked\n');
     sh(dir, 'git add -A');
-    runPreCommitWorker(dir);
+    runPreCommitWorker(dir, {});
     sh(dir, 'git commit -q --no-verify -m checked');
     const result = await recordCommitAssociation(dir);
     expect(result.skip).toBeUndefined();

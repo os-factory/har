@@ -156,9 +156,13 @@ describe('checkCommitGate', () => {
 
     process.env.HAR_SKIP_GATE = '1';
     try {
+      // BE-3893: a skip needs a reason.
+      expect(checkCommitGate(worktree).exitCode).toBe(1);
+      process.env.HAR_SKIP_GATE_REASON = 'hotfix';
       expect(checkCommitGate(worktree).exitCode).toBe(0);
     } finally {
       delete process.env.HAR_SKIP_GATE;
+      delete process.env.HAR_SKIP_GATE_REASON;
     }
 
     const disabled = initRepo({ enabled: false });
@@ -493,6 +497,7 @@ describe('end-to-end git commit with installed hooks', () => {
     const worktree = addAgentWorktree(dir);
     fs.writeFileSync(path.join(worktree, 'a.txt'), 'skipped\n');
     sh(worktree, 'git add -A');
+    expect(() => sh(worktree, 'git commit -q -m skipped', { HAR_SKIP_GATE: '1' })).toThrow(/HAR_SKIP_GATE=1 needs a reason/);
     sh(worktree, 'git commit -q -m skipped', { HAR_SKIP_GATE: '1', HAR_SKIP_GATE_REASON: 'release hotfix' });
     const skipped = sh(worktree, 'git rev-parse HEAD');
 

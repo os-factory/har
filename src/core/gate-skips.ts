@@ -17,18 +17,29 @@ import { markDirty } from './sync-context';
 export const GATE_SKIPS_DIR = 'gate-skips';
 
 /**
- * The pre-commit worker's mark that the gate ran for the commit being made:
- * `<git-dir>/har-gate-ran` (per worktree). The post-commit hook takes it; a
- * commit without one, while the pre-commit hook is wired, was made with
- * `git commit --no-verify`.
+ * The pre-commit worker's mark that the gate let the commit being made through:
+ * `<git-dir>/har-gate-ran` (per worktree), `{ at, skipped }`. Written only when
+ * the check passes (a blocked commit clears it); `skipped` says the gate would
+ * have warned or blocked and `HAR_SKIP_GATE=1` took the commit past it. The
+ * post-commit hook takes it; a commit without one, while the pre-commit hook is
+ * wired, was made with `git commit --no-verify`.
  */
 export const GATE_RAN_MARKER = 'har-gate-ran';
 
 /**
  * A mark older than this belongs to an earlier commit attempt that never
- * finished (aborted at the message, a failing later hook), not to this commit.
+ * finished (aborted at the message, or a later pre-commit hook such as
+ * lint-staged failed), not to this commit. Short, so a `--no-verify` retry
+ * after such an attempt is still caught unless it follows within minutes.
  */
-export const GATE_RAN_MARKER_MAX_AGE_MS = 60 * 60_000;
+export const GATE_RAN_MARKER_MAX_AGE_MS = 10 * 60_000;
+
+export interface GateRanMark {
+  /** The pre-commit gate let this commit through. */
+  ran: boolean;
+  /** …because `HAR_SKIP_GATE=1` took it past a warning or a block. */
+  skipped: boolean;
+}
 
 function getGateSkipsDir(harnessRoot: string): string {
   return path.join(getHarnessDir(harnessRoot), GATE_SKIPS_DIR);
@@ -104,28 +115,43 @@ function gateRanMarkerPath(checkout: string): string | undefined {
   return result.code === 0 && result.stdout.trim() ? path.resolve(checkout, result.stdout.trim()) : undefined;
 }
 
-/** Pre-commit worker: mark that the gate ran for the commit being made. Never throws. */
-export function markGateRan(checkout: string, now: Date = new Date()): void {
+/** Pre-commit worker, on a passing check: mark that the gate let this commit through. Never throws. */
+export function markGateRan(checkout: string, options: { skipped?: boolean; now?: Date } = {}): void {
   try {
     const file = gateRanMarkerPath(checkout);
-    if (file) fs.writeFileSync(file, `${now.toISOString()}\n`);
+    const at = (options.now ?? new Date()).toISOString();
+    if (file) fs.writeFileSync(file, `${JSON.stringify({ at, skipped: options.skipped === true })}\n`);
   } catch {
     // a missing mark only risks a false --no-verify record, never a failed commit
   }
 }
 
-/**
- * Post-commit: whether the gate ran for this commit, removing the mark either
- * way so the next commit starts without one. Never throws.
- */
-export function takeGateRanMarker(checkout: string, now: Date = new Date()): boolean {
+/** Pre-commit worker, on a blocked commit: drop any earlier mark, so a `--no-verify` retry is caught. Never throws. */
+export function clearGateRanMarker(checkout: string): void {
   try {
     const file = gateRanMarkerPath(checkout);
-    if (!file || !fs.existsSync(file)) return false;
-    const at = Date.parse(fs.readFileSync(file, 'utf8').trim());
-    fs.rmSync(file, { force: true });
-    return !Number.isNaN(at) && now.getTime() - at <= GATE_RAN_MARKER_MAX_AGE_MS;
+    if (file) fs.rmSync(file, { force: true });
   } catch {
-    return false;
+    // best effort
+  }
+}
+
+/**
+ * Post-commit: what the pre-commit gate said about this commit, removing the
+ * mark either way so the next commit starts without one. Never throws.
+ */
+export function takeGateRanMarker(checkout: string, now: Date = new Date()): GateRanMark {
+  const none: GateRanMark = { ran: false, skipped: false };
+  try {
+    const file = gateRanMarkerPath(checkout);
+    if (!file || !fs.existsSync(file)) return none;
+    const raw = fs.readFileSync(file, 'utf8');
+    fs.rmSync(file, { force: true });
+    const parsed = JSON.parse(raw) as { at?: unknown; skipped?: unknown };
+    const at = typeof parsed.at === 'string' ? Date.parse(parsed.at) : NaN;
+    if (Number.isNaN(at) || now.getTime() - at > GATE_RAN_MARKER_MAX_AGE_MS) return none;
+    return { ran: true, skipped: parsed.skipped === true };
+  } catch {
+    return none;
   }
 }
