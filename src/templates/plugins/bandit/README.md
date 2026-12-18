@@ -15,9 +15,10 @@ What it adds:
   and added to the `verify` line at `quick`, or to `verificationStages` in a harness that still has it)
 - `.har/stages/BANDIT.md`, the adaptation guide
 
-It needs the `bandit` binary on PATH (`pipx install bandit`) or a running Docker
-daemon (the stage then installs a pinned Bandit once into `~/.cache/har/bandit`
-and runs it in the official `python` image). No package.json changes.
+It needs the `bandit` binary on PATH at the version set (`pipx install bandit==1.9.4`)
+or a running Docker daemon (the stage then installs that Bandit once into
+`~/.cache/har/bandit` and runs it in the official `python` image). No package.json
+changes.
 
 Run it:
 
@@ -28,4 +29,7 @@ Run it:
 Findings land in `.har/artifacts/python-sast/report.json`. Findings of medium
 severity and medium confidence or above fail the stage by default; set
 `HARNESS_BANDIT_SEVERITY` and `HARNESS_BANDIT_CONFIDENCE` in `.har/harness.env`
-to change that. See `.har/stages/BANDIT.md` for accepting known findings.
+to change that. When the repo already runs Bandit in CI, copy its folders, config,
+options and versions with the `HARNESS_BANDIT_*` settings. A file Bandit can't
+check fails the stage. See `.har/stages/BANDIT.md` for accepting known findings
+and for copying the CI setup.
