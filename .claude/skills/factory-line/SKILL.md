@@ -31,7 +31,7 @@ Instances: [examples/](./examples/).
 
 Resolve these before doing anything (ask only if not inferable):
 
-1. **Line** — run `har line describe` (or MCP `har_line_describe`). One installed
+1. **Line** — run `har line describe` (or MCP `har_pipeline_describe`). One installed
    line: use it. Several: ask which. **None installed**: stop and offer
    `har line create <id>` (scaffold) or `har line add <spec>` (install a
    published bundle, e.g. `github:os-factory/har-line`). Authoring templates

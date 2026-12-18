@@ -1,4 +1,4 @@
-import { HAR_MCP_TOOLS } from '../src/mcp/server';
+import { HAR_MCP_TOOLS, handleMcpToolCall } from '../src/mcp/server';
 import { HAR_STAGE_KINDS } from '../src/harness/schema';
 
 describe('HAR MCP tool schemas', () => {
@@ -31,14 +31,14 @@ describe('HAR MCP tool schemas', () => {
       'har_proof_carry',
       'har_proof_publish',
       'har_control_up',
-      'har_line_create',
-      'har_add_line',
-      'har_line_promote',
-      'har_line_require',
-      'har_line_unrequire',
-      'har_line_list',
-      'har_line_describe',
-      'har_run_line_gate',
+      'har_pipeline_create',
+      'har_add_pipeline',
+      'har_pipeline_promote',
+      'har_pipeline_require',
+      'har_pipeline_unrequire',
+      'har_pipeline_list',
+      'har_pipeline_describe',
+      'har_run_pipeline_gate',
     ]);
     expect(names).not.toContain('run_playwright');
   });
@@ -59,5 +59,33 @@ describe('HAR MCP tool schemas', () => {
         },
       },
     });
+  });
+});
+
+describe('MCP names from before verification pipelines (BE-3972)', () => {
+  const errorOf = (result: { content: { text: string }[]; isError?: boolean }) => {
+    expect(result.isError).toBe(true);
+    return (JSON.parse(result.content[0].text) as { error: string }).error;
+  };
+
+  it('an old tool name says which tool to call instead', async () => {
+    expect(errorOf(await handleMcpToolCall('har_run_line_gate', { repo: '/nonexistent' }))).toBe(
+      'har_run_line_gate is now har_run_pipeline_gate: factory lines are now verification pipelines.',
+    );
+    expect(errorOf(await handleMcpToolCall('har_add_line', {}))).toMatch(/^har_add_line is now har_add_pipeline:/);
+  });
+
+  it('an old `line` or `lines` input fails instead of being dropped', async () => {
+    expect(errorOf(await handleMcpToolCall('har_run_verification', { agentId: 1, line: 'verify' }))).toBe(
+      '`line` is now `pipeline`.',
+    );
+    expect(errorOf(await handleMcpToolCall('har_run_pipeline_gate', { line: 'a', lines: ['b'] }))).toBe(
+      '`line` is now `pipeline`; `lines` is now `pipelines`.',
+    );
+  });
+
+  it('no tool is still listed under an old name', () => {
+    const names = HAR_MCP_TOOLS.map((tool) => tool.name);
+    expect(names.filter((name) => /(^|_)line(_|$)/.test(name))).toEqual([]);
   });
 });

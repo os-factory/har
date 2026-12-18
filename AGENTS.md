@@ -231,7 +231,7 @@ First-run scaffold: humans use `har onboard`; agents use `har_init_harness`.
 | complete / teardown | `har env complete`, `teardown` | `har_complete_environment`, `har_teardown_environment` |
 | runs / work links / work binding | `har env runs list\|get`, `work-link`, `work-bind` | `har_list_runs`, `har_get_run`, `har_add_work_unit_link`, `har_bind_work_unit` |
 | Factory Commits proofs | `har proof show\|verify\|carry\|publish` | `har_proof_show`, `har_proof_verify`, `har_proof_carry`, `har_proof_publish` |
-| factory lines | `har line create\|add\|promote\|require\|unrequire\|list\|describe\|gate` | `har_line_create`, `har_add_line`, `har_line_promote`, `har_line_require`, `har_line_unrequire`, `har_line_list`, `har_line_describe`, `har_run_line_gate` |
+| factory lines | `har line create\|add\|promote\|require\|unrequire\|list\|describe\|gate` | `har_pipeline_create`, `har_add_pipeline`, `har_pipeline_promote`, `har_pipeline_require`, `har_pipeline_unrequire`, `har_pipeline_list`, `har_pipeline_describe`, `har_run_pipeline_gate` |
 | Mission Control | `har control up` | `har_control_up` |
 | Kerno status (read-only) | `har kerno status` | `har_kerno_status` |
 
