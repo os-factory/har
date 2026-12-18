@@ -69,16 +69,36 @@ har env maintain --finalize --summary "Adopt updated launch and verification scr
 har env verify 1 --full
 ```
 
-## Moving to the verify line
+## Factory lines are now verification pipelines
 
-`har env verify` now runs the `verify` line ([Stages](/docs/guides/stages/))
+Only the names changed. Your installed lines keep working as pipelines, and
+nothing in `.har/` needs to migrate: `.har/lines/`, `line.json` and the other
+files keep their names.
+
+- **CLI (HAR 2.18):** `har line` is now `har pipeline`, and `--line` is now
+  `--pipeline`. The old names still work and print a notice on stderr, so
+  `--json` output is unchanged. Update scripts and CI when convenient: the old
+  names will be removed in a later release.
+- **MCP (HAR 2.19):** the eight line tools are renamed (for example
+  `har_line_list` is now `har_pipeline_list`, and `har_run_line_gate` is now
+  `har_run_pipeline_gate`), and the `line` / `lines` inputs are now
+  `pipeline` / `pipelines`. A call that uses an
+  old name returns an error that names the new one. Update prompts, skills and
+  agent instructions that name the old tools.
+
+The full list of old and new names is in
+[Verification pipelines](/docs/guides/verification-pipelines/#what-changed).
+
+## Moving to the verify pipeline
+
+`har env verify` now runs the `verify` pipeline ([Stages](/docs/guides/stages/))
 instead of a `verificationStages` list. After you upgrade HAR, the first
 `har env maintain` moves a repository's list to that line:
 
 - the list becomes the gate of `.har/lines/verify/`, in the same order:
   stages marked `tier: "quick"` from the `quick` station, the rest from `full`.
   Exactly the listed stages: no default stage is added;
-- the line is required up to `full`, so the commit gate needs it, as it needed
+- the pipeline is required up to `full`, so the commit gate needs it, as it needed
   a full verify before;
 - `verificationStages` is removed from `stages.json`. `commitGate` and the
   installed hooks do not change.
@@ -89,12 +109,12 @@ verify again. Running `maintain` again changes nothing.
 
 Two cases need you:
 
-- **A line already called `verify`.** Maintain renames it to `verify-team`
+- **A pipeline already called `verify`.** Maintain renames it to `verify-team`
   (or `verify-team-2`, …) and keeps it required if it was. It prints the
-  rename: scripts and CI that run `--line verify` for that line must use the
+  rename: scripts and CI that run `--pipeline verify` for that line must use the
   new id.
-  HAR's own `verify` line (stations `quick` and `full`) is never renamed: when a
-  list shows up next to it again, maintain adds the listed stages the line does
+  HAR's own `verify` pipeline (stations `quick` and `full`) is never renamed: when a
+  list shows up next to it again, maintain adds the listed stages the pipeline does
   not have yet to its gate, and removes the list.
 - **The list names a stage that is not registered.** Maintain leaves the
   repository on its list and prints the ids. Register or remove them in

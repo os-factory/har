@@ -33,7 +33,7 @@ commands at execution. `tier` (`"quick"` or `"full"`, default `"full"`) controls
 whether a verification stage runs on every `har env verify` or only on `--full`.
 
 `"reuse": false` marks a stage that reads input from outside the repository's
-files: a ticket, a server's analysis, any remote service. A line gate does not
+files: a ticket, a server's analysis, any remote service. A pipeline gate does not
 repeat a line that already passed on the same files, but that pass says nothing
 about input that may have changed since, so a line that needs such a stage always
 runs. The ticket-review and sonarcloud plugins set it; `har env maintain` adds it to
@@ -43,7 +43,7 @@ those plugins' stages when they were installed before it existed.
 
 Every stage run has a time limit, so one command that never exits (a test
 runner kept alive by open handles, a server started in the foreground) cannot
-hang `har env verify`, `har line gate` or `har env run-stage`. The limit is the
+hang `har env verify`, `har pipeline gate` or `har env run-stage`. The limit is the
 stage's `timeoutMs` (a positive number of milliseconds), else
 `HARNESS_STAGE_TIMEOUT_MS` in `.har/harness.env`, else 30 minutes:
 
@@ -55,7 +55,7 @@ Past the limit HAR stops the stage's whole process tree — the shell and
 everything it started — with `SIGTERM`, then `SIGKILL` 5 seconds later. The
 stage fails with reason `timeout` ("timed out after 30m"), the run record is
 written, and the rest of the plan follows the usual failure rules: quick verify
-stops, `--full` and line gates carry on with the next stage.
+stops, `--full` and pipeline gates carry on with the next stage.
 
 Kinds are `setup`, `launch`, `verify`, `test`, `inspect`, `reset`, `teardown`, and
 `custom`. Artifact kinds are `file`, `directory`, `log`, `report`, `screenshot`,
@@ -64,7 +64,7 @@ Kinds are `setup`, `launch`, `verify`, `test`, `inspect`, `reset`, `teardown`, a
 ## Add a custom stage
 
 For a simple command, register a command stage directly in `.har/stages.json`
-(and add its id to the `verify` line's gate, or to `verificationStages` in a
+(and add its id to the `verify` pipeline's gate, or to `verificationStages` in a
 repository that still has that list; see [Verification stages](#verification-stages)):
 
 ```json
@@ -110,7 +110,7 @@ Humans can run the project-owned script directly:
 ## Verification stages
 
 A newly onboarded repository says which stages verify runs with the `verify`
-[factory line](/docs/guides/factory-lines/), in `.har/lines/verify/line.json`:
+[verification pipeline](/docs/guides/verification-pipelines/), in `.har/lines/verify/line.json`:
 
 ```json
 {
@@ -130,13 +130,13 @@ A newly onboarded repository says which stages verify runs with the `verify`
 `har env verify <id>` runs the gate up to `quick`. `--full` runs it up to
 `full` (which includes `quick`), then every other required line. Every gate id
 must resolve to a registered `test` or `custom` stage, and the gate order is
-the execution order. Onboarding requires the line up to `full`, so the commit
+the execution order. Onboarding requires the pipeline up to `full`, so the commit
 gate needs it green on the exact change. `har env add-plugin` adds a plugin's
 stages to the line. The stages themselves stay in `stages.json`.
 
-Repositories onboarded before the `verify` line existed list the stages in `stages.json` instead,
-until `har env maintain` moves the list to the `verify` line
-([Moving to the verify line](/docs/guides/upgrading/#moving-to-the-verify-line)):
+Repositories onboarded before the `verify` pipeline existed list the stages in `stages.json` instead,
+until `har env maintain` moves the list to the `verify` pipeline
+([Moving to the verify pipeline](/docs/guides/upgrading/#moving-to-the-verify-pipeline)):
 
 ```json
 {
