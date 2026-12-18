@@ -473,6 +473,31 @@ describe("enable, then disable", () => {
     );
   }, 60_000);
 
+  it("disables proofs in the linked worktree's harness.env and leaves the main checkout clean (#734)", async () => {
+    const repo = harnessRepo("notes");
+    const envFile = path.join(repo, ".har", "harness.env");
+    const envBefore = fs.readFileSync(envFile, "utf8");
+    const wt = path.join(tmp("har-optin-wt-"), "wt");
+    sh(repo, `git worktree add -q -b wt ${wt}`);
+    const wtEnv = path.join(wt, ".har", "harness.env");
+    expect(fs.readFileSync(wtEnv, "utf8")).toBe(envBefore);
+
+    const disabled = await har(
+      ["proof", "disable", "--repo", wt],
+      proofCommand,
+    );
+
+    expect(disabled.exitCode).toBe(0);
+    expect(fs.readFileSync(wtEnv, "utf8")).toBe(
+      envBefore.replace("HAR_FACTORY_PROOF=notes", "HAR_FACTORY_PROOF=off"),
+    );
+    expect(fs.readFileSync(envFile, "utf8")).toBe(envBefore);
+    expect(disabled.err[0]).toBe(
+      "✓ Factory Commits proofs disabled: HAR_FACTORY_PROOF=off in .har/harness.env (commit it); " +
+        `takes effect once it is in the main checkout (${envFile})`,
+    );
+  }, 60_000);
+
   it("har hooks install removes what an earlier mode left once HAR_FACTORY_PROOF is removed, and status points at it first", async () => {
     process.env.HAR_FACTORY_PROOF_BIN = FAKE_BIN;
     const repo = harnessRepo("notes+trailers");

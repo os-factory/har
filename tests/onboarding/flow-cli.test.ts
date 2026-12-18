@@ -1210,4 +1210,58 @@ describe('har env maintain reuses the steps and skips the answered ones', () => 
     expect(asked).toEqual([]);
     expect(output).not.toContain('Telemetry, a feature for you');
   });
+
+  // #734: maintain writes proof settings to the checkout it runs in; HAR reads
+  // them from the main checkout, so the worktree's file is the one changed and
+  // the main checkout stays clean until the change lands there.
+  const tilde = (file: string) => `~/${path.relative(home, file)}`;
+
+  it('maintain in a linked worktree writes proof settings to the worktree harness.env and leaves the main checkout clean (#734)', async () => {
+    const repo = await onboarded();
+    const mainEnv = path.join(repo, '.har', 'harness.env');
+    const mainBefore = read(mainEnv);
+    const wt = path.join(fs.mkdtempSync(path.join(home, 'wt-')), 'wt');
+    git(repo, 'worktree', 'add', '-q', '-b', 'slot', wt);
+    const { asked } = answer({});
+
+    const output = await maintain(wt, '--yes', '--proofs', 'notes+trailers');
+
+    expect(asked).toEqual([]);
+    expect(read(path.join(wt, '.har', 'harness.env'))).toMatch(/^HAR_FACTORY_PROOF=notes\+trailers$/m);
+    expect(read(mainEnv)).toBe(mainBefore);
+    expect(output).toContain(
+      `Wrote ${tilde(wt)}/.har/harness.env; HAR reads this setting from the main checkout (${tilde(mainEnv)}), so it takes effect once it is in the main checkout`,
+    );
+    // Reading still comes from the main checkout: the summary line shows the old value.
+    expect(output).toContain('Proofs:        notes (change:');
+  });
+
+  it('maintain in a nested harness of a linked worktree writes that harness.env and leaves the main checkout clean (#734)', async () => {
+    const repo = await onboarded();
+    // A second harness in docs/, as this repository has.
+    fs.cpSync(path.join(repo, '.har'), path.join(repo, 'docs', '.har'), {
+      recursive: true,
+      filter: (source) => !/[\\/]\.har[\\/](runs|slots|work-units|work-attempts|validation-bindings)$/.test(source),
+    });
+    git(repo, 'add', '-A');
+    git(repo, '-c', 'core.hooksPath=/dev/null', 'commit', '-q', '-m', 'docs harness');
+    const mainEnv = path.join(repo, 'docs', '.har', 'harness.env');
+    const worktreeRootEnv = path.join(repo, '.har', 'harness.env');
+    const mainDocBefore = read(mainEnv);
+    const mainRootBefore = read(worktreeRootEnv);
+    const wt = path.join(fs.mkdtempSync(path.join(home, 'wt-')), 'wt');
+    git(repo, 'worktree', 'add', '-q', '-b', 'slot', wt);
+    const wtDocs = path.join(wt, 'docs');
+    const { asked } = answer({});
+
+    const output = await maintain(wtDocs, '--yes', '--proofs', 'notes+trailers');
+
+    expect(asked).toEqual([]);
+    expect(read(path.join(wtDocs, '.har', 'harness.env'))).toMatch(/^HAR_FACTORY_PROOF=notes\+trailers$/m);
+    expect(read(mainEnv)).toBe(mainDocBefore);
+    expect(read(worktreeRootEnv)).toBe(mainRootBefore);
+    expect(output).toContain(
+      `Wrote ${tilde(wtDocs)}/.har/harness.env; HAR reads this setting from the main checkout (${tilde(mainEnv)}), so it takes effect once it is in the main checkout`,
+    );
+  });
 });
