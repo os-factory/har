@@ -1,3 +1,9 @@
+## [2.20.0](https://github.com/os-factory/har/compare/v2.19.0...v2.20.0) (2026-12-18)
+
+### Features
+
+* **proof:** look proofs up in Kerno when the git notes lack one ([#761](https://github.com/os-factory/har/issues/761)) ([12bc9d4](https://github.com/os-factory/har/commit/12bc9d4c403594e15472dcf3f38f7057e799a0d8))
+
 ## [2.19.0](https://github.com/os-factory/har/compare/v2.18.0...v2.19.0) (2026-12-18)
 
 ### Features
