@@ -1,0 +1,4 @@
+{"type":"status","status":"review_started"}
+{"type":"finding","severity":"major","fileName":"src/app.js","title":"Unchecked input","codegenInstructions":"Validate that a and b are numbers before adding them.","startLine":1,"endLine":3}
+{"type":"finding","severity":"trivial","fileName":"src/app.js","title":"Missing JSDoc","codegenInstructions":"Document add.","startLine":1,"endLine":1}
+{"type":"complete","status":"review_completed","findings":2}
