@@ -1,3 +1,13 @@
+## [2.18.0](https://github.com/os-factory/har/compare/v2.17.1...v2.18.0) (2026-12-18)
+
+### Features
+
+* **cli:** BE-3971 add har pipeline and --pipeline, keep har line working ([#743](https://github.com/os-factory/har/issues/743)) ([1912be8](https://github.com/os-factory/har/commit/1912be8219152530268745c7a578c8506eb7d779)), closes [#745](https://github.com/os-factory/har/issues/745) [#746](https://github.com/os-factory/har/issues/746) [#747](https://github.com/os-factory/har/issues/747) [#727](https://github.com/os-factory/har/issues/727) [#745](https://github.com/os-factory/har/issues/745) [#747](https://github.com/os-factory/har/issues/747) [#746](https://github.com/os-factory/har/issues/746)
+
+### Bug Fixes
+
+* **plugin-ready:** check that har env launch accepts every setting a plugin documents ([#759](https://github.com/os-factory/har/issues/759)) ([f8a090c](https://github.com/os-factory/har/commit/f8a090cd4e78c16ffd7fc7b85075525e58453624)), closes [#752](https://github.com/os-factory/har/issues/752) [#750](https://github.com/os-factory/har/issues/750) [#751](https://github.com/os-factory/har/issues/751) [#753](https://github.com/os-factory/har/issues/753) [#754](https://github.com/os-factory/har/issues/754) [#755](https://github.com/os-factory/har/issues/755) [#756](https://github.com/os-factory/har/issues/756) [#757](https://github.com/os-factory/har/issues/757) [#758](https://github.com/os-factory/har/issues/758)
+
 ## [2.17.1](https://github.com/os-factory/har/compare/v2.17.0...v2.17.1) (2026-12-16)
 
 ### Bug Fixes
