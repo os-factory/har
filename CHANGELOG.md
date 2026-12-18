@@ -1,3 +1,10 @@
+## [2.19.0](https://github.com/os-factory/har/compare/v2.18.0...v2.19.0) (2026-12-18)
+
+### Features
+
+* **control:** BE-3974 say verification pipelines in Mission Control ([#746](https://github.com/os-factory/har/issues/746)) ([8d92924](https://github.com/os-factory/har/commit/8d92924a48dc962f567a2a279d9e531e5f65f93e)), closes [#743](https://github.com/os-factory/har/issues/743) [#745](https://github.com/os-factory/har/issues/745) [#747](https://github.com/os-factory/har/issues/747) [#743](https://github.com/os-factory/har/issues/743)
+* **mcp:** BE-3972 rename the pipeline tools, with a clear error for old names ([#745](https://github.com/os-factory/har/issues/745)) ([f231da5](https://github.com/os-factory/har/commit/f231da5c9197a27f6f39ccb3ff77006c28368e66)), closes [#743](https://github.com/os-factory/har/issues/743) [#746](https://github.com/os-factory/har/issues/746) [#747](https://github.com/os-factory/har/issues/747) [#743](https://github.com/os-factory/har/issues/743) [#743](https://github.com/os-factory/har/issues/743)
+
 ## [2.18.0](https://github.com/os-factory/har/compare/v2.17.1...v2.18.0) (2026-12-18)
 
 ### Features
