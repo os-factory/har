@@ -1,3 +1,10 @@
+## [2.21.0](https://github.com/os-factory/har/compare/v2.20.1...v2.21.0) (2026-12-18)
+
+### Features
+
+* **attribution:** attribute each Claude Code subagent like its own session ([#722](https://github.com/os-factory/har/issues/722)) ([438fbac](https://github.com/os-factory/har/commit/438fbac6cc059ec421da61a118a8370cfc3c2705)), closes [#602](https://github.com/os-factory/har/issues/602) [os-factory/otel-hook#92](https://github.com/os-factory/otel-hook/issues/92)
+* **kerno:** log in to several Kerno orgs at once, one org per repository ([#768](https://github.com/os-factory/har/issues/768)) ([c0dbad7](https://github.com/os-factory/har/commit/c0dbad7c1a3d088f8f1810fc9425fddcf836fe62))
+
 ## [2.20.1](https://github.com/os-factory/har/compare/v2.20.0...v2.20.1) (2026-12-18)
 
 ### Bug Fixes
