@@ -93,6 +93,11 @@ export const HarnessEnvSchema = z.object({
   // zizmor plugin
   HARNESS_ZIZMOR_BIN: z.string().optional(),
   HARNESS_ZIZMOR_SEVERITY: z.string().optional(),
+  HARNESS_ZIZMOR_VERSION: z.string().optional(),
+  HARNESS_ZIZMOR_PATHS: z.string().optional(),
+  HARNESS_ZIZMOR_ARGS: z.string().optional(),
+  HARNESS_ZIZMOR_ONLINE: z.string().optional(),
+  HARNESS_ZIZMOR_MEMORY_MB: z.string().optional(),
   // SonarQube Cloud plugin (SONAR_TOKEN stays in the environment, never here)
   HARNESS_SONAR_ORGANIZATION: z.string().optional(),
   HARNESS_SONAR_PROJECT_KEY: z.string().optional(),

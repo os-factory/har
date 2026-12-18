@@ -17,7 +17,7 @@ What it adds:
 
 It needs the `zizmor` binary on PATH (`brew install zizmor`, `pipx install zizmor`)
 or a running Docker daemon (the stage then runs the `ghcr.io/zizmorcore/zizmor`
-image). zizmor runs offline, so no GitHub token is needed. No package.json changes.
+image). zizmor runs offline by default, so no GitHub token is needed. No package.json changes.
 
 Run it:
 
@@ -27,4 +27,7 @@ Run it:
 
 Findings land in `.har/artifacts/actions-security/report.json`. Every finding fails
 the stage by default; set `HARNESS_ZIZMOR_SEVERITY` in `.har/harness.env` to change
-that. Accept known findings in `zizmor.yml`, see `.har/stages/ZIZMOR.md`.
+that. Accept known findings in `zizmor.yml`, see `.har/stages/ZIZMOR.md`. When the
+repo already runs zizmor in CI, copy its version, inputs, persona and threshold with
+`HARNESS_ZIZMOR_VERSION`, `_PATHS`, `_ARGS` and `_SEVERITY`; `HARNESS_ZIZMOR_ONLINE=1`
+adds the online audits with your GitHub token.
