@@ -40,7 +40,7 @@
     "har env launch 1",
     "./.har/stages/shell-lint.sh 1",
     "Open .har/artifacts/shell-lint/report.json for findings",
-    "Disable rules in .shellcheckrc and set HARNESS_SHELLCHECK_SEVERITY in .har/harness.env. Read .har/stages/SHELLCHECK.md for the adaptation guide"
+    "If the repo runs ShellCheck in CI, copy its version, files, options and severity into .har/harness.env and report what can't be copied; otherwise keep the defaults. Read .har/stages/SHELLCHECK.md for the adaptation guide"
   ],
   "docsPath": ".har/stages/SHELLCHECK.md",
   "detect": {

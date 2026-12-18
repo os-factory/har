@@ -27,9 +27,10 @@ itself sends nothing anywhere.
 ```
 
 The stage lints the files git sees in the work dir (tracked and new, `.gitignore`
-respected) that end in `.sh`, `.bash`, `.ksh`, `.dash` or `.bats`, plus files
-without an extension whose first line is a `sh`, `bash`, `dash`, `ksh` or `bats`
-shebang (scripts in `bin/`, for example). ShellCheck does not support zsh or fish,
+respected) that end in `.sh`, `.bash`, `.ksh`, `.dash`, `.bats` or `.shlib`, bash
+and sh startup files (`.bashrc`, `.bash_profile`, `.profile` and the like), plus
+files without an extension whose first line is a `sh`, `bash`, `dash`, `ksh` or
+`bats` shebang (scripts in `bin/`, for example). ShellCheck does not support zsh or fish,
 so those scripts are skipped, and so is HAR's own `.har/` folder. A repo with no shell scripts passes with
 `files_checked: 0`.
 
@@ -41,12 +42,15 @@ minute with Docker.
 
 Each ShellCheck run may use at most 1 GB of memory, so the stage never uses more
 than 4 GB. Docker enforces the limit; with `shellcheck` on PATH the stage stops
-the process. ShellCheck's extended analysis can need 6 to 8 GB on one very large
+the process. `HARNESS_SHELLCHECK_MEMORY_MB` raises the limit per file; the stage
+then runs fewer files at once (one at a time above 2048), so it never uses more
+than 4 GB or that limit, whichever is higher. ShellCheck's extended analysis can need 6 to 8 GB on one very large
 script (`acme.sh` in acme.sh, `nvm.sh` in nvm). A file that goes over the limit
 is not checked: the stage reports `status: "error"`, lists it under
 `over_memory_limit` and names it in `error`.
 
-To check such a file, add this at the top, after the shebang:
+To check such a file, raise `HARNESS_SHELLCHECK_MEMORY_MB` (nvm's `nvm.sh` needs
+about 8 GB, so `9216`), or add this at the top, after the shebang:
 
 ```bash
 # shellcheck extended-analysis=false
@@ -56,6 +60,29 @@ ShellCheck then skips the data-flow checks for that file only (for example
 SC2218 and SC2319) and stays under the limit. `extended-analysis=false` in
 `.shellcheckrc` does the same for every file, which drops those checks
 repo-wide: on nvm, 3 warnings in its tests.
+
+## Running it like the repo's CI
+
+When the repo already runs ShellCheck in CI, copy that setup so the stage passes
+and fails where CI does. Read the workflow (or pre-commit config) and set:
+
+| In CI | In `.har/harness.env` |
+|---|---|
+| ShellCheck version (a pinned action input, `apt-get install` on the runner's Ubuntu release, a Docker tag) | `HARNESS_SHELLCHECK_VERSION=0.11.0`. For "latest" or "stable", the current release. |
+| Files: named files, a glob, `ignore_paths`/`ignore_names` | `HARNESS_SHELLCHECK_PATHS`, space-separated git pathspecs: `nvm.sh install.sh`, `:(glob)*/*.sh`, `:(exclude)*.bats` |
+| Options: `-s bash`, `-e SC2181`, `-o all`, `-x` | `HARNESS_SHELLCHECK_ARGS="-s bash -e SC2181"` |
+| `-S`/`severity`; none means `style` | `HARNESS_SHELLCHECK_SEVERITY` |
+
+Keep `.shellcheckrc` as it is; the stage reads it like CI does. A glob such as
+`**/*.sh` in a `run:` step matches one folder level only on GitHub's runners
+(bash `globstar` is off), so it becomes `:(glob)*/*.sh`.
+
+Report what CI does that the stage can't, and gaps in CI itself, instead of
+working around them: several shells for one file (the stage runs each file
+once), findings only in changed lines (differential ShellCheck), or files CI
+never reaches, such as a main script at the repo root that `*/*.sh` misses.
+
+When the repo doesn't run ShellCheck, keep the defaults.
 
 ## Artifacts
 

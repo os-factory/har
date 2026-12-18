@@ -26,4 +26,6 @@ Run it:
 
 Findings land in `.har/artifacts/shell-lint/report.json`. Errors and warnings fail
 the stage by default; set `HARNESS_SHELLCHECK_SEVERITY` in `.har/harness.env` to
-change that. See `.har/stages/SHELLCHECK.md` for disabling rules.
+change that. When the repo runs ShellCheck in CI, set `HARNESS_SHELLCHECK_VERSION`,
+`HARNESS_SHELLCHECK_PATHS` and `HARNESS_SHELLCHECK_ARGS` to match it. See
+`.har/stages/SHELLCHECK.md` for disabling rules and copying a CI setup.
