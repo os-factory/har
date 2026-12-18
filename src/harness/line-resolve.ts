@@ -14,10 +14,10 @@ import { LINE_MANIFEST_FILES } from './schema';
 export type LineSourceKind = BundleSourceKind;
 export type ResolvedLineSource = ResolvedBundleSource;
 
-/** Conventional in-repo home for team factory lines (authored and installed). */
+/** Conventional in-repo home for team verification pipelines (authored and installed). */
 export const LOCAL_LINES_DIR = linesDirRel('team');
 
-/** Gitignored home for personal factory lines. */
+/** Gitignored home for personal verification pipelines. */
 export const PERSONAL_LINES_DIR = linesDirRel('personal');
 
 export const LINE_BUNDLE_CONFIG: BundleResolveConfig = {
@@ -74,7 +74,7 @@ function knownLinesHint(repoPath: string): string {
     parts.push(`Personal (${PERSONAL_LINES_DIR}/, install with --personal): ${personal.join(', ')}.`);
   }
   if (local.length === 0 && personal.length === 0) {
-    parts.push('Scaffold a project-owned one with: har line create <id> [--personal].');
+    parts.push('Scaffold a project-owned one with: har pipeline create <id> [--personal].');
   }
   return parts.join(' ');
 }

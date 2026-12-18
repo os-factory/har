@@ -5,6 +5,7 @@ import {
   applyLine,
   cumulativeGateStages as cumulativeGateStagesInProgram,
   installedLineScopes,
+  lineProgramHash,
   lineProgramPathRel,
   listInstalledLineIds,
   locateInstalledLine,
@@ -13,7 +14,13 @@ import {
   type ApplyLineResult,
 } from '../harness/lines';
 
-import { getVerifyStageIds, listImplicitLineIds, VERIFY_LINE_ID } from '../harness/verify-line';
+import {
+  getVerifyStageIds,
+  hasVerificationStagesList,
+  listImplicitLineIds,
+  resolveVerifyLinePlan,
+  VERIFY_LINE_ID,
+} from '../harness/verify-line';
 
 import { createLine, type CreateLineOptions, type CreateLineResult } from '../harness/line-create';
 import { readAllLineLedgerEntries, readLineLedger } from '../harness/line-ledger';
@@ -27,7 +34,8 @@ import {
 import { listBundledLineIds, listLocalLineIds } from '../harness/line-resolve';
 import type { LineScope } from '../harness/line-scope';
 import { readStageRegistry, stageRequiresAgentId } from '../harness/stages';
-import type { LineProgram, LineRequired, LineStation } from '../harness/schema';
+import { CiConfigSchema, type CiConfig, type LineProgram, type LineRequired, type LineStation } from '../harness/schema';
+import { isCi } from '../utils/ci';
 import {
   computeWorktreeSnapshot,
   getCheckoutTopLevel,
@@ -39,14 +47,17 @@ import { publishLineGateRun, queueFactoryLines } from './ingest-publish';
 import { listLineGateRuns, recordLineGateRun } from './line-gates';
 import { findLineTreeResults, getLineStationResult, recordLineTreeResult } from './line-results';
 import { getHarnessDir, resolveHarnessRoot } from '../harness/manifest';
-import { resolveValidationCheckoutDir } from './validations';
+import { findValidation, resolveValidationCheckoutDir } from './validations';
+import { verifySessionRefs } from './session-context';
 import { listSlotRegistryEntries, readSlotRegistry, resolveStageDefinitionRoot } from './slot-registry';
 import { listRuns } from './runs';
 import { HarUsageError } from './expected-errors';
 import { multipleLinesError, toolArgumentLineHint, type LineHint } from './line-programs';
 import { runStage } from './stage-run';
+import { produceLineProof, type FactoryProofOutcome } from './proof';
+import { findWorkUnit } from './work-units';
 import { markDirty } from './sync-context';
-import type { StageResult, VerificationResult } from '../harness/schema';
+import type { FactoryRunSessionRef, StageResult, VerificationResult } from '../harness/schema';
 
 /**
  * Factory-line orchestration (#304).
@@ -88,7 +99,7 @@ export interface LineStatus {
   programPath: string;
   installed: boolean;
   source?: string;
-  /** Team policy from `har line require`: the gate must be green up to this station. */
+  /** Team policy from `har pipeline require`: the gate must be green up to this station. */
   required?: LineRequired;
   stations: LineStationStatus[];
   /** Last station whose required stages are all green. */
@@ -140,7 +151,7 @@ export function getLineStatus(repoPath: string, lineId: string): LineStatus {
   const program = scope ? readInstalledLineProgram(resolved, lineId, scope) : null;
   if (!scope || !program) {
     throw new HarUsageError(
-      `Line not installed: ${lineId}. Install one with "har line add <spec>" or scaffold with "har line create <id>".`,
+      `Pipeline not installed: ${lineId}. Install one with "har pipeline add <spec>" or scaffold with "har pipeline create <id>".`,
     );
   }
 
@@ -148,7 +159,7 @@ export function getLineStatus(repoPath: string, lineId: string): LineStatus {
   const entry = ledger?.lines.find((l) => l.id === lineId);
   const registry = readStageRegistry(resolved);
   const registeredIds = new Set(registry.stages.map((s) => s.id));
-  // The verify plan: the verificationStages list, or the `verify` line's gate.
+  // The verify plan: the verificationStages list, or the `verify` pipeline's gate.
   const verifyPlanIds = lineId === VERIFY_LINE_ID ? [] : getVerifyStageIds(resolved);
 
   const allGateStageIds = [...new Set(program.gate.stages.map((s) => s.id))];
@@ -186,8 +197,8 @@ export function getLineStatus(repoPath: string, lineId: string): LineStatus {
   const warnings: string[] = [];
   if (verifyLeaks.length > 0) {
     warnings.push(
-      `Line stage(s) ${verifyLeaks.join(', ')} are on the verify plan (verificationStages or the verify line's gate) — ` +
-        'line gate stages must stay off `har env verify --full`. Remove them from there.',
+      `Pipeline stage(s) ${verifyLeaks.join(', ')} are on the verify plan (verificationStages or the verify pipeline's gate) — ` +
+        'pipeline gate stages must stay off `har env verify --full`. Remove them from there.',
     );
   }
   for (const station of stations) {
@@ -223,6 +234,25 @@ export function getLineStatus(repoPath: string, lineId: string): LineStatus {
   };
 }
 
+/**
+ * How this run checks lines when it runs in CI (`ci.lines` in stages.json,
+ * BE-3860), or undefined outside CI. With `rerun`, a pass recorded earlier
+ * for the tree is never taken: CI runs the lines.
+ */
+export function resolveCiLineCheck(definitionRoot: string, env: NodeJS.ProcessEnv = process.env): CiConfig['lines'] | undefined {
+  return resolveCiConfig(definitionRoot, env)?.lines;
+}
+
+/** The `ci` block of stages.json (defaults filled in) when this run is in CI; undefined outside CI. */
+function resolveCiConfig(definitionRoot: string, env: NodeJS.ProcessEnv = process.env): CiConfig | undefined {
+  if (!isCi(env)) return undefined;
+  try {
+    return CiConfigSchema.parse(readStageRegistry(definitionRoot).ci ?? {});
+  } catch {
+    return CiConfigSchema.parse({});
+  }
+}
+
 export interface RunLineGateOptions {
   repoPath: string;
   lineId?: string;
@@ -235,7 +265,7 @@ export interface RunLineGateOptions {
   /** Run everything: no reuse of an earlier pass on the tree, or of a stage run earlier in the call. */
   rerun?: boolean;
   /**
-   * Stage results already produced in this `har line gate` call, by stage id
+   * Stage results already produced in this `har pipeline gate` call, by stage id
    * (`runLineGates` shares one across its lines). A stage found here is not
    * run again: its result counts for this line too, marked `reused`.
    */
@@ -245,6 +275,25 @@ export interface RunLineGateOptions {
    * line): reused even when a stage says `reuse: false`.
    */
   freshGateRunIds?: string[];
+  /**
+   * Runs `har env verify` (RunService). The team's `verify` pipeline at a verify
+   * station is run through it, so `har pipeline gate` records a verify the one way
+   * `har env verify` does (staged logs, run id, trace link, proof). Required to
+   * run that line; every caller passes `verifyLineRunner` from run-service.
+   */
+  runVerifyLine?: VerifyLineRunner;
+}
+
+/** Runs the team's `verify` pipeline as `har env verify` (RunService.runVerification), without the other required lines. */
+export type VerifyLineRunner = (input: { repoPath: string; agentId: number; full: boolean }) => Promise<VerifyLineRunOutcome>;
+
+export interface VerifyLineRunOutcome {
+  /** The `verify` pipeline's gate run the verify recorded; absent when it produced no result. */
+  gateRunId?: string;
+  proof?: FactoryProofOutcome;
+  proofNote?: FactoryProofOutcome;
+  /** Why the verify produced no result (its error output). */
+  error?: string;
 }
 
 export interface LineGateStageResult {
@@ -281,6 +330,10 @@ export interface RunLineGateResult {
    * (`.har/validations/lines/<treeHash>.json`); absent outside a git checkout.
    */
   treeHash?: string;
+  /** This run's Factory Commits proof (BE-3854); absent when proofs are off or nothing ran. */
+  proof?: FactoryProofOutcome;
+  /** The proof added to HEAD's note right away, because HEAD already has the tree. */
+  proofNote?: FactoryProofOutcome;
 }
 
 const REASON_TAIL_LINES = 5;
@@ -331,6 +384,37 @@ function findPassOnTree(
   return undefined;
 }
 
+/** Whether the checkout's current tree has a passing validation, full when `full`. Fail-closed: no reuse. */
+function validationStands(checkoutDir: string, full: boolean): boolean {
+  const treeHash = treeHashOf(checkoutDir);
+  const validation = treeHash ? findValidation(checkoutDir, treeHash) : undefined;
+  return validation?.status === 'pass' && (!full || validation.full);
+}
+
+/** The checkout's working-tree hash, or undefined when it cannot be hashed. */
+function treeHashOf(checkoutDir: string): string | undefined {
+  try {
+    return isCheckoutRoot(checkoutDir) ? computeWorktreeSnapshot(checkoutDir).treeHash : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Sessions that worked in the slot during the gate run, as a verify lists them. Never throws. */
+function gateSessionRefs(
+  harnessRoot: string,
+  slot: ReturnType<typeof readSlotRegistry> | null,
+  startedAt: string,
+  finishedAt: string,
+): FactoryRunSessionRef[] | undefined {
+  if (!slot) return undefined;
+  try {
+    return verifySessionRefs({ harnessRoot, session: slot, runStartedAt: startedAt, runFinishedAt: finishedAt, env: process.env });
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Record a gate result against the tree of the checkout it ran in, so the
  * commit gate and `complete` can find it. Fail-open: a checkout that cannot
@@ -343,6 +427,7 @@ function recordGateTreeResult(input: {
   stationId: string;
   gate: Pick<RunLineGateResult, 'gateRunId' | 'scope' | 'pass' | 'skipped'>;
   finishedAt: string;
+  attestationDigest?: string;
 }): string | undefined {
   try {
     return recordLineTreeResult({
@@ -355,6 +440,7 @@ function recordGateTreeResult(input: {
         gateRunId: input.gate.gateRunId,
         scope: input.gate.scope,
         finishedAt: input.finishedAt,
+        ...(input.attestationDigest ? { attestationDigest: input.attestationDigest } : {}),
       },
     })?.treeHash;
   } catch {
@@ -379,10 +465,10 @@ export interface RecordVerifyLineRunInput {
 }
 
 /**
- * In a repo with the `verify` line, a verify IS that line's gate at its station
- * (BE-3858): record it like `har line gate` records a gate — a gate run under
+ * In a repo with the `verify` pipeline, a verify IS that line's gate at its station
+ * (BE-3858): record it like `har pipeline gate` records a gate — a gate run under
  * `.har/line-gates/` and the line's result for the tree — so the commit gate,
- * `complete` and a later `har line gate` (which reuses the pass) see it.
+ * `complete` and a later `har pipeline gate` (which reuses the pass) see it.
  * Returns the gate run id; never throws.
  */
 export async function recordVerifyLineRun(input: RecordVerifyLineRunInput): Promise<string | undefined> {
@@ -413,6 +499,9 @@ export async function recordVerifyLineRun(input: RecordVerifyLineRunInput): Prom
         status: step.pass ? 'pass' : 'fail',
         ...(input.runId ? { runId: input.runId } : {}),
         ...(typeof step.ms === 'number' ? { durationMs: step.ms } : {}),
+        ...(!step.pass && step.output?.trim()
+          ? { reason: step.output.trim().split('\n').slice(-REASON_TAIL_LINES).join('\n') }
+          : {}),
       })),
       pass,
       skipped: false,
@@ -432,6 +521,24 @@ export async function recordVerifyLineRun(input: RecordVerifyLineRunInput): Prom
   } catch {
     return undefined;
   }
+}
+
+/**
+ * When a gate run of `lineId` at `station` is a verify: the team's `verify` pipeline
+ * (while it is what verify runs, not a `verificationStages` list) at the station
+ * `har env verify` runs up to, in a slot. `full` at the station `--full` runs.
+ */
+function verifyRunOf(
+  definitionRoot: string,
+  lineId: string,
+  scope: LineScope,
+  station: string,
+  agentId: number | undefined,
+): { full: boolean; agentId: number } | undefined {
+  if (lineId !== VERIFY_LINE_ID || scope !== 'team' || agentId === undefined) return undefined;
+  if (resolveVerifyLinePlan(definitionRoot, { full: true })?.station === station) return { full: true, agentId };
+  if (resolveVerifyLinePlan(definitionRoot, { full: false })?.station === station) return { full: false, agentId };
+  return undefined;
 }
 
 /**
@@ -457,7 +564,7 @@ function resolveLineId(repoPath: string, station: string, lineHint: LineHint, li
   if (lineId) return lineId;
   const ids = listImplicitLineIds(repoPath);
   if (ids.length === 0) {
-    throw new HarUsageError('No factory line installed. Run "har line create <id>" or "har line add <spec>".');
+    throw new HarUsageError('No verification pipeline installed. Run "har pipeline create <id>" or "har pipeline add <spec>".');
   }
   if (ids.length > 1) {
     throw multipleLinesError(repoPath, ids, station, lineHint);
@@ -469,8 +576,10 @@ function resolveLineId(repoPath: string, station: string, lineHint: LineHint, li
  * Run the cumulative gate for one station.
  *
  * Runs the tagged stages through `RunService.runStage` — the same executor and
- * the same `.har/runs/` records as any other stage. It never calls verify and
- * never adds these stages to the verify plan.
+ * the same `.har/runs/` records as any other stage, and never adds them to the
+ * verify plan. The team's `verify` line at one of verify's stations is the
+ * exception: it is a verify, so it runs through `har env verify`
+ * (`options.runVerifyLine`).
  */
 export async function runLineGate(options: RunLineGateOptions): Promise<RunLineGateResult> {
   const repoPath = path.resolve(options.repoPath);
@@ -482,10 +591,14 @@ export async function runLineGate(options: RunLineGateOptions): Promise<RunLineG
   const scope = locateInstalledLine(definitionRoot, lineId);
   const program = scope ? readInstalledLineProgram(definitionRoot, lineId, scope) : null;
   if (!scope || !program) {
-    throw new HarUsageError(`Line not installed: ${lineId}`);
+    throw new HarUsageError(`Pipeline not installed: ${lineId}`);
   }
 
   const required = cumulativeGateStages(program, options.station);
+  // The team's `verify` pipeline at one of verify's stations is a verify, whichever
+  // command runs it: recorded like `har env verify` (validation, factory run,
+  // `har-verify-full` proof at full), not as a line run with its own proof.
+  const asVerify = verifyRunOf(definitionRoot, lineId, scope, options.station, options.agentId);
   const gateRunId = crypto.randomUUID();
   const startedAt = new Date().toISOString();
   const lineContext = { lineId, stationId: options.station, gateRunId };
@@ -516,16 +629,86 @@ export async function runLineGate(options: RunLineGateOptions): Promise<RunLineG
       startedAt,
       finishedAt,
     });
+    const checkoutDir = gateCheckoutDir(repoPath, slot);
+    const harnessRoot = resolveHarnessRoot(repoPath);
+    // A reused pass keeps the proof of the run it reuses (same tree, same station).
+    const reusedDigest = result.reusedFrom
+      ? (() => {
+          const earlier = getLineStationResult(
+            findLineTreeResults(checkoutDir, treeHashOf(checkoutDir) ?? ''),
+            lineId,
+            options.station,
+          );
+          return earlier?.gateRunId === result.reusedFrom ? earlier.attestationDigest : undefined;
+        })()
+      : undefined;
     const treeHash = recordGateTreeResult({
       repoPath,
-      checkoutDir: gateCheckoutDir(repoPath, slot),
+      checkoutDir,
       lineId,
       stationId: options.station,
       gate: { gateRunId, scope, pass: result.pass, skipped: result.skipped },
       finishedAt,
+      ...(reusedDigest ? { attestationDigest: reusedDigest } : {}),
     });
-    await publishLineGateRun(record);
-    return { gateRunId, ...result, ...(treeHash ? { treeHash } : {}) };
+    // Factory Commits proof of a run that ran something (BE-3854); off by default, never throws.
+    const ran = treeHash && !result.skipped && !result.reusedFrom ? treeHash : undefined;
+    // A run of the verify line is a verify (recorded by runVerifyLine), never a
+    // line run with its own proof; only a reused pass of it gets here.
+    if (asVerify) {
+      await publishLineGateRun(record);
+      return { gateRunId, ...result, ...(treeHash ? { treeHash } : {}) };
+    }
+    const kindById = new Map(registry.stages.map((stage) => [stage.id, stage.kind]));
+    const policyDigest = ran ? lineProgramHash(program) : undefined;
+    const proof =
+      ran
+        ? produceLineProof({
+            harnessRoot,
+            checkoutDir,
+            treeHash: ran,
+            gateRunId,
+            lineId,
+            stationId: options.station,
+            required: required.map((stage) => stage.id),
+            stages: result.stages,
+            kindById,
+            policyDigest,
+            run: { startedAt, finishedAt },
+            workUnit: slot?.workUnitId
+              ? {
+                  id: slot.workUnitId,
+                  source: findWorkUnit(harnessRoot, slot.workUnitId)?.source,
+                  attemptId: slot.attemptId,
+                }
+              : undefined,
+          })
+        : {};
+    // Also sent as its own factory run, with its line and station (BE-3855).
+    await publishLineGateRun(
+      record,
+      {},
+      ran
+        ? {
+            harnessRoot,
+            checkoutDir,
+            treeHash: ran,
+            required: required.map((stage) => stage.id),
+            kindById,
+            policyDigest,
+            attestationDigest: proof.outcome?.status === 'attested' ? proof.outcome.digest : undefined,
+            workDir: slot?.workDir,
+            sessions: gateSessionRefs(harnessRoot, slot, startedAt, finishedAt),
+          }
+        : undefined,
+    );
+    return {
+      gateRunId,
+      ...result,
+      ...(treeHash ? { treeHash } : {}),
+      ...(proof.outcome ? { proof: proof.outcome } : {}),
+      ...(proof.note ? { proofNote: proof.note } : {}),
+    };
   };
 
   const registry = readStageRegistry(definitionRoot);
@@ -539,7 +722,10 @@ export async function runLineGate(options: RunLineGateOptions): Promise<RunLineG
   // Already passed here (or further) on this exact tree: run nothing. Only a
   // whole line is reused across calls, never a single stage — a stage can
   // depend on ignored output (dist/) an earlier stage left, which the tree
-  // hash does not see.
+  // hash does not see. In CI (ci.lines "rerun") and for a stage that reads
+  // outside the tree, only a run this same command just made counts
+  // (freshGateRunIds: verify --full's `verify` pipeline), so nothing runs twice.
+  const ciRerun = resolveCiLineCheck(definitionRoot) === 'rerun';
   if (!options.rerun) {
     const slot = options.agentId !== undefined ? readSlotRegistry(repoPath, options.agentId) : null;
     const reusedFrom = findPassOnTree(gateCheckoutDir(repoPath, slot), program, lineId, options.station);
@@ -551,7 +737,17 @@ export async function runLineGate(options: RunLineGateOptions): Promise<RunLineG
     // without changing the tree. No record of it: run.
     const passedStages = new Set(earlier?.stages.filter((s) => s.status === 'pass').map((s) => s.stageId));
     const fresh = reusedFrom !== null && reusedFrom !== undefined && (options.freshGateRunIds ?? []).includes(reusedFrom);
-    if (earlier && required.every((stage) => passedStages.has(stage.id)) && (!readsOutsideTree || fresh)) {
+    // A verify line's pass is reused only while the tree's validation still says
+    // so: a quick verify after it replaced that record, and reusing would leave
+    // the commit gate blocked with nothing recorded.
+    const verifyStands =
+      !asVerify || fresh || validationStands(gateCheckoutDir(repoPath, slot), asVerify.full);
+    if (
+      earlier &&
+      required.every((stage) => passedStages.has(stage.id)) &&
+      (fresh || (!ciRerun && !readsOutsideTree)) &&
+      verifyStands
+    ) {
       return await persist({
         lineId,
         scope,
@@ -590,9 +786,39 @@ export async function runLineGate(options: RunLineGateOptions): Promise<RunLineG
     if (needSlot.length > 0) {
       throw new HarUsageError(
         `Gate stage(s) ${needSlot.join(', ')} run in an agent slot — pass --agent <id> ` +
-          `(har line gate ${options.station} --line ${lineId} --agent 1).`,
+          `(har pipeline gate ${options.station} --pipeline ${lineId} --agent 1).`,
       );
     }
+  }
+
+  // The verify line at a verify station runs as `har env verify` does: one way
+  // to record a verify (its gate run, validation, proof, factory run, trace).
+  if (asVerify) {
+    if (!options.runVerifyLine) {
+      throw new Error(`Running the "${lineId}" line at "${options.station}" is a verify: runLineGate needs runVerifyLine.`);
+    }
+    const verified = await options.runVerifyLine({ repoPath, agentId: asVerify.agentId, full: asVerify.full });
+    const run = verified.gateRunId
+      ? listLineGateRuns(repoPath, { lineId }).find((record) => record.gateRunId === verified.gateRunId)
+      : undefined;
+    if (!run) {
+      throw new Error(verified.error?.trim() || 'The verify produced no result.');
+    }
+    for (const stage of run.stages) options.stageResults?.set(stage.stageId, stage);
+    const slot = readSlotRegistry(repoPath, asVerify.agentId);
+    const treeHash = treeHashOf(gateCheckoutDir(repoPath, slot));
+    return {
+      gateRunId: run.gateRunId,
+      lineId,
+      scope,
+      station: options.station,
+      stages: run.stages,
+      pass: run.pass,
+      skipped: false,
+      ...(treeHash ? { treeHash } : {}),
+      ...(verified.proof ? { proof: verified.proof } : {}),
+      ...(verified.proofNote ? { proofNote: verified.proofNote } : {}),
+    };
   }
 
   const results: LineGateStageResult[] = [];
@@ -658,7 +884,7 @@ export type LineGateSelection = 'required' | 'named' | 'all';
 export interface LineGateTarget {
   lineId: string;
   station: string;
-  /** Team policy from `har line require` — the commit gate checks these. */
+  /** Team policy from `har pipeline require` — the commit gate checks these. */
   required: boolean;
 }
 
@@ -677,6 +903,15 @@ export interface RunLineGatesOptions {
   rerun?: boolean;
   /** See RunLineGateOptions.freshGateRunIds. */
   freshGateRunIds?: string[];
+  /**
+   * The `har pipeline gate` command (CLI, MCP): in CI, checking the required lines
+   * when none is required fails instead of passing with nothing run. Internal
+   * callers (verify --full, complete) check required lines as an extra and
+   * leave it off.
+   */
+  requireLinesInCi?: boolean;
+  /** See RunLineGateOptions.runVerifyLine. */
+  runVerifyLine?: VerifyLineRunner;
 }
 
 /** A line that could not run at all (unknown line or station, a stage that needs --agent, …). */
@@ -699,11 +934,15 @@ export interface RunLineGatesResult {
   pass: boolean;
   /** Set when there was nothing to run. */
   message?: string;
+  /** The message is a warning: CI checked no required line, and `ci.requireLines` is off. */
+  warning?: boolean;
+  /** In CI: how lines are checked (`ci.lines`); `rerun` runs them all. */
+  ciLines?: CiConfig['lines'];
 }
 
 function lastStationId(program: LineProgram): string {
   const last = program.stations[program.stations.length - 1];
-  if (!last) throw new Error(`Line "${program.id}" has no stations.`);
+  if (!last) throw new Error(`Pipeline "${program.id}" has no stations.`);
   return last.id;
 }
 
@@ -718,10 +957,10 @@ export function resolveLineGateTargets(
 ): { selection: LineGateSelection; targets: LineGateTarget[] } {
   const named = [...new Set(options.lineIds ?? [])];
   if (options.all && named.length > 0) {
-    throw new Error('Pass either --all or --line, not both.');
+    throw new Error('Pass either --all or --pipeline, not both.');
   }
   if (options.station && named.length !== 1) {
-    throw new Error('A station can only be given with exactly one --line.');
+    throw new Error('A station can only be given with exactly one --pipeline.');
   }
   const teamEntries = readAllLineLedgerEntries(definitionRoot).filter((entry) => entry.scope === 'team');
   const requiredStation = new Map(
@@ -729,7 +968,7 @@ export function resolveLineGateTargets(
   );
   const programOf = (lineId: string): LineProgram => {
     const program = readInstalledLineProgram(definitionRoot, lineId);
-    if (!program) throw new Error(`Line not installed: ${lineId}`);
+    if (!program) throw new Error(`Pipeline not installed: ${lineId}`);
     return program;
   };
 
@@ -772,8 +1011,32 @@ export async function runLineGates(options: RunLineGatesOptions): Promise<RunLin
   const repoPath = path.resolve(options.repoPath);
   const definitionRoot = resolveStageDefinitionRoot(repoPath, options.agentId);
   const { selection, targets } = resolveLineGateTargets(definitionRoot, options);
+  const ciLines = resolveCiLineCheck(definitionRoot);
 
   if (targets.length === 0) {
+    // CI checking the required lines checked nothing: a repo with none (still
+    // on verificationStages, or nothing required) passes having run no stage.
+    // A warning, unless `ci.requireLines` makes it a failure (opt-in, so a CI
+    // step that passes today keeps passing).
+    const ci = resolveCiConfig(definitionRoot);
+    if (options.requireLinesInCi && ci && selection === 'required') {
+      const onList = hasVerificationStagesList(readStageRegistry(definitionRoot));
+      const fix = onList
+        ? 'This repository still lists verificationStages: run "har env maintain" to move them to the required verify pipeline, and commit .har/.'
+        : 'Mark the pipelines CI must pass with "har pipeline require <id>", or name them with --pipeline <id>.';
+      return {
+        selection,
+        targets,
+        lines: [],
+        errors: [],
+        pass: !ci.requireLines,
+        message: ci.requireLines
+          ? `CI (ci.requireLines): no required pipelines to check. ${fix}`
+          : `CI: no required pipelines to check, so nothing ran. ${fix} Set "ci": { "requireLines": true } in .har/stages.json to fail here instead.`,
+        ...(ci.requireLines ? {} : { warning: true }),
+        ciLines: ci.lines,
+      };
+    }
     return {
       selection,
       targets,
@@ -782,8 +1045,9 @@ export async function runLineGates(options: RunLineGatesOptions): Promise<RunLin
       pass: true,
       message:
         selection === 'required'
-          ? 'No required lines: nothing to run. Mark one with "har line require <id>", or run lines with --line <id> or --all.'
-          : 'No team lines installed: nothing to run.',
+          ? 'No required pipelines: nothing to run. Mark one with "har pipeline require <id>", or run pipelines with --pipeline <id> or --all.'
+          : 'No team pipelines installed: nothing to run.',
+      ...(ciLines ? { ciLines } : {}),
     };
   }
 
@@ -803,6 +1067,7 @@ export async function runLineGates(options: RunLineGatesOptions): Promise<RunLin
           rerun: options.rerun,
           stageResults,
           freshGateRunIds: options.freshGateRunIds,
+          runVerifyLine: options.runVerifyLine,
         }),
       );
     } catch (err) {
@@ -814,7 +1079,7 @@ export async function runLineGates(options: RunLineGatesOptions): Promise<RunLin
   const pass =
     errors.length === 0 &&
     lines.every((line) => (line.skipped ? !requiredIds.has(line.lineId) : line.pass));
-  return { selection, targets, lines, errors, pass };
+  return { selection, targets, lines, errors, pass, ...(ciLines ? { ciLines } : {}) };
 }
 
 /** Scaffold a project-owned line at `.har/lines/<id>/`. */
@@ -902,7 +1167,7 @@ function gateSlot(
 
 function gateCommand(lineId: string, station: string, slot: GateSlot, force: boolean): string {
   const agent = slot === undefined ? '' : ` --agent ${slot}`;
-  return `har line gate ${station} --line ${lineId}${agent}${force ? ' --force' : ''}`;
+  return `har pipeline gate ${station} --pipeline ${lineId}${agent}${force ? ' --force' : ''}`;
 }
 
 function lineRunAll(lineId: string, program: LineProgram, slot: GateSlot): LineRunAll | undefined {
@@ -912,14 +1177,14 @@ function lineRunAll(lineId: string, program: LineProgram, slot: GateSlot): LineR
   return { station: last.id, force, command: gateCommand(lineId, last.id, slot, force) };
 }
 
-/** One installed line in `har line list` / `har_line_list`. */
+/** One installed line in `har pipeline list` / `har_pipeline_list`. */
 export interface LineListEntry {
   lineId: string;
   title: string;
   /** `team` or `personal`; absent only for an unreadable line found in neither ledger. */
   scope?: LineScope;
   description?: string;
-  /** Team policy from `har line require`: the gate must be green up to this station. */
+  /** Team policy from `har pipeline require`: the gate must be green up to this station. */
   required?: LineRequired;
   stationIds: string[];
   /** First station that is not green; undefined when every station is green. */
@@ -1058,7 +1323,7 @@ export interface LineDescriptionGateStage {
   lastRunStatus?: string;
 }
 
-/** `har line describe` / `har_line_describe`: what a line checks and how to run it. */
+/** `har pipeline describe` / `har_pipeline_describe`: what a line checks and how to run it. */
 export interface LineDescription {
   lineId: string;
   title: string;
@@ -1067,7 +1332,7 @@ export interface LineDescription {
   description?: string;
   programPath: string;
   source?: string;
-  /** Team policy from `har line require`: the gate must be green up to this station. */
+  /** Team policy from `har pipeline require`: the gate must be green up to this station. */
   required?: LineRequired;
   optInEnv: string | null;
   stations: LineDescriptionStation[];

@@ -57,9 +57,9 @@
     }
   ],
   "nextSteps": [
-    "har line describe session-history",
-    "har line gate S0 --line session-history",
-    "har line gate S1 --line session-history"
+    "har pipeline describe session-history",
+    "har pipeline gate S0 --pipeline session-history",
+    "har pipeline gate S1 --pipeline session-history"
   ],
   "docsPath": ".har/lines/session-history/README.md"
 }

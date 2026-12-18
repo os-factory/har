@@ -8,6 +8,8 @@ import { findRepositoryEntry, resolveRepositoryReference } from '../core/destina
 import { hqDestination } from '../core/hq-repositories';
 import { readHeadCommit } from '../core/git-head';
 import { HAR_DOCS_URL, ONBOARDING_WELCOME_LINES } from '../core/onboarding';
+import { HarUsageError } from '../core/expected-errors';
+import { describeKernoOrgTarget, kernoConnectionMatches, type KernoOrgTarget } from '../core/kerno-org-url';
 import { getHarPackageVersion } from '../core/package-version';
 import { displayPortalTargetLabel, getActivePortalConnection } from '../core/portal-targets';
 import {
@@ -549,22 +551,34 @@ export async function stepTelemetry(
       telemetry?: TelemetryLevel;
       control?: boolean;
       hqTrajectory?: boolean;
+      /** `--kerno <url>`: Kerno is where the sessions go; sign in to this portal and org. */
+      kerno?: KernoOrgTarget;
     };
     defaultStartControl: (level: TelemetryLevel, docker: DockerStatus) => boolean;
   },
 ): Promise<TelemetryAnswers> {
   const { flags, docker } = options;
+  const kerno = flags.kerno;
+  // Without "where" (--yes, no terminal, --telemetry without one): --kerno still answers it.
+  const withoutWhere = async (answers: TelemetryAnswers): Promise<TelemetryAnswers> => {
+    if (!kerno) return answers;
+    if (answers.level === 'off') throw new HarUsageError(KERNO_NEEDS_TELEMETRY);
+    const hqScope = answers.level as HqScope;
+    const signedIn = await connectKernoTarget(kerno, options.repoPath);
+    sayHqChosen(signedIn.label, hqScope, options.repoPath);
+    return { ...answers, hqScope };
+  };
   const offered = offeredTelemetryLevel();
   const consent = readAgentHookConsent();
   const base = { hqTrajectory: flags.hqTrajectory, yesGrant: false };
 
   if (flags.telemetry === undefined && flags.yes) {
     if (consent.state === 'declined') {
-      return { ...base, level: 'off', startControl: flags.control ?? false };
+      return withoutWhere({ ...base, level: 'off', startControl: flags.control ?? false });
     }
     // Nobody is asked: keep what this machine records (Full on a grandfathered one), else the default.
     const level = currentTelemetryLevelOrDefault();
-    return {
+    return withoutWhere({
       ...base,
       ...(consent.state === 'unset'
         ? {
@@ -578,15 +592,15 @@ export async function stepTelemetry(
         : {}),
       level,
       startControl: flags.control ?? options.defaultStartControl(level, docker),
-    };
+    });
   }
   if (flags.telemetry === undefined && !options.interactive) {
     const level = consent.state === 'declined' ? 'off' : currentTelemetryLevelOrDefault();
-    return {
+    return withoutWhere({
       ...base,
       level,
       startControl: flags.control ?? options.defaultStartControl(level, docker),
-    };
+    });
   }
 
   if (options.interactive) {
@@ -603,7 +617,7 @@ export async function stepTelemetry(
       level,
       origin: 'onboard',
     };
-  } else if (consent.state === 'declined' && !telemetryConsentPending(consent)) {
+  } else if (consent.state === 'declined' && !telemetryConsentPending(consent) && !kerno) {
     say('Recording is off on this machine (turn it on: har telemetry enable).');
     return { ...base, level: 'off', startControl: flags.control ?? false };
   } else {
@@ -614,6 +628,7 @@ export async function stepTelemetry(
         say(`Hooks go into the global settings of: ${hooked.join(', ')} (a backup of each is kept).`);
       const granted = await prompter.confirm('telemetry', 'Record agent sessions?', true);
       if (!granted) {
+        if (kerno) throw new HarUsageError(KERNO_NEEDS_TELEMETRY);
         say('Not recorded: no hook is installed. Turn it on later: har telemetry enable');
         return {
           ...base,
@@ -638,12 +653,12 @@ export async function stepTelemetry(
     }
   }
   if (level === 'off' || !options.interactive) {
-    return {
+    return withoutWhere({
       ...base,
       record,
       level,
       startControl: flags.control ?? (level === 'off' ? false : options.defaultStartControl(level, docker)),
-    };
+    });
   }
 
   const where = await askTelemetryWhere({
@@ -651,6 +666,7 @@ export async function stepTelemetry(
     level,
     docker,
     ...(flags.control !== undefined ? { control: flags.control } : {}),
+    ...(kerno ? { kerno } : {}),
   });
   const { startControl, hqScope } = where;
   if (screen.rail) {
@@ -701,6 +717,8 @@ async function askTelemetryWhere(options: {
   level: TelemetryLevel;
   docker: DockerStatus;
   control?: boolean;
+  /** `--kerno`: Kerno is chosen, nothing asked about it; Mission Control is still asked. */
+  kerno?: KernoOrgTarget;
 }): Promise<{ startControl: boolean; hqScope?: HqScope }> {
   let startControl = options.control;
   if (startControl === undefined) {
@@ -715,7 +733,12 @@ async function askTelemetryWhere(options: {
   const connection = getActivePortalConnection();
   const sent = isRepositorySentToHq(options.repoPath);
   const hqLevel = options.level as HqScope;
-  if (!startControl) {
+  if (options.kerno) {
+    if (options.level === 'off') throw new HarUsageError(KERNO_NEEDS_TELEMETRY);
+    const signedIn = await connectKernoTarget(options.kerno, options.repoPath);
+    hqScope = hqLevel;
+    sayHqChosen(signedIn.label, hqScope, options.repoPath);
+  } else if (!startControl) {
     const useHq = await prompter.confirm(
       'hq',
       connection
@@ -729,11 +752,7 @@ async function askTelemetryWhere(options: {
         : await signInToHq({ repoPath: options.repoPath });
       if (signedIn) {
         hqScope = hqLevel;
-        say(
-          `${signedIn.label} will receive this repository at scope ${hqScope}: ${
-            hasUrlRemote(options.repoPath) ? 'its agent telemetry, runs and proofs' : 'its runs and proofs'
-          } (har kerno repos add . --scope ${hqScope}, in the Apply step).`,
-        );
+        sayHqChosen(signedIn.label, hqScope, options.repoPath);
         if (!hasUrlRemote(options.repoPath)) warn(describeHqWithoutRemote({ scope: hqScope, repoPath: options.repoPath }));
       }
     }
@@ -752,6 +771,49 @@ async function askTelemetryWhere(options: {
     }
   }
   return { startControl, ...(hqScope ? { hqScope } : {}) };
+}
+
+/** Said when `--kerno` meets telemetry off: Kerno receives agent sessions, so it needs them recorded. */
+export const KERNO_NEEDS_TELEMETRY =
+  '--kerno sends this repository to Kerno, which needs agent telemetry at level usage or above: pass --telemetry usage|outline|full (or turn it on: har telemetry enable)';
+
+function sayHqChosen(label: string, scope: HqScope, repoPath: string): void {
+  say(
+    `${label} will receive this repository at scope ${scope}: ${
+      hasUrlRemote(repoPath) ? 'its agent telemetry, runs and proofs' : 'its runs and proofs'
+    } (har kerno repos add . --scope ${scope}, in the Apply step).`,
+  );
+}
+
+/**
+ * `--kerno`: the portal onboarding was started from is where the sessions go.
+ * The active connection is reused when it is that portal (and that org, when
+ * the URL names one); otherwise one line says which connection is replaced by
+ * which, and the browser sign-in runs, preselecting the org. Throws when the
+ * sign-in does not complete: nothing has been written yet.
+ */
+export async function connectKernoTarget(target: KernoOrgTarget, repoPath: string): Promise<{ label: string }> {
+  const connection = getActivePortalConnection();
+  if (connection && kernoConnectionMatches(connection, target)) {
+    const label = displayPortalTargetLabel(connection);
+    say(`Kerno: already signed in to ${label}, from --kerno: using it.`);
+    return { label };
+  }
+  say(
+    connection
+      ? `Kerno: switching from ${displayPortalTargetLabel(connection)} to ${describeKernoOrgTarget(target)}, from --kerno: signing in in the browser.`
+      : `Kerno: signing in to ${describeKernoOrgTarget(target)}, from --kerno, in the browser.`,
+  );
+  let signedIn: { label: string } | null;
+  try {
+    signedIn = await signInToHq({ repoPath, target });
+  } catch (err) {
+    throw new HarUsageError(
+      `Kerno sign-in did not complete: ${err instanceof Error ? err.message : String(err)}. Nothing was written: run the same command again.`,
+    );
+  }
+  if (!signedIn) throw new HarUsageError('Kerno sign-in did not complete. Nothing was written: run the same command again.');
+  return signedIn;
 }
 
 /**

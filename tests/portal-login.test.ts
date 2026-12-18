@@ -1,12 +1,53 @@
 import * as http from 'http';
 
 import {
+  cliLoginDoneUrl,
+  cliMachineName,
   encodeCliReposQuery,
   loginViaBrowser,
+  PortalLoginDeniedError,
 } from '../src/core/portal-login';
 import { renderLoginPage } from '../src/core/portal-login-page';
 
 type CallbackResponse = { status: number; contentType: string; body: string };
+
+type CallbackAnswer = { status: number; location?: string; body: string };
+
+/** Hits the loopback callback with raw query params and reports how it answered the browser. */
+function answerOf(loginUrl: string, params: Record<string, string>): Promise<CallbackAnswer> {
+  const url = new URL(loginUrl, 'http://no-portal.invalid');
+  const callback = url.searchParams.get('callback') as string;
+  const query = new URLSearchParams({ state: url.searchParams.get('state') as string, ...params });
+  if (params.state === '') query.delete('state'); // '' stands for "no state parameter at all"
+  return new Promise((resolve, reject) => {
+    http
+      .get(`${callback}?${query.toString()}`, (res) => {
+        let body = '';
+        res.setEncoding('utf8');
+        res.on('data', (chunk: string) => (body += chunk));
+        res.on('end', () =>
+          resolve({ status: res.statusCode ?? 0, ...(res.headers.location ? { location: res.headers.location } : {}), body }),
+        );
+      })
+      .on('error', reject);
+  });
+}
+
+/** Runs a login whose browser answers with `params`; resolves the login outcome and the browser's answer. */
+async function loginWith(
+  portalUrl: string,
+  params: Record<string, string>,
+): Promise<{ outcome: PromiseSettledResult<unknown>; answer: CallbackAnswer }> {
+  let answer!: Promise<CallbackAnswer>;
+  const login = loginViaBrowser(portalUrl, {
+    machineName: null,
+    openUrl: (url) => {
+      answer = answerOf(url, params);
+    },
+  });
+  const [outcome] = await Promise.allSettled([login]);
+  return { outcome, answer: await answer };
+}
 
 function hitCallback(
   loginUrl: string,
@@ -123,25 +164,6 @@ describe('loginViaBrowser', () => {
     expect(creds).not.toHaveProperty('targets');
   });
 
-  it('shows a styled confirmation page naming the workspace and the next step', async () => {
-    let resolveResponse!: (response: CallbackResponse) => void;
-    const response = new Promise<CallbackResponse>((r) => (resolveResponse = r));
-    await loginViaBrowser('https://portal.example.com', (url) =>
-      hitCallback(
-        url,
-        { token: 'har_ingest_abc', workspaceName: 'Acme', email: 'login@acme.io' },
-        resolveResponse,
-      ),
-    );
-    const page = await response;
-    expect(page.status).toBe(200);
-    expect(page.contentType).toBe('text/html; charset=utf-8');
-    expect(page.body).toMatch(/^<!DOCTYPE html>/);
-    expect(page.body).toContain('<h1>Logged in to Kerno</h1>');
-    expect(page.body).toContain('<strong>Acme</strong> as login@acme.io');
-    expect(page.body).toContain('close this tab and return to your terminal');
-  });
-
   it('shows the failure page when the state does not match', async () => {
     let resolveResponse!: (response: CallbackResponse) => void;
     const response = new Promise<CallbackResponse>((r) => (resolveResponse = r));
@@ -165,6 +187,228 @@ describe('loginViaBrowser', () => {
   });
 });
 
+describe('loginViaBrowser — machine name (FE-2239)', () => {
+  it('sends the machine name on the login URL', async () => {
+    let opened = '';
+    await loginViaBrowser('https://portal.example.com/har', {
+      machineName: "Maxi's MacBook Pro",
+      openUrl: (url) => {
+        opened = url;
+        hitCallback(url, { token: 'har_ingest_abc' });
+      },
+    });
+    const parsed = new URL(opened);
+    expect(parsed.pathname).toBe('/har/cli/login');
+    expect(parsed.searchParams.get('machine')).toBe("Maxi's MacBook Pro");
+  });
+
+  it('sends no machine parameter when there is no name', async () => {
+    let opened = '';
+    await loginViaBrowser('https://portal.example.com', {
+      machineName: null,
+      openUrl: (url) => {
+        opened = url;
+        hitCallback(url, { token: 'har_ingest_abc' });
+      },
+    });
+    expect(new URL(opened).searchParams.has('machine')).toBe(false);
+  });
+});
+
+describe('loginViaBrowser — org to preselect (har onboard --kerno)', () => {
+  it('sends org= on the login URL when an org is named, and keeps the callback\'s workspace', async () => {
+    let opened = '';
+    const creds = await loginViaBrowser('https://portal.example.com', {
+      machineName: null,
+      org: 'org 1/x',
+      openUrl: (url) => {
+        opened = url;
+        hitCallback(url, { token: 'har_ingest_abc', workspaceId: 'org-2' });
+      },
+    });
+    const parsed = new URL(opened);
+    expect(parsed.pathname).toBe('/cli/login');
+    expect(parsed.searchParams.get('org')).toBe('org 1/x');
+    expect(opened).toContain('&org=org%201%2Fx');
+    // Another org picked in the browser: the result is kept as the portal returned it.
+    expect(creds.workspaceId).toBe('org-2');
+  });
+
+  it('sends no org parameter when none is named', async () => {
+    let opened = '';
+    await loginViaBrowser('https://portal.example.com', {
+      machineName: null,
+      openUrl: (url) => {
+        opened = url;
+        hitCallback(url, { token: 'har_ingest_abc' });
+      },
+    });
+    expect(new URL(opened).searchParams.has('org')).toBe(false);
+  });
+});
+
+describe('cliMachineName', () => {
+  const host = (name: string) => () => name;
+
+  it('sends only the first label of the host name', () => {
+    expect(cliMachineName({}, host('Maxis-MacBook-Pro.local'))).toBe('Maxis-MacBook-Pro');
+    expect(cliMachineName({}, host('build-01.LOCAL'))).toBe('build-01');
+    expect(cliMachineName({}, host('runner-12.build.internal.corp.com'))).toBe('runner-12');
+    expect(cliMachineName({}, host('plainhost'))).toBe('plainhost');
+  });
+
+  it('keeps HAR_MACHINE_NAME whole, dots included', () => {
+    expect(cliMachineName({ HAR_MACHINE_NAME: 'ci.example.com' }, host('x'))).toBe('ci.example.com');
+  });
+
+  it('prefers HAR_MACHINE_NAME, and an empty one sends nothing', () => {
+    expect(cliMachineName({ HAR_MACHINE_NAME: 'Work laptop' }, host('x.local'))).toBe('Work laptop');
+    expect(cliMachineName({ HAR_MACHINE_NAME: '' }, host('x.local'))).toBeNull();
+    expect(cliMachineName({ HAR_MACHINE_NAME: '   ' }, host('x.local'))).toBeNull();
+  });
+
+  it('keeps only what the portal accepts, at most 64 characters', () => {
+    expect(cliMachineName({ HAR_MACHINE_NAME: '<b>Maxi</b> & "co" (dev)' }, host('x'))).toBe("bMaxib co (dev)");
+    expect(cliMachineName({ HAR_MACHINE_NAME: "O'Brien_box.1-2" }, host('x'))).toBe("O'Brien_box.1-2");
+    expect(cliMachineName({ HAR_MACHINE_NAME: 'Café  Ñandú' }, host('x'))).toBe('Café Ñandú');
+    expect(cliMachineName({ HAR_MACHINE_NAME: 'a'.repeat(100) }, host('x'))).toHaveLength(64);
+    expect(cliMachineName({}, host('?!*'))).toBeNull();
+  });
+
+  it('sends nothing when the host name cannot be read', () => {
+    expect(
+      cliMachineName({}, () => {
+        throw new Error('no hostname');
+      }),
+    ).toBeNull();
+  });
+});
+
+describe('loginViaBrowser — machine name notice (FE-2239)', () => {
+  async function stderrOf(machineName: string | null): Promise<string> {
+    const writes: string[] = [];
+    const spy = jest.spyOn(process.stderr, 'write').mockImplementation((chunk: string | Uint8Array) => {
+      writes.push(String(chunk));
+      return true;
+    });
+    try {
+      await loginViaBrowser('https://portal.example.com', {
+        machineName,
+        openUrl: (url) => hitCallback(url, { token: 'har_ingest_abc' }),
+      });
+    } finally {
+      spy.mockRestore();
+    }
+    return writes.join('');
+  }
+
+  it('says which machine name is sent and how to change or empty it', async () => {
+    const out = await stderrOf('runner-12');
+    expect(out).toContain('Machine name sent to Kerno: runner-12');
+    expect(out).toContain('HAR_MACHINE_NAME=');
+  });
+
+  it('says when no machine name is sent', async () => {
+    expect(await stderrOf(null)).toContain('No machine name sent to Kerno');
+  });
+});
+
+describe('loginViaBrowser — browser answer and Cancel (FE-2239)', () => {
+  it('redirects to a punycoded done URL for a non-Latin-1 portal host', async () => {
+    const { outcome, answer } = await loginWith('https://例え.jp/har', { token: 'har_ingest_abc' });
+    expect(outcome.status).toBe('fulfilled');
+    expect(answer).toMatchObject({ status: 302, location: 'https://xn--r8jz45g.jp/har/cli/login/done' });
+  });
+
+  it('answers access_denied with the HTML page when no portal URL is usable', async () => {
+    const { outcome, answer } = await loginWith('', { error: 'access_denied' });
+    expect((outcome as PromiseRejectedResult).reason).toBeInstanceOf(PortalLoginDeniedError);
+    expect(answer.status).toBe(200);
+    expect(answer.location).toBeUndefined();
+    expect(answer.body).toContain('Authorization cancelled');
+  });
+
+  it('fails with "missing token" when the state matches but no token comes back', async () => {
+    const { outcome, answer } = await loginWith('https://portal.example.com', {});
+    expect(((outcome as PromiseRejectedResult).reason as Error).message).toBe('missing token');
+    expect(answer.status).toBe(400);
+    expect(answer.location).toBeUndefined();
+  });
+
+  it('fails as a state mismatch when the state parameter is missing', async () => {
+    const { outcome, answer } = await loginWith('https://portal.example.com', {
+      state: '',
+      token: 'har_ingest_abc',
+      error: 'access_denied',
+    });
+    expect(((outcome as PromiseRejectedResult).reason as Error).message).toBe('state mismatch');
+    expect(answer.status).toBe(400);
+    expect(answer.location).toBeUndefined();
+  });
+
+  it('redirects the browser to the portal done page on success', async () => {
+    const { outcome, answer } = await loginWith('https://portal.example.com/har/', { token: 'har_ingest_abc' });
+    expect(outcome.status).toBe('fulfilled');
+    expect(answer).toMatchObject({ status: 302, location: 'https://portal.example.com/har/cli/login/done' });
+  });
+
+  it('treats error=access_denied as the user cancelling, and redirects with status=denied', async () => {
+    const { outcome, answer } = await loginWith('https://portal.example.com/har', { error: 'access_denied' });
+    expect(outcome.status).toBe('rejected');
+    const reason = (outcome as PromiseRejectedResult).reason as Error;
+    expect(reason).toBeInstanceOf(PortalLoginDeniedError);
+    expect(reason.message).toBe('Authorization cancelled in the browser');
+    expect(answer).toMatchObject({
+      status: 302,
+      location: 'https://portal.example.com/har/cli/login/done?status=denied',
+    });
+  });
+
+  it('fails on any other error value, answering with the HTML error page', async () => {
+    const { outcome, answer } = await loginWith('https://portal.example.com', {
+      error: 'server_error',
+      token: 'har_ingest_abc',
+    });
+    expect(outcome.status).toBe('rejected');
+    expect(((outcome as PromiseRejectedResult).reason as Error).message).toMatch(/server_error/);
+    expect(answer.status).toBe(400);
+    expect(answer.location).toBeUndefined();
+    expect(answer.body).toContain('Login failed');
+  });
+
+  it('never redirects on a state mismatch, even for access_denied', async () => {
+    const { outcome, answer } = await loginWith('https://portal.example.com', {
+      state: 'wrong-state',
+      error: 'access_denied',
+    });
+    expect(outcome.status).toBe('rejected');
+    expect((outcome as PromiseRejectedResult).reason).not.toBeInstanceOf(PortalLoginDeniedError);
+    expect(((outcome as PromiseRejectedResult).reason as Error).message).toMatch(/state mismatch/);
+    expect(answer.status).toBe(400);
+    expect(answer.location).toBeUndefined();
+  });
+
+  it('answers with the HTML page when no portal URL is usable', async () => {
+    const { outcome, answer } = await loginWith('', { token: 'har_ingest_abc' });
+    expect(outcome.status).toBe('fulfilled');
+    expect(answer.status).toBe(200);
+    expect(answer.body).toContain('Logged in');
+  });
+});
+
+describe('cliLoginDoneUrl', () => {
+  it('builds the done URL the way the login URL is built', () => {
+    expect(cliLoginDoneUrl('https://portal.kerno.io/har', 'ok')).toBe('https://portal.kerno.io/har/cli/login/done');
+    expect(cliLoginDoneUrl('https://portal.kerno.io/har/', 'denied')).toBe(
+      'https://portal.kerno.io/har/cli/login/done?status=denied',
+    );
+    expect(cliLoginDoneUrl('', 'ok')).toBeNull();
+    expect(cliLoginDoneUrl('not a url', 'ok')).toBeNull();
+    expect(cliLoginDoneUrl('javascript:alert(1)', 'ok')).toBeNull();
+    expect(cliLoginDoneUrl('https://例え.jp/har', 'denied')).toBe('https://xn--r8jz45g.jp/har/cli/login/done?status=denied');
+  });
+});
+
 describe('cli repos encoding', () => {
   it('encodes a short repo list', () => {
     expect(JSON.parse(decodeURIComponent(encodeCliReposQuery(['/a', '/b'])!))).toEqual([
@@ -175,6 +419,13 @@ describe('cli repos encoding', () => {
 });
 
 describe('renderLoginPage', () => {
+  it('renders the cancelled page when the user cancels the authorization', () => {
+    const html = renderLoginPage({ outcome: 'cancelled' });
+    expect(html).toContain('<h1>Authorization cancelled</h1>');
+    expect(html).toContain('HAR was not connected');
+    expect(html).toContain('close this tab and return to your terminal');
+  });
+
   it('escapes the workspace name and email from the callback', () => {
     const html = renderLoginPage({
       outcome: 'success',

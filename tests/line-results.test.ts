@@ -74,8 +74,8 @@ afterEach(() => {
   fs.rmSync(repoPath, { recursive: true, force: true });
 });
 
-describe('line results per tree', () => {
-  it('keys a result by the working-tree hash and keeps other lines and stations', () => {
+describe('pipeline results per tree', () => {
+  it('keys a result by the working-tree hash and keeps other pipelines and stations', () => {
     fs.writeFileSync(path.join(repoPath, 'a.txt'), 'changed\n');
     const { treeHash } = computeWorktreeSnapshot(repoPath);
 

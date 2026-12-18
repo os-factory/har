@@ -1,0 +1,73 @@
+{
+  "contractVersion": 1,
+  "id": "verify",
+  "title": "Verify",
+  "description": "The checks har env verify runs: quick by default, full with --full. Required up to full.",
+  "skills": [],
+  "mcp": [],
+  "plugins": [],
+  "stations": [
+    {
+      "id": "quick",
+      "title": "Quick checks",
+      "description": "What har env verify runs."
+    },
+    {
+      "id": "full",
+      "title": "Full verification",
+      "description": "Everything in quick plus the rest: what har env verify --full and the commit gate need."
+    }
+  ],
+  "gate": {
+    "cumulative": true,
+    "optInEnv": null,
+    "stages": [
+      {
+        "id": "typecheck",
+        "fromStation": "quick",
+        "tier": "quick"
+      },
+      {
+        "id": "unit-tests",
+        "fromStation": "quick",
+        "tier": "quick"
+      },
+      {
+        "id": "api-health",
+        "fromStation": "quick",
+        "tier": "quick"
+      },
+      {
+        "id": "lint",
+        "fromStation": "full",
+        "tier": "full"
+      },
+      {
+        "id": "readiness",
+        "fromStation": "full",
+        "tier": "full"
+      },
+      {
+        "id": "browser-e2e",
+        "fromStation": "full",
+        "tier": "full"
+      },
+      {
+        "id": "fixture-e2e",
+        "fromStation": "full",
+        "tier": "full"
+      },
+      {
+        "id": "docker-build",
+        "fromStation": "full",
+        "tier": "full"
+      }
+    ]
+  },
+  "extraStages": [],
+  "handoff": {
+    "autonomousShip": false,
+    "waitFor": "human review before merge or release"
+  },
+  "prototypeNotes": []
+}

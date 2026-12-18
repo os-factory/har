@@ -69,6 +69,60 @@ har env maintain --finalize --summary "Adopt updated launch and verification scr
 har env verify 1 --full
 ```
 
+## Factory lines are now verification pipelines
+
+Only the names changed. Your installed lines keep working as pipelines, and
+nothing in `.har/` needs to migrate: `.har/lines/`, `line.json` and the other
+files keep their names.
+
+- **CLI (HAR 2.18):** `har line` is now `har pipeline`, and `--line` is now
+  `--pipeline`. The old names still work and print a notice on stderr, so
+  `--json` output is unchanged. Update scripts and CI when convenient: the old
+  names will be removed in a later release.
+- **MCP (HAR 2.19):** the eight line tools are renamed (for example
+  `har_line_list` is now `har_pipeline_list`, and `har_run_line_gate` is now
+  `har_run_pipeline_gate`), and the `line` / `lines` inputs are now
+  `pipeline` / `pipelines`. A call that uses an
+  old name returns an error that names the new one. Update prompts, skills and
+  agent instructions that name the old tools.
+
+The full list of old and new names is in
+[Verification pipelines](/docs/guides/verification-pipelines/#what-changed).
+
+## Moving to the verify pipeline
+
+`har env verify` now runs the `verify` pipeline ([Stages](/docs/guides/stages/))
+instead of a `verificationStages` list. After you upgrade HAR, the first
+`har env maintain` moves a repository's list to that line:
+
+- the list becomes the gate of `.har/lines/verify/`, in the same order:
+  stages marked `tier: "quick"` from the `quick` station, the rest from `full`.
+  Exactly the listed stages: no default stage is added;
+- the pipeline is required up to `full`, so the commit gate needs it, as it needed
+  a full verify before;
+- `verificationStages` is removed from `stages.json`. `commitGate` and the
+  installed hooks do not change.
+
+Commit the `.har/` changes. A change that passed `har env verify --full` before
+the upgrade still passes the commit gate and `har env complete`: nobody has to
+verify again. Running `maintain` again changes nothing.
+
+Two cases need you:
+
+- **A pipeline already called `verify`.** Maintain renames it to `verify-team`
+  (or `verify-team-2`, …) and keeps it required if it was. It prints the
+  rename: scripts and CI that run `--pipeline verify` for that line must use the
+  new id.
+  HAR's own `verify` pipeline (stations `quick` and `full`) is never renamed: when a
+  list shows up next to it again, maintain adds the listed stages the pipeline does
+  not have yet to its gate, and removes the list.
+- **The list names a stage that is not registered.** Maintain leaves the
+  repository on its list and prints the ids. Register or remove them in
+  `stages.json`, then run `har env maintain` again.
+
+Until you run `maintain`, the list keeps working and `har env doctor` warns
+that it is still there.
+
 ## Managed integrations
 
 Maintain can add or refresh agent workflows and the Cursor rule:
@@ -79,6 +133,30 @@ har env maintain --cursor-rule
 ```
 
 Files whose HAR-managed header was removed are treated as user-owned and preserved.
+
+## Proofs are published when the branch is pushed
+
+With [Factory Commits proofs](/docs/guides/factory-commits/) on, proofs used to reach
+the remote only when `har env complete` ran `har proof sync` (with
+`HAR_FACTORY_PROOF_PUSH=on`), which is after the pull request is merged, long after CI
+looked for them. They are now published by a `pre-push` hook, before git sends the
+branch: the notes with `HAR_FACTORY_PROOF_PUSH=on`, and the proofs queued for Kerno
+when the repository is connected. `HAR_FACTORY_PROOF_PUSH=on` now means "publish
+proofs when the branch is pushed"; nothing to change in `.har/harness.env`.
+
+The hook comes with `har hooks install`, so run it once in each clone after the
+upgrade (`--managed` again with husky, then commit `.husky/pre-push`):
+
+```bash
+har hooks install
+har hooks status        # pre-push: installed (publishes proofs …)
+```
+
+Until then, `har hooks status` warns that `pre-push` is not installed. `har env
+complete` no longer pushes notes for the session; it only publishes the session
+branch's proof when the branch is already pushed and its proof never got out.
+`har proof publish` publishes the proofs of given commits at any time. See
+[Push and fetch notes](/docs/guides/factory-commits/#push-and-fetch-notes).
 
 ## Avoid destructive reinitialization
 

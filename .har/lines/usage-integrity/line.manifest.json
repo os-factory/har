@@ -52,9 +52,9 @@
     }
   ],
   "nextSteps": [
-    "har line describe usage-integrity",
-    "har line gate S0 --line usage-integrity",
-    "har line gate S1 --line usage-integrity"
+    "har pipeline describe usage-integrity",
+    "har pipeline gate S0 --pipeline usage-integrity",
+    "har pipeline gate S1 --pipeline usage-integrity"
   ],
   "docsPath": ".har/lines/usage-integrity/README.md"
 }

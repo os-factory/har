@@ -2,12 +2,12 @@ import { z } from 'zod';
 import { HarnessStageKindSchema, HarnessStageRunStatusSchema, HarnessStageSchema } from './schema';
 
 /**
- * Factory line schemas (#302 Phase 2 / #304).
+ * Verification pipeline schemas (#302 Phase 2 / #304).
  *
  * A *line* is a program: an ordered set of stations plus a cumulative gate.
  * It is installed like a plugin (path → git → bundled → npm) but its apply
  * path may NEVER touch `verificationStages` — line gate stages are opt-in and
- * are run by `har line gate`, never by `har env verify --full`.
+ * are run by `har pipeline gate`, never by `har env verify --full`.
  */
 
 /** Program contract version — see .claude/skills/factory-line/LINE.schema.md. */
@@ -22,7 +22,7 @@ export const LINE_MANIFEST_FILES = ['line.manifest.json', 'template.manifest.jso
 export const LineIdSchema = z
   .string()
   .min(1)
-  .regex(/^[a-z0-9][a-z0-9._-]*$/, 'Line id must be a lowercase slug (letters, digits, ._-)');
+  .regex(/^[a-z0-9][a-z0-9._-]*$/, 'Pipeline id must be a lowercase slug (letters, digits, ._-)');
 
 export const StationIdSchema = z
   .string()
@@ -74,7 +74,7 @@ export const LineGateStageSchema = z.object({
 });
 
 export const LineGateSchema = z.object({
-  /** Must be true: a factory line never drops an earlier station's stages. */
+  /** Must be true: a verification pipeline never drops an earlier station's stages. */
   cumulative: z.literal(true),
   /** When set, the gate is skipped unless this env var is "1". */
   optInEnv: z.string().min(1).nullable().default(null),
@@ -168,7 +168,7 @@ export const LineManifestSchema = z
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         message:
-          'Line manifests must not declare verificationStages — line gate stages are opt-in and run via `har line gate`.',
+          'Pipeline manifests must not declare verificationStages — pipeline gate stages are opt-in and run via `har pipeline gate`.',
       });
     }
   });
@@ -195,7 +195,7 @@ export const LineLedgerEntrySchema = z.object({
   stageIds: z.array(z.string().min(1)).default([]),
   programPath: z.string().min(1),
   installedAt: z.string(),
-  /** Set by `har line require`; team lines only (doctor fails on a personal one). */
+  /** Set by `har pipeline require`; team lines only (doctor fails on a personal one). */
   required: LineRequiredSchema.optional(),
 });
 
@@ -219,14 +219,14 @@ export const LineGateRunStageSchema = z.object({
   reason: z.string().min(1).optional(),
   /**
    * The result was not produced by this gate run: an earlier line in the same
-   * `har line gate` call ran the stage (`runId` is that run), or the whole gate
+   * `har pipeline gate` call ran the stage (`runId` is that run), or the whole gate
    * reuses an earlier pass on the same tree (see `reusedFrom`).
    */
   reused: z.boolean().optional(),
 });
 
 /**
- * One `har line gate <station>` invocation — `.har/line-gates/<date>/<file>.json`.
+ * One `har pipeline gate <station>` invocation — `.har/line-gates/<date>/<file>.json`.
  *
  * The gate's verdict over its stage runs, the way a validation record is the
  * verdict over `verify --full`. It is written even when the gate is skipped
@@ -275,6 +275,12 @@ export const LineTreeStationResultSchema = z.object({
   gateRunId: z.guid(),
   scope: z.enum(['team', 'personal']),
   finishedAt: z.string(),
+  /**
+   * Digest of the Factory Commits proof this gate run produced
+   * (`.har/validations/<tree>.<line>@<station>.attestation.json`), when proofs
+   * are on and the attestation was written.
+   */
+  attestationDigest: z.string().optional(),
 });
 
 export type LineTreeStationResult = z.infer<typeof LineTreeStationResultSchema>;

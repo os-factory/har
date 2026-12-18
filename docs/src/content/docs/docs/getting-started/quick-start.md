@@ -39,7 +39,7 @@ shows the default and the current state with each question, and links the docs:
    hosted Kerno portal (signing in opens your browser).
 5. **Commit gate and proofs**: `off`, `warn` or `block` unverified commits; proofs
    `off`, `notes` or `notes+trailers`, and, when on, whether notes are pushed with the
-   repository (`har env complete` runs `har proof sync`) or sent to Kerno.
+   repository (published by a `pre-push` hook when a branch is pushed) or sent to Kerno.
 6. **Apply**: every write happens here, one line each.
 7. **Help us improve HAR**: crash reports to the HAR maintainers (on by default).
 
@@ -54,7 +54,8 @@ written to `.har/ADAPT-PROMPT.md`, and onboarding offers to copy it to the clipb
 
 Opting into Mission Control during onboarding adds this repository to a saved
 sync selection, even when the server is not up yet. With no saved selection,
-every repository already syncs. `--no-control` does not add this repository.
+every repository already syncs. `--no-control` skips Mission Control, the local
+dashboard: no server is started and this repository is not added.
 If you skipped Mission Control, start it and register when you want the dashboard:
 
 ```bash
@@ -72,6 +73,17 @@ har onboard --yes --profile cli --no-control --no-plugins
 Answer any of them explicitly instead: `--telemetry off|on|full|outline|usage`,
 `--commit-gate off|warn|block`, `--proofs off|notes|notes+trailers`,
 `--proofs-push` / `--no-proofs-push`, `--error-reporting on|off`.
+
+Started from the Kerno portal? Run the command it shows, in the repository: it
+sends the repository to that org, signing in in the browser unless this machine is
+already connected to it, without asking whether to use Kerno:
+
+```bash
+har onboard --no-control --kerno https://portal.kerno.io/<orgId>
+```
+
+`--kerno` needs a git repository and telemetry above `off`; it works with `--yes`
+too (see the [CLI reference](/docs/reference/cli/#har-onboard)).
 
 The default profile targets web applications. Use `--profile cli` for libraries
 and command-line tools or `--profile ios` for an Xcode project.

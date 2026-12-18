@@ -38,8 +38,11 @@ with any port and path. Any other host is an `error`, so a scan never reaches a
 staging or production environment from an agent session. Scan those from your
 own pipeline.
 
-ZAP runs in a container. On Linux it uses the host network; elsewhere (Docker
-Desktop) `localhost` is rewritten to `host.docker.internal`.
+ZAP runs in a container. On Linux it uses the host network so it can reach an
+app bound to localhost; elsewhere (Docker Desktop) `localhost` is rewritten to
+`host.docker.internal`. On the host network the proxy port is on this machine.
+The stage picks a free port and retries once when the bind loses a race. If ZAP
+exits while starting, the stage reports that within a second or two.
 
 ## JavaScript apps (React, Angular, Vue, ...)
 
@@ -85,7 +88,8 @@ runs the passive ones). Each finding in `zap.log` and the report also shows its 
 |------|----------|
 | `.har/artifacts/dast/report.html` | ZAP HTML report |
 | `.har/artifacts/dast/report.json` | ZAP JSON report |
-| `.har/artifacts/dast/zap.log` | ZAP's console output |
+| `.har/artifacts/dast/zap.log` | Baseline script output, plus `zap.out` when startup is aborted |
+| `.har/artifacts/dast/zap.out` | ZAP's own log. A proxy bind failure shows up here while ZAP is still starting |
 | `.har/artifacts/dast/rules.tsv` | The rules the scan used |
 
 Stage JSON: `status` (`pass`, `fail`, `error`), `target`, `fail_count`,

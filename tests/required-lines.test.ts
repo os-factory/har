@@ -74,7 +74,7 @@ function verifiedChange(dir: string): string {
 const treeOf = (dir: string) => computeWorktreeSnapshot(dir).treeHash;
 
 describe('checkRequiredLines', () => {
-  it('is satisfied with no required line', () => {
+  it('is satisfied with no required pipeline', () => {
     const dir = initRepo([]);
     expect(checkRequiredLines(dir, dir, treeOf(dir))).toEqual({ lines: [], satisfied: true });
   });
@@ -117,7 +117,7 @@ describe('checkRequiredLines', () => {
     expect(checkRequiredLines(dir, dir, treeOf(dir)).lines[0].state).toBe('not-run');
   });
 
-  it('flags a required station the line does not have', () => {
+  it('flags a required station the pipeline does not have', () => {
     const dir = initRepo([['beta-line']]);
     const ledgerPath = path.join(dir, '.har', 'lines.json');
     const ledger = JSON.parse(fs.readFileSync(ledgerPath, 'utf8'));
@@ -127,24 +127,24 @@ describe('checkRequiredLines', () => {
   });
 });
 
-describe('checkCommitGate with required lines', () => {
-  it('allows a verified batch as before when no line is required', () => {
+describe('checkCommitGate with required pipelines', () => {
+  it('allows a verified batch as before when no pipeline is required', () => {
     const dir = initRepo([]);
     const worktree = verifiedChange(dir);
     expect(checkCommitGate(worktree).exitCode).toBe(0);
   });
 
-  it('blocks a verified batch until its required lines pass on the same tree', () => {
+  it('blocks a verified batch until its required pipelines pass on the same tree', () => {
     const dir = initRepo([['alpha-line', 'S1'], ['beta-line']]);
     const worktree = verifiedChange(dir);
 
     const blocked = checkCommitGate(worktree);
     expect(blocked.exitCode).toBe(1);
     const text = blocked.messages.join('\n');
-    expect(text).toContain('required lines have not passed on this exact change batch');
+    expect(text).toContain('required pipelines have not passed on this exact change batch');
     expect(text).toContain('alpha-line (required at S1): not run on this exact tree');
     expect(text).toContain('beta-line (required at S1): not run on this exact tree');
-    expect(text).toContain('har line gate --agent <agentId>');
+    expect(text).toContain('har pipeline gate --agent <agentId>');
     expect(text).not.toContain('no passing verification');
 
     recordLine(worktree, dir, 'alpha-line', 'S1', 'pass');
@@ -157,14 +157,14 @@ describe('checkCommitGate with required lines', () => {
     expect(checkCommitGate(worktree).exitCode).toBe(0);
   });
 
-  it('asks for verify and then the lines when neither ran', () => {
+  it('asks for verify and then the pipelines when neither ran', () => {
     const dir = initRepo([['beta-line']]);
     const worktree = addAgentWorktree(dir);
     fs.writeFileSync(path.join(worktree, 'a.txt'), 'change\n');
     sh(worktree, 'git add -A');
     const text = checkCommitGate(worktree).messages.join('\n');
     expect(text).toContain('no passing verification');
-    expect(text).toContain('Then the required lines: har line gate --agent <agentId>');
+    expect(text).toContain('Then the required pipelines: har pipeline gate --agent <agentId>');
   });
 
   it('only warns in warn mode', () => {
@@ -172,6 +172,6 @@ describe('checkCommitGate with required lines', () => {
     const worktree = verifiedChange(dir);
     const result = checkCommitGate(worktree);
     expect(result.exitCode).toBe(0);
-    expect(result.messages.join('\n')).toContain('har: warning — required lines have not passed');
+    expect(result.messages.join('\n')).toContain('har: warning — required pipelines have not passed');
   });
 });

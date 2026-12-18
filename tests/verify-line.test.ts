@@ -1,3 +1,4 @@
+import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -21,7 +22,20 @@ import { listLineGateRuns } from '../src/core/line-gates';
 import { checkRequiredLines } from '../src/core/line-results';
 import { resolveVerifyLineStation } from '../src/core/line-programs';
 import { buildVerifyPlan } from '../src/runtime';
-import { getVerifyStageIds, listImplicitLineIds, resolveVerifyLinePlan } from '../src/harness/verify-line';
+import { getVerifyStageIds, listImplicitLineIds, readVerifyLineProgram, resolveVerifyLinePlan } from '../src/harness/verify-line';
+import { lineProgramHash } from '../src/harness/lines';
+import { readPolicyDigest } from '../src/core/proof';
+
+// Reuse of an earlier pass is under test, which happens outside CI only
+// (ci.lines: rerun makes CI run every line): run as on a developer's machine.
+const savedCi = process.env.CI;
+beforeAll(() => {
+  delete process.env.CI;
+});
+afterAll(() => {
+  if (savedCi === undefined) delete process.env.CI;
+  else process.env.CI = savedCi;
+});
 
 // BE-3858: in a repo with the `verify` line and no verificationStages,
 // `har env verify` runs that line (quick, or full plus the other required lines).
@@ -160,7 +174,7 @@ function makeRepo(options: { legacy?: boolean; otherFails?: boolean } = {}): { m
   return { main, slot };
 }
 
-describe('the verify line plan', () => {
+describe('the verify pipeline plan', () => {
   it('quick runs the quick station, full every stage up to full, in gate order', () => {
     const { slot } = makeRepo();
     expect(resolveVerifyLinePlan(slot, { full: false })).toEqual({ lineId: 'verify', station: 'quick', stageIds: ['smoke'] });
@@ -180,6 +194,23 @@ describe('the verify line plan', () => {
     expect(plan.shellCommand).toContain('unset HAR_VERIFY_STAGES HAR_VERIFY_LINE');
   });
 
+  it("the verify policy digest is the verify line's program hash, and changes with its gate", () => {
+    const { slot } = makeRepo();
+    const before = readPolicyDigest(slot);
+    expect(before).toBe(lineProgramHash(readVerifyLineProgram(slot)!));
+
+    setGate(slot, 'verify', [['smoke', 'quick']]);
+    const after = readPolicyDigest(slot);
+    expect(after).toBe(lineProgramHash(readVerifyLineProgram(slot)!));
+    expect(after).not.toBe(before);
+  });
+
+  it('a repo that lists verificationStages keeps the digest of .har/stages.json', () => {
+    const { slot } = makeRepo({ legacy: true });
+    const bytes = fs.readFileSync(path.join(slot, '.har', 'stages.json'));
+    expect(readPolicyDigest(slot)).toBe(crypto.createHash('sha256').update(bytes).digest('hex'));
+  });
+
   it('hands the runner the station stage ids', () => {
     const { slot } = makeRepo();
     const plan = buildVerifyPlan(slot, 1, [], process.env);
@@ -187,7 +218,7 @@ describe('the verify line plan', () => {
     expect(plan.shellCommand).toContain(`export HAR_VERIFY_LINE='verify@quick'`);
   });
 
-  it('leaves verify out when --line is omitted, unless it is the only line', () => {
+  it('leaves verify out when --pipeline is omitted, unless it is the only pipeline', () => {
     const { slot } = makeRepo();
     expect(listImplicitLineIds(slot)).toEqual(['other-line']);
     expect(resolveVerifyLineStation(slot, { station: 'S1' })).toEqual({ factoryLine: 'other-line', station: 'S1' });
@@ -200,8 +231,8 @@ describe('the verify line plan', () => {
   });
 });
 
-describe('har env verify with the verify line (BE-3858)', () => {
-  it('quick runs verify@quick only and records it as the line gate', async () => {
+describe('har env verify with the verify pipeline (BE-3858)', () => {
+  it('quick runs verify@quick only and records it as the pipeline gate', async () => {
     const { main, slot } = makeRepo();
     const result = await runVerification({ repoPath: slot, agentId: 1, capture: true });
 
@@ -218,7 +249,7 @@ describe('har env verify with the verify line (BE-3858)', () => {
     ]);
   });
 
-  it('full runs verify@full, then the other required lines; the commit gate sees both', async () => {
+  it('full runs verify@full, then the other required pipelines; the commit gate sees both', async () => {
     const { main, slot } = makeRepo();
     const result = await runVerification({ repoPath: slot, agentId: 1, full: true, capture: true });
 
@@ -243,7 +274,7 @@ describe('har env verify with the verify line (BE-3858)', () => {
     expect(listLineGateRuns(main, { lineId: 'other-line' })).toHaveLength(1);
   });
 
-  it("full does not run the verify line twice when a stage reads outside the tree", async () => {
+  it("full does not run the verify pipeline twice when a stage reads outside the tree", async () => {
     const { main, slot } = makeRepo();
     editStages(slot, (registry) => {
       registry.stages.find((stage) => stage.id === 'unit')!.reuse = false;
@@ -256,7 +287,7 @@ describe('har env verify with the verify line (BE-3858)', () => {
     expect(listLineGateRuns(main, { lineId: 'verify' }).filter((run) => !run.reusedFrom)).toHaveLength(1);
   });
 
-  it('full fails when another required line fails', async () => {
+  it('full fails when another required pipeline fails', async () => {
     const { slot } = makeRepo({ otherFails: true });
     const result = await runVerification({ repoPath: slot, agentId: 1, full: true, capture: true });
 
@@ -281,13 +312,13 @@ describe('har env verify with the verify line (BE-3858)', () => {
     const result = await completeEnvironment({ repoPath: main, agentId: 1, verify: true, capture: true });
 
     expect(result.code).toBe(1);
-    expect(result.stderr).toContain('Required lines did not pass — session NOT completed.');
+    expect(result.stderr).toContain('Required pipelines did not pass — session NOT completed.');
     expect(result.stderr).toContain('other-line@S1: FAILED');
     expect(result.stderr).not.toContain('Verification failed');
     expect(result.verification?.status).toBe('fail');
   });
 
-  it('a failing verify line runs no other line', async () => {
+  it('a failing verify pipeline runs no other pipeline', async () => {
     const { slot } = makeRepo();
     writeScript(slot, 'unit', 'echo "unit broke" >&2\nexit 1');
     const result = await runVerification({ repoPath: slot, agentId: 1, full: true, capture: true });

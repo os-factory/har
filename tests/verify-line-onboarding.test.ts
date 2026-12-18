@@ -37,12 +37,12 @@ function gate(repoPath: string): string[] {
 
 const verifyLineFile = (repoPath: string) => path.join(repoPath, '.har', 'lines', 'verify', 'line.json');
 
-describe('onboarding creates the verify line (BE-3857)', () => {
+describe('onboarding creates the verify pipeline (BE-3857)', () => {
   // Each profile's gate is the list its template used to write, in the same order.
   it.each([
     ['default', ['typecheck@quick', 'api-health@quick', 'unit-tests@full', 'lint@full', 'readiness@full']],
     ['cli', ['typecheck@quick', 'unit-tests@full', 'lint@full', 'readiness@full']],
-  ] as const)('%s profile: a required verify line and no verificationStages', async (profile, expected) => {
+  ] as const)('%s profile: a required verify pipeline and no verificationStages', async (profile, expected) => {
     const repo = makeRepo();
     await initHarness({ repoPath: repo, profile });
 
@@ -75,7 +75,7 @@ describe('onboarding creates the verify line (BE-3857)', () => {
     expect(check.lines).toEqual([expect.objectContaining({ lineId: 'verify', requiredStation: 'full', state: 'not-run' })]);
   });
 
-  it('leaves out the stages another line registered', () => {
+  it('leaves out the stages another pipeline registered', () => {
     const repo = makeRepo();
     scaffoldHarnessBoilerplate(repo, { force: true, profile: 'cli' });
     applyLine(repo, 'example-line');
@@ -86,7 +86,7 @@ describe('onboarding creates the verify line (BE-3857)', () => {
     expect(gate(repo)).toEqual(['typecheck@quick', 'unit-tests@full', 'lint@full', 'readiness@full']);
   });
 
-  it('does nothing when the line exists or the repo still lists verificationStages', () => {
+  it('does nothing when the pipeline exists or the repo still lists verificationStages', () => {
     const repo = makeRepo();
     scaffoldHarnessBoilerplate(repo, { force: true, profile: 'cli' });
     expect(ensureVerifyLine(repo)).toBe(true);
@@ -105,8 +105,8 @@ describe('onboarding creates the verify line (BE-3857)', () => {
   });
 });
 
-describe('maintain and add-plugin with the verify line (BE-3857)', () => {
-  it('maintain only reports a missing verify line; --verify-line creates it, and leaves it alone after', async () => {
+describe('maintain and add-plugin with the verify pipeline (BE-3857)', () => {
+  it('maintain only reports a missing verify pipeline; --verify-line creates it, and leaves it alone after', async () => {
     const repo = makeRepo();
     scaffoldHarnessBoilerplate(repo, { force: true, profile: 'cli' });
     expect(readVerifyLineProgram(repo)).toBeNull();
@@ -131,7 +131,7 @@ describe('maintain and add-plugin with the verify line (BE-3857)', () => {
     expect(gate(repo)).toEqual(['typecheck@quick', 'unit-tests@full', 'readiness@full']);
   });
 
-  it('maintain leaves a repo that lists verificationStages on its list', async () => {
+  it('maintain moves a repo that lists verificationStages to the pipeline (BE-3859)', async () => {
     const repo = makeRepo();
     scaffoldHarnessBoilerplate(repo, { force: true, profile: 'cli' });
     const registryFile = path.join(repo, '.har', 'stages.json');
@@ -140,11 +140,12 @@ describe('maintain and add-plugin with the verify line (BE-3857)', () => {
     fs.writeFileSync(registryFile, JSON.stringify(registry, null, 2));
 
     await maintainHarness({ repoPath: repo, finalize: false });
-    expect(readCommittedStageRegistry(repo).verificationStages).toEqual(['typecheck', 'unit-tests']);
-    expect(readVerifyLineProgram(repo)).toBeNull();
+    expect(readCommittedStageRegistry(repo).verificationStages).toBeUndefined();
+    // Exactly the listed stages: maintain adds no default stage to a migrated line.
+    expect(gate(repo)).toEqual(['typecheck@quick', 'unit-tests@full']);
   });
 
-  it("add-plugin puts the plugin's stages on the line's full station", async () => {
+  it("add-plugin puts the plugin's stages on the pipeline's full station", async () => {
     const repo = makeRepo();
     await initHarness({ repoPath: repo, profile: 'cli' });
     applyPlugin(repo, 'gitleaks', { skipCi: true });

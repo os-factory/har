@@ -10,7 +10,7 @@
     {
       "id": "S1",
       "title": "Static",
-      "description": "Plugin files, script portability, the evidence-only contract, registration in HAR tests and docs, a fresh dist build, and the sample cases it needs.",
+      "description": "Plugin files, script portability, the evidence-only contract, harness.env settings har env launch accepts, registration in HAR tests and docs, a fresh dist build, and the sample cases it needs.",
       "work": {
         "source": "none",
         "ids": [],

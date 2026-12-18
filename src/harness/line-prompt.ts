@@ -15,7 +15,7 @@ export function lineAdaptationPromptFile(lineId: string): string {
  *
  * Deliberately does NOT tell the agent to "get full verify green on the new
  * stages": the stages this line registered are off `verify --full` by design
- * and are exercised by `har line gate`. Telling an agent otherwise is how a
+ * and are exercised by `har pipeline gate`. Telling an agent otherwise is how a
  * line quietly becomes a plugin.
  */
 export function buildLineAdaptationPrompt(
@@ -55,16 +55,16 @@ export function buildLineAdaptationPrompt(
 
   const optIn = program.gate.optInEnv
     ? `This line's gate is opt-in: stages run only when \`${program.gate.optInEnv}=1\`.`
-    : 'This line has no opt-in env var — `har line gate` runs its stages on demand.';
+    : 'This line has no opt-in env var — `har pipeline gate` runs its stages on demand.';
 
-  return `# Adapt the factory line: ${result.lineId}
+  return `# Adapt the verification pipeline: ${result.lineId}
 
 Installed from \`${result.source}\` into \`${path.basename(path.resolve(repoPath))}\`.
 Program: \`${result.programPath}\`
 
 ## What just happened
 
-A **factory line** was installed. A line is a *program* — an ordered set of
+A **verification pipeline** was installed. A pipeline is a *program* — an ordered set of
 stations plus a cumulative gate. It is not a verification plugin:
 
 ${registered}
@@ -88,7 +88,7 @@ ${gateRows || '| _(none)_ | | |'}
 Run it with:
 
 \`\`\`bash
-har line gate <station> --line ${result.lineId}
+har pipeline gate <station> --pipeline ${result.lineId}
 \`\`\`
 
 Never with \`har env verify --full\` — that is the whole point of the split.
@@ -119,7 +119,7 @@ ${warnings}
    \`.har/stages/\`.
 3. Leave \`gate.cumulative: true\` and \`handoff.autonomousShip: false\` alone —
    both are contract, not preference.
-4. Do **not** add line stages to \`verificationStages\`. If a check should gate
+4. Do **not** add pipeline stages to \`verificationStages\`. If a check should gate
    every verify, it belongs in a verification plugin instead
    (\`har env add-plugin\`), not on this line.
 5. Verify the harness still passes as before: \`har env verify <slot> --full\`.

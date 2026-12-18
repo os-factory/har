@@ -13,7 +13,7 @@ import {
 } from './schema';
 
 /**
- * The `verify` line (BE-3857, BE-3858): in a repo without `verificationStages`,
+ * The `verify` pipeline (BE-3857, BE-3858): in a repo without `verificationStages`,
  * `har env verify` runs this team line's gate — up to `quick` by default, up
  * to `full` with `--full`. Repos that still list `verificationStages` keep
  * running that list, unchanged.
@@ -30,7 +30,7 @@ export interface VerifyLinePlan {
   stageIds: string[];
 }
 
-/** The team `verify` line's program, when it is installed and readable. */
+/** The team `verify` pipeline's program, when it is installed and readable. */
 export function readVerifyLineProgram(repoPath: string): LineProgram | null {
   try {
     return readInstalledLineProgram(repoPath, VERIFY_LINE_ID, 'team');
@@ -56,9 +56,9 @@ export function hasVerificationStagesList(registry: HarnessStageRegistry): boole
 }
 
 /**
- * What `har env verify [--full]` runs from the `verify` line, or undefined when
+ * What `har env verify [--full]` runs from the `verify` pipeline, or undefined when
  * verify runs `verificationStages` instead (the repo lists them, or has no
- * `verify` line). `repoPath` is the definition root whose `.har/` is verified.
+ * `verify` pipeline). `repoPath` is the definition root whose `.har/` is verified.
  */
 export function resolveVerifyLinePlan(repoPath: string, options: { full: boolean }): VerifyLinePlan | undefined {
   const program = readVerifyLineProgram(repoPath);
@@ -76,7 +76,7 @@ export function resolveVerifyLinePlan(repoPath: string, options: { full: boolean
 
 /**
  * The registry as the verify engine and proofs see it: with `verificationStages`
- * filled from the `verify` line's full station when the repo has the line
+ * filled from the `verify` pipeline's full station when the repo has the line
  * instead of the list. A registry that lists `verificationStages` is returned
  * as is.
  */
@@ -86,14 +86,14 @@ export function withVerifyLinePlan(registry: HarnessStageRegistry, repoPath: str
   return plan ? { ...registry, verificationStages: plan.stageIds } : registry;
 }
 
-/** The stage ids full verify runs: the `verify` line's full station, else `verificationStages`. */
+/** The stage ids full verify runs: the `verify` pipeline's full station, else `verificationStages`. */
 export function getVerifyStageIds(repoPath: string): string[] {
   const plan = resolveVerifyLinePlan(repoPath, { full: true });
   return plan ? plan.stageIds : getVerificationStageIds(repoPath);
 }
 
 /**
- * The lines a command picks from when `--line` is omitted: every installed
+ * The lines a command picks from when `--pipeline` is omitted: every installed
  * line except `verify`, which every onboarded repo has — so "the only line"
  * still means the repo's own line. `verify` counts only when it is the sole line.
  */
@@ -114,7 +114,7 @@ The checks \`har env verify\` runs. This repository has this line instead of a
 - \`full\`: everything in \`quick\` plus the rest. \`har env verify <id> --full\`
   runs it, then every other required line.
 
-The line is required up to \`full\`, so the commit gate refuses a change until
+The pipeline is required up to \`full\`, so the commit gate refuses a change until
 it has passed on exactly that change.
 
 The stages themselves (commands, scripts) are defined in \`.har/stages.json\`.

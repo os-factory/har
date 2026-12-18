@@ -1,0 +1,10 @@
+{
+  "kind": "line",
+  "id": "verify",
+  "title": "Verify",
+  "program": "line.json",
+  "files": [],
+  "stages": [],
+  "nextSteps": [],
+  "docsPath": ".har/lines/verify/README.md"
+}

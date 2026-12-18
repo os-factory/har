@@ -93,8 +93,8 @@
     }
   ],
   "nextSteps": [
-    "har line describe external-worktree",
-    "har line gate S3 --line external-worktree"
+    "har pipeline describe external-worktree",
+    "har pipeline gate S3 --pipeline external-worktree"
   ],
   "docsPath": ".har/lines/external-worktree/README.md"
 }

@@ -27,10 +27,15 @@ for full verification. A later source edit invalidates that validation.
 Every `har env verify` is a new **factory run**: its own run id, its own stage logs
 in `.har/artifacts/<factory-run-id>/` and its own verification trace, even when the
 tree was verified before. A failed verify followed by a passing one of the same tree
-(for example after a [factory line](/docs/guides/factory-lines/) gate) is two runs,
+(for example after a [verification pipeline](/docs/guides/verification-pipelines/) gate) is two runs,
 and both reach Mission Control and every other receiver. The validation record of a
 tree points at its **latest** run: that is the verify the commit gate checks, and
 the run a commit of that tree binds to, in its proof and trailers.
+
+`har env verify <id> --full` is the way to verify a change: it runs the `verify`
+pipeline up to `full`, then every other required line. To run one line on its own, use
+`har pipeline gate`; a run of the `verify` pipeline with `--agent <id>` is recorded as a
+verify, exactly as `har env verify` records it.
 
 ## Install the commit gate
 
@@ -75,16 +80,16 @@ writes nothing there on launch and prints one line pointing at
 
 The gate is intentionally based on content, not timestamps or branch names.
 
-When the repo marks [factory lines](/docs/guides/factory-lines/) as required
-(`har line require <id>`), the gate also checks that each required line passed on
+When the repo marks [verification pipelines](/docs/guides/verification-pipelines/) as required
+(`har pipeline require <id>`), the gate also checks that each required pipeline passed on
 the same tree, at its required station or a later one: run them with
-`har line gate --agent <agentId>` after the full verify. `har env complete`
+`har pipeline gate --agent <agentId>` after the full verify. `har env complete`
 checks the same, and `complete --verify` runs the required lines after the verify.
-A repo with no required line commits exactly as before.
+A repo with no required pipeline commits exactly as before.
 
-A repository onboarded with a HAR that has the `verify` line gets that line, required
+A repository onboarded with a HAR that has the `verify` pipeline gets that line, required
 up to `full`, instead of a `verificationStages` list. There, `har env verify <id>
---full` is all the gate needs: it runs the `verify` line up to `full`, records
+--full` is all the gate needs: it runs the `verify` pipeline up to `full`, records
 the result for the tree, then runs every other required line.
 
 ### Husky and other managed hooks (`core.hooksPath`)
@@ -165,6 +170,56 @@ The first harness commit is the exception: it lands in the main checkout before 
 slot exists, so it has no proof yet. See
 [Quick start](/docs/getting-started/quick-start/#2-adapt-then-commit-the-harness).
 
+## Run HAR in CI
+
+CI runs the same full verify as a developer: `har env verify <id> --full` runs
+the `verify` pipeline up to `full`, then every line you marked with
+`har pipeline require`, and fails when any of them fails:
+
+```yaml
+name: Verify
+on: pull_request
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm install -g @osfactory/har
+      # --no-worktree: run the stages in this checkout, where the dependencies are installed.
+      - run: har env launch 1 --no-worktree
+      - run: har env verify 1 --full
+```
+
+To run one line that is not required, name it and the station to run up to:
+`har pipeline gate S1 --pipeline usage-integrity --agent 1`. Call `har pipeline gate`
+rather than a station's script: HAR exports the slot environment the stages
+need, records the run, and applies the same rules as on a developer's machine.
+
+How CI checks pipelines is a setting in `.har/stages.json`:
+
+```json
+{
+  "ci": { "lines": "rerun" }
+}
+```
+
+`rerun`, the default and for now the only value, runs every line in CI (in
+`har env verify --full` and in `har pipeline gate`) and never takes a pass recorded
+earlier for the same tree. HAR knows it is in CI
+from the `CI` environment variable, which GitHub Actions and most CI services
+set. A value that checks the pipelines' [proofs](#factory-commits-proofs) instead
+of running them again is planned.
+
+When `har pipeline gate` runs in CI and the repository has no required pipeline (it
+still lists `verificationStages`, or nothing is required), nothing runs: HAR
+prints a warning and the step passes. To make that a failure, set
+`"ci": { "lines": "rerun", "requireLines": true }`. A repository on the
+`verify` pipeline always has `verify` required, so it never gets here.
+
 ## Factory Commits proofs
 
 Setup, levels, pushing notes and squash merges are covered in
@@ -194,7 +249,12 @@ HAR_FACTORY_PROOF=notes            # off | notes | notes+trailers (unset: off)
     verify adds it to HEAD's note itself;
   - `har hooks install` runs `git factory setup` (a fetch refspec into the
     tracking ref `refs/notes/remotes/<remote>/factory`, `notes.rewriteRef`), and
-    `har hooks uninstall` undoes it. Publish notes with `har proof sync`.
+    `har hooks uninstall` undoes it;
+  - `har hooks install` also adds a `pre-push` hook: on `git push`, it publishes
+    the pushed commits' proofs before the branch (notes with
+    `HAR_FACTORY_PROOF_PUSH=on`, Kerno when connected), never blocking the push.
+    `har proof publish` does the same without a push; see
+    [Push and fetch notes](/docs/guides/factory-commits/#push-and-fetch-notes).
 - `notes+trailers`: everything in `notes`, plus a managed commit-msg hook that
   adds `Factory-Run` and `Factory-Attestation` trailers for a verified tree, and a
   `Work-Unit` trailer when the slot was bound to a work unit (`--work-id` at
@@ -209,7 +269,7 @@ Proofs never block verify or a commit. When `git-factory` fails, or is missing
 under an explicit mode, HAR prints one line and carries on. Predicates never contain absolute paths,
 prompts, or work-unit titles or URLs.
 
-Under `notes` or `notes+trailers`, HAR installs factory-proof 0.4.0 in
+Under `notes` or `notes+trailers`, HAR installs factory-proof 0.4.1 in
 `~/.har/factory-proof` on `har env launch` and `har hooks install`, needs 0.2.0 or newer, and treats an older `git-factory` as
 missing; `har hooks status` shows what it found.
 Every HAR proof has `environment.trust: self-reported`, in CI too: the agent runs as
@@ -217,7 +277,8 @@ the developer, so a proof records what this checkout reports, not an independent
 attestation. See [Trust](/docs/guides/factory-commits/#trust-proofs-are-self-reported).
 
 Inspect and verify proofs with `har proof show [rev]` and
-`har proof verify [rev|A..B] [--min-level L0|L1|L2|L3] [--allowed-signers <file>] [--json]`.
+`har proof verify [rev|A..B] [--min-level L0|L1|L2|L3] [--allowed-signers <file>] [--covers <policy>[:<stage>]] [--wait <duration>] [--json]`
+(`--covers` and `--wait`: see [In CI](/docs/guides/factory-commits/#in-ci-skip-the-tests-a-proof-already-ran)).
 MCP agents use `har_proof_show` and `har_proof_verify`. Both pass `git factory`
 output and exit codes through. The minimum level defaults to L1 for one commit and
 for a range.

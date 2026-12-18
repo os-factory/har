@@ -15,10 +15,12 @@ import {
   type LineDescription,
   type RunLineGateResult,
 } from '../../core/lines';
-import { divider, error, header, info, success, warn } from '../../utils/logging';
+import { dim, divider, error, header, info, success, warn } from '../../utils/logging';
 import { LINE_SCOPES, lineScopeAudience, type LineScope } from '../../harness/line-scope';
 import { noteSessionWorktreeRedirect } from '../session-worktree-note';
+import { noteDeprecatedLineCommand, noteDeprecatedLineFlag } from '../deprecated-names';
 import { cliLineHint, shellArg } from '../../core/line-programs';
+import { verifyLineRunner } from '../../core/run-service';
 
 function handleLineCreate(argv: {
   id?: string;
@@ -32,14 +34,14 @@ function handleLineCreate(argv: {
   personal: boolean;
 }): Promise<void> | void {
   if (!argv.id) {
-    error('Missing line id. Usage: har line create <id> [--stations S1,S2] [--title "..."]');
+    error('Missing pipeline id. Usage: har pipeline create <id> [--stations S1,S2] [--title "..."]');
     return finishCommand(1);
   }
 
   const repoPath = path.resolve(argv.repo);
-  header('har line create');
+  header('har pipeline create');
   info(`Repository: ${repoPath}`);
-  info(`Line: ${argv.id}`);
+  info(`Pipeline: ${argv.id}`);
 
   try {
     const result = createLineBundle(repoPath, {
@@ -54,7 +56,7 @@ function handleLineCreate(argv: {
     });
 
     divider();
-    success(`Factory line scaffolded: ${result.lineDirRel}/ [${result.scope}]`);
+    success(`Verification pipeline scaffolded: ${result.lineDirRel}/ [${result.scope}]`);
     info(`Who sees it: ${lineScopeAudience(result.scope)}`);
     for (const file of result.filesWritten) {
       info(`  + ${file}`);
@@ -79,14 +81,14 @@ function handleLineAdd(argv: {
   personal: boolean;
 }): Promise<void> | void {
   if (!argv.spec) {
-    error('Missing line spec. Usage: har line add <id|path|npm|git>');
+    error('Missing pipeline spec. Usage: har pipeline add <id|path|npm|git>');
     return finishCommand(1);
   }
 
   const repoPath = path.resolve(argv.repo);
-  header('har line add');
+  header('har pipeline add');
   info(`Repository: ${repoPath}`);
-  info(`Line: ${argv.spec}`);
+  info(`Pipeline: ${argv.spec}`);
 
   try {
     const result = addLine(repoPath, argv.spec, {
@@ -97,9 +99,9 @@ function handleLineAdd(argv: {
     info(`Scope: ${result.scope} — who sees it: ${lineScopeAudience(result.scope)}`);
     divider();
     console.error('');
-    console.error('  verificationStages unchanged — line gate stages are opt-in.');
+    console.error('  verificationStages unchanged — pipeline gate stages are opt-in.');
     console.error(
-      `  Run the gate with: har line gate ${result.firstGatedStationId} --line ${result.lineId}`,
+      `  Run the gate with: har pipeline gate ${result.firstGatedStationId} --pipeline ${result.lineId}`,
     );
     console.error('');
     console.error('  Next steps:');
@@ -114,7 +116,7 @@ function handleLineAdd(argv: {
 
 function handleLinePromote(argv: { id?: string; repo: string; json: boolean }): Promise<void> | void {
   if (!argv.id) {
-    error('Missing line id. Usage: har line promote <id>');
+    error('Missing pipeline id. Usage: har pipeline promote <id>');
     return finishCommand(1);
   }
   const repoPath = path.resolve(argv.repo);
@@ -124,8 +126,8 @@ function handleLinePromote(argv: { id?: string; repo: string; json: boolean }): 
       console.log(JSON.stringify(result, null, 2));
       return;
     }
-    header('har line promote');
-    success(`Promoted ${result.lineId} to a team line: ${result.lineDirRel}/`);
+    header('har pipeline promote');
+    success(`Promoted ${result.lineId} to a team pipeline: ${result.lineDirRel}/`);
     info(
       result.stageIds.length > 0
         ? `Moved stage(s) to .har/stages.json (NOT on verify): ${result.stageIds.join(', ')}`
@@ -144,9 +146,16 @@ function handleLinePromote(argv: { id?: string; repo: string; json: boolean }): 
   }
 }
 
-export function printGateStages(result: RunLineGateResult): void {
+/**
+ * A gate run's stages and proof, under its one-line verdict. A reused pass ran
+ * nothing: one line saying which run it reused, or nothing at all when that run
+ * is `thisRun` (the verify that just ran the `verify` pipeline).
+ */
+export function printGateStages(result: RunLineGateResult, options: { thisRun?: string } = {}): void {
   if (result.reusedFrom) {
-    info(`Already passed on this tree (gate run ${result.reusedFrom.slice(0, 8)}): nothing ran. --rerun runs it again.`);
+    if (result.reusedFrom !== options.thisRun) {
+      dim(`  nothing ran: reuses gate run ${result.reusedFrom.slice(0, 8)} (--rerun runs it again)`);
+    }
     return;
   }
   if (result.skipped) {
@@ -166,9 +175,14 @@ export function printGateStages(result: RunLineGateResult): void {
         : '';
     console.error(`  ${mark} ${stage.stageId}  from ${stage.fromStation}  ${stage.status}${ms}${detail}`);
   }
+  for (const outcome of [result.proof, result.proofNote]) {
+    if (!outcome) continue;
+    if (outcome.status === 'attested') info(`  ${outcome.message}`);
+    else warn(`  ${outcome.message}`);
+  }
 }
 
-/** Several lines in one call: required (default), named (--line, repeatable) or every team line (--all). */
+/** Several lines in one call: required (default), named (--pipeline, repeatable) or every team line (--all). */
 async function handleLineGates(argv: {
   station?: string;
   repoPath: string;
@@ -187,6 +201,8 @@ async function handleLineGates(argv: {
     agentId: argv.agent,
     force: argv.force,
     rerun: argv.rerun,
+    requireLinesInCi: true,
+    runVerifyLine: verifyLineRunner,
   });
 
   if (argv.json) {
@@ -194,10 +210,15 @@ async function handleLineGates(argv: {
     return finishCommand(result.pass ? 0 : 1);
   }
 
-  header(`har line gate (${result.selection === 'required' ? 'required lines' : result.selection === 'all' ? 'all team lines' : 'named lines'})`);
+  header(`har pipeline gate (${result.selection === 'required' ? 'required pipelines' : result.selection === 'all' ? 'all team pipelines' : 'named pipelines'})`);
+  if (result.ciLines === 'rerun') {
+    info('CI (ci.lines: rerun): running every line, never taking a pass recorded earlier for this tree');
+  }
   if (result.message) {
-    info(result.message);
-    return finishCommand(0);
+    if (!result.pass) error(result.message);
+    else if (result.warning) warn(result.message);
+    else info(result.message);
+    return finishCommand(result.pass ? 0 : 1);
   }
   for (const line of result.lines) {
     const required = result.targets.find((t) => t.lineId === line.lineId)?.required ? ', required' : '';
@@ -211,9 +232,9 @@ async function handleLineGates(argv: {
   divider();
   const ran = result.lines.length + result.errors.length;
   if (result.pass) {
-    success(`All ${ran} line gate(s) passed`);
+    success(`All ${ran} pipeline gate(s) passed`);
   } else {
-    error(`Line gates failed: ${result.lines.filter((l) => !l.pass && !l.skipped).length + result.errors.length} of ${ran} did not pass`);
+    error(`Pipeline gates failed: ${result.lines.filter((l) => !l.pass && !l.skipped).length + result.errors.length} of ${ran} did not pass`);
   }
   return finishCommand(result.pass ? 0 : 1);
 }
@@ -231,8 +252,8 @@ async function handleLineGate(argv: {
   const repoPath = path.resolve(argv.repo);
   const lines = argv.line === undefined ? [] : ([] as string[]).concat(argv.line);
   try {
-    // `har line gate <station> [--line <id>]` keeps its single-line output and JSON;
-    // everything else (no station, several --line, --all) runs several lines.
+    // `har pipeline gate <station> [--pipeline <id>]` keeps its single-line output and JSON;
+    // everything else (no station, several --pipeline, --all) runs several lines.
     if (!argv.station || lines.length > 1 || argv.all) {
       return await handleLineGates({
         station: argv.station,
@@ -253,9 +274,10 @@ async function handleLineGate(argv: {
       agentId: argv.agent,
       force: argv.force,
       rerun: argv.rerun,
+      runVerifyLine: verifyLineRunner,
       lineHint: cliLineHint((id) =>
         [
-          `har line gate ${shellArg(argv.station as string)} --line ${id}`,
+          `har pipeline gate ${shellArg(argv.station as string)} --pipeline ${id}`,
           argv.agent !== undefined ? `--agent ${argv.agent}` : '',
           argv.repo !== '.' ? `--repo ${shellArg(argv.repo)}` : '',
           argv.force ? '--force' : '',
@@ -272,7 +294,7 @@ async function handleLineGate(argv: {
       return finishCommand(result.pass ? 0 : 1);
     }
 
-    header(`har line gate ${result.station} (${result.lineId}, ${result.scope})`);
+    header(`har pipeline gate ${result.station} (${result.lineId}, ${result.scope})`);
     printGateStages(result);
     if (result.skipped) return;
     divider();
@@ -300,7 +322,7 @@ function handleLineRequire(argv: {
   json: boolean;
 }): Promise<void> | void {
   if (!argv.id) {
-    error('Missing line id. Usage: har line require <id> [--station S]');
+    error('Missing pipeline id. Usage: har pipeline require <id> [--station S]');
     return finishCommand(1);
   }
   try {
@@ -323,7 +345,7 @@ function handleLineRequire(argv: {
 
 function handleLineUnrequire(argv: { id?: string; repo: string; json: boolean }): Promise<void> | void {
   if (!argv.id) {
-    error('Missing line id. Usage: har line unrequire <id>');
+    error('Missing pipeline id. Usage: har pipeline unrequire <id>');
     return finishCommand(1);
   }
   try {
@@ -356,9 +378,9 @@ function handleLineList(argv: { repo: string; json: boolean; scope?: string }): 
   }
 
   if (list.installed.length === 0) {
-    console.log('No factory line installed.');
+    console.log('No verification pipeline installed.');
   } else {
-    console.log('Installed lines (never run by "har env verify" unless picked):');
+    console.log('Installed pipelines (never run by "har env verify" unless picked):');
     for (const line of list.installed) {
       if (line.unreadable) {
         console.log(`  ✗ ${line.lineId}  unreadable — ${line.unreadable}`);
@@ -377,7 +399,7 @@ function handleLineList(argv: { repo: string; json: boolean; scope?: string }): 
 
   if (list.available.length > 0) {
     console.log('');
-    console.log('Available to install (har line add <id>):');
+    console.log('Available to install (har pipeline add <id>):');
     for (const line of list.available) {
       const where =
         line.source !== 'local'
@@ -392,8 +414,8 @@ function handleLineList(argv: { repo: string; json: boolean; scope?: string }): 
   console.log('');
   console.log(
     list.installed.length > 0
-      ? 'What a line checks: har line describe <id>'
-      : 'Scaffold one: har line create <id>   •   Install one: har line add <spec>',
+      ? 'What a pipeline checks: har pipeline describe <id>'
+      : 'Scaffold one: har pipeline create <id>   •   Install one: har pipeline add <spec>',
   );
 }
 
@@ -479,8 +501,8 @@ function handleLineDescribe(argv: { id?: string; repo: string; json: boolean }):
       return;
     }
     if (lines.length === 0) {
-      info('No factory line installed.');
-      info('Scaffold one: har line create <id>   •   Install one: har line add <spec>');
+      info('No verification pipeline installed.');
+      info('Scaffold one: har pipeline create <id>   •   Install one: har pipeline add <spec>');
       return;
     }
     lines.forEach((line, index) => {
@@ -506,20 +528,22 @@ function parseStations(value: unknown): string[] | undefined {
 }
 
 export const lineCommand = {
-  command: 'line <subcommand>',
+  command: 'pipeline <subcommand>',
+  aliases: ['line'],
   describe:
-    'Factory lines: multi-station programs with a cumulative gate that never joins verificationStages',
+    'Verification pipelines: multi-station programs with a cumulative gate that never joins verificationStages',
   builder: (yargs: Argv) =>
     yargs
+      .middleware(noteDeprecatedLineCommand)
       .middleware(noteSessionWorktreeRedirect)
       .command(
         'create [id]',
         'Scaffold a project-owned line at .har/lines/<id>/ (or .har/local/lines/<id>/ with --personal)',
         (y: Argv) =>
           y
-            .positional('id', { type: 'string', describe: 'Line id (lowercase slug, e.g. onboarding-line)' })
+            .positional('id', { type: 'string', describe: 'Pipeline id (lowercase slug, e.g. onboarding-line)' })
             .option('repo', { type: 'string', default: '.', describe: 'Path to the repository' })
-            .option('title', { type: 'string', describe: 'Human-readable line title' })
+            .option('title', { type: 'string', describe: 'Human-readable pipeline title' })
             .option('description', { type: 'string', describe: 'One-paragraph description of the program' })
             .option('stations', {
               type: 'string',
@@ -534,7 +558,7 @@ export const lineCommand = {
               type: 'string',
               describe: 'Env var that must be "1" for the gate to run (e.g. HAR_FIXTURE_E2E)',
             })
-            .option('force', { type: 'boolean', default: false, describe: 'Overwrite an existing line' })
+            .option('force', { type: 'boolean', default: false, describe: 'Overwrite an existing pipeline' })
             .option('personal', {
               type: 'boolean',
               default: false,
@@ -555,18 +579,18 @@ export const lineCommand = {
       )
       .command(
         'add [spec]',
-        'Install a line bundle (local id, path, npm package, or git URL) — never touches verificationStages',
+        'Install a pipeline bundle (local id, path, npm package, or git URL) — never touches verificationStages',
         (y: Argv) =>
           y
             .positional('spec', {
               type: 'string',
-              describe: 'Line id, path (./line), npm package (@org/pkg), or git URL (github:org/repo)',
+              describe: 'Pipeline id, path (./line), npm package (@org/pkg), or git URL (github:org/repo)',
             })
             .option('repo', { type: 'string', default: '.', describe: 'Path to the repository' })
             .option('force', {
               type: 'boolean',
               default: false,
-              describe: 'Overwrite existing line files and stage entries',
+              describe: 'Overwrite existing pipeline files and stage entries',
             })
             .option('personal', {
               type: 'boolean',
@@ -583,16 +607,20 @@ export const lineCommand = {
       )
       .command(
         'gate [station]',
-        'Run line gates (does NOT run verify and does not widen it): every required line by default, the lines named with --line (repeatable), or every team line with --all',
+        'Run pipeline gates (never widens the verify plan; a run of the verify line with --agent is a verify): every required pipeline by default, the pipelines named with --pipeline (repeatable), or every team line with --all',
         (y: Argv) =>
           y
             .positional('station', {
               type: 'string',
-              describe: "Station id (e.g. S1); with one --line, run up to it (default: the line's last station)",
+              describe: "Station id (e.g. S1); with one --pipeline, run up to it (default: the pipeline's last station)",
             })
             .option('repo', { type: 'string', default: '.', describe: 'Path to the repository' })
-            .option('line', { type: 'string', describe: 'Line to run (repeatable); default: every required line' })
-            .option('all', { type: 'boolean', default: false, describe: 'Run every team line to its last station' })
+            .option('pipeline', {
+              alias: 'line',
+              type: 'string',
+              describe: 'Pipeline to run (repeatable); default: every required pipeline',
+            })
+            .option('all', { type: 'boolean', default: false, describe: 'Run every team pipeline to its last station' })
             .option('agent', { type: 'number', describe: 'Agent slot to run the stages in' })
             .option('force', {
               type: 'boolean',
@@ -603,27 +631,29 @@ export const lineCommand = {
               type: 'boolean',
               default: false,
               describe:
-                'Run everything: do not skip a line that already passed on this tree, nor share a stage between lines',
+                'Run everything: do not skip a line that already passed on this tree, nor share a stage between pipelines',
             })
             .option('json', { type: 'boolean', default: false, describe: 'Emit structured JSON' }),
-        (argv) =>
-          handleLineGate({
+        (argv) => {
+          noteDeprecatedLineFlag();
+          return handleLineGate({
             station: argv.station as string | undefined,
             repo: argv.repo as string,
-            line: argv.line as string | string[] | undefined,
+            line: argv.pipeline as string | string[] | undefined,
             all: argv.all as boolean,
             agent: argv.agent as number | undefined,
             force: argv.force as boolean,
             rerun: argv.rerun as boolean,
             json: argv.json as boolean,
-          }),
+          });
+        },
       )
       .command(
         'promote [id]',
         'Share a personal line with the team: move it from .har/local/ into the committed .har/ (one way — there is no demote)',
         (y: Argv) =>
           y
-            .positional('id', { type: 'string', describe: 'Personal line id' })
+            .positional('id', { type: 'string', describe: 'Personal pipeline id' })
             .option('repo', { type: 'string', default: '.', describe: 'Path to the repository' })
             .option('json', { type: 'boolean', default: false, describe: 'Emit structured JSON' }),
         (argv) =>
@@ -635,11 +665,11 @@ export const lineCommand = {
       )
       .command(
         'require [id]',
-        'Mark a team line as required up to a station (default: its last). Committed in .har/lines.json; CI checks it, nothing runs here',
+        'Mark a team pipeline as required up to a station (default: its last). Committed in .har/lines.json; CI checks it, nothing runs here',
         (y: Argv) =>
           y
-            .positional('id', { type: 'string', describe: 'Team line id' })
-            .option('station', { type: 'string', describe: "Required up to this station (default: the line's last)" })
+            .positional('id', { type: 'string', describe: 'Team pipeline id' })
+            .option('station', { type: 'string', describe: "Required up to this station (default: the pipeline's last)" })
             .option('repo', { type: 'string', default: '.', describe: 'Path to the repository' })
             .option('json', { type: 'boolean', default: false, describe: 'Emit structured JSON' }),
         (argv) =>
@@ -652,10 +682,10 @@ export const lineCommand = {
       )
       .command(
         'unrequire [id]',
-        "Drop a team line's required policy from .har/lines.json",
+        "Drop a team pipeline's required policy from .har/lines.json",
         (y: Argv) =>
           y
-            .positional('id', { type: 'string', describe: 'Team line id' })
+            .positional('id', { type: 'string', describe: 'Team pipeline id' })
             .option('repo', { type: 'string', default: '.', describe: 'Path to the repository' })
             .option('json', { type: 'boolean', default: false, describe: 'Emit structured JSON' }),
         (argv) =>
@@ -667,7 +697,7 @@ export const lineCommand = {
       )
       .command(
         'list',
-        'List installed lines (what each covers, progress, how to run it) and lines available to install',
+        'List installed pipelines (what each covers, progress, how to run it) and pipelines available to install',
         (y: Argv) =>
           y
             .option('repo', { type: 'string', default: '.', describe: 'Path to the repository' })
@@ -675,7 +705,7 @@ export const lineCommand = {
             .option('scope', {
               type: 'string',
               choices: [...LINE_SCOPES],
-              describe: 'Only team (committed) or personal (gitignored) lines',
+              describe: 'Only team (committed) or personal (gitignored) pipelines',
             }),
         (argv) =>
           handleLineList({
@@ -686,10 +716,10 @@ export const lineCommand = {
       )
       .command(
         'describe [id]',
-        'Show what an installed line checks and where it stands: stations, gate progress, gate stages, slots in flight, how to run it (all lines when no id)',
+        'Show what an installed pipeline checks and where it stands: stations, gate progress, gate stages, slots in flight, how to run it (all pipelines when no id)',
         (y: Argv) =>
           y
-            .positional('id', { type: 'string', describe: 'Line id (default: every installed line)' })
+            .positional('id', { type: 'string', describe: 'Pipeline id (default: every installed pipeline)' })
             .option('repo', { type: 'string', default: '.', describe: 'Path to the repository' })
             .option('json', { type: 'boolean', default: false, describe: 'Emit structured JSON' }),
         (argv) =>

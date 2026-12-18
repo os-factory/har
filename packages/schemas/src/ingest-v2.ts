@@ -28,6 +28,7 @@ export const INGEST_V2_PATHS = {
   capabilities: 'v2/capabilities',
   records: 'v2/records',
   proofs: 'v2/proofs',
+  proofsLookup: 'v2/proofs/lookup',
   evidenceMissing: 'v2/evidence/missing',
   /** `PUT v2/evidence/{sha256}` */
   evidencePrefix: 'v2/evidence/',
@@ -239,8 +240,13 @@ export const IngestV2FactoryRunRecordSchema = z.object({
   tree: GitObjectIdSchema,
   verdict: z.enum(INGEST_V2_VERDICTS),
   policy: z.object({
+    /**
+     * What kind of run this is (ADR 0005): `har-verify-full` a full verify, the only
+     * kind that counts as a full verification; `har-verify-quick` a quick verify;
+     * `line:<line>/<station>` a factory line's run, which is not a verify.
+     */
     id: IngestV2IdSchema,
-    /** sha256 hex of the policy source (`.har/stages.json`). */
+    /** sha256 hex of the policy: for a verify, the `verify` line's `programHash` (or `.har/stages.json` in a repo that lists `verificationStages`); for a line run, the line's `programHash` (its program as parsed). */
     digest: Sha256HexSchema.nullable().optional(),
     required: z.array(IngestV2IdSchema),
   }),
@@ -531,6 +537,35 @@ export const IngestV2ProofsResponseSchema = z.object({
     .optional(),
 });
 export type IngestV2ProofsResponse = z.infer<typeof IngestV2ProofsResponseSchema>;
+
+/**
+ * `POST v2/proofs/lookup`: the proofs a receiver holds for these commits and
+ * trees, at most {@link INGEST_V2_MAX_PROOF_LOOKUP} together. Optional for a
+ * receiver (Kerno answers it); one that does not answers 404.
+ */
+export const INGEST_V2_MAX_PROOF_LOOKUP = 250;
+export const IngestV2ProofsLookupRequestSchema = z
+  .object({ shas: z.array(GitObjectIdSchema).default([]), trees: z.array(GitObjectIdSchema).default([]) })
+  .refine((body) => body.shas.length + body.trees.length <= INGEST_V2_MAX_PROOF_LOOKUP, {
+    message: `at most ${INGEST_V2_MAX_PROOF_LOOKUP} commits and trees`,
+  });
+export type IngestV2ProofsLookupRequest = z.infer<typeof IngestV2ProofsLookupRequestSchema>;
+
+/**
+ * The stored envelopes, newest first. The receiver is a transport, not a
+ * signer (SPEC §7.4): it gives no verdict, and the caller checks each one.
+ */
+export const IngestV2ProofsLookupResponseSchema = z.object({
+  proofs: z.array(
+    z.object({
+      statementDigest: StatementDigestSchema,
+      predicateType: z.string().nullable().optional(),
+      tree: z.string().nullable().optional(),
+      envelope: DsseEnvelopeSchema,
+    }),
+  ),
+});
+export type IngestV2ProofsLookupResponse = z.infer<typeof IngestV2ProofsLookupResponseSchema>;
 
 // ---------------------------------------------------------------------------
 // Evidence (POST v2/evidence/missing, PUT v2/evidence/{sha256})

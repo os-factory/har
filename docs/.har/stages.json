@@ -6,22 +6,11 @@
     "min": 1,
     "max": 5
   },
-  "verificationStages": [
-    "typecheck",
-    "site-health",
-    "unit-tests",
-    "lint",
-    "drift",
-    "build",
-    "links",
-    "readiness",
-    "browser-e2e"
-  ],
   "stages": [
     {
       "id": "setup-infra",
       "kind": "setup",
-      "description": "Shared infrastructure (no-op for docs \u2014 no Docker services)",
+      "description": "Shared infrastructure (no-op for docs — no Docker services)",
       "artifacts": []
     },
     {

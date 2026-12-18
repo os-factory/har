@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 
 /**
- * This repo dogfoods its own factory lines (.har/lines/<id>/). `har line add`
+ * This repo dogfoods its own verification pipelines (.har/lines/<id>/). `har pipeline add`
  * copies each bundle file to its `dest`, and the gate runs those installed
  * copies, not the bundle. An edit to only one side makes the gate run stale
  * code, or makes CI (which watches paths) skip a change that matters.
@@ -30,7 +30,7 @@ const cases = ledger.lines.flatMap((line) => {
   }));
 });
 
-describe('in-repo factory lines: installed copies match their bundle', () => {
+describe('in-repo verification pipelines: installed copies match their bundle', () => {
   it('finds line files to check', () => {
     expect(cases.length).toBeGreaterThan(0);
   });

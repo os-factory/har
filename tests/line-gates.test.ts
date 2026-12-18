@@ -42,8 +42,8 @@ afterEach(() => {
   fs.rmSync(repoPath, { recursive: true, force: true });
 });
 
-describe('line gate records', () => {
-  it('tags each stage run with the line and records the gate run', async () => {
+describe('pipeline gate records', () => {
+  it('tags each stage run with the pipeline and records the gate run', async () => {
     const runId = crypto.randomUUID();
     runStageMock.mockResolvedValue({ status: 'pass', durationMs: 12, data: { runId } });
 
@@ -119,7 +119,7 @@ describe('line gate records', () => {
     expect(gitignore.split('\n')).toContain('line-gates/');
   });
 
-  it('lists gate runs newest first and filters by line', () => {
+  it('lists gate runs newest first and filters by pipeline', () => {
     const base = { lineId: 'example-line', repoPath, stages: [], pass: true, skipped: false };
     recordLineGateRun({
       ...base,
@@ -142,7 +142,7 @@ describe('line gate records', () => {
 });
 
 describe('run records', () => {
-  it('persist the line context they ran under', () => {
+  it('persist the pipeline context they ran under', () => {
     const line = { lineId: 'example-line', stationId: 'S2', gateRunId: crypto.randomUUID() };
     const run = createRun({ repoPath, line }, { stageId: 'example-gate' });
     const onDisk = JSON.parse(

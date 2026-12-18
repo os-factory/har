@@ -300,9 +300,9 @@ describe('completeEnvironment with required lines (BE-3852)', () => {
 
     const refused = await completeEnvironment({ repoPath: dir, agentId: 1, capture: true });
     expect(refused.code).toBe(1);
-    expect(refused.stderr).toContain('Required lines have not passed');
+    expect(refused.stderr).toContain('Required pipelines have not passed');
     expect(refused.stderr).toContain('beta-line (required at S1): not run on this exact tree');
-    expect(refused.stderr).toContain('har line gate --agent 1');
+    expect(refused.stderr).toContain('har pipeline gate --agent 1');
     expect(mockedTeardown).not.toHaveBeenCalled();
 
     passBeta(dir);
@@ -323,9 +323,9 @@ describe('completeEnvironment with required lines (BE-3852)', () => {
     });
 
     const result = await completeEnvironment({ repoPath: dir, agentId: 1, verify: true, capture: true });
-    expect(mockedGates).toHaveBeenCalledWith({ repoPath: dir, agentId: 1 }); // the harness root
+    expect(mockedGates).toHaveBeenCalledWith({ repoPath: dir, agentId: 1, runVerifyLine: expect.any(Function) }); // the harness root
     expect(result.code).toBe(1);
-    expect(result.stderr).toContain('Required lines did not pass');
+    expect(result.stderr).toContain('Required pipelines did not pass');
     expect(result.stderr).toContain('beta-line@S1: FAILED');
     expect(mockedTeardown).not.toHaveBeenCalled();
   });

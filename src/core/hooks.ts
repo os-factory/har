@@ -23,10 +23,12 @@ import {
   FactoryProofOutcome,
   listFactoryProofGitConfig,
   proofModeIncludesNotes,
+  readFactoryProofPush,
   removeFactoryProofGitConfig,
   resolveFactoryProofMode,
   runFactoryProofSetup,
 } from './proof';
+import { resolveVerifyLinePlan } from '../harness/verify-line';
 
 const MARKER_START = '# >>> har commit gate (managed by `har hooks`) >>>';
 const MARKER_END = '# <<< har commit gate <<<';
@@ -64,12 +66,24 @@ const COMMIT_MSG_BLOCK = [
   MARKER_END,
 ].join('\n');
 
-export type GateHook = 'pre-commit' | 'post-commit' | 'commit-msg';
+// Installed only when proofs are on (HAR_FACTORY_PROOF=notes|notes+trailers): publishes
+// the pushed commits' proofs before git sends the branch (#720). Never blocks the push.
+// HAR_PROOF_PUBLISHING is set while HAR itself pushes the notes, so that push skips it.
+const PRE_PUSH_BLOCK = [
+  MARKER_START,
+  `if [ "$HAR_PROOF_PUBLISHING" != "1" ] && [ -x "${WORKERS}/har-pre-push" ]; then`,
+  `  "${WORKERS}/har-pre-push" "$1" "$2" || true`,
+  'fi',
+  MARKER_END,
+].join('\n');
+
+export type GateHook = 'pre-commit' | 'post-commit' | 'commit-msg' | 'pre-push';
 
 const GATE_BLOCKS: Record<GateHook, string> = {
   'pre-commit': PRE_COMMIT_BLOCK,
   'post-commit': POST_COMMIT_BLOCK,
   'commit-msg': COMMIT_MSG_BLOCK,
+  'pre-push': PRE_PUSH_BLOCK,
 };
 
 function tryGit(cwd: string, args: string): string | undefined {
@@ -291,6 +305,8 @@ export interface InstallHooksResult {
   postCommit?: BlockOutcome;
   /** Present only when the repo explicitly opted in to Factory Commits proofs (HAR_FACTORY_PROOF ≥ notes). */
   commitMsg?: BlockOutcome;
+  /** Proof publishing on `git push`; present only when proofs are on (HAR_FACTORY_PROOF=notes|notes+trailers). */
+  prePush?: BlockOutcome;
   /** `manual` only: every hook the gate needs, with the block to add to it. */
   manualHooks?: Array<{ hook: GateHook; block: string }>;
   /** core.hooksPath names a directory that does not exist, so git runs no hooks in this checkout. */
@@ -305,16 +321,17 @@ export interface InstallHooksResult {
 }
 
 /**
- * Where HAR's commit-msg trailer pieces can be: its worker, and its block in the
- * hooks dir git runs and in husky's tracked commit-msg.
+ * Where HAR's pieces of an optional proof hook (commit-msg trailers, pre-push
+ * publishing) can be: its worker, and its block in the hooks dir git runs and
+ * in husky's tracked hook.
  */
-function trailerHookPieces(checkout: string): { worker: string; blockFiles: string[] } {
+function proofHookPieces(checkout: string, hook: 'commit-msg' | 'pre-push'): { worker: string; blockFiles: string[] } {
   const workerDir = resolveWorkerDir(checkout);
   const hooksDir = resolveHooksDir(checkout);
   const configured = getConfiguredHooksPath(checkout);
   const huskyDir = resolveHuskyDir(checkout, configured) ?? resolveHuskyDir(checkout, undefined);
-  const blockFiles = [...new Set([hooksDir, ...(huskyDir ? [huskyDir] : [])].map((dir) => path.join(dir, 'commit-msg')))];
-  return { worker: path.join(workerDir, 'har-commit-msg'), blockFiles };
+  const blockFiles = [...new Set([hooksDir, ...(huskyDir ? [huskyDir] : [])].map((dir) => path.join(dir, hook)))];
+  return { worker: path.join(workerDir, `har-${hook}`), blockFiles };
 }
 
 function hasMarkedBlock(file: string): boolean {
@@ -332,19 +349,21 @@ function describeHookFile(checkout: string, file: string): string {
 
 /**
  * The proof pieces HAR added that `mode` does not use (#643), without changing
- * anything: the trailer commit-msg hook unless `notes+trailers`, and the notes
- * git config (fetch refspec, `notes.rewriteRef`) when proofs are off.
+ * anything: the trailer commit-msg hook unless `notes+trailers`, and the
+ * pre-push proof publishing hook and the notes git config (fetch refspec,
+ * `notes.rewriteRef`) when proofs are off.
  */
 export function listUnusedProofPieces(checkout: string, mode: FactoryProofMode): string[] {
   const pieces: string[] = [];
-  if (mode !== 'notes+trailers') {
-    const { worker, blockFiles } = trailerHookPieces(checkout);
-    if (fs.existsSync(worker)) pieces.push(`commit-msg worker ${describeHookFile(checkout, worker)}`);
+  const list = (label: string, { worker, blockFiles }: { worker: string; blockFiles: string[] }) => {
+    if (fs.existsSync(worker)) pieces.push(`${label} worker ${describeHookFile(checkout, worker)}`);
     for (const file of blockFiles) {
       if (hasMarkedBlock(file)) pieces.push(`HAR block in ${describeHookFile(checkout, file)}`);
     }
-  }
+  };
+  if (mode !== 'notes+trailers') list('commit-msg', proofHookPieces(checkout, 'commit-msg'));
   if (mode === 'off') {
+    list('pre-push', proofHookPieces(checkout, 'pre-push'));
     for (const { key, value } of listFactoryProofGitConfig(checkout)) pieces.push(`git config ${key} ${value}`);
   }
   return pieces;
@@ -356,25 +375,34 @@ export function listUnusedProofPieces(checkout: string, mode: FactoryProofMode):
  */
 export function removeUnusedProofPieces(checkout: string, mode: FactoryProofMode): string[] {
   const removed: string[] = [];
-  if (mode !== 'notes+trailers') {
-    const { worker, blockFiles } = trailerHookPieces(checkout);
+  const remove = (label: string, { worker, blockFiles }: { worker: string; blockFiles: string[] }) => {
     if (fs.existsSync(worker)) {
       fs.rmSync(worker);
-      removed.push(`commit-msg worker ${describeHookFile(checkout, worker)}`);
+      removed.push(`${label} worker ${describeHookFile(checkout, worker)}`);
     }
     for (const file of blockFiles) {
       if (removeMarkedBlock(file)) removed.push(`HAR block in ${describeHookFile(checkout, file)}`);
     }
-  }
+  };
+  if (mode !== 'notes+trailers') remove('commit-msg', proofHookPieces(checkout, 'commit-msg'));
   if (mode === 'off') {
+    remove('pre-push', proofHookPieces(checkout, 'pre-push'));
     for (const entry of removeFactoryProofGitConfig(checkout)) removed.push(`git config ${entry}`);
   }
   return removed;
 }
 
-/** The hooks a gate needs: commit-msg only for HAR_FACTORY_PROOF=notes+trailers. */
-function gateHooks(trailers: boolean): GateHook[] {
-  return trailers ? ['pre-commit', 'post-commit', 'commit-msg'] : ['pre-commit', 'post-commit'];
+/**
+ * The hooks a gate needs: commit-msg only for HAR_FACTORY_PROOF=notes+trailers,
+ * pre-push (proof publishing) whenever proofs are on.
+ */
+function gateHooks(trailers: boolean, prePush: boolean): GateHook[] {
+  return [
+    'pre-commit',
+    'post-commit',
+    ...(trailers ? (['commit-msg'] as const) : []),
+    ...(prePush ? (['pre-push'] as const) : []),
+  ];
 }
 
 export function installHooks(options: InstallHooksOptions): InstallHooksResult {
@@ -409,10 +437,18 @@ export function installHooks(options: InstallHooksOptions): InstallHooksResult {
   );
   const { mode } = resolveFactoryProofMode(checkout);
   const trailers = mode === 'notes+trailers';
+  const prePush = proofModeIncludesNotes(mode);
   if (trailers) {
     fs.writeFileSync(
       path.join(workerDir, 'har-commit-msg'),
       buildHookScript(invocation, 'commit-msg "$1"', 'har: binary not found; skipping factory trailers'),
+      { mode: 0o755 },
+    );
+  }
+  if (prePush) {
+    fs.writeFileSync(
+      path.join(workerDir, 'har-pre-push'),
+      buildHookScript(invocation, 'pre-push "$1" "$2"', 'har: binary not found; proofs not published'),
       { mode: 0o755 },
     );
   }
@@ -452,8 +488,11 @@ export function installHooks(options: InstallHooksOptions): InstallHooksResult {
     if (trailers) {
       result.commitMsg = upsertMarkedBlock(path.join(targetDir, 'commit-msg'), COMMIT_MSG_BLOCK, { keepMode });
     }
+    if (prePush) {
+      result.prePush = upsertMarkedBlock(path.join(targetDir, 'pre-push'), PRE_PUSH_BLOCK, { keepMode });
+    }
   } else {
-    result.manualHooks = gateHooks(trailers).map((hook) => ({ hook, block: GATE_BLOCKS[hook] }));
+    result.manualHooks = gateHooks(trailers, prePush).map((hook) => ({ hook, block: GATE_BLOCKS[hook] }));
   }
   // After the writes: --force creates the dir it writes into.
   result.hooksDirMissing = hooksDirMissing(configuredHooksPath, gitHooksDir);
@@ -486,14 +525,14 @@ export function uninstallHooks(repoPath: string): {
   const huskyDir = resolveHuskyDir(checkout, getConfiguredHooksPath(checkout)) ?? resolveHuskyDir(checkout, undefined);
   let removed = false;
   const managedFiles: string[] = [];
-  for (const hook of gateHooks(true)) {
+  for (const hook of gateHooks(true, true)) {
     removed = removeMarkedBlock(path.join(hooksDir, hook)) || removed;
     if (huskyDir && huskyDir !== hooksDir && removeMarkedBlock(path.join(huskyDir, hook))) {
       managedFiles.push(path.join(huskyDir, hook));
       removed = true;
     }
   }
-  for (const file of ['har-pre-commit', 'har-post-commit', 'har-commit-msg']) {
+  for (const file of ['har-pre-commit', 'har-post-commit', 'har-commit-msg', 'har-pre-push']) {
     const full = path.join(workerDir, file);
     if (fs.existsSync(full)) {
       fs.rmSync(full);
@@ -523,6 +562,10 @@ export interface HooksStatus {
   postCommitInstalled: boolean;
   /** Factory trailers commit-msg hook (only installed for HAR_FACTORY_PROOF=notes+trailers). */
   commitMsgInstalled: boolean;
+  /** Proof publishing pre-push hook (only installed while proofs are on). */
+  prePushInstalled: boolean;
+  /** `HAR_FACTORY_PROOF_PUSH`: notes are pushed when a branch is pushed (undefined: not chosen). */
+  factoryProofPush?: boolean;
   /** The file git runs that holds each installed hook's block. */
   hookFiles: Partial<Record<GateHook, string>>;
   factoryProofMode: FactoryProofMode;
@@ -577,6 +620,7 @@ export function getHooksStatus(repoPath: string): HooksStatus {
   const anyHuskyDir = huskyDir ?? resolveHuskyDir(checkout);
   const gate = getCommitGateConfig(checkout);
   const proofMode = resolveFactoryProofMode(checkout);
+  const factoryProofPush = readFactoryProofPush(checkout);
   const blockFile = (name: GateHook) =>
     blockCandidates(hooksDir, name, huskyDir).find(
       (file) => fs.existsSync(file) && fs.readFileSync(file, 'utf8').includes(MARKER_START),
@@ -584,7 +628,7 @@ export function getHooksStatus(repoPath: string): HooksStatus {
   const hasWorker = (name: GateHook) => fs.existsSync(path.join(workerDir, `har-${name}`));
 
   const hookFiles: Partial<Record<GateHook, string>> = {};
-  for (const hook of gateHooks(true)) {
+  for (const hook of gateHooks(true, true)) {
     const file = blockFile(hook);
     if (file && hasWorker(hook)) hookFiles[hook] = file;
   }
@@ -606,6 +650,8 @@ export function getHooksStatus(repoPath: string): HooksStatus {
     preCommitInstalled: Boolean(hookFiles['pre-commit']),
     postCommitInstalled: Boolean(hookFiles['post-commit']),
     commitMsgInstalled: Boolean(hookFiles['commit-msg']),
+    prePushInstalled: Boolean(hookFiles['pre-push']),
+    ...(factoryProofPush !== undefined ? { factoryProofPush } : {}),
     hookFiles,
     factoryProofMode: proofMode.mode,
     factoryProofModeSource: proofMode.explicit ? 'harness.env' : 'default',
@@ -709,7 +755,7 @@ export function checkCommitGate(cwd: string): GateCheckResult {
 
   const record = findValidation(checkout, stagedTree);
   const verified = !!record && record.status === 'pass' && record.full;
-  // Required lines (`har line require`) must also have passed on this tree.
+  // Required lines (`har pipeline require`) must also have passed on this tree.
   const lines = checkRequiredLines(harnessCheckout, checkout, stagedTree);
   if (verified && lines.satisfied) {
     return { exitCode: 0, messages: [formatVerifiedTreeMessage(stagedTree, record!)] };
@@ -719,10 +765,10 @@ export function checkCommitGate(cwd: string): GateCheckResult {
     return {
       exitCode: mode === 'block' ? 1 : 0,
       messages: [
-        `har: ${verb} — required lines have not passed on this exact change batch (tree ${stagedTree.slice(0, 8)}).`,
+        `har: ${verb} — required pipelines have not passed on this exact change batch (tree ${stagedTree.slice(0, 8)}).`,
         ...describeUnmetRequiredLines(lines).map((line) => `  ${line}`),
-        '  Run them:                har line gate --agent <agentId>',
-        '  Note: line gates hash the WORKING TREE — stage exactly what they ran on (git add -A).',
+        '  Run them:                har pipeline gate --agent <agentId>',
+        '  Note: pipeline gates hash the WORKING TREE — stage exactly what they ran on (git add -A).',
         '  Bypass (humans only):    HAR_SKIP_GATE=1 git commit …   or   git commit --no-verify',
       ],
     };
@@ -751,12 +797,16 @@ export function checkCommitGate(cwd: string): GateCheckResult {
     );
   } else if (record && !record.full) {
     messages.push(
-      `  This batch only passed a partial verify${record.runId ? ` (run ${record.runId.slice(0, 8)})` : ''}; the gate requires --full.`,
+      `  This batch only passed a partial verify${record.runId ? ` (run ${record.runId.slice(0, 8)})` : ''}; the gate needs a full one.`,
     );
+    // Only where the verify line is the verify plan: next to a verificationStages list it is no verify.
+    if (resolveVerifyLinePlan(harnessCheckout, { full: true })) {
+      messages.push('  A full run of the verify pipeline counts too: har pipeline gate full --pipeline verify --agent <agentId>');
+    }
   }
   messages.push('  Run the full pipeline:   har env verify <agentId> --full');
   if (!lines.satisfied) {
-    messages.push('  Then the required lines: har line gate --agent <agentId>');
+    messages.push('  Then the required pipelines: har pipeline gate --agent <agentId>');
   }
   messages.push(
     '  Note: verify hashes the WORKING TREE — stage exactly what you verified (git add -A).',

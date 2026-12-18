@@ -25,12 +25,12 @@ function makeTempRepo(name: string): string {
   return repoPath;
 }
 
-describe('factory lines', () => {
-  it('ships the example line as a bundled bundle', () => {
+describe('verification pipelines', () => {
+  it('ships the example pipeline as a bundled bundle', () => {
     expect(listBundledLineIds()).toContain('example-line');
   });
 
-  it('applies a line without changing verificationStages', () => {
+  it('applies a pipeline without changing verificationStages', () => {
     const repoPath = makeTempRepo('har-line-apply');
     const before = readStageRegistry(repoPath);
     const verificationBefore = [...(before.verificationStages ?? [])];
@@ -96,7 +96,7 @@ describe('factory lines', () => {
     expect(fs.readFileSync(verifyLinePath, 'utf8')).toBe(verifyLineBefore);
   });
 
-  it("doctor fails when a line's stage is on the verify line's gate", () => {
+  it("doctor fails when a pipeline's stage is on the verify pipeline's gate", () => {
     const repoPath = makeTempRepo('har-line-verify-leak');
     ensureVerifyLine(repoPath);
     applyLine(repoPath, 'example-line');
@@ -109,12 +109,12 @@ describe('factory lines', () => {
     fs.writeFileSync(verifyLinePath, JSON.stringify(program, null, 2) + '\n');
 
     expect(leak()).toEqual([
-      expect.objectContaining({ message: 'line "example-line" stage "example-gate" is in the verify line\'s gate (.har/lines/verify/line.json)' }),
+      expect.objectContaining({ message: 'pipeline "example-line" stage "example-gate" is in the verify pipeline\'s gate (.har/lines/verify/line.json)' }),
     ]);
     expect(getLineStatus(repoPath, 'example-line').verifyLeaks).toEqual(['example-gate']);
   });
 
-  it("refuses a line bundle that rewrites the verify line's gate", () => {
+  it("refuses a pipeline bundle that rewrites the verify pipeline's gate", () => {
     const repoPath = makeTempRepo('har-line-verify-overwrite');
     ensureVerifyLine(repoPath);
     const verifyLinePath = path.join(repoPath, '.har', 'lines', 'verify', 'line.json');
@@ -131,12 +131,12 @@ describe('factory lines', () => {
     fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
 
     const before = fs.readFileSync(verifyLinePath, 'utf8');
-    expect(() => applyLine(repoPath, bundle, { force: true })).toThrow(/would write into the verify line/);
+    expect(() => applyLine(repoPath, bundle, { force: true })).toThrow(/would write into the verify pipeline/);
     // Refused before anything was written.
     expect(fs.readFileSync(verifyLinePath, 'utf8')).toBe(before);
   });
 
-  it('refuses a line bundle from add-plugin', () => {
+  it('refuses a pipeline bundle from add-plugin', () => {
     const repoPath = makeTempRepo('har-line-poka-plugin');
     const bundleDir = path.join(
       __dirname,
@@ -155,15 +155,15 @@ describe('factory lines', () => {
       path.join(disguised, 'template.manifest.json'),
     );
 
-    expect(() => applyPlugin(repoPath, disguised)).toThrow(/factory line bundle/i);
-    expect(() => applyPlugin(repoPath, disguised)).toThrow(/har line add/);
+    expect(() => applyPlugin(repoPath, disguised)).toThrow(/verification pipeline bundle/i);
+    expect(() => applyPlugin(repoPath, disguised)).toThrow(/har pipeline add/);
   });
 
-  it('refuses a verification plugin from line add', () => {
+  it('refuses a verification plugin from pipeline add', () => {
     const repoPath = makeTempRepo('har-line-poka-line');
     const pluginDir = path.join(__dirname, '..', 'src', 'templates', 'plugins', 'playwright');
 
-    expect(() => applyLine(repoPath, pluginDir)).toThrow(/not a factory line bundle/i);
+    expect(() => applyLine(repoPath, pluginDir)).toThrow(/not a verification pipeline bundle/i);
     expect(() => applyLine(repoPath, pluginDir)).toThrow(/har env add-plugin/);
   });
 
@@ -243,7 +243,7 @@ describe('factory lines', () => {
       expect(status.currentStationId).toBe('S1');
     });
 
-    it('flags a line stage that leaked onto the verify plan', () => {
+    it('flags a pipeline stage that leaked onto the verify plan', () => {
       const repoPath = makeTempRepo('har-line-leak');
       applyLine(repoPath, 'example-line');
 
@@ -271,7 +271,7 @@ describe('factory lines', () => {
       );
     });
 
-    it('passes doctor on a correctly installed line', () => {
+    it('passes doctor on a correctly installed pipeline', () => {
       const repoPath = makeTempRepo('har-line-doctor-ok');
       applyLine(repoPath, 'example-line');
 
@@ -284,12 +284,12 @@ describe('factory lines', () => {
   describe('CLI', () => {
     const cli = path.join(__dirname, '..', 'dist', 'index.js');
 
-    it('installs a line and leaves the verify plan byte-identical', () => {
+    it('installs a pipeline and leaves the verify plan byte-identical', () => {
       const repoPath = makeTempRepo('har-line-cli');
       const registryPath = path.join(repoPath, '.har', 'stages.json');
       const before = JSON.parse(fs.readFileSync(registryPath, 'utf8')).verificationStages;
 
-      execFileSync(process.execPath, [cli, 'line', 'add', 'example-line', '--repo', repoPath], {
+      execFileSync(process.execPath, [cli, 'pipeline', 'add', 'example-line', '--repo', repoPath], {
         encoding: 'utf8',
       });
 
@@ -299,7 +299,7 @@ describe('factory lines', () => {
       const described = JSON.parse(
         execFileSync(
           process.execPath,
-          [cli, 'line', 'describe', 'example-line', '--repo', repoPath, '--json'],
+          [cli, 'pipeline', 'describe', 'example-line', '--repo', repoPath, '--json'],
           { encoding: 'utf8' },
         ),
       );
@@ -308,7 +308,28 @@ describe('factory lines', () => {
       expect(described.nextStationId).toBe('S2');
     });
 
-    it('refuses the line bundle from env add-plugin', () => {
+    it('still accepts `har line`, with a notice on stderr only', () => {
+      const repoPath = makeTempRepo('har-line-cli-alias');
+      execFileSync(process.execPath, [cli, 'pipeline', 'add', 'example-line', '--repo', repoPath], { encoding: 'utf8' });
+
+      const result = spawnSync(
+        process.execPath,
+        [cli, 'line', 'describe', 'example-line', '--repo', repoPath, '--json'],
+        { encoding: 'utf8' },
+      );
+      expect(result.status).toBe(0);
+      expect(JSON.parse(result.stdout).lineId).toBe('example-line');
+      expect(result.stderr).toContain('`har line` is now `har pipeline`');
+
+      const current = spawnSync(
+        process.execPath,
+        [cli, 'pipeline', 'describe', 'example-line', '--repo', repoPath, '--json'],
+        { encoding: 'utf8' },
+      );
+      expect(current.stderr).not.toContain('is now `har pipeline`');
+    });
+
+    it('refuses the pipeline bundle from env add-plugin', () => {
       const repoPath = makeTempRepo('har-line-cli-refuse');
       const bundleDir = path.join(__dirname, '..', 'src', 'templates', 'lines', 'example-line');
 
@@ -319,7 +340,7 @@ describe('factory lines', () => {
       );
 
       expect(result.status).not.toBe(0);
-      expect(`${result.stdout}${result.stderr}`).toMatch(/har line add/);
+      expect(`${result.stdout}${result.stderr}`).toMatch(/har pipeline add/);
     });
   });
 });

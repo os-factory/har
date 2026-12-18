@@ -15,7 +15,6 @@ Philosophy: *plugins install stages; agents only talk to the stage registry.*
 
 ```jsonc
 {
-  "verificationStages": ["typecheck", "unit-tests", "api-health", "browser-e2e"],
   "stages": [
     {
       "id": "browser-e2e",              // stable, shell-friendly slug
@@ -75,12 +74,37 @@ The scaffolded skeleton implements all of this — replace its TODO block.
 
 ## Verification membership
 
-Listing a stage id in `verificationStages` is what includes it in
-`har env verify <id> --full`. Ids that match a registered stage run via their
-script/command; ids without a registry entry (e.g. `typecheck`, `api-health`)
-are inline steps owned by `har env verify`. Lifecycle kinds
-(`setup`/`launch`/`reset`/`teardown`/`inspect`) and `verify` itself never run
-as part of verification, even if listed.
+What verify runs is the `verify` factory line, in `.har/lines/verify/line.json`:
+its gate lists stage ids, each from the station it starts at.
+
+```json
+{
+  "id": "verify",
+  "stations": [{ "id": "quick", "title": "Quick checks" }, { "id": "full", "title": "Full verification" }],
+  "gate": {
+    "cumulative": true,
+    "stages": [
+      { "id": "typecheck", "fromStation": "quick" },
+      { "id": "unit-tests", "fromStation": "full" },
+      { "id": "browser-e2e", "fromStation": "full" }
+    ]
+  }
+}
+```
+
+To run a stage during verify, add its id to that gate. Every id must resolve to
+a registered stage of kind `test` or `custom`, and the gate order is the
+execution order. Plain `har env verify <id>` runs the gate up to `quick`;
+`--full` runs it up to `full`, then every other required line. `har env
+add-plugin` adds a plugin's stages to the line for you. The stage definitions
+stay in `stages.json`. The ecosystem defaults (`typecheck`, `unit-tests`,
+`lint`, `readiness`, and `api-health` on web profiles) are ordinary registered
+stages, written at init from `HARNESS_ECOSYSTEM`.
+
+Do not add a `verificationStages` list to `stages.json`: that is how
+repositories onboarded before the `verify` line said what verify runs, and a
+list overrides the line. Such a repository moves to the line with
+`har env maintain`.
 
 ## Commit gate
 

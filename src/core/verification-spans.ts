@@ -114,7 +114,7 @@ export interface VerificationTraceInput {
   attestationDigest?: string;
   /** The verify policy, as the proof's `predicate.policy` names it (full verifies only). */
   policyId?: string;
-  /** sha256 hex of the policy's `.har/stages.json` bytes (`predicate.policy.digest.sha256`). */
+  /** sha256 hex of the verify policy, as `readPolicyDigest` gives it (`predicate.policy.digest.sha256`). */
   policyDigest?: string;
   full: boolean;
   /** Parsed verify result; null when verify produced none (→ `error`). */

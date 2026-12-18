@@ -142,6 +142,12 @@ export interface VerificationRunResult extends EnvironmentRunResult {
   proofNote?: FactoryProofOutcome;
   /** One line when this verify wrote a proof that names no work unit (the slot is not bound to one, #581). */
   proofHint?: string;
+  /**
+   * A passing full verify's proof published right away (#720): sent to Kerno, pushed or not,
+   * and with HEAD already on its upstream its note too, since no later push runs the pre-push
+   * hook. Absent when nothing was sent.
+   */
+  proofPublish?: FactoryProofOutcome;
   /** Set only when verification spans were sent to at least one trace destination. */
   spanExport?: VerificationSpanExportResult;
   /** How the verification trace left the CLI (Mission Control or direct), and what was spooled for retry. */

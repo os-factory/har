@@ -82,7 +82,7 @@ export default async function RepoDetailPage({
               className="mt-2 inline-block text-sm underline"
               data-testid="repo-lines-link"
             >
-              Factory lines →
+              Verification pipelines →
             </Link>
           )}
         </div>

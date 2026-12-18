@@ -1,3 +1,56 @@
+## [2.20.1](https://github.com/os-factory/har/compare/v2.20.0...v2.20.1) (2026-12-18)
+
+### Bug Fixes
+
+* retry a ZAP proxy bind failure and report it immediately ([#742](https://github.com/os-factory/har/issues/742)) ([791a168](https://github.com/os-factory/har/commit/791a168898a2f323b85491e5814abdb867b7533b)), closes [#725](https://github.com/os-factory/har/issues/725)
+
+## [2.20.0](https://github.com/os-factory/har/compare/v2.19.0...v2.20.0) (2026-12-18)
+
+### Features
+
+* **proof:** look proofs up in Kerno when the git notes lack one ([#761](https://github.com/os-factory/har/issues/761)) ([12bc9d4](https://github.com/os-factory/har/commit/12bc9d4c403594e15472dcf3f38f7057e799a0d8))
+
+## [2.19.0](https://github.com/os-factory/har/compare/v2.18.0...v2.19.0) (2026-12-18)
+
+### Features
+
+* **control:** BE-3974 say verification pipelines in Mission Control ([#746](https://github.com/os-factory/har/issues/746)) ([8d92924](https://github.com/os-factory/har/commit/8d92924a48dc962f567a2a279d9e531e5f65f93e)), closes [#743](https://github.com/os-factory/har/issues/743) [#745](https://github.com/os-factory/har/issues/745) [#747](https://github.com/os-factory/har/issues/747) [#743](https://github.com/os-factory/har/issues/743)
+* **mcp:** BE-3972 rename the pipeline tools, with a clear error for old names ([#745](https://github.com/os-factory/har/issues/745)) ([f231da5](https://github.com/os-factory/har/commit/f231da5c9197a27f6f39ccb3ff77006c28368e66)), closes [#743](https://github.com/os-factory/har/issues/743) [#746](https://github.com/os-factory/har/issues/746) [#747](https://github.com/os-factory/har/issues/747) [#743](https://github.com/os-factory/har/issues/743) [#743](https://github.com/os-factory/har/issues/743)
+
+## [2.18.0](https://github.com/os-factory/har/compare/v2.17.1...v2.18.0) (2026-12-18)
+
+### Features
+
+* **cli:** BE-3971 add har pipeline and --pipeline, keep har line working ([#743](https://github.com/os-factory/har/issues/743)) ([1912be8](https://github.com/os-factory/har/commit/1912be8219152530268745c7a578c8506eb7d779)), closes [#745](https://github.com/os-factory/har/issues/745) [#746](https://github.com/os-factory/har/issues/746) [#747](https://github.com/os-factory/har/issues/747) [#727](https://github.com/os-factory/har/issues/727) [#745](https://github.com/os-factory/har/issues/745) [#747](https://github.com/os-factory/har/issues/747) [#746](https://github.com/os-factory/har/issues/746)
+
+### Bug Fixes
+
+* **plugin-ready:** check that har env launch accepts every setting a plugin documents ([#759](https://github.com/os-factory/har/issues/759)) ([f8a090c](https://github.com/os-factory/har/commit/f8a090cd4e78c16ffd7fc7b85075525e58453624)), closes [#752](https://github.com/os-factory/har/issues/752) [#750](https://github.com/os-factory/har/issues/750) [#751](https://github.com/os-factory/har/issues/751) [#753](https://github.com/os-factory/har/issues/753) [#754](https://github.com/os-factory/har/issues/754) [#755](https://github.com/os-factory/har/issues/755) [#756](https://github.com/os-factory/har/issues/756) [#757](https://github.com/os-factory/har/issues/757) [#758](https://github.com/os-factory/har/issues/758)
+
+## [2.17.1](https://github.com/os-factory/har/compare/v2.17.0...v2.17.1) (2026-12-16)
+
+### Bug Fixes
+
+* **proof:** BE-3963 hash the verify pipeline's program for the har-verify-full policy digest ([#741](https://github.com/os-factory/har/issues/741)) ([31fb895](https://github.com/os-factory/har/commit/31fb8956498579256a46f1f0982e71084b780a7e)), closes [#700](https://github.com/os-factory/har/issues/700) [#739](https://github.com/os-factory/har/issues/739)
+
+## [2.17.0](https://github.com/os-factory/har/compare/v2.16.0...v2.17.0) (2026-12-16)
+
+### Features
+
+* **lines:** HAR 2.1, factory lines replace verification pipelines ([#700](https://github.com/os-factory/har/issues/700)) ([9fe8661](https://github.com/os-factory/har/commit/9fe86613e53b24d04407c9d50aa15cc8165aae60)), closes [#686](https://github.com/os-factory/har/issues/686) [#688](https://github.com/os-factory/har/issues/688) [#693](https://github.com/os-factory/har/issues/693) [#695](https://github.com/os-factory/har/issues/695) [#686](https://github.com/os-factory/har/issues/686) [#688](https://github.com/os-factory/har/issues/688) [#693](https://github.com/os-factory/har/issues/693) [#695](https://github.com/os-factory/har/issues/695) [#701](https://github.com/os-factory/har/issues/701) [kernoio/becore#2727](https://github.com/kernoio/becore/issues/2727) [kernoio/becore#2727](https://github.com/kernoio/becore/issues/2727)
+
+## [2.16.0](https://github.com/os-factory/har/compare/v2.15.1...v2.16.0) (2026-12-15)
+
+### Features
+
+* **proof:** publish proofs without pushing refs by hand, and let CI wait for them ([#731](https://github.com/os-factory/har/issues/731)) ([1948c9f](https://github.com/os-factory/har/commit/1948c9f5dc139ae539413d5891cb8479220adb9b)), closes [#720](https://github.com/os-factory/har/issues/720) [#721](https://github.com/os-factory/har/issues/721) [os-factory/factory-commits#21](https://github.com/os-factory/factory-commits/issues/21)
+
+## [2.15.1](https://github.com/os-factory/har/compare/v2.15.0...v2.15.1) (2026-12-15)
+
+### Bug Fixes
+
+* **kerno:** connect goes to production and no longer offers the dev portal ([#719](https://github.com/os-factory/har/issues/719)) ([aa1e296](https://github.com/os-factory/har/commit/aa1e296332f6073410d77172551dd00800ae750c)), closes [#262](https://github.com/os-factory/har/issues/262)
+
 ## [2.15.0](https://github.com/os-factory/har/compare/v2.14.0...v2.15.0) (2026-12-15)
 
 ### Features

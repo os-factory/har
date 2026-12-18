@@ -7,7 +7,8 @@
 
 export type LoginPageInput =
   | { outcome: 'success'; workspaceName?: string; email?: string }
-  | { outcome: 'failure' };
+  | { outcome: 'failure' }
+  | { outcome: 'cancelled' };
 
 function escapeHtml(value: string): string {
   return value
@@ -83,13 +84,17 @@ function successDetail(workspaceName?: string, email?: string): string {
 
 export function renderLoginPage(input: LoginPageInput): string {
   const success = input.outcome === 'success';
-  const title = success ? 'Logged in to Kerno' : 'Login failed';
+  const cancelled = input.outcome === 'cancelled';
+  const title = success ? 'Logged in to Kerno' : cancelled ? 'Authorization cancelled' : 'Login failed';
   const detail = success
     ? successDetail(input.workspaceName, input.email)
-    : 'The login could not be completed, so HAR was not connected.';
-  const next = success
-    ? 'You can close this tab and return to your terminal.'
-    : 'You can close this tab and run the command again in your terminal.';
+    : cancelled
+      ? 'You cancelled the authorization, so HAR was not connected.'
+      : 'The login could not be completed, so HAR was not connected.';
+  const next =
+    success || cancelled
+      ? 'You can close this tab and return to your terminal.'
+      : 'You can close this tab and run the command again in your terminal.';
 
   return `<!DOCTYPE html>
 <html lang="en" class="${success ? 'success' : 'failure'}">

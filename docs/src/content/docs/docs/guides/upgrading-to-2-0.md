@@ -102,8 +102,10 @@ is skipped. Crash reports come last, after the harness is updated:
   commit messages. Answering `off` removes the git config and trailer hook HAR
   added for proofs; notes are kept.
 - **Where proofs are stored.** Local notes are always written. With notes pushed,
-  `har env complete` runs `har proof sync` after each session (fetch, merge, push;
-  never forced, never deleting); a failed sync is a warning. Kerno adds this
+  the `pre-push` hook `har hooks install` adds publishes the pushed commits' notes
+  before the branch (fetch, merge, push; never forced, never deleting, never
+  blocking the push); a failure is one warning line. See
+  [Upgrade a harness](/docs/guides/upgrading/#proofs-are-published-when-the-branch-is-pushed). Kerno adds this
   repository to the hosted Kerno portal at scope `usage` when this machine is
   connected; otherwise the checklist says to run `har kerno connect`.
 - **Telemetry consent.** "See what your agents did, step by step, and what it
@@ -180,7 +182,7 @@ har kerno connect
 # Write a proof of each full verify as a git note on the verified commit (opt-in):
 # sets HAR_FACTORY_PROOF=notes (or notes+trailers) in .har/harness.env
 har env maintain --proofs notes --proofs-push
-har proof sync                         # push and fetch the notes now; --proofs-push makes har env complete run it
+har proof sync                         # push and fetch the notes now; --proofs-push makes git push publish them first
 
 # Send a copy to Langfuse or any OTLP backend
 har telemetry destination add langfuse --preset langfuse --host <url> --public-key <pk> --secret-key <sk>
@@ -382,9 +384,10 @@ then run `har hooks install`. With proofs on:
 - each full verify writes an attestation next to the validation record, and the CLI
   sends it to every destination that takes proofs (Mission Control, Kerno);
 - the `post-commit` hook adds it to the new commit's note in `refs/notes/factory`.
-  Notes stay local until you run `har proof sync`, which fetches the remote's notes,
-  merges yours into them and pushes, without ever deleting or rewinding
-  `refs/notes/factory`. In a fresh clone, `har proof sync --no-push` brings them in
+  Notes stay local unless `HAR_FACTORY_PROOF_PUSH=on`, which publishes them when a
+  branch is pushed (a `pre-push` hook), or you run `har proof sync`, which fetches
+  the remote's notes, merges yours into them and pushes, without ever deleting or
+  rewinding `refs/notes/factory`. In a fresh clone, `har proof sync --no-push` brings them in
   before you verify. See
   [Push and fetch notes](/docs/guides/factory-commits/#push-and-fetch-notes);
 - `har hooks install` runs `git factory setup` (a notes fetch refspec and

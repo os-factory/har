@@ -21,6 +21,7 @@ import {
   runStage,
   runVerification,
   teardownEnvironment,
+  verifyLineRunner,
 } from '../core/run-service';
 import { getRun, listRuns } from '../core/runs';
 import {
@@ -37,6 +38,8 @@ import {
 } from '../core/lines';
 import { addWorkUnitLinks } from '../core/work-units';
 import { FACTORY_PROOF_LEVELS, type FactoryProofQueryResult, runFactoryProofCarry, runFactoryProofQuery } from '../core/proof';
+import { publishProofs } from '../core/proof-publish';
+import { MAX_PROOF_WAIT_MS, parseCoversSpec, PROOF_STORES, runProofVerify } from '../core/proof-verify';
 import { summarizeRequiredLines, verifyLinesNextStep } from '../core/verify-lines';
 import { bindWorkUnit } from '../core/work-bind';
 import { resolveHarnessRoot } from '../harness/manifest';
@@ -80,6 +83,7 @@ import {
   ProofShowInputSchema,
   ProofVerifyInputSchema,
   ProofCarryInputSchema,
+  ProofPublishInputSchema,
   ControlUpInputSchema,
   ControlUpOutputSchema,
   GetStatusOutputSchema,
@@ -133,7 +137,7 @@ export const HAR_MCP_TOOLS: Tool[] = [
       verifyLine: {
         type: 'boolean',
         description:
-          'Create the verify line, required at full, when the repo has neither it nor a verificationStages list (commits then need it to pass). Without it the result only reports verifyLine: "missing"',
+          'Create the verify pipeline, required at full, when the repo has neither it nor a verificationStages list (commits then need it to pass). Without it the result only reports verifyLine: "missing"',
       },
     }),
   },
@@ -319,14 +323,14 @@ export const HAR_MCP_TOOLS: Tool[] = [
   {
     name: 'har_run_verification',
     description:
-      'Run the project verification pipeline for an agent slot. Returns status, timing, and failed-step output (passing steps omit logs; stdout is not the raw JSON dump), plus `proof` (Factory Commits outcome) after a full verify when a proof was attempted (only when HAR_FACTORY_PROOF=notes|notes+trailers in .har/harness.env; unset means off), and `proofNote` when that proof was also added to the note on HEAD because HEAD already had the verified tree (re-verify after a rebase or amend), and `proofHint` (one line) when that proof names no work unit because the slot is not bound to one — bind it with har_bind_work_unit and verify again so the proof and the Work-Unit trailer carry it. In a repo with the `verify` line (no verificationStages), this runs that line: up to `quick`, or with full: true up to `full` and then every other required line (`requiredLines`; one that fails fails the call — `verification.status` is `fail` and `code` 1 — as it fails the commit gate) — `line` names the station run. Otherwise factory line gates are never run here. After a pass, `lines` lists the installed lines (with the `verify` line: only optional lines not green yet) with runAll (station, force) for this slot — check what one covers with har_line_describe and run it with har_run_line_gate (line, runAll.station, runAll.force, agentId) if it covers your change.',
+      'Run the project verification pipeline for an agent slot. Returns status, timing, and failed-step output (passing steps omit logs; stdout is not the raw JSON dump), plus `proof` (Factory Commits outcome) after a full verify when a proof was attempted (only when HAR_FACTORY_PROOF=notes|notes+trailers in .har/harness.env; unset means off), and `proofNote` when that proof was also added to the note on HEAD because HEAD already had the verified tree (re-verify after a rebase or amend), `proofPublish` when that proof was published right away: to Kerno when connected, pushed or not, and, when HEAD was already pushed to its upstream, its note too with HAR_FACTORY_PROOF_PUSH=on (otherwise the pre-push hook publishes the note on git push); never push refs yourself, and `proofHint` (one line) when that proof names no work unit because the slot is not bound to one — bind it with har_bind_work_unit and verify again so the proof and the Work-Unit trailer carry it. In a repo with the `verify` pipeline (no verificationStages), this runs that pipeline: up to `quick`, or with full: true up to `full` and then every other required pipeline (`requiredLines`; one that fails fails the call — `verification.status` is `fail` and `code` 1 — as it fails the commit gate) — `line` names the station run. Otherwise verification pipeline gates are never run here. After a pass, `lines` lists the installed pipelines (with the `verify` pipeline: only optional pipelines not green yet) with runAll (station, force) for this slot — check what one covers with har_pipeline_describe and run it with har_run_pipeline_gate (pipeline, runAll.station, runAll.force, agentId) if it covers your change.',
     inputSchema: objectJsonSchema(
       {
         repo: repoJsonProperty,
         agentId: agentIdJsonProperty,
         full: { type: 'boolean' },
-        line: { type: 'string', description: 'Factory line this verify runs under (needs station)' },
-        station: { type: 'string', description: 'Station of the line, recorded on the factory run' },
+        pipeline: { type: 'string', description: 'Verification pipeline this verify runs under (needs station)' },
+        station: { type: 'string', description: 'Station of the pipeline, recorded on the factory run' },
       },
       ['agentId'],
     ),
@@ -438,7 +442,7 @@ export const HAR_MCP_TOOLS: Tool[] = [
   {
     name: 'har_proof_verify',
     description:
-      'Read-only. Verify Factory Commits proofs on a commit or range A..B (passes through `git factory verify --json`: per-commit level none|L0..L3 and problem codes). minLevel defaults to L1 for one commit and for a range. code 1 = below minLevel or problems found.',
+      "Verify Factory Commits proofs on a commit or range A..B (passes through `git factory verify --json`: per-commit level none|L0..L3 and problem codes). minLevel defaults to L1 for one commit and for a range. code 1 = below minLevel or problems found. `covers` (one commit only) adds `result.covers` (true only when the proof verified and the commit's own attestation for its exact tree passed under that policy, with that stage passed; never for a carried or copied proof) and `result.coverage` (reason, attestation); code 1 when it does not cover. `waitSeconds` keeps fetching the remote's notes (fetch and merge, never a push or an overwrite of local notes) and checking until the proof qualifies or the time runs out, then reports `result.wait` (for, outcome present|arrived|timed-out|stopped, fetches, sources). When the repository is connected to Kerno, a commit the local notes do not prove is also looked up there (its id and tree are sent; `result.kerno`), checked by the same verifier and never written to the notes; `store: notes` turns that off. Read-only, except that waiting merges the remote's notes into refs/notes/factory.",
     inputSchema: objectJsonSchema({
       repo: repoJsonProperty,
       rev: { type: 'string', description: 'Commit or range A..B (default HEAD)' },
@@ -448,6 +452,16 @@ export const HAR_MCP_TOOLS: Tool[] = [
         type: 'boolean',
         description: 'Accept proofs carried across a patch-identical rebase: level L1 with carriedFrom (needs git-factory 0.3.0+). Default false.',
       },
+      covers: {
+        type: 'string',
+        description: "<policy>[:<stage>], e.g. har-verify-full:unit-tests: also require the commit's own proof to attest a passing run of its exact tree under that policy, with that stage passed. One commit only.",
+      },
+      waitSeconds: {
+        type: 'number',
+        description: `When the proof is not there yet, keep fetching the remote's notes and checking for up to this many seconds (at most ${MAX_PROOF_WAIT_MS / 1000})`,
+      },
+      remote: { type: 'string', description: "Remote waitSeconds fetches notes from (default: the branch's upstream remote, else origin)" },
+      store: { type: 'string', enum: [...PROOF_STORES], description: 'Proof stores to read: the factory notes, Kerno, or all (default: the notes, then Kerno when this repository is connected or HAR_PORTAL_TOKEN is set)' },
     }),
   },
   {
@@ -466,6 +480,17 @@ export const HAR_MCP_TOOLS: Tool[] = [
     ),
   },
   {
+    name: 'har_proof_publish',
+    description:
+      "Publishes proofs only, never a branch. Publish the Factory Commits proofs of these commits (default HEAD) now: their factory notes to the remote when the repository sets HAR_FACTORY_PROOF_PUSH=on (fetch, merge, push without force, like har proof sync), and their proofs queued for Kerno when the repository is connected. The pre-push hook already does this on every git push, so call it only to publish without pushing (a branch pushed with --no-verify or before the hook was installed). Idempotent, bounded by a time limit, never throws: `ok` false with `warnings` when something could not be published. status: disabled (proofs off), nothing (no local proof), published, failed.",
+    inputSchema: objectJsonSchema({
+      repo: repoJsonProperty,
+      revs: { type: 'array', items: { type: 'string' }, description: 'Commits (default HEAD)' },
+      remote: { type: 'string', description: "Remote for the notes (default: the current branch's push remote, else origin)" },
+      timeoutSeconds: { type: 'number', description: 'Time limit in seconds (default 8, or HAR_PROOF_PUBLISH_TIMEOUT)' },
+    }),
+  },
+  {
     name: 'har_control_up',
     description:
       'Start local Mission Control (a single self-contained Docker container backed by SQLite) and sync all harness repositories that were scaffolded with har onboard or har_init_harness.',
@@ -475,14 +500,14 @@ export const HAR_MCP_TOOLS: Tool[] = [
     }),
   },
   {
-    name: 'har_line_create',
+    name: 'har_pipeline_create',
     description:
-      'Scaffold a project-owned factory line at .har/lines/<id>/ (or the gitignored .har/local/lines/<id>/ with personal: true) — manifest, program, optional gate stage, README. A line is a multi-station program, not a verification plugin.',
+      'Scaffold a project-owned verification pipeline at .har/lines/<id>/ (or the gitignored .har/local/lines/<id>/ with personal: true) — manifest, program, optional gate stage, README. A pipeline is a multi-station program, not a verification plugin.',
     inputSchema: objectJsonSchema(
       {
         repo: repoJsonProperty,
-        id: { type: 'string', description: 'Line id (lowercase slug, e.g. onboarding-line)' },
-        title: { type: 'string', description: 'Human-readable line title' },
+        id: { type: 'string', description: 'Pipeline id (lowercase slug, e.g. onboarding-line)' },
+        title: { type: 'string', description: 'Human-readable pipeline title' },
         description: { type: 'string', description: 'One-paragraph description of the program' },
         stations: {
           type: 'array',
@@ -497,7 +522,7 @@ export const HAR_MCP_TOOLS: Tool[] = [
           type: 'string',
           description: 'Env var that must be "1" for the gate to run (e.g. HAR_FIXTURE_E2E)',
         },
-        force: { type: 'boolean', description: 'Overwrite an existing line' },
+        force: { type: 'boolean', description: 'Overwrite an existing pipeline' },
         personal: {
           type: 'boolean',
           description: 'Scaffold under the gitignored .har/local/lines/ (yours only, not the team or CI)',
@@ -507,102 +532,102 @@ export const HAR_MCP_TOOLS: Tool[] = [
     ),
   },
   {
-    name: 'har_add_line',
+    name: 'har_add_pipeline',
     description:
-      'Install a factory line bundle (local id, path, npm package, or git URL). Registers the line\'s stages but NEVER adds them to verificationStages — default verify stays unchanged. Verification plugins use har_add_plugin instead.',
+      'Install a verification pipeline bundle (local id, path, npm package, or git URL). Registers the pipeline\'s stages but NEVER adds them to verificationStages — default verify stays unchanged. Verification plugins use har_add_plugin instead.',
     inputSchema: objectJsonSchema(
       {
         repo: repoJsonProperty,
-        line: {
+        pipeline: {
           type: 'string',
-          description: 'Line id, local path (./line), npm package (@org/pkg), or git URL',
+          description: 'Pipeline id, local path (./line), npm package (@org/pkg), or git URL',
         },
-        force: { type: 'boolean', description: 'Overwrite existing line files and stage entries' },
+        force: { type: 'boolean', description: 'Overwrite existing pipeline files and stage entries' },
         personal: {
           type: 'boolean',
           description: 'Install under the gitignored .har/local/ (yours only, not the team or CI)',
         },
       },
-      ['line'],
+      ['pipeline'],
     ),
   },
   {
-    name: 'har_line_promote',
+    name: 'har_pipeline_promote',
     description:
-      'Share a personal line with the team: move it from the gitignored .har/local/ into the committed .har/lines/, .har/stages.json and .har/lines.json, and return the files to commit. One way only — there is no demote. Never touches verificationStages.',
+      'Share a personal pipeline with the team: move it from the gitignored .har/local/ into the committed .har/lines/, .har/stages.json and .har/lines.json, and return the files to commit. One way only — there is no demote. Never touches verificationStages.',
     inputSchema: objectJsonSchema(
       {
         repo: repoJsonProperty,
-        line: { type: 'string', description: 'Personal line id to share with the team' },
+        pipeline: { type: 'string', description: 'Personal pipeline id to share with the team' },
       },
-      ['line'],
+      ['pipeline'],
     ),
   },
   {
-    name: 'har_line_require',
+    name: 'har_pipeline_require',
     description:
-      'Mark a team line as required up to a station (default: its last). Writes the policy to the committed .har/lines.json — commit it; CI checks required lines, this runs no gate. Personal lines cannot be required (promote first).',
+      'Mark a team pipeline as required up to a station (default: its last). Writes the policy to the committed .har/lines.json — commit it; CI checks required pipelines, this runs no gate. Personal pipelines cannot be required (promote first).',
     inputSchema: objectJsonSchema(
       {
         repo: repoJsonProperty,
-        line: { type: 'string', description: 'Team line id to mark as required' },
-        station: { type: 'string', description: "Required up to this station (default: the line's last station)" },
+        pipeline: { type: 'string', description: 'Team pipeline id to mark as required' },
+        station: { type: 'string', description: "Required up to this station (default: the pipeline's last station)" },
       },
-      ['line'],
+      ['pipeline'],
     ),
   },
   {
-    name: 'har_line_unrequire',
+    name: 'har_pipeline_unrequire',
     description:
-      "Drop a team line's required policy from the committed .har/lines.json (no-op when it was not required; previousStation tells which).",
+      "Drop a team pipeline's required policy from the committed .har/lines.json (no-op when it was not required; previousStation tells which).",
     inputSchema: objectJsonSchema(
       {
         repo: repoJsonProperty,
-        line: { type: 'string', description: 'Team line id whose required policy to drop' },
+        pipeline: { type: 'string', description: 'Team pipeline id whose required policy to drop' },
       },
-      ['line'],
+      ['pipeline'],
     ),
   },
   {
-    name: 'har_line_list',
+    name: 'har_pipeline_list',
     description:
-      'Installed factory lines with what each covers (title, description), stations, progress, and how to run every station (runAll), plus lines available to install. Use it to decide whether a line is relevant to your change. A line that cannot be read is listed with `unreadable`. Pure read.',
+      'Installed verification pipelines with what each covers (title, description), stations, progress, and how to run every station (runAll), plus pipelines available to install. Use it to decide whether a pipeline is relevant to your change. A pipeline that cannot be read is listed with `unreadable`. Pure read.',
     inputSchema: objectJsonSchema({
       repo: repoJsonProperty,
       scope: {
         type: 'string',
         enum: [...LINE_SCOPES],
-        description: 'Only team (committed) or personal (gitignored) lines',
+        description: 'Only team (committed) or personal (gitignored) pipelines',
       },
     }),
   },
   {
-    name: 'har_line_describe',
+    name: 'har_pipeline_describe',
     description:
-      'What an installed factory line checks and where it stands: description, stations with cumulative gate progress from run records, each gate stage (description, registered, last run status), registered stages, any stage that leaked onto the verify plan, slots in flight, and how to run it (runAll for every station, runStationCommand for one). Without `line`, describes every installed line (a line that cannot be read comes back as `unreadable`). Pass runAll.station and runAll.force to har_run_line_gate. Pure read — writes no run records.',
+      'What an installed verification pipeline checks and where it stands: description, stations with cumulative gate progress from run records, each gate stage (description, registered, last run status), registered stages, any stage that leaked onto the verify plan, slots in flight, and how to run it (runAll for every station, runStationCommand for one). Without `pipeline`, describes every installed pipeline (a pipeline that cannot be read comes back as `unreadable`). Pass runAll.station and runAll.force to har_run_pipeline_gate. Pure read — writes no run records.',
     inputSchema: objectJsonSchema({
       repo: repoJsonProperty,
-      line: { type: 'string', description: 'Installed line id (default: every installed line)' },
+      pipeline: { type: 'string', description: 'Installed pipeline id (default: every installed pipeline)' },
     }),
   },
   {
-    name: 'har_run_line_gate',
+    name: 'har_run_pipeline_gate',
     description:
-      'Run factory line gates. A station\'s gate is its cumulative set: every gate stage tagged at that station or earlier. With no line, lines or all, runs every required team line up to its required station (what the commit gate checks); `lines` runs the named lines, `all` every team line, each to its last station. Every line runs even when one fails; the result lists each line plus an overall `pass`. With `station` and one `line`, runs that single gate and returns the single-gate result as before. Records each result against the working tree, writes run records; does not call verify and does not widen the verify plan. A line that already passed the station (or a later one) on this exact tree runs nothing and comes back with `reusedFrom` (the earlier gate run); a stage several lines share runs once per call, its result marked `reused` in the other lines. `rerun` runs everything.',
+      'Run verification pipeline gates. A station\'s gate is its cumulative set: every gate stage tagged at that station or earlier. With no pipeline, pipelines or all, runs every required team pipeline up to its required station (what the commit gate checks); `pipelines` runs the named pipelines, `all` every team pipeline, each to its last station. Every pipeline runs even when one fails; the result lists each pipeline plus an overall `pass`. With `station` and one `pipeline`, runs that single gate and returns the single-gate result as before. Records each result against the working tree, writes run records; does not widen the verify plan. Where the team `verify` pipeline is the verify plan (no `verificationStages` list), a run of it with `agentId` is a verify: it records the same validation, `har-verify-full` proof (at `full`) and factory run as `har_run_verification`. A pipeline that already passed the station (or a later one) on this exact tree runs nothing and comes back with `reusedFrom` (the earlier gate run); a stage several pipelines share runs once per call, its result marked `reused` in the other pipelines. `rerun` runs everything.',
     inputSchema: objectJsonSchema(
       {
         repo: repoJsonProperty,
         station: {
           type: 'string',
-          description: "Station to run up to, with one line (default: the line's last station)",
+          description: "Station to run up to, with one line (default: the pipeline's last station)",
         },
-        line: { type: 'string', description: 'One line to run' },
-        lines: {
+        pipeline: { type: 'string', description: 'One line to run' },
+        pipelines: {
           type: 'array',
           items: { type: 'string' },
-          description: 'Lines to run (default: every required line)',
+          description: 'Pipelines to run (default: every required pipeline)',
         },
-        all: { type: 'boolean', description: 'Run every team line to its last station' },
+        all: { type: 'boolean', description: 'Run every team pipeline to its last station' },
         agentId: agentIdJsonProperty,
         force: {
           type: 'boolean',
@@ -611,7 +636,7 @@ export const HAR_MCP_TOOLS: Tool[] = [
         rerun: {
           type: 'boolean',
           description:
-            'Run everything: do not reuse a pass already recorded on this tree, nor share a stage between lines',
+            'Run everything: do not reuse a pass already recorded on this tree, nor share a stage between pipelines',
         },
       },
       [],
@@ -628,6 +653,7 @@ function proofResult(result: FactoryProofQueryResult) {
         available: result.available,
         result: result.result,
         stderr: result.stderr,
+        ...(result.proofs ? { proofs: result.proofs } : {}),
       }),
     ),
     ...(result.code === 2 ? { isError: true } : {}),
@@ -640,12 +666,56 @@ function jsonContent(data: unknown) {
   };
 }
 
+/** Factory lines are now verification pipelines (BE-3972): the old tool names, and what they are now. */
+const RENAMED_PIPELINE_TOOLS: Readonly<Record<string, string>> = {
+  har_line_create: 'har_pipeline_create',
+  har_add_line: 'har_add_pipeline',
+  har_line_promote: 'har_pipeline_promote',
+  har_line_require: 'har_pipeline_require',
+  har_line_unrequire: 'har_pipeline_unrequire',
+  har_line_list: 'har_pipeline_list',
+  har_line_describe: 'har_pipeline_describe',
+  har_run_line_gate: 'har_run_pipeline_gate',
+};
+
+/** Tools whose `line` input is now `pipeline` (and `lines` now `pipelines`). */
+const RENAMED_PIPELINE_INPUT_TOOLS: ReadonlySet<string> = new Set([
+  ...Object.values(RENAMED_PIPELINE_TOOLS),
+  'har_run_verification',
+]);
+
+/**
+ * An old tool name or input fails with what to use instead. Zod drops keys a schema does not know, so without this an
+ * agent that still sent `line` would run without it and never learn why. Returned as a tool error, not thrown, so the
+ * caller's mistake is not reported as a HAR failure.
+ */
+function renamedPipelineError(
+  toolName: string,
+  args: Record<string, unknown>,
+): { content: { type: 'text'; text: string }[]; isError: true } | undefined {
+  let message: string | undefined;
+  const renamedTool = RENAMED_PIPELINE_TOOLS[toolName];
+  if (renamedTool) {
+    message = `${toolName} is now ${renamedTool}: factory lines are now verification pipelines.`;
+  } else if (RENAMED_PIPELINE_INPUT_TOOLS.has(toolName)) {
+    const old = ['line', 'lines'].filter((key) => args[key] !== undefined);
+    if (old.length > 0) {
+      message = old.map((key) => `\`${key}\` is now \`${key === 'line' ? 'pipeline' : 'pipelines'}\``).join('; ') + '.';
+    }
+  }
+  if (!message) return undefined;
+  return { content: [{ type: 'text', text: JSON.stringify({ error: message }) }], isError: true };
+}
+
 export async function handleMcpToolCall(
   toolName: string,
   args: Record<string, unknown>,
   defaultRepo = '.',
 ): Promise<{ content: { type: 'text'; text: string }[]; isError?: boolean }> {
   const repo = (args.repo as string | undefined) ?? defaultRepo;
+
+  const renamed = renamedPipelineError(toolName, args);
+  if (renamed) return renamed;
 
   switch (toolName) {
     case 'har_describe_project': {
@@ -694,6 +764,7 @@ export async function handleMcpToolCall(
         ...(result.verifyLine === 'created' ? { verifyLine: 'created' } : {}),
         ...(result.verifyLine === 'missing' ? { verifyLine: 'missing', verifyLineHint: VERIFY_LINE_MISSING_MESSAGE } : {}),
         ...(result.stagesMarkedNoReuse ? { stagesMarkedNoReuse: result.stagesMarkedNoReuse } : {}),
+        verifyLineMigration: result.verifyLineMigration,
       });
     }
 
@@ -857,7 +928,7 @@ export async function handleMcpToolCall(
         full: input.full,
         capture: true,
         trigger: 'mcp',
-        line: input.line,
+        line: input.pipeline,
         station: input.station,
       });
       const passed = result.code === 0 && result.verification?.status !== 'fail';
@@ -870,6 +941,7 @@ export async function handleMcpToolCall(
           ...(result.proof ? { proof: result.proof } : {}),
           ...(result.proofNote ? { proofNote: result.proofNote } : {}),
           ...(result.proofHint ? { proofHint: result.proofHint } : {}),
+          ...(result.proofPublish ? { proofPublish: result.proofPublish } : {}),
           ...(result.verifyLine ? { line: `${result.verifyLine.lineId}@${result.verifyLine.station}` } : {}),
           ...(result.requiredLines ? { requiredLines: summarizeRequiredLines(result.requiredLines) } : {}),
           lines: passed
@@ -988,19 +1060,42 @@ export async function handleMcpToolCall(
       return jsonContent(GetRunOutputSchema.parse({ run }));
     }
 
-    case 'har_proof_show':
+    case 'har_proof_show': {
+      const query = ProofShowInputSchema.parse({ ...args, repo });
+      return proofResult(runFactoryProofQuery({ ...query, command: 'show', repoPath: path.resolve(query.repo) }));
+    }
+
     case 'har_proof_verify': {
-      const query =
-        toolName === 'har_proof_show'
-          ? { command: 'show' as const, ...ProofShowInputSchema.parse({ ...args, repo }) }
-          : { command: 'verify' as const, ...ProofVerifyInputSchema.parse({ ...args, repo }) };
-      const result = runFactoryProofQuery({ ...query, repoPath: path.resolve(query.repo) });
+      const { covers: coversRaw, waitSeconds, remote, store, ...query } = ProofVerifyInputSchema.parse({ ...args, repo });
+      const covers = coversRaw !== undefined ? parseCoversSpec(coversRaw) : undefined;
+      if (covers && 'error' in covers) {
+        return proofResult({ available: true, code: 2, stdout: '', stderr: covers.error, result: null });
+      }
+      const result = await runProofVerify({
+        ...query,
+        repoPath: path.resolve(query.repo),
+        ...(covers ? { covers } : {}),
+        ...(waitSeconds ? { waitMs: waitSeconds * 1000 } : {}),
+        ...(remote ? { remote } : {}),
+        ...(store ? { store } : {}),
+      });
       return proofResult(result);
     }
 
     case 'har_proof_carry': {
       const input = ProofCarryInputSchema.parse({ ...args, repo });
       return proofResult(runFactoryProofCarry({ ...input, repoPath: path.resolve(input.repo) }));
+    }
+
+    case 'har_proof_publish': {
+      const input = ProofPublishInputSchema.parse({ ...args, repo });
+      const result = await publishProofs({
+        repoPath: path.resolve(input.repo),
+        ...(input.revs ? { revs: input.revs } : {}),
+        ...(input.remote ? { remote: input.remote } : {}),
+        ...(input.timeoutSeconds !== undefined ? { timeoutMs: input.timeoutSeconds * 1000 } : {}),
+      });
+      return jsonContent(result);
     }
 
     case 'har_control_up': {
@@ -1033,7 +1128,7 @@ export async function handleMcpToolCall(
       );
     }
 
-    case 'har_line_create': {
+    case 'har_pipeline_create': {
       const input = CreateLineInputSchema.parse({ ...args, repo });
       const result = createLineBundle(repo, {
         id: input.id,
@@ -1054,11 +1149,11 @@ export async function handleMcpToolCall(
       });
     }
 
-    case 'har_add_line': {
+    case 'har_add_pipeline': {
       const input = AddLineInputSchema.parse({ ...args, repo });
-      const result = addLine(repo, input.line, {
+      const result = addLine(repo, input.pipeline, {
         force: input.force,
-        spec: input.line,
+        spec: input.pipeline,
         scope: input.personal ? 'personal' : 'team',
       });
       return jsonContent({
@@ -1079,35 +1174,35 @@ export async function handleMcpToolCall(
       });
     }
 
-    case 'har_line_promote': {
+    case 'har_pipeline_promote': {
       const input = LinePromoteInputSchema.parse({ ...args, repo });
-      return jsonContent({ ...promoteLine(repo, input.line), verificationStagesUnchanged: true });
+      return jsonContent({ ...promoteLine(repo, input.pipeline), verificationStagesUnchanged: true });
     }
 
-    case 'har_line_require': {
+    case 'har_pipeline_require': {
       const input = LineRequireInputSchema.parse({ ...args, repo });
-      return jsonContent(requireLine(repo, input.line, input.station));
+      return jsonContent(requireLine(repo, input.pipeline, input.station));
     }
 
-    case 'har_line_unrequire': {
+    case 'har_pipeline_unrequire': {
       const input = LineUnrequireInputSchema.parse({ ...args, repo });
-      return jsonContent(unrequireLine(repo, input.line));
+      return jsonContent(unrequireLine(repo, input.pipeline));
     }
 
-    case 'har_line_list': {
+    case 'har_pipeline_list': {
       const input = LineListInputSchema.parse({ ...args, repo });
       return jsonContent(listLines(repo, { scope: input.scope }));
     }
 
-    case 'har_line_describe': {
+    case 'har_pipeline_describe': {
       const input = LineDescribeInputSchema.parse({ ...args, repo });
-      return jsonContent(input.line ? describeLine(repo, input.line) : { lines: describeLines(repo) });
+      return jsonContent(input.pipeline ? describeLine(repo, input.pipeline) : { lines: describeLines(repo) });
     }
 
-    case 'har_run_line_gate': {
+    case 'har_run_pipeline_gate': {
       const input = RunLineGateInputSchema.parse({ ...args, repo });
       const agentId = input.agentId === undefined ? undefined : validateAgentId(input.agentId, repo);
-      const lineIds = [...(input.line ? [input.line] : []), ...(input.lines ?? [])];
+      const lineIds = [...(input.pipeline ? [input.pipeline] : []), ...(input.pipelines ?? [])];
       // `station` with one line keeps the single-gate result; everything else runs several lines.
       if (input.station && lineIds.length <= 1 && !input.all) {
         return jsonContent(
@@ -1118,6 +1213,7 @@ export async function handleMcpToolCall(
             agentId,
             force: input.force,
             rerun: input.rerun,
+            runVerifyLine: verifyLineRunner,
           }),
         );
       }
@@ -1130,6 +1226,8 @@ export async function handleMcpToolCall(
           agentId,
           force: input.force,
           rerun: input.rerun,
+          requireLinesInCi: true,
+          runVerifyLine: verifyLineRunner,
         }),
       );
     }

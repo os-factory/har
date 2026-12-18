@@ -1,7 +1,14 @@
 ---
-title: Factory lines
+title: Factory lines (HAR 2.17 and earlier)
 description: Declare a repeatable multi-station program — skills, MCP, and cumulative gate stages — without forking a playbook.
 ---
+
+:::caution[Renamed]
+Factory lines are now **verification pipelines**. This page shows how they
+worked up to HAR 2.17. For current HAR, read
+[Verification pipelines](/docs/guides/verification-pipelines/), which also lists
+every old and new name.
+:::
 
 A **factory line** is a declared program: an ordered set of stations, each
 runnable by one or more agents in isolated HAR slots, with a **cumulative**

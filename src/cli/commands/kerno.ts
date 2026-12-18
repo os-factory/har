@@ -1,7 +1,6 @@
 import inquirer from 'inquirer';
 import type { Argv } from 'yargs';
 import {
-  DEFAULT_DEV_PORTAL_URL,
   DEFAULT_PORTAL_URL,
   resolvePortalUrl,
   type PortalUrlSource,
@@ -32,6 +31,7 @@ import {
 } from '../../core/hq-repositories';
 import { purgeHqOutbox } from '../../core/hq-outbox';
 import { hqLoginDefaults } from '../../core/hq-upgrade';
+import type { KernoOrgTarget } from '../../core/kerno-org-url';
 import { describeHqStatus, disconnectHq, runPortalConnect, type HqStatus } from '../../core/portal-connect';
 import {
   displayPortalTargetLabel,
@@ -184,41 +184,6 @@ export const hqAliasCommand = kernoCommandModule('hq');
 
 function isInteractive(): boolean {
   return Boolean(process.stdin.isTTY && process.stderr.isTTY);
-}
-
-async function resolveConnectPortalUrl(
-  explicit?: string,
-  skipPrompt?: boolean,
-): Promise<{ url: string; source: PortalUrlSource }> {
-  if (explicit?.trim()) return resolvePortalUrl(explicit);
-  if (process.env.HAR_PORTAL_URL?.trim()) return resolvePortalUrl();
-  if (skipPrompt || !isInteractive()) return resolvePortalUrl();
-
-  const { choice } = await inquirer.prompt<{ choice: 'prod' | 'dev' | 'custom' }>([
-    {
-      type: 'list',
-      name: 'choice',
-      message: 'Where should this machine log in?',
-      choices: [
-        { name: `Production (${DEFAULT_PORTAL_URL})`, value: 'prod' },
-        { name: `Development (${DEFAULT_DEV_PORTAL_URL})`, value: 'dev' },
-        { name: 'Custom URL', value: 'custom' },
-      ],
-    },
-  ]);
-
-  if (choice === 'prod') return { url: DEFAULT_PORTAL_URL, source: 'flag' };
-  if (choice === 'dev') return { url: DEFAULT_DEV_PORTAL_URL, source: 'flag' };
-
-  const { url } = await inquirer.prompt<{ url: string }>([
-    {
-      type: 'input',
-      name: 'url',
-      message: 'Portal URL',
-      default: DEFAULT_PORTAL_URL,
-    },
-  ]);
-  return resolvePortalUrl(url);
 }
 
 /** The current directory as a repository, when it is one (has a `.git` above it). */
@@ -456,7 +421,7 @@ export async function handleHqConnect(argv: HqConnectArgs): Promise<void> {
     warn('--trajectory no longer applies: Kerno receives each repository at the scope you choose (--scope full --content raw).');
   }
 
-  const { url: portalUrl, source } = await resolveConnectPortalUrl(argv.portal, argv.yes || argv.json);
+  const { url: portalUrl, source } = resolvePortalUrl(argv.portal);
   if (!argv.json) {
     header('har kerno connect');
     info(`Portal: ${portalUrl} (${PORTAL_SOURCE_LABEL[source]})`);
@@ -540,24 +505,44 @@ export async function handleHqConnect(argv: HqConnectArgs): Promise<void> {
   }
 }
 
+function savedPortal(): { portalUrl: string; source: string } {
+  const { url, source } = resolvePortalUrl();
+  return { portalUrl: url, source: PORTAL_SOURCE_LABEL[source] };
+}
+
 /**
  * The sign-in half of `har kerno connect`, for onboarding: the browser login and
  * the Kerno destination aligned with the org, without choosing repositories
  * (onboarding adds this repository later, with the rest of its writes). The
  * portal is the saved or default one; nothing is asked. Returns the org's
  * label, or null when the sign-in did not complete (said, with the retry).
+ *
+ * With a `target` (`har onboard --kerno <url>`) it signs in to that portal,
+ * asks the browser to preselect its org, warns when another org was picked
+ * there, and throws instead of returning null: onboarding cannot go on without it.
  */
-export async function signInToHq(options: { repoPath: string }): Promise<{ label: string } | null> {
-  const { url: portalUrl, source } = await resolveConnectPortalUrl(undefined, true);
-  info(`Signing in to Kerno: ${portalUrl} (${PORTAL_SOURCE_LABEL[source]})`);
+export async function signInToHq(options: { repoPath: string; target?: KernoOrgTarget }): Promise<{ label: string } | null> {
+  const { target } = options;
+  const { portalUrl, source } = target ? { portalUrl: target.portalUrl, source: '--kerno' } : savedPortal();
+  info(`Signing in to Kerno: ${portalUrl} (${source})`);
   try {
-    const { record, replaced } = await runPortalConnect({ portalUrl, repoPath: options.repoPath });
+    const { record, replaced } = await runPortalConnect({
+      portalUrl,
+      repoPath: options.repoPath,
+      ...(target?.orgId ? { org: target.orgId } : {}),
+    });
     alignHqDestinationAfterLogin({ switchedOrg: replaced !== null });
     const label = displayPortalTargetLabel(record);
     if (replaced) warn(`Switched org: ${displayPortalTargetLabel(replaced)} → ${label}. Nothing is sent to the previous org any more.`);
     success(`Logged in to ${label}${record.email ? ` (${record.email})` : ''}`);
+    if (target?.orgId && record.workspaceId !== target.orgId) {
+      warn(
+        `Another org was chosen in the browser: signed in to ${label}, not org ${target.orgId} from --kerno. This repository goes to ${label}.`,
+      );
+    }
     return { label };
   } catch (err) {
+    if (target) throw err;
     warn(`Kerno sign-in did not complete: ${err instanceof Error ? err.message : String(err)}. Later: har kerno connect`);
     return null;
   }

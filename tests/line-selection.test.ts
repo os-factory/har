@@ -8,7 +8,7 @@ import { runLineGate } from '../src/core/lines';
 import { cliLineHint, resolveVerifyLineStation, shellArg } from '../src/core/line-programs';
 import { HarUsageError, isReportableError } from '../src/core/expected-errors';
 
-// Leaving out --line is a usage mistake, by a person or an agent: it gets a message that names
+// Leaving out --pipeline is a usage mistake, by a person or an agent: it gets a message that names
 // every line and the command to run again, and is never reported to Sentry (HAR-CLI-8).
 
 const repos: string[] = [];
@@ -34,52 +34,52 @@ async function gateError(options: Parameters<typeof runLineGate>[0]): Promise<un
   );
 }
 
-describe('choosing a factory line', () => {
+describe('choosing a verification pipeline', () => {
   let silence: jest.SpyInstance[];
   beforeEach(() => {
     silence = [jest.spyOn(console, 'error').mockImplementation(() => undefined)];
   });
   afterEach(() => silence.forEach((spy) => spy.mockRestore()));
 
-  describe('har line gate', () => {
-    it('names every line and the line argument when several are installed (MCP)', async () => {
+  describe('har pipeline gate', () => {
+    it('names every line and the pipeline argument when several are installed (MCP)', async () => {
       const err = await gateError({ repoPath: makeRepo(2), station: 'S1' });
 
       expect(err).toBeInstanceOf(HarUsageError);
       expect((err as Error).message).toBe(
-        'Multiple factory lines are installed (alpha-line, example-line). ' +
-          'Pass one as the "line" argument, e.g. line: "alpha-line".',
+        'Multiple verification pipelines are installed (alpha-line, example-line). ' +
+          'Pass one as the "pipeline" argument, e.g. pipeline: "alpha-line".',
       );
       expect(isReportableError(err)).toBe(false);
     });
 
-    it("repeats the caller's command with --line on the CLI", async () => {
-      const lineHint = cliLineHint((id) => `har line gate S2 --line ${id} --agent 3 --repo /x`);
+    it("repeats the caller's command with --pipeline on the CLI", async () => {
+      const lineHint = cliLineHint((id) => `har pipeline gate S2 --pipeline ${id} --agent 3 --repo /x`);
       const err = await gateError({ repoPath: makeRepo(2), station: 'S2', agentId: 3, lineHint });
-      expect((err as Error).message).toMatch(/Pass one with --line, e\.g\. har line gate S2 --line alpha-line --agent 3 --repo \/x$/);
+      expect((err as Error).message).toMatch(/Pass one with --pipeline, e\.g\. har pipeline gate S2 --pipeline alpha-line --agent 3 --repo \/x$/);
     });
 
     it('suggests a line that has the station', async () => {
       const err = await gateError({ repoPath: makeRepo(2), station: 'S3' });
-      expect((err as Error).message).toMatch(/e\.g\. line: "example-line"\.$/);
+      expect((err as Error).message).toMatch(/e\.g\. pipeline: "example-line"\.$/);
     });
 
-    it('says so when no installed line has the station', async () => {
+    it('says so when no installed pipeline has the station', async () => {
       const err = await gateError({ repoPath: makeRepo(2), station: 'S9' });
       expect(err).toBeInstanceOf(HarUsageError);
       expect((err as Error).message).toBe(
-        'No installed factory line has station "S9" (installed: alpha-line, example-line).',
+        'No installed verification pipeline has station "S9" (installed: alpha-line, example-line).',
       );
     });
 
-    it('is a usage mistake when no line is installed', async () => {
+    it('is a usage mistake when no pipeline is installed', async () => {
       const err = await gateError({ repoPath: makeRepo(0), station: 'S1' });
       expect(err).toBeInstanceOf(HarUsageError);
-      expect((err as Error).message).toMatch(/^No factory line installed/);
+      expect((err as Error).message).toMatch(/^No verification pipeline installed/);
     });
 
     it.each([
-      ['an unknown line', { lineId: 'nope', station: 'S1' }, /^Line not installed: nope/],
+      ['an unknown pipeline', { lineId: 'nope', station: 'S1' }, /^Pipeline not installed: nope/],
       ['an unknown station', { lineId: 'example-line', station: 'S9' }, /^Unknown station "S9"/],
     ])('treats %s as a usage mistake', async (_case, input, message) => {
       const err = await gateError({ repoPath: makeRepo(2), ...input });
@@ -87,9 +87,9 @@ describe('choosing a factory line', () => {
       expect((err as Error).message).toMatch(message);
     });
 
-    it('does not ask for --line when exactly one line is installed', async () => {
+    it('does not ask for --pipeline when exactly one line is installed', async () => {
       const err = await gateError({ repoPath: makeRepo(1), station: 'S1' });
-      expect((err as Error | undefined)?.message ?? '').not.toMatch(/--line|No factory line/);
+      expect((err as Error | undefined)?.message ?? '').not.toMatch(/--pipeline|No verification pipeline/);
     });
   });
 
@@ -97,17 +97,17 @@ describe('choosing a factory line', () => {
     it('names every line and how to pass one when several are installed', () => {
       expect(() => resolveVerifyLineStation(makeRepo(2), { station: 'S1' })).toThrow(
         new HarUsageError(
-          'Multiple factory lines are installed (alpha-line, example-line). ' +
-            'Pass one as the "line" argument, e.g. line: "alpha-line".',
+          'Multiple verification pipelines are installed (alpha-line, example-line). ' +
+            'Pass one as the "pipeline" argument, e.g. pipeline: "alpha-line".',
         ),
       );
-      const lineHint = cliLineHint((id) => `har env verify 4 --line ${id} --station S1 --full`);
+      const lineHint = cliLineHint((id) => `har env verify 4 --pipeline ${id} --station S1 --full`);
       expect(() => resolveVerifyLineStation(makeRepo(2), { station: 'S1', lineHint })).toThrow(
-        /Pass one with --line, e\.g\. har env verify 4 --line alpha-line --station S1 --full$/,
+        /Pass one with --pipeline, e\.g\. har env verify 4 --pipeline alpha-line --station S1 --full$/,
       );
     });
 
-    it('uses the only line when exactly one is installed', () => {
+    it('uses the only pipeline when exactly one is installed', () => {
       expect(resolveVerifyLineStation(makeRepo(1), { station: 'S1' })).toEqual({
         factoryLine: 'example-line',
         station: 'S1',
@@ -115,9 +115,9 @@ describe('choosing a factory line', () => {
     });
 
     it.each([
-      ['no line installed', 0 as const, { station: 'S1' }, /No factory line installed/],
-      ['--line without --station', 1 as const, { line: 'example-line' }, /--line needs --station/],
-      ['an unknown line', 1 as const, { line: 'nope', station: 'S1' }, /Line not installed: nope/],
+      ['no pipeline installed', 0 as const, { station: 'S1' }, /No verification pipeline installed/],
+      ['--pipeline without --station', 1 as const, { line: 'example-line' }, /--pipeline needs --station/],
+      ['an unknown pipeline', 1 as const, { line: 'nope', station: 'S1' }, /Pipeline not installed: nope/],
       ['an unknown station', 1 as const, { line: 'example-line', station: 'S9' }, /Unknown station "S9"/],
     ])('treats %s as a usage mistake', (_case, lines, input, message) => {
       let thrown: unknown;

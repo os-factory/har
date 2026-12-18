@@ -11,8 +11,19 @@ import {
   runFactoryProofCarry,
   runFactoryProofQuery,
   runFactoryProofSync,
+  type NoteProof,
 } from '../../core/proof';
 import { removeUnusedProofPieces, resolveCheckoutRoot } from '../../core/hooks';
+import { PROOF_PUBLISH_TIMEOUT_ENV, publishProofs } from '../../core/proof-publish';
+import {
+  formatCoversSpec,
+  MAX_PROOF_WAIT_MS,
+  parseCoversSpec,
+  parseWaitDuration,
+  PROOF_STORES,
+  type ProofVerifyResult,
+  runProofVerify,
+} from '../../core/proof-verify';
 import { getHarnessDir } from '../../harness/manifest';
 import { setHarnessEnvValue } from '../../harness/env';
 import { error, info, success, warn } from '../../utils/logging';
@@ -25,6 +36,10 @@ const ProofArgsSchema = z.object({
   minLevel: z.enum(FACTORY_PROOF_LEVELS).optional(),
   allowedSigners: z.string().optional(),
   acceptCarried: z.boolean().default(false),
+  covers: z.string().optional(),
+  wait: z.union([z.string(), z.number()]).optional(),
+  remote: z.string().optional(),
+  store: z.enum(PROOF_STORES).optional(),
 });
 
 const ProofCarryArgsSchema = z.object({
@@ -51,7 +66,22 @@ function short(sha: unknown): string {
   return typeof sha === 'string' ? sha.slice(0, 12) : '?';
 }
 
-function summarizeVerify(result: unknown): void {
+/** What a proof is for: `line <line>/<station>`, else its policy id. */
+function proofLabel(proof: NoteProof): string {
+  if (proof.lineId && proof.stationId) return `pipeline ${proof.lineId}/${proof.stationId}`;
+  return proof.policyId ?? 'unknown policy';
+}
+
+function printProofs(proofs: NoteProof[] | undefined): void {
+  if (!proofs?.length) return;
+  const lines = proofs.filter((proof) => proof.lineId);
+  info(`Proofs: ${proofs.length}${lines.length ? ` (pipelines: ${[...new Set(lines.map((p) => `${p.lineId}/${p.stationId}`))].join(', ')})` : ''}`);
+  for (const proof of proofs) {
+    info(`  ${proof.digest.slice(0, 19)}…  ${proofLabel(proof)}  ${proof.verdict ?? '?'}${proof.runId ? `  run ${proof.runId.slice(0, 8)}` : ''}`);
+  }
+}
+
+function summarizeVerify(result: unknown, proofs?: NoteProof[]): void {
   const commits = asRecord(result)?.commits;
   if (!Array.isArray(commits) || commits.length === 0) {
     info('No commits verified.');
@@ -66,9 +96,10 @@ function summarizeVerify(result: unknown): void {
       warn(`  ${problem.code ?? 'PROBLEM'}: ${problem.message ?? ''}`);
     }
   }
+  printProofs(proofs);
 }
 
-function summarizeShow(result: unknown): void {
+function summarizeShow(result: unknown, proofs?: NoteProof[]): void {
   const shown = asRecord(result) ?? {};
   info(`Commit: ${String(shown.commit ?? '?')}`);
   info(`Tree:   ${String(shown.tree ?? '?')}`);
@@ -83,6 +114,10 @@ function summarizeShow(result: unknown): void {
   }
   const attestations = Array.isArray(note.attestations) ? note.attestations : [];
   info(`Factory note: ${attestations.length} attestation${attestations.length === 1 ? '' : 's'}`);
+  if (proofs?.length) {
+    printProofs(proofs);
+    return;
+  }
   for (const attestation of attestations) {
     const entry = asRecord(attestation) ?? {};
     info(`  ${String(entry.digest ?? '?')}  ${String(entry.predicateType ?? '')}`);
@@ -101,9 +136,9 @@ function report(command: ProofCommand, json: boolean, result: FactoryProofQueryR
   if (json && result.available && result.stdout) {
     process.stdout.write(result.stdout.endsWith('\n') ? result.stdout : `${result.stdout}\n`);
   } else if (result.result !== null) {
-    if (command === 'verify') summarizeVerify(result.result);
+    if (command === 'verify') summarizeVerify(result.result, result.proofs);
     else if (command === 'carry') summarizeCarry(result.result);
-    else summarizeShow(result.result);
+    else summarizeShow(result.result, result.proofs);
   }
   if (result.code !== 0 && result.stderr.trim()) {
     error(`git factory ${command}: ${result.stderr.trim().split('\n')[0]}`);
@@ -121,6 +156,79 @@ function handle(command: 'show' | 'verify', raw: unknown): void {
     acceptCarried: argv.acceptCarried,
   });
   report(command, argv.json, result);
+  process.exitCode = result.code;
+}
+
+function seconds(ms: number): string {
+  return `${Math.round(ms / 100) / 10}s`;
+}
+
+/** The covers and wait lines under the per-commit summary. */
+function summarizeCoversAndWait(result: ProofVerifyResult): void {
+  const wait = result.wait;
+  if (wait) {
+    const from = wait.sources.map((s) => (s.from ? `${s.source} from ${s.from}` : s.source)).join(', ');
+    const asked = wait.fetches > 0 ? ` (${wait.fetches} fetch${wait.fetches === 1 ? '' : 'es'}${from ? `: ${from}` : ''})` : '';
+    const line = `Waited ${seconds(wait.elapsedMs)} of ${seconds(wait.timeoutMs)} for ${wait.for}`;
+    if (wait.outcome === 'present') info(`${line}: already there, nothing fetched`);
+    else if (wait.outcome === 'arrived') success(`${line}: arrived${asked}`);
+    else if (wait.outcome === 'timed-out') warn(`${line}: not there when the time ran out${asked}`);
+    else warn(`${line}: stopped early${asked}`);
+    for (const source of wait.sources) {
+      if (source.status !== 'fetched' && source.detail) warn(`  ${source.source}: ${source.detail}`);
+    }
+  }
+  const kerno = result.kerno;
+  if (kerno && kerno.status !== 'fetched') {
+    if (!wait) warn(`Kerno not read, notes only: ${kerno.detail ?? kerno.status}`);
+  } else if (kerno) {
+    info(`Kerno: ${kerno.proofs} proof${kerno.proofs === 1 ? '' : 's'} for this commit or its tree`);
+    for (const reason of kerno.refused) warn(`  refused: ${reason}`);
+  }
+  const coverage = result.coverage;
+  if (coverage) {
+    const spec = formatCoversSpec({ policy: coverage.policy, ...(coverage.stage ? { stage: coverage.stage } : {}) });
+    if (result.covers) success(`Covers ${spec}: ${coverage.reason}`);
+    else warn(`Does not cover ${spec}: ${coverage.reason}`);
+  }
+}
+
+function usageError(message: string): void {
+  error(`har proof verify: ${message}`);
+  process.exitCode = 2;
+}
+
+/** `har proof verify`: the pass-through, plus `--covers` and `--wait` (#721). */
+async function handleVerify(raw: unknown): Promise<void> {
+  const argv = ProofArgsSchema.parse(raw);
+  const covers = argv.covers !== undefined ? parseCoversSpec(argv.covers) : undefined;
+  const waitMs = argv.wait !== undefined ? parseWaitDuration(argv.wait) : undefined;
+  if (covers && 'error' in covers) return usageError(covers.error);
+  if (typeof waitMs === 'object') return usageError(waitMs.error);
+  const result = await runProofVerify({
+    repoPath: path.resolve(argv.repo),
+    rev: argv.rev,
+    minLevel: argv.minLevel,
+    allowedSigners: argv.allowedSigners,
+    acceptCarried: argv.acceptCarried,
+    ...(covers ? { covers } : {}),
+    ...(typeof waitMs === 'number' ? { waitMs } : {}),
+    ...(argv.remote ? { remote: argv.remote } : {}),
+    ...(argv.store ? { store: argv.store } : {}),
+    onWait: (message) => info(message),
+  });
+  if (!result.coverage && !result.wait && !result.kerno) {
+    report('verify', argv.json, result);
+  } else {
+    if (argv.json) process.stdout.write(`${JSON.stringify(result.result, null, 2)}\n`);
+    else {
+      summarizeVerify(result.result);
+      summarizeCoversAndWait(result);
+    }
+    if (result.code !== 0 && result.stderr.trim()) {
+      error(`git factory verify: ${result.stderr.trim().split('\n')[0]}`);
+    }
+  }
   process.exitCode = result.code;
 }
 
@@ -165,6 +273,37 @@ function handleSync(raw: unknown): void {
   process.exitCode = result.code;
 }
 
+const ProofPublishArgsSchema = z.object({
+  repo: z.string().default('.'),
+  revs: z.array(z.string()).default([]),
+  remote: z.string().optional(),
+  timeout: z.number().positive().optional(),
+  json: z.boolean().default(false),
+});
+
+/**
+ * `har proof publish [rev…]`: publish the proofs of these commits now (notes
+ * when HAR_FACTORY_PROOF_PUSH=on, queued proofs to Kerno). Exit 0 when
+ * everything that applies went out, 1 otherwise. Never throws.
+ */
+async function handlePublish(raw: unknown): Promise<void> {
+  const argv = ProofPublishArgsSchema.parse(raw);
+  const result = await publishProofs({
+    repoPath: path.resolve(argv.repo),
+    revs: argv.revs.map(String),
+    ...(argv.remote ? { remote: argv.remote } : {}),
+    ...(argv.timeout !== undefined ? { timeoutMs: argv.timeout * 1000 } : {}),
+  });
+  if (argv.json) {
+    process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+  } else {
+    if (result.status === 'disabled' || result.status === 'nothing') info(`har proof publish: ${result.message}`);
+    else if (result.ok) success(`Proofs published: ${result.message}`);
+    for (const warning of result.warnings) warn(warning);
+  }
+  process.exitCode = result.ok ? 0 : 1;
+}
+
 /** `har proof disable`: HAR_FACTORY_PROOF=off, and what HAR added for proofs removed. */
 function handleDisable(raw: unknown): void {
   const argv = z.object({ repo: z.string().default('.') }).parse(raw);
@@ -192,7 +331,7 @@ function common(y: Argv) {
 
 export const proofCommand = {
   command: 'proof <subcommand>',
-  describe: 'Factory Commits proofs: show, verify, carry or sync them, or turn them off (wraps the git-factory executable)',
+  describe: 'Factory Commits proofs: show, verify, carry, publish or sync them, or turn them off (wraps the git-factory executable)',
   builder: (yargs: Argv) =>
     yargs
       .command(
@@ -209,8 +348,12 @@ export const proofCommand = {
             .positional('rev', { type: 'string', describe: 'Commit or range A..B (default HEAD)' })
             .option('min-level', { type: 'string', choices: [...FACTORY_PROOF_LEVELS], describe: 'Minimum level for every commit (default L1, ranges too)' })
             .option('allowed-signers', { type: 'string', describe: 'ssh allowed_signers file for L2' })
-            .option('accept-carried', { type: 'boolean', default: false, describe: 'Accept proofs carried across a patch-identical rebase (reported as L1, carried from <commit>; needs git-factory 0.3.0+)' }),
-        (argv) => handle('verify', argv),
+            .option('accept-carried', { type: 'boolean', default: false, describe: 'Accept proofs carried across a patch-identical rebase (reported as L1, carried from <commit>; needs git-factory 0.3.0+)' })
+            .option('store', { type: 'string', choices: [...PROOF_STORES], describe: 'Proof stores to read: the factory notes, Kerno, or all (default: the notes, then Kerno when this repository is connected or HAR_PORTAL_TOKEN is set)' })
+            .option('covers', { type: 'string', describe: "Also require the commit's own proof to attest a passing run of its exact tree under <policy>, with <stage> passed (e.g. har-verify-full:unit-tests); exit 1 and covers: false otherwise" })
+            .option('wait', { type: 'string', describe: `When the proof is not there yet, keep fetching the remote's notes and checking until it is, for up to this long (e.g. 60s, 2m; at most ${MAX_PROOF_WAIT_MS / 60_000}m)` })
+            .option('remote', { type: 'string', describe: "Remote --wait fetches notes from (default: the branch's upstream remote, else origin)" }),
+        (argv) => handleVerify(argv),
       )
       .command(
         'carry <original> [rebased]',
@@ -233,6 +376,18 @@ export const proofCommand = {
             .option('push', { type: 'boolean', default: true, describe: 'Push the merged notes (--no-push: fetch and merge only)' })
             .option('json', { type: 'boolean', default: false, describe: 'Pass git factory sync --json output through' }),
         (argv) => handleSync(argv),
+      )
+      .command(
+        'publish [revs..]',
+        'Publish the proofs of these commits now (default HEAD): notes when HAR_FACTORY_PROOF_PUSH=on, queued proofs to Kerno. The pre-push hook runs it on git push',
+        (y: Argv) =>
+          y
+            .option('repo', { type: 'string', default: '.', describe: 'Path to the repository' })
+            .positional('revs', { type: 'string', array: true, describe: 'Commits (default HEAD)' })
+            .option('remote', { type: 'string', describe: "Remote for the notes (default: the current branch's push remote, else origin)" })
+            .option('timeout', { type: 'number', describe: `Time limit in seconds (default 8, or ${PROOF_PUBLISH_TIMEOUT_ENV})` })
+            .option('json', { type: 'boolean', default: false, describe: 'Print the result as JSON' }),
+        (argv) => handlePublish(argv),
       )
       .command(
         'disable',

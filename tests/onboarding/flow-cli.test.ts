@@ -67,16 +67,20 @@ jest.mock('../../src/core/otel-hooks', () => {
 });
 // The browser sign-in of `har kerno connect`: stores a connection the way a completed login does.
 const signIns: string[] = [];
+// The org each sign-in asked the browser to preselect (`--kerno`), and the one the user picked there.
+const signInOrgs: Array<string | undefined> = [];
+let pickedOrg: string | undefined;
 jest.mock('../../src/core/portal-connect', () => {
   const actual = jest.requireActual('../../src/core/portal-connect');
   return {
     ...actual,
-    runPortalConnect: jest.fn(async (input: { portalUrl: string }) => {
+    runPortalConnect: jest.fn(async (input: { portalUrl: string; org?: string }) => {
       signIns.push(input.portalUrl);
+      signInOrgs.push(input.org);
       const { connectPortal } = jest.requireActual('../../src/core/portal-targets');
       return connectPortal({
         portalUrl: input.portalUrl,
-        workspaceId: 'ws-1',
+        workspaceId: pickedOrg ?? input.org ?? 'ws-1',
         workspaceSlug: 'acme',
         workspaceName: 'Acme',
         token: 'test-token',
@@ -289,6 +293,8 @@ beforeEach(() => {
   fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
   fs.mkdirSync(path.join(home, '.codex'), { recursive: true });
   signIns.length = 0;
+  signInOrgs.length = 0;
+  pickedOrg = undefined;
   finishCommand.mockClear();
 });
 
@@ -447,7 +453,7 @@ describe('har onboard: seven steps', () => {
     expect(output).toContain('(change: har telemetry enable --level full|outline|usage)');
     expect(output).toContain('(change: har env maintain --commit-gate off|warn|block)');
     expect(output).toContain('(change: har env maintain --proofs off|notes|notes+trailers; off: har proof disable)');
-    expect(output).toContain('push now: har proof sync');
+    expect(output).toContain('publish now: har proof publish');
     expect(output).toContain('Crash reports: off (change: har error-reporting on)');
     expect(output).not.toContain('har onboard --commit-gate');
     // The rail ends in an arrow pointing at the next steps.
@@ -641,6 +647,217 @@ describe('har onboard: seven steps', () => {
     expect(asked).not.toContain('errorReporting');
     expect(output).toContain('Step 6 of 6 — Apply');
     expect(output).not.toContain('Help us improve HAR');
+  });
+});
+
+describe('har onboard --kerno <portal>/<orgId>: onboarding started from the Kerno portal', () => {
+  const KERNO = 'https://portal.kerno.test/org-7';
+  const hqRepositories = () =>
+    readJson(path.join(home, '.har', 'destinations', 'destinations.json')).destinations.find(
+      (destination: { preset: string }) => destination.preset === 'hq',
+    ).repositories;
+  const connectTo = (portalUrl: string, workspaceId: string, workspaceName: string) => {
+    const { connectPortal } = jest.requireActual('../../src/core/portal-targets');
+    connectPortal({ portalUrl, workspaceId, workspaceName, token: 't' });
+  };
+
+  it('asks the level but not "Kerno?", signs in to that portal and org, and sends this repository at that level', async () => {
+    const repo = gitRepo();
+    const { asked } = answer({
+      agentTargets: ['claude'],
+      telemetry: true,
+      telemetryLevel: 'usage',
+      commitGate: 'warn',
+      proofs: 'off',
+      errorReporting: true,
+    });
+
+    const output = await onboard(repo, '--skip-guide', '--profile', 'cli', '--agent-slots', '2', '--no-plugins', '--no-control', '--kerno', KERNO);
+
+    expect(asked).toContain('telemetryLevel');
+    expect(asked).not.toContain('hq');
+    expect(asked).not.toContain('missionControl');
+    expect(signIns).toEqual(['https://portal.kerno.test']);
+    expect(signInOrgs).toEqual(['org-7']);
+    expect(output).toContain('Kerno: signing in to org org-7 @ portal.kerno.test, from --kerno, in the browser.');
+    expect(output).toContain('Signing in to Kerno: https://portal.kerno.test (--kerno)');
+    expect(output).not.toContain('Another org was chosen');
+    expect(hqRepositories()).toEqual([expect.objectContaining({ scope: 'usage' })]);
+    expect(output).toContain('this repository at scope usage');
+    expect(output).not.toContain('Recorded nowhere yet');
+  });
+
+  it('still asks about Mission Control without --control/--no-control', async () => {
+    const repo = gitRepo();
+    const { asked } = answer({
+      agentTargets: ['claude'],
+      telemetry: true,
+      telemetryLevel: 'outline',
+      missionControl: true,
+      commitGate: 'warn',
+      proofs: 'off',
+      errorReporting: true,
+    });
+
+    await onboard(repo, '--skip-guide', '--profile', 'cli', '--agent-slots', '2', '--no-plugins', '--kerno', KERNO);
+
+    expect(asked).toContain('missionControl');
+    expect(asked).not.toContain('hq');
+    expect(signInOrgs).toEqual(['org-7']);
+    expect(hqRepositories()).toEqual([expect.objectContaining({ scope: 'outline' })]);
+  });
+
+  it('reuses the current connection when it is that portal and org, without a sign-in', async () => {
+    const repo = gitRepo();
+    connectTo('https://portal.kerno.test/har', 'org-7', 'Seven');
+    answer({ agentTargets: ['claude'], telemetry: true, telemetryLevel: 'outline', commitGate: 'warn', proofs: 'off', errorReporting: true });
+
+    const output = await onboard(repo, '--skip-guide', '--profile', 'cli', '--agent-slots', '2', '--no-plugins', '--no-control', '--kerno', KERNO);
+
+    expect(signIns).toEqual([]);
+    expect(output).toContain('Kerno: already signed in to Seven @ portal.kerno.test, from --kerno: using it.');
+    expect(hqRepositories()).toEqual([expect.objectContaining({ scope: 'outline' })]);
+  });
+
+  it('a bare portal URL reuses a connection to any org of that portal', async () => {
+    const repo = gitRepo();
+    connectTo('https://portal.kerno.test', 'org-1', 'One');
+    answer({});
+
+    await onboard(repo, '--yes', '--skip-guide', '--profile', 'cli', '--agent-slots', '2', '--no-plugins', '--no-control', '--kerno', 'https://portal.kerno.test');
+
+    expect(signIns).toEqual([]);
+    expect(hqRepositories()).toEqual([expect.objectContaining({ scope: 'outline' })]);
+  });
+
+  it('another org: says in one line it switches from the current connection, then signs in', async () => {
+    const repo = gitRepo();
+    connectTo('https://portal.kerno.test', 'org-1', 'One');
+    answer({});
+
+    const output = await onboard(repo, '--yes', '--skip-guide', '--profile', 'cli', '--agent-slots', '2', '--no-plugins', '--no-control', '--kerno', KERNO);
+
+    expect(output).toContain('Kerno: switching from One @ portal.kerno.test to org org-7 @ portal.kerno.test, from --kerno: signing in in the browser.');
+    expect(output.indexOf('Kerno: switching from')).toBeLessThan(output.indexOf('Signing in to Kerno'));
+    expect(signInOrgs).toEqual(['org-7']);
+  });
+
+  it('--yes (the coding-agent path) signs in and sends this repository at the --telemetry level', async () => {
+    const repo = gitRepo();
+    answer({});
+
+    const output = await onboard(
+      repo,
+      '--yes',
+      '--skip-guide',
+      '--profile',
+      'cli',
+      '--agent-slots',
+      '2',
+      '--no-plugins',
+      '--no-control',
+      '--telemetry',
+      'full',
+      '--commit-gate',
+      'warn',
+      '--kerno',
+      KERNO,
+    );
+
+    expect(signIns).toEqual(['https://portal.kerno.test']);
+    expect(signInOrgs).toEqual(['org-7']);
+    expect(hqRepositories()).toEqual([expect.objectContaining({ scope: 'full' })]);
+    expect(output).toContain('this repository at scope full');
+  });
+
+  it('warns, and keeps the result, when another org is picked in the browser', async () => {
+    const repo = gitRepo();
+    pickedOrg = 'org-9';
+    answer({});
+
+    const output = await onboard(repo, '--yes', '--skip-guide', '--profile', 'cli', '--agent-slots', '2', '--no-plugins', '--no-control', '--kerno', KERNO);
+
+    expect(signInOrgs).toEqual(['org-7']);
+    expect(output).toContain('Another org was chosen in the browser: signed in to Acme @ portal.kerno.test, not org org-7 from --kerno.');
+    expect(hqRepositories()).toEqual([expect.objectContaining({ scope: 'outline' })]);
+  });
+
+  it('fails when the sign-in does not complete, before anything is written', async () => {
+    const repo = gitRepo();
+    const { runPortalConnect } = jest.requireMock('../../src/core/portal-connect');
+    (runPortalConnect as jest.Mock).mockImplementationOnce(async () => {
+      throw new Error('timed out');
+    });
+    answer({});
+
+    await expect(
+      onboard(repo, '--yes', '--skip-guide', '--profile', 'cli', '--agent-slots', '2', '--no-plugins', '--no-control', '--kerno', KERNO),
+    ).rejects.toThrow('Kerno sign-in did not complete: timed out. Nothing was written: run the same command again.');
+    expect(fs.existsSync(path.join(repo, '.har'))).toBe(false);
+  });
+
+  it('rejects telemetry off before step 1: --telemetry off, or a machine that declined with --yes', async () => {
+    const repo = gitRepo();
+    answer({});
+    const args = ['--skip-guide', '--profile', 'cli', '--no-plugins', '--no-control', '--kerno', KERNO];
+
+    await expect(onboard(repo, '--yes', '--telemetry', 'off', ...args)).rejects.toThrow(
+      'Kerno, which needs agent telemetry at level usage or above',
+    );
+    const { recordAgentHookConsent } = jest.requireActual('../../src/core/agent-hook-consent');
+    recordAgentHookConsent('declined', 'command');
+    await expect(onboard(repo, '--yes', ...args)).rejects.toThrow('needs agent telemetry at level usage or above');
+    expect(signIns).toEqual([]);
+    expect(fs.existsSync(path.join(repo, '.har'))).toBe(false);
+  });
+
+  it('interactively, a machine that declined is asked again, and declining fails', async () => {
+    const repo = gitRepo();
+    const { recordAgentHookConsent } = jest.requireActual('../../src/core/agent-hook-consent');
+    recordAgentHookConsent('declined', 'command');
+    const { asked } = answer({ agentTargets: ['claude'], telemetry: false });
+
+    await expect(
+      onboard(repo, '--skip-guide', '--profile', 'cli', '--agent-slots', '2', '--no-plugins', '--no-control', '--kerno', KERNO),
+    ).rejects.toThrow('needs agent telemetry at level usage or above');
+    expect(asked).toContain('telemetry');
+    expect(signIns).toEqual([]);
+  });
+
+  it('rejects a repository path outside git before step 1', async () => {
+    const dir = fs.mkdtempSync(path.join(home, 'not-git-'));
+    answer({});
+
+    await expect(onboard(dir, '--yes', '--skip-guide', '--no-control', '--kerno', KERNO)).rejects.toThrow(
+      'is not inside a git repository',
+    );
+    expect(signIns).toEqual([]);
+    expect(fs.existsSync(path.join(dir, '.har'))).toBe(false);
+  });
+
+  it('rejects a bad URL before step 1', async () => {
+    const repo = gitRepo();
+    answer({});
+
+    await expect(onboard(repo, '--yes', '--no-control', '--kerno', 'http://portal.kerno.test/org-7')).rejects.toThrow(
+      'only a local portal',
+    );
+    await expect(onboard(repo, '--yes', '--no-control', '--kerno', 'ftp://portal.kerno.test/org-7')).rejects.toThrow(
+      'not an http(s) URL',
+    );
+  });
+
+  it('no URL remote: goes on, and says why agent sessions cannot reach Kerno before step 1', async () => {
+    const repo = gitRepo();
+    git(repo, 'remote', 'remove', 'origin');
+    answer({});
+
+    const output = await onboard(repo, '--yes', '--profile', 'cli', '--agent-slots', '2', '--no-plugins', '--no-control', '--telemetry', 'usage', '--kerno', KERNO);
+
+    const explanation = 'and this repository has no origin remote. Fix: git remote add origin <url>, then har kerno repos add . --scope usage';
+    expect(output.indexOf(explanation)).toBeGreaterThan(-1);
+    expect(output.indexOf(explanation)).toBeLessThan(output.indexOf('Welcome to HAR'));
+    expect(hqRepositories()).toEqual([expect.objectContaining({ scope: 'usage' })]);
   });
 });
 

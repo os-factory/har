@@ -18,6 +18,7 @@ import { upgradeSlotWarning, type UpgradeSlotWarning } from './upgrade-slots';
 import { getVerifyStageIds, hasVerificationStagesList, readVerifyLineProgram } from '../harness/verify-line';
 import { getAgentSlotRange, listStages, readCommittedStageRegistry, syncAgentSlotsToHarnessEnv } from '../harness/stages';
 import { ensureEcosystemVerificationStages, ensureVerifyLine } from '../harness/verification';
+import { migrateVerificationStagesToVerifyLine, type VerifyLineMigration } from '../harness/verify-line-migration';
 import { removeStaleRunnerCopy } from '../harness/stage-runner';
 import { DoctorReport, runDoctor } from '../harness/doctor';
 import {
@@ -50,9 +51,9 @@ export interface InitHarnessResult {
   smoke?: ValidationResult;
 }
 
-/** What maintain says when a repo has neither a verificationStages list nor the `verify` line. */
+/** What maintain says when a repo has neither a verificationStages list nor the `verify` pipeline. */
 export const VERIFY_LINE_MISSING_MESSAGE =
-  'This repo has no verify line and no verificationStages list. To create the verify line ' +
+  'This repo has no verify pipeline and no verificationStages list. To create the verify pipeline ' +
   '(required at full: commits then need it to pass, as they need verify --full now), run: har env maintain --verify-line';
 
 export interface MaintainHarnessOptions {
@@ -63,7 +64,7 @@ export interface MaintainHarnessOptions {
   /** Apply the pending mechanical migration steps (#241). */
   migrate?: boolean;
   /**
-   * Create the required `verify` line when the repo has neither it nor a
+   * Create the required `verify` pipeline when the repo has neither it nor a
    * verificationStages list. Without it maintain only reports that
    * (`verifyLine: 'missing'`): a required line makes commits depend on it,
    * so it is the team's choice, not a side effect of maintain.
@@ -100,12 +101,14 @@ export interface MaintainHarnessResult {
   /** This run is the upgrade (CLI newer than the harness writer) and slots are still running. */
   upgradeSlots?: UpgradeSlotWarning;
   /**
-   * The repo has neither a verificationStages list nor the `verify` line:
+   * The repo has neither a verificationStages list nor the `verify` pipeline:
    * `created` with the verifyLine option, else `missing` (nothing written).
    */
   verifyLine?: 'created' | 'missing';
   /** Stages of an installed bundled plugin this run marked `"reuse": false` (they read outside the files). */
   stagesMarkedNoReuse?: string[];
+  /** Moving to the verify line (BE-3859): verificationStages moved to the `verify` pipeline, or why not. */
+  verifyLineMigration?: VerifyLineMigration;
 }
 
 export interface ProjectDescription {
@@ -156,7 +159,7 @@ export function describeProject(repoPath: string): ProjectDescription {
   };
 }
 
-/** The ecosystem defaults on the list a repo still has, else the `verify` line. */
+/** The ecosystem defaults on the list a repo still has, else the `verify` pipeline. */
 function ensureVerificationPlan(repoPath: string): void {
   if (hasVerificationStagesList(readCommittedStageRegistry(repoPath))) ensureEcosystemVerificationStages(repoPath);
   else ensureVerifyLine(repoPath);
@@ -174,7 +177,7 @@ export async function initHarness(options: InitHarnessOptions): Promise<InitHarn
     profile: options.profile,
   });
   syncAgentSlotsToHarnessEnv(repoPath);
-  // New repos get the `verify` line (BE-3857); a scaffold that still lists
+  // New repos get the `verify` pipeline (BE-3857); a scaffold that still lists
   // verificationStages gets the ecosystem defaults on that list.
   ensureVerificationPlan(repoPath);
 
@@ -249,18 +252,20 @@ export async function maintainHarness(options: MaintainHarnessOptions): Promise<
 
   // The verification plan is the project's: plain maintain never adds stages
   // to it. Only an explicitly applied shape migration registers the ecosystem
-  // defaults the old verify.sh used to run inline. A repo with neither a
-  // verificationStages list nor the `verify` line is told so; it gets the
-  // (required) line only when asked (verifyLine). A pre-1.0 harness waiting
-  // for --migrate is left as is.
+  // defaults the old verify.sh used to run inline. A repo that still lists
+  // verificationStages moves to the `verify` pipeline (BE-3859):
+  // the line runs the same stages and is required at full, as a full verify
+  // already was. A repo with neither the list nor the line is told so; it
+  // gets the (required) line only when asked (verifyLine). A pre-1.0 harness
+  // waiting for --migrate is left as is.
   let verifyLine: MaintainHarnessResult['verifyLine'];
+  let verifyLineMigration: VerifyLineMigration | undefined;
   if (migration?.applied) ensureVerificationPlan(repoPath);
-  else if (
-    pending.length === 0 &&
-    !hasVerificationStagesList(readCommittedStageRegistry(repoPath)) &&
-    !readVerifyLineProgram(repoPath)
-  ) {
-    verifyLine = options.verifyLine && ensureVerifyLine(repoPath) ? 'created' : 'missing';
+  else if (pending.length === 0) {
+    verifyLineMigration = migrateVerificationStagesToVerifyLine(repoPath);
+    if (!hasVerificationStagesList(readCommittedStageRegistry(repoPath)) && !readVerifyLineProgram(repoPath)) {
+      verifyLine = options.verifyLine && ensureVerifyLine(repoPath) ? 'created' : 'missing';
+    }
   }
   // A plugin installed before its stage said `"reuse": false` gets the flag now.
   const marked = pending.length === 0 ? syncBundledPluginStageReuse(repoPath) : [];
@@ -307,6 +312,7 @@ export async function maintainHarness(options: MaintainHarnessOptions): Promise<
       upgradeSlots,
       verifyLine,
       stagesMarkedNoReuse,
+      verifyLineMigration,
     };
   }
 
@@ -323,6 +329,7 @@ export async function maintainHarness(options: MaintainHarnessOptions): Promise<
     upgradeSlots,
     verifyLine,
     stagesMarkedNoReuse,
+    verifyLineMigration,
   };
 }
 

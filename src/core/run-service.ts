@@ -5,16 +5,12 @@ import * as crypto from 'crypto';
 import { localScriptExecutor } from './local-executor';
 import { getRun, resolveAgentWorkDir } from './runs';
 import {
-  buildFactoryRunStageResults,
   describeUnboundSlotTrailers,
   factoryProofNoWorkUnitHint,
-  produceValidationProof,
 } from './proof';
 import {
   discardStageLogStaging,
-  finalizeStageEvidence,
   prepareStageLogStaging,
-  type StageEvidence,
 } from './stage-evidence';
 import { resolveVerifyLineStation, type LineHint } from './line-programs';
 import { checkRequiredLines, describeUnmetRequiredLines } from './line-results';
@@ -28,12 +24,9 @@ import { checkLaunchGuard } from './slot-launch-guard';
 import { formatPreflightReport, inspectSlotReadiness } from './slot-preflight';
 import {
   findPassingFullValidation,
-  recordValidation,
   resolveValidationCheckoutDir,
-  updateValidationFactoryRun,
 } from './validations';
 import {
-  bindValidationToAttempt,
   createWorkAttempt,
   decideWorkUnitOutcome,
   findWorkAttempt,
@@ -45,8 +38,8 @@ import { collectPluginSessionNotes } from '../harness/plugin-ledger';
 import { runDoctor, summarizeDoctorReport } from '../harness/doctor';
 import { ensureCommitGateHooks } from './commit-gate-onboarding';
 import { describeAgentTelemetryRoute } from './telemetry-route';
-import { getArtifactsDir, readStageRegistry } from '../harness/stages';
-import { resolveVerifyLinePlan, withVerifyLinePlan } from '../harness/verify-line';
+import { getArtifactsDir } from '../harness/stages';
+import { resolveVerifyLinePlan } from '../harness/verify-line';
 import { collectEnvironmentStatus, renderEnvironmentStatusText } from './slot-status';
 import { validateAgentId } from '../utils/validation';
 import { ensureTelemetryInfrastructure } from './telemetry-ensure';
@@ -66,19 +59,18 @@ import {
   linkUnderAutomaticUnit,
   recordLaunchSegment,
   slotRepositoryUrl,
-  verifySessionRefs,
   type AgentSessionRef,
   type LaunchSegmentResult,
 } from './session-context';
 import {
   publishAutomaticAttemptRecords,
-  publishFactoryRun,
   publishSessionSegmentsOf,
   publishSlotRecords,
   publishWorkUnit,
   receiversTakeSlotlessAttempts,
   refreshSubagentSegmentsCapability,
 } from './ingest-publish';
+import { publishProofsIfPushed, sendVerifiedProof } from './proof-publish';
 import {
   appendTelemetryEnvToFile,
   buildSessionKey,
@@ -98,9 +90,7 @@ import {
   VerificationRunResult,
 } from './types';
 import {
-  FactoryRunSessionRef,
   type AttemptTelemetry,
-  SlotRegistryEntry,
   StageResult,
   ValidationRecord,
   VerificationResult,
@@ -110,12 +100,12 @@ import {
   collectVerificationTraceInput,
   deliverVerificationTrace,
   flushVerificationTraceSpool,
-  verificationTraceId,
   willExportVerificationSpans,
   type VerificationTraceInput,
 } from './verification-spans';
 import { runStageWith } from './stage-run';
-import { recordVerifyLineRun, runLineGates } from './lines';
+import { recordVerifyOutcome } from './verify-record';
+import { recordVerifyLineRun, runLineGates, type VerifyLineRunner } from './lines';
 import { ensureRepositoryWorkContext, removeSlotWorkContext, slotWorkContextGitDir, writeSlotWorkContext } from './work-context';
 
 /**
@@ -613,18 +603,41 @@ export class RunService {
     return envResult;
   }
 
+  /**
+   * How `har pipeline gate` runs the team's `verify` pipeline at a verify station: as
+   * `har env verify` (runVerification), without the other required lines, so
+   * there is one way to record a verify.
+   */
+  readonly verifyLineRunner: VerifyLineRunner = async ({ repoPath, agentId, full }) => {
+    const result = await this.runVerification({ repoPath, agentId, full, capture: true, requiredLines: false });
+    const gateRunId = result.verifyLine?.gateRunId;
+    return {
+      ...(gateRunId
+        ? { gateRunId }
+        : { error: (result.stderr.trim() || result.stdout.trim()).split('\n').slice(-20).join('\n') }),
+      ...(result.proof ? { proof: result.proof } : {}),
+      ...(result.proofNote ? { proofNote: result.proofNote } : {}),
+    };
+  };
+
   async runVerification(options: {
     repoPath: string;
     agentId: number;
     full?: boolean;
     capture?: boolean;
     trigger?: ExecutionContext['trigger'];
-    /** Factory line the verify runs under; needs `station`. */
+    /** Verification pipeline the verify runs under; needs `station`. */
     line?: string;
-    /** Station of the line (ADR 0005 §3: `FactoryRun` factory line and station). */
+    /** Station of the line (ADR 0005 §3: `FactoryRun` verification pipeline and station). */
     station?: string;
     /** How to tell the caller to name a line when several are installed (default: the MCP argument). */
     lineHint?: LineHint;
+    /**
+     * With --full and the `verify` pipeline, then run every other required line
+     * (default true). `har pipeline gate` runs the verify line through here and
+     * runs the other lines itself.
+     */
+    requiredLines?: boolean;
   }): Promise<VerificationRunResult> {
     const slotBefore = resolveSlotRegistryContext(options.repoPath, options.agentId);
     const stateRoot = slotBefore?.harnessRoot ?? resolveHarnessRoot(options.repoPath);
@@ -639,8 +652,8 @@ export class RunService {
       station: options.station,
       lineHint: options.lineHint,
     });
-    // A repo with the `verify` line runs it (BE-3858): the factory run is that
-    // line's, at the station verify ran up to, unless --line said otherwise.
+    // A repo with the `verify` pipeline runs it (BE-3858): the factory run is that
+    // line's, at the station verify ran up to, unless --pipeline said otherwise.
     const verifyLine = resolveVerifyLinePlan(definitionRoot, { full: options.full ?? false });
     const lineStation =
       verifyLine && explicitLineStation.factoryLine === null
@@ -696,6 +709,7 @@ export class RunService {
     let proof: VerificationRunResult['proof'];
     let proofNote: VerificationRunResult['proofNote'];
     let proofHint: VerificationRunResult['proofHint'];
+    let proofPublish: VerificationRunResult['proofPublish'];
     let verifyLineOutcome: VerificationRunResult['verifyLine'];
     if (verification) {
       try {
@@ -707,24 +721,8 @@ export class RunService {
           workDir: resolveAgentWorkDir(harnessRoot, options.agentId),
           harnessRoot,
         });
-        const recorded = recordValidation({
-          checkoutDir,
-          harnessRoot,
-          status: verification.status,
-          full: options.full ?? false,
-          runId,
-          agentId: options.agentId,
-          attemptId: session?.attemptId,
-        });
-        if (session?.workUnitId && session.attemptId) {
-          bindValidationToAttempt(harnessRoot, {
-            workUnitId: session.workUnitId,
-            attemptId: session.attemptId,
-            validation: recorded,
-          });
-        }
-        validation = recorded;
         const runRecord = runId ? getRun(harnessRoot, runId) : null;
+        const run = runRecord ? { startedAt: runRecord.startedAt, finishedAt: runRecord.finishedAt } : undefined;
         if (verifyLine) {
           const gateRunId = await recordVerifyLineRun({
             repoPath: harnessRoot,
@@ -743,64 +741,50 @@ export class RunService {
             ...(gateRunId ? { gateRunId } : {}),
           };
         }
-        validation =
-          this.recordFactoryRun({
-            harnessRoot,
-            checkoutDir,
-            validation: recorded,
-            verification,
-            session,
-            staging,
-            run: runRecord ? { startedAt: runRecord.startedAt, finishedAt: runRecord.finishedAt } : undefined,
-            lineStation,
-            definitionRoot,
-          }) ?? validation;
-        if (options.full) {
-          // Factory Commits proof (HAR_FACTORY_PROOF=notes|notes+trailers; unset means off); a no-op when off, never throws.
-          // The predicate lists each stage's log and artifacts from validation.stageResults.
-          const workUnitId = session?.workUnitId;
-          const produced = produceValidationProof({
-            harnessRoot,
-            definitionRoot,
-            checkoutDir,
-            validation,
-            verification,
-            run: runRecord
-              ? { startedAt: runRecord.startedAt, finishedAt: runRecord.finishedAt }
-              : undefined,
-            workUnit: workUnitId
-              ? {
-                  id: workUnitId,
-                  source: findWorkUnit(harnessRoot, workUnitId)?.source,
-                  attemptId: session?.attemptId,
-                }
-              : undefined,
-            // Link the proof to the verification trace only when that trace is sent.
-            ...(willExportVerificationSpans()
-              ? { telemetry: { traceId: verificationTraceId(recorded.validationId) } }
-              : {}),
-          });
-          validation = produced.validation;
-          proof = produced.outcome;
-          proofNote = produced.note;
-          if (produced.noWorkUnit) proofHint = factoryProofNoWorkUnitHint(options.agentId);
+        const recorded = await recordVerifyOutcome({
+          harnessRoot,
+          definitionRoot,
+          checkoutDir,
+          verification,
+          full: options.full ?? false,
+          runId,
+          agentId: options.agentId,
+          session,
+          staging,
+          run,
+          lineStation,
+          linkTrace: willExportVerificationSpans(),
+        });
+        validation = recorded.validation;
+        proof = recorded.proof;
+        proofNote = recorded.proofNote;
+        if (recorded.noWorkUnit) proofHint = factoryProofNoWorkUnitHint(options.agentId);
+        // #720: a passing full verify publishes its proof now. Kerno always (pushed or not), so a
+        // connected repository's proof is there before the pull request and its CI. Notes only when
+        // HEAD is already on its upstream (verify after push): otherwise the push's pre-push hook
+        // publishes them. Local checks first; no network unless there is something to send.
+        // Bounded, never throws.
+        if (options.full && verification.status === 'pass' && proofNote?.status !== 'failed' && validation.attestationDigest) {
+          const published = await publishProofsIfPushed({ repoPath: checkoutDir, treeHash: validation.treeHash });
+          if (published && published.status !== 'nothing' && published.status !== 'disabled') {
+            proofPublish = {
+              status: published.ok ? 'attested' : 'failed',
+              message: published.ok
+                ? `har: HEAD is already pushed — proof published (${published.message})`
+                : `har: HEAD is already pushed, but its proof was not published (${published.warnings.join('; ')}) — retry: har proof publish`,
+            };
+          } else if ((!published || published.status === 'nothing') && validation.treeHash) {
+            const sent = await sendVerifiedProof({ repoPath: checkoutDir, treeHash: validation.treeHash });
+            if (sent?.status === 'pending') {
+              proofPublish = {
+                status: 'failed',
+                message: `har: proof not sent yet (${sent.detail}) — it stays queued; git push and later commands retry it, or now: har proof publish`,
+              };
+            } else if (sent?.status === 'sent') {
+              proofPublish = { status: 'attested', message: `har: proof sent to ${sent.destinations.join(', ')}` };
+            }
+          }
         }
-        // ADR 0005 §§2-4: FactoryRun + StageResults, the proof, then (after a full
-        // verify, passing or failing: a failed run's logs are the ones a reader needs)
-        // the evidence — copied into each destination's queue now, since teardown
-        // deletes the slot's work dir. Only destinations whose scope for the
-        // repository takes evidence (`outline`, `full`) get it. Bounded and fail-open.
-        await publishFactoryRun(
-          {
-            harnessRoot,
-            definitionRoot,
-            checkoutDir,
-            validation,
-            workDir: session?.workDir,
-            attemptId: session?.attemptId,
-            evidence: options.full ?? false,
-          },
-        );
       } catch {
         // hashing must never fail the verify (e.g. not a git checkout)
       }
@@ -817,16 +801,18 @@ export class RunService {
       ...(proof ? { proof } : {}),
       ...(proofNote ? { proofNote } : {}),
       ...(proofHint ? { proofHint } : {}),
+      ...(proofPublish ? { proofPublish } : {}),
       ...(verifyLineOutcome ? { verifyLine: verifyLineOutcome } : {}),
     };
 
-    // --full with the `verify` line: then every other required line, like
-    // `har line gate` (the `verify` line's pass on this tree is reused).
-    if (options.full && verifyLine && verification?.status === 'pass') {
+    // --full with the `verify` pipeline: then every other required line, like
+    // `har pipeline gate` (the `verify` pipeline's pass on this tree is reused).
+    if (options.full && verifyLine && verification?.status === 'pass' && options.requiredLines !== false) {
       try {
         runResult.requiredLines = await runLineGates({
           repoPath: stateRoot,
           agentId: options.agentId,
+          runVerifyLine: this.verifyLineRunner,
           // The verify line just ran: reuse it even if a stage reads outside the tree.
           freshGateRunIds: verifyLineOutcome?.gateRunId ? [verifyLineOutcome.gateRunId] : [],
         });
@@ -866,65 +852,8 @@ export class RunService {
    * moved to `.har/<artifactsDir>/<factory-run-id>/` and hashed with the
    * stage's artifacts (ADR 0005 §4), the stage results, the session refs
    * (ADR 0004 §4, carried over from earlier runs of the same tree), the run window and
-   * the factory line and station. Never throws; undefined when nothing was written.
+   * the verification pipeline and station. Never throws; undefined when nothing was written.
    */
-  private recordFactoryRun(input: {
-    harnessRoot: string;
-    checkoutDir: string;
-    validation: ValidationRecord;
-    verification: VerificationResult;
-    session: SlotRegistryEntry | undefined;
-    staging: ReturnType<typeof prepareStageLogStaging>;
-    run?: { startedAt?: string; finishedAt?: string };
-    lineStation: { factoryLine: string | null; station: string | null };
-    /** Where the verified stages.json lives (`resolveSlotDefinitionRoot`). */
-    definitionRoot: string;
-  }): ValidationRecord | undefined {
-    let evidence: StageEvidence[] | undefined;
-    if (input.staging) {
-      try {
-        evidence = finalizeStageEvidence({
-          stagingDir: input.staging.stagingDir,
-          artifactsRoot: input.staging.artifactsRoot,
-          factoryRunId: input.validation.validationId,
-        });
-      } catch {
-        evidence = undefined;
-      }
-    }
-    try {
-      const finishedAt = input.run?.finishedAt ?? new Date().toISOString();
-      let sessions: FactoryRunSessionRef[] | undefined;
-      if (input.session) {
-        try {
-          sessions = verifySessionRefs({
-            harnessRoot: input.harnessRoot,
-            session: input.session,
-            runStartedAt: input.run?.startedAt,
-            runFinishedAt: finishedAt,
-            env: process.env,
-          });
-        } catch {
-          sessions = undefined;
-        }
-      }
-      return updateValidationFactoryRun(input.checkoutDir, input.harnessRoot, input.validation.treeHash, {
-        ...(sessions ? { sessions } : {}),
-        factoryLine: input.lineStation.factoryLine,
-        station: input.lineStation.station,
-        ...(input.run?.startedAt ? { startedAt: input.run.startedAt } : {}),
-        finishedAt,
-        stageResults: buildFactoryRunStageResults(
-          withVerifyLinePlan(readStageRegistry(input.definitionRoot), input.definitionRoot),
-          input.verification,
-          evidence,
-        ),
-      });
-    } catch {
-      return undefined;
-    }
-  }
-
   private verificationTraceInput(
     options: { repoPath: string; agentId: number; full?: boolean },
     verification: VerificationResult | null,
@@ -1086,7 +1015,7 @@ export class RunService {
       });
       verification = verify.verification;
       validation = verify.validation;
-      // With the `verify` line, verify --full already ran the required lines: a
+      // With the `verify` pipeline, verify --full already ran the required lines: a
       // failure there is reported as theirs below, not as a failed verify.
       const linesFailed = verify.requiredLines !== undefined && !verify.requiredLines.pass;
       if ((verify.code !== 0 && !linesFailed) || verification?.status !== 'pass') {
@@ -1099,7 +1028,8 @@ export class RunService {
       }
       // Run the required lines on the verified tree too, unless verify --full already did.
       const gates =
-        verify.requiredLines ?? (await runLineGates({ repoPath: harnessRoot, agentId: options.agentId }));
+        verify.requiredLines ??
+        (await runLineGates({ repoPath: harnessRoot, agentId: options.agentId, runVerifyLine: this.verifyLineRunner }));
       if (!gates.pass) {
         const failures = [
           ...gates.errors.map((e) => `${e.lineId}@${e.station}: ${e.error}`),
@@ -1109,7 +1039,7 @@ export class RunService {
           code: 1,
           stdout: verify.stdout,
           stderr:
-            `Required lines did not pass — session NOT completed.\n${failures.map((f) => `  ${f}\n`).join('')}` +
+            `Required pipelines did not pass — session NOT completed.\n${failures.map((f) => `  ${f}\n`).join('')}` +
             'Fix the failures and rerun `complete --verify`, or use teardown to free the slot without claiming completion.',
           // verify itself passed, but the completion failed: a caller reading only status must see that.
           verification: verification ? { ...verification, status: 'fail' } : verification,
@@ -1131,7 +1061,7 @@ export class RunService {
       reusedValidation = true;
     }
 
-    // Required lines (`har line require`) must have passed on the completed tree.
+    // Required lines (`har pipeline require`) must have passed on the completed tree.
     if (validation) {
       const lines = checkRequiredLines(
         resolveSlotDefinitionRoot(session.workDir, harnessRoot),
@@ -1143,9 +1073,9 @@ export class RunService {
           code: 1,
           stdout: '',
           stderr:
-            `Required lines have not passed on tree ${validation.treeHash.slice(0, 8)} — session NOT completed.\n` +
+            `Required pipelines have not passed on tree ${validation.treeHash.slice(0, 8)} — session NOT completed.\n` +
             describeUnmetRequiredLines(lines).map((line) => `  ${line}\n`).join('') +
-            `Run them with: har line gate --agent ${options.agentId}   (or: har env complete ${options.agentId} --verify)\n` +
+            `Run them with: har pipeline gate --agent ${options.agentId}   (or: har env complete ${options.agentId} --verify)\n` +
             `Or free the slot without claiming completion: har env teardown ${options.agentId}`,
           verification,
         };
@@ -1269,6 +1199,8 @@ export const listArtifacts = defaultRunService.listArtifacts.bind(defaultRunServ
 export const launchEnvironment = defaultRunService.launchEnvironment.bind(defaultRunService);
 export const preflightEnvironment = defaultRunService.preflightEnvironment.bind(defaultRunService);
 export const runVerification = defaultRunService.runVerification.bind(defaultRunService);
+/** Pass as `runVerifyLine` to runLineGate / runLineGates (see RunLineGateOptions.runVerifyLine). */
+export const verifyLineRunner = defaultRunService.verifyLineRunner;
 export const teardownEnvironment = defaultRunService.teardownEnvironment.bind(defaultRunService);
 export const completeEnvironment = defaultRunService.completeEnvironment.bind(defaultRunService);
 export const getEnvironmentStatus = defaultRunService.getEnvironmentStatus.bind(defaultRunService);

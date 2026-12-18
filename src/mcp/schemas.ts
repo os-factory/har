@@ -14,6 +14,7 @@ import {
   WorktreeModeSchema,
 } from '../harness/schema';
 import { FACTORY_PROOF_LEVELS } from '../core/proof';
+import { MAX_PROOF_WAIT_MS, PROOF_STORES } from '../core/proof-verify';
 
 export const RepoPathInputSchema = z.object({
   repo: z.string().default('.').describe('Path to the repository'),
@@ -216,9 +217,9 @@ export const RunVerificationInputSchema = z.object({
   repo: z.string().default('.'),
   agentId: agentIdSchema,
   full: z.boolean().default(false),
-  /** Factory line the verify runs under (needs `station`). */
-  line: z.string().min(1).optional(),
-  /** Station of the line, recorded on the factory run. */
+  /** Verification pipeline the verify runs under (needs `station`). */
+  pipeline: z.string().min(1).optional(),
+  /** Station of the pipeline, recorded on the factory run. */
   station: z.string().min(1).optional(),
 });
 
@@ -237,9 +238,11 @@ export const RunVerificationOutputSchema = ShellRunOutputSchema.extend({
   proofNote: FactoryProofOutcomeSchema.optional(),
   /** One line when the proof names no work unit: the slot is not bound to one (#581). */
   proofHint: z.string().optional(),
-  /** Set in a repo with the `verify` line: the line and station this verify ran (`verify@quick` / `verify@full`). */
+  /** HEAD was already pushed: its proof was published right away (#720). */
+  proofPublish: FactoryProofOutcomeSchema.optional(),
+  /** Set in a repo with the `verify` pipeline: the line and station this verify ran (`verify@quick` / `verify@full`). */
   line: z.string().optional(),
-  /** `full: true` with the `verify` line: the other required lines, run like `har line gate`. */
+  /** `full: true` with the `verify` pipeline: the other required lines, run like `har pipeline gate`. */
   requiredLines: z
     .object({
       pass: z.boolean(),
@@ -257,8 +260,8 @@ export const RunVerificationOutputSchema = ShellRunOutputSchema.extend({
     })
     .optional(),
   /**
-   * After a pass: installed factory lines with how to run each one against
-   * this slot — an optional next step. With the `verify` line, only the
+   * After a pass: installed verification pipelines with how to run each one against
+   * this slot — an optional next step. With the `verify` pipeline, only the
    * optional lines that are not green yet.
    */
   lines: z
@@ -317,7 +320,7 @@ export const MaintainHarnessInputSchema = z.object({
   verifyLine: z
     .boolean()
     .default(false)
-    .describe('Create the verify line, required at full, when the repo has neither it nor a verificationStages list'),
+    .describe('Create the verify pipeline, required at full, when the repo has neither it nor a verificationStages list'),
 });
 
 export const AddPluginInputSchema = z.object({
@@ -368,6 +371,24 @@ export const ProofVerifyInputSchema = z.object({
   minLevel: z.enum(FACTORY_PROOF_LEVELS).optional(),
   allowedSigners: z.string().optional().describe('ssh allowed_signers file (relative to repo) for L2'),
   acceptCarried: z.boolean().optional().describe('Accept proofs carried across a patch-identical rebase (git-factory 0.3.0+)'),
+  covers: z
+    .string()
+    .min(1)
+    .optional()
+    .describe("<policy>[:<stage>]: also require the commit's own proof to attest a passing run of its exact tree under that policy, with that stage passed"),
+  waitSeconds: z
+    .number()
+    .min(0)
+    .max(MAX_PROOF_WAIT_MS / 1000)
+    .optional()
+    .describe("When the proof is not there yet, keep fetching the remote's notes and checking for up to this many seconds"),
+  remote: z
+    .string()
+    .min(1)
+    .refine((remote) => !remote.startsWith('-'), 'remote must not start with "-"')
+    .optional()
+    .describe("Remote waitSeconds fetches notes from (default: the branch's upstream remote, else origin)"),
+  store: z.enum(PROOF_STORES).optional().describe('Proof stores to read: the factory notes, Kerno, or all (default: the notes, then Kerno when this repository is connected or HAR_PORTAL_TOKEN is set)'),
 });
 
 export const ProofCarryInputSchema = z.object({
@@ -378,12 +399,37 @@ export const ProofCarryInputSchema = z.object({
   oldBase: FactoryProofRevSchema.optional().describe('Branch or commit the original was based on (default: base)'),
 });
 
+export const ProofPublishInputSchema = z.object({
+  repo: z.string().default('.'),
+  revs: z.array(FactoryProofRevSchema).optional().describe('Commits whose proofs to publish (default HEAD)'),
+  remote: z
+    .string()
+    .min(1)
+    .refine((remote) => !remote.startsWith('-'), 'remote must not start with "-"')
+    .optional()
+    .describe("Remote for the notes (default: the current branch's push remote, else origin)"),
+  timeoutSeconds: z.number().positive().max(120).optional().describe('Time limit (default 8, or HAR_PROOF_PUBLISH_TIMEOUT)'),
+});
+
 /** git-factory's exit code and its parsed `--json` output, passed through. */
 export const ProofQueryOutputSchema = z.object({
   code: z.number().int(),
   available: z.boolean(),
   result: z.unknown(),
   stderr: z.string(),
+  /** show/verify of one commit: what each proof in its note is for (a line and station, or the verify). */
+  proofs: z
+    .array(
+      z.object({
+        digest: z.string(),
+        policyId: z.string().optional(),
+        lineId: z.string().optional(),
+        stationId: z.string().optional(),
+        verdict: z.string().optional(),
+        runId: z.string().optional(),
+      }),
+    )
+    .optional(),
 });
 
 export const ControlUpInputSchema = z.object({
@@ -404,11 +450,11 @@ export const ControlUpOutputSchema = z.object({
 
 export { StageResultSchema };
 
-/** Factory lines (#304) — same core as `har line …`, mirrored on MCP. */
+/** Verification pipelines (#304) — same core as `har pipeline …`, mirrored on MCP. */
 export const CreateLineInputSchema = z.object({
   repo: z.string().default('.'),
-  id: z.string().min(1).describe('Line id (lowercase slug, e.g. onboarding-line)'),
-  title: z.string().min(1).optional().describe('Human-readable line title'),
+  id: z.string().min(1).describe('Pipeline id (lowercase slug, e.g. onboarding-line)'),
+  title: z.string().min(1).optional().describe('Human-readable pipeline title'),
   description: z.string().min(1).max(2000).optional(),
   stations: z.array(z.string().min(1)).optional().describe('Station ids in order (default: S1, S2)'),
   gateStage: z
@@ -428,11 +474,11 @@ export const CreateLineInputSchema = z.object({
 
 export const AddLineInputSchema = z.object({
   repo: z.string().default('.'),
-  line: z
+  pipeline: z
     .string()
     .min(1)
-    .describe('Line id, local path (./line), npm package (@org/pkg), or git URL (github:org/repo)'),
-  force: z.boolean().default(false).describe('Overwrite existing line files and stage entries'),  personal: z
+    .describe('Pipeline id, local path (./line), npm package (@org/pkg), or git URL (github:org/repo)'),
+  force: z.boolean().default(false).describe('Overwrite existing pipeline files and stage entries'),  personal: z
     .boolean()
     .default(false)
     .describe('Install under the gitignored .har/local/ (yours only, not the team or CI)'),
@@ -440,22 +486,22 @@ export const AddLineInputSchema = z.object({
 
 export const LinePromoteInputSchema = z.object({
   repo: z.string().default('.'),
-  line: z.string().min(1).describe('Personal line id to share with the team'),
+  pipeline: z.string().min(1).describe('Personal pipeline id to share with the team'),
 });
 
 export const LineRequireInputSchema = z.object({
   repo: z.string().default('.'),
-  line: z.string().min(1).describe('Team line id to mark as required'),
+  pipeline: z.string().min(1).describe('Team pipeline id to mark as required'),
   station: z
     .string()
     .min(1)
     .optional()
-    .describe("Required up to this station (default: the line's last station)"),
+    .describe("Required up to this station (default: the pipeline's last station)"),
 });
 
 export const LineUnrequireInputSchema = z.object({
   repo: z.string().default('.'),
-  line: z.string().min(1).describe('Team line id whose required policy to drop'),
+  pipeline: z.string().min(1).describe('Team pipeline id whose required policy to drop'),
 });
 
 export const LineListInputSchema = z.object({
@@ -463,12 +509,12 @@ export const LineListInputSchema = z.object({
   scope: z
     .enum(LINE_SCOPES)
     .optional()
-    .describe('Only team (committed) or personal (gitignored) lines'),
+    .describe('Only team (committed) or personal (gitignored) pipelines'),
 });
 
 export const LineDescribeInputSchema = z.object({
   repo: z.string().default('.'),
-  line: z.string().min(1).optional().describe('Installed line id (default: every installed line)'),
+  pipeline: z.string().min(1).optional().describe('Installed pipeline id (default: every installed pipeline)'),
 });
 
 export const RunLineGateInputSchema = z.object({
@@ -477,10 +523,10 @@ export const RunLineGateInputSchema = z.object({
     .string()
     .min(1)
     .optional()
-    .describe("Station to run up to; with `line` (or one entry in `lines`); default: the line's last station"),
-  line: z.string().min(1).optional().describe('One line to run'),
-  lines: z.array(z.string().min(1)).optional().describe('Lines to run; default (no line, lines or all): every required line'),
-  all: z.boolean().default(false).describe('Run every team line to its last station'),
+    .describe("Station to run up to; with `pipeline` (or one entry in `pipelines`); default: the pipeline's last station"),
+  pipeline: z.string().min(1).optional().describe('One pipeline to run'),
+  pipelines: z.array(z.string().min(1)).optional().describe('Pipelines to run; default (no pipeline, pipelines or all): every required pipeline'),
+  all: z.boolean().default(false).describe('Run every team pipeline to its last station'),
   agentId: z.number().int().optional().describe('Agent slot to run the stages in'),
   force: z
     .boolean()
@@ -489,5 +535,5 @@ export const RunLineGateInputSchema = z.object({
   rerun: z
     .boolean()
     .default(false)
-    .describe('Run everything: do not reuse a pass already recorded on this tree, nor share a stage between lines'),
+    .describe('Run everything: do not reuse a pass already recorded on this tree, nor share a stage between pipelines'),
 });
