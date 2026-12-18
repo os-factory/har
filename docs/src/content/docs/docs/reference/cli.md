@@ -957,7 +957,14 @@ ones added and the registered harnesses with the same `origin`. A checkout witho
 The CLI can be logged in to **several Kerno orgs at once**, for example a personal
 org for test repositories and your company's org for work. Run `har kerno connect`
 once per org (`--org <org id>` preselects it on the login page). Logging in to
-another org adds it. It never replaces the orgs already logged in or forgets their
+another org adds it. On a terminal, when orgs of that portal are already logged
+in, `connect` first asks which org to use: one of them (no browser; the list
+shows each login's account and when its key expires, and an expired one must log
+in again), or a browser login to another org or again to renew one. `--org`,
+`--api-key`, `--yes` and `--json` skip that question. In the repository list,
+a repository another org receives is shown but cannot be chosen; when every
+repository found goes to another org, `connect` says so and prints the
+`har kerno repos move` command instead of the list. It never replaces the orgs already logged in or forgets their
 repositories.
 
 **Each repository goes to one org.** Each org has its own `hq` destination

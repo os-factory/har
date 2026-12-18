@@ -39,8 +39,10 @@ import type { KernoOrgTarget } from '../../core/kerno-org-url';
 import { describeHqStatus, disconnectHq, hqStatusJson, runPortalConnect, type HqStatus } from '../../core/portal-connect';
 import {
   displayPortalTargetLabel,
+  getPortalConnection,
   listPortalConnections,
   portalConnectionKey,
+  touchPortalConnection,
   redactPortalTargetRecord,
   type PortalTargetRecord,
 } from '../../core/portal-targets';
@@ -325,6 +327,15 @@ async function promptRepositoryChoices(
     info('No repository registered on this machine yet: run har kerno repos add <path> --scope usage from one later.');
     return [];
   }
+  // A repository goes to one org: another org's is shown, not chosen. With nothing left to choose, say so instead of asking.
+  if (candidates.every((candidate) => candidate.otherOrg)) {
+    const alias = getPortalConnection(org)?.alias ?? '<org>';
+    info(`Every repository found here already goes to another org, and a repository goes to one org:`);
+    for (const candidate of candidates) {
+      info(`  ${candidate.path} goes to ${candidate.otherOrg}. To send it to ${orgLabel} instead: har kerno repos move ${candidate.path} --org ${alias}`);
+    }
+    return [];
+  }
   const { selected } = await inquirer.prompt<{ selected: string[] }>([
     {
       type: 'checkbox',
@@ -335,7 +346,7 @@ async function promptRepositoryChoices(
         value: candidate.path,
         checked: candidate.preselected,
         // A repository goes to one org: another org's is moved (har kerno repos move), not chosen here.
-        ...(candidate.otherOrg ? { disabled: 'har kerno repos move to send it here instead' } : {}),
+        ...(candidate.otherOrg ? { disabled: 'har kerno repos move sends it here instead' } : {}),
       })),
     },
   ]);
@@ -443,6 +454,53 @@ interface HqConnectArgs extends ScopeFlags {
   deprecated?: boolean;
 }
 
+const NEW_LOGIN = '\u0000new-login';
+
+/** `in 5 days`, `expired`: when a login's key stops working, if the portal said. */
+function loginExpiry(record: PortalTargetRecord, now = Date.now()): { expired: boolean; note?: string } {
+  if (!record.expiresAt) return { expired: false };
+  const ms = Date.parse(record.expiresAt) - now;
+  if (Number.isNaN(ms)) return { expired: false };
+  if (ms <= 0) return { expired: true, note: 'expired: log in again' };
+  const days = Math.floor(ms / 86_400_000);
+  return { expired: false, note: days >= 1 ? `key expires in ${days} day${days === 1 ? '' : 's'}` : 'key expires today' };
+}
+
+/**
+ * Interactive `har kerno connect` while logged in to orgs of this portal: use
+ * one of them (no browser), or log in to another org (or again, to renew a
+ * login) in the browser. Null means the browser login.
+ */
+async function promptExistingLogin(portalUrl: string): Promise<{ record: PortalTargetRecord; others: PortalTargetRecord[] } | null> {
+  const all = listPortalConnections();
+  const here = all.filter((record) => record.portalUrl.replace(/\/+$/, '') === portalUrl.replace(/\/+$/, ''));
+  if (here.length === 0) return null;
+  const { picked } = await inquirer.prompt<{ picked: string }>([
+    {
+      type: 'list',
+      name: 'picked',
+      message: `Logged in to ${here.length === 1 ? 'an org' : `${here.length} orgs`} here already. Which org should this connect use?`,
+      choices: [
+        ...here.map((record) => {
+          const expiry = loginExpiry(record);
+          const notes = [...(record.email ? [record.email] : []), ...(expiry.note ? [expiry.note] : [])];
+          return {
+            name: `${displayPortalTargetLabel(record)}${notes.length > 0 ? `  (${notes.join(', ')})` : ''}`,
+            value: portalConnectionKey(record),
+            ...(expiry.expired ? { disabled: 'log in again below' } : {}),
+          };
+        }),
+        { name: 'Log in to another org, or again to renew a login (browser)', value: NEW_LOGIN },
+      ],
+    },
+  ]);
+  if (picked === NEW_LOGIN) return null;
+  touchPortalConnection(picked);
+  const record = getPortalConnection(picked);
+  if (!record) return null;
+  return { record, others: all.filter((other) => portalConnectionKey(other) !== picked) };
+}
+
 /** One line on the other orgs still logged in, after a login. */
 function printOtherOrgs(others: readonly PortalTargetRecord[]): void {
   if (others.length === 0) return;
@@ -476,12 +534,17 @@ export async function handleHqConnect(argv: HqConnectArgs): Promise<void> {
   const repoFlags = argv.repo ?? [];
   let loggedIn: PortalTargetRecord | undefined;
   try {
-    const { record, others } = await runPortalConnect({
-      portalUrl,
-      apiKey: argv.apiKey,
-      ...(current?.path ? { repoPath: current.path } : {}),
-      ...(argv.org ? { org: argv.org } : {}),
-    });
+    // Already logged in here: offer those orgs first (a TTY, no --api-key / --org / --yes / --json).
+    const reused =
+      !argv.apiKey && !argv.org && !argv.yes && !argv.json && isInteractive() ? await promptExistingLogin(portalUrl) : null;
+    const { record, others } =
+      reused ??
+      (await runPortalConnect({
+        portalUrl,
+        apiKey: argv.apiKey,
+        ...(current?.path ? { repoPath: current.path } : {}),
+        ...(argv.org ? { org: argv.org } : {}),
+      }));
     loggedIn = record;
     const org = portalConnectionKey(record);
     const label = displayPortalTargetLabel(record);
@@ -497,7 +560,7 @@ export async function handleHqConnect(argv: HqConnectArgs): Promise<void> {
     const ask = !choices && !argv.yes && !argv.json && isInteractive();
 
     if (!argv.json) {
-      success(`Logged in to ${label}`);
+      success(reused ? `Using ${label} (already logged in)` : `Logged in to ${label}`);
       if (record.email) info(`Account: ${record.email}`);
       printOtherOrgs(others);
     }
