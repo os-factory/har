@@ -7,6 +7,8 @@ import {
   detectGateSkip,
   SKIP_REASON_REQUIRED_MESSAGE,
   checkCommitGate,
+  describeGateHooksRefresh,
+  refreshGateHooks,
   formatGateSkipMessage,
   installHooks,
   recordCommitAssociation,
@@ -244,14 +246,14 @@ describe('post-commit records commits made past the gate', () => {
     try {
       const { skip } = await recordCommitAssociation(dir);
       expect(skip?.reason).toBeUndefined();
-      expect(formatGateSkipMessage(skip!)).toMatch(/without a reason \(set HAR_SKIP_GATE_REASON\)/);
+      expect(formatGateSkipMessage(skip!)).toMatch(/without a reason: .*run har hooks install/);
     } finally {
       if (saved === undefined) delete process.env.HAR_SKIP_GATE;
       else process.env.HAR_SKIP_GATE = saved;
     }
   });
 
-  it('the author is the .mailmap identity', async () => {
+  it('the author is the identity in the commit itself, not the .mailmap one (it must match what GitHub reports)', async () => {
     const dir = initRepo();
     fs.writeFileSync(path.join(dir, '.mailmap'), 'Real Name <real@test.local> Dev <dev@test.local>\n');
     commit(dir, 'mapped\n');
@@ -259,7 +261,7 @@ describe('post-commit records commits made past the gate', () => {
     process.env.HAR_SKIP_GATE = '1';
     try {
       const { skip } = await recordCommitAssociation(dir);
-      expect(skip).toMatchObject({ authorName: 'Real Name', authorEmail: 'real@test.local' });
+      expect(skip).toMatchObject({ authorName: 'Dev', authorEmail: 'dev@test.local' });
     } finally {
       if (saved === undefined) delete process.env.HAR_SKIP_GATE;
       else process.env.HAR_SKIP_GATE = saved;
@@ -403,5 +405,46 @@ describe('backfill queues commits made past the gate for Kerno', () => {
       .filter((record) => record.type === 'CommitGateSkip');
     expect(records.map((record) => record.commitSha)).toEqual(['a'.repeat(40)]);
     expect(summarizeIngestQueues().find((queue) => queue.destination === 'hq')?.depth).toBeGreaterThan(0);
+  });
+});
+
+describe('refreshGateHooks: outdated HAR blocks are brought up to date', () => {
+  const OLD_PRE_COMMIT_CONDITION = 'if [ "$HAR_SKIP_GATE" != "1" ] && [ -x ';
+
+  function makeOutdated(file: string): void {
+    const content = fs.readFileSync(file, 'utf8');
+    fs.writeFileSync(file, content.replace('if [ -x ', OLD_PRE_COMMIT_CONDITION));
+  }
+
+  it("rewrites an outdated block in the clone's own hooks directory, and leaves a current one alone", () => {
+    const dir = initRepo();
+    expect(refreshGateHooks(dir)).toEqual({ refreshed: [], outdatedTracked: [] });
+    const preCommit = path.join(dir, '.git', 'hooks', 'pre-commit');
+    makeOutdated(preCommit);
+    expect(fs.readFileSync(preCommit, 'utf8')).toContain(OLD_PRE_COMMIT_CONDITION);
+
+    const result = refreshGateHooks(dir);
+
+    expect(result).toEqual({ refreshed: ['pre-commit'], outdatedTracked: [] });
+    expect(fs.readFileSync(preCommit, 'utf8')).not.toContain('HAR_SKIP_GATE');
+    expect(describeGateHooksRefresh(result)).toMatch(/updated HAR's pre-commit hook/);
+    expect(refreshGateHooks(dir).refreshed).toEqual([]);
+  });
+
+  it("reports an outdated block in husky's tracked hooks instead of changing it", () => {
+    const dir = initRepo({ hooks: false });
+    sh(dir, 'git config core.hooksPath .husky/_');
+    fs.mkdirSync(path.join(dir, '.husky'));
+    installHooks({ repoPath: dir, managed: true, harInvocation: 'true' });
+    const tracked = path.join(dir, '.husky', 'pre-commit');
+    makeOutdated(tracked);
+    const before = fs.readFileSync(tracked, 'utf8');
+
+    const result = refreshGateHooks(dir);
+
+    expect(result.refreshed).toEqual([]);
+    expect(result.outdatedTracked).toEqual([tracked]);
+    expect(fs.readFileSync(tracked, 'utf8')).toBe(before);
+    expect(describeGateHooksRefresh(result)).toMatch(/har hooks install --managed/);
   });
 });

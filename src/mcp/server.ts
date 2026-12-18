@@ -936,6 +936,7 @@ export async function handleMcpToolCall(
           ...(result.proof ? { proof: result.proof } : {}),
           ...(result.proofNote ? { proofNote: result.proofNote } : {}),
           ...(result.proofHint ? { proofHint: result.proofHint } : {}),
+          ...(result.hooksRefreshed ? { hooksRefreshed: result.hooksRefreshed } : {}),
           ...(result.proofPublish ? { proofPublish: result.proofPublish } : {}),
           ...(result.verifyLine ? { line: `${result.verifyLine.lineId}@${result.verifyLine.station}` } : {}),
           ...(result.requiredLines ? { requiredLines: summarizeRequiredLines(result.requiredLines) } : {}),

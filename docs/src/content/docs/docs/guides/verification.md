@@ -184,7 +184,8 @@ or refuse the commit: those records never carry one, by design.
 
 The post-commit hook writes one record per commit the gate would have warned
 about or blocked, under `.har/gate-skips/` in the main checkout: the commit, its
-tree, branch, author (after `.mailmap`), commit time, how it got past (`skip-env`
+tree, branch, author (as written in the commit, so it matches what the git host
+reports), commit time, how it got past (`skip-env`
 or `no-verify`) and the reason, plus the slot's agent and work unit when the
 commit was made in one. A `--no-verify` commit is one the pre-commit gate never
 let through: git still runs post-commit. Initial and merge commits, and commits
@@ -193,8 +194,11 @@ check them either. Kerno gets each record as a `CommitGateSkip`, and again when
 the repository is chosen for it.
 
 Hooks installed before HAR recorded skips never run the pre-commit check for
-`HAR_SKIP_GATE=1`, so they cannot ask for a reason; run `har hooks install` to
-update them. Until then such commits are still recorded, without a reason.
+`HAR_SKIP_GATE=1`, so they cannot ask for a reason. `har env launch`,
+`har env verify` and `har env maintain` update HAR's block in the clone's hooks
+directory; a block in husky's tracked `.husky/` files is a change to commit, so
+they print `har hooks install --managed` for it instead. A commit made through an
+outdated block before then is still recorded, without a reason.
 
 The first harness commit is the exception: it lands in the main checkout before a
 slot exists, so it has no proof yet. See

@@ -1739,6 +1739,7 @@ export async function handleVerify(argv: {
     else warn(result.proofNote.message);
   }
   if (result.proofHint) warn(result.proofHint);
+  if (result.hooksRefreshed) info(result.hooksRefreshed);
   if (result.proofPublish) {
     if (result.proofPublish.status === 'attested') info(result.proofPublish.message);
     else warn(result.proofPublish.message);

@@ -512,6 +512,57 @@ export function installHooks(options: InstallHooksOptions): InstallHooksResult {
   return result;
 }
 
+export interface RefreshGateHooksResult {
+  /** HAR blocks in the clone's own hooks updated to the current one. */
+  refreshed: GateHook[];
+  /** Tracked hook files (husky) whose HAR block is outdated: a change to commit, so left to `har hooks install --managed`. */
+  outdatedTracked: string[];
+}
+
+function markedBlockOf(content: string): string | undefined {
+  const start = content.indexOf(MARKER_START);
+  const end = content.indexOf(MARKER_END, start);
+  return start >= 0 && end > start ? content.slice(start, end + MARKER_END.length) : undefined;
+}
+
+/**
+ * Bring installed HAR hook blocks up to date, so a clone keeps the gate's
+ * current behaviour without a `har hooks install` (BE-3893: the pre-commit
+ * block now runs the worker for HAR_SKIP_GATE=1, which asks for a reason).
+ * Only blocks git runs from the clone's own hooks directory are rewritten; an
+ * outdated block in a tracked (husky) file is reported instead. Never throws.
+ */
+export function refreshGateHooks(repoPath: string): RefreshGateHooksResult {
+  const result: RefreshGateHooksResult = { refreshed: [], outdatedTracked: [] };
+  try {
+    const status = getHooksStatus(repoPath);
+    const tracked = status.huskyDir ? path.resolve(status.huskyDir) : undefined;
+    for (const [hook, file] of Object.entries(status.hookFiles) as [GateHook, string][]) {
+      const current = markedBlockOf(fs.readFileSync(file, 'utf8'));
+      if (current === undefined || current === GATE_BLOCKS[hook]) continue;
+      if (tracked && path.resolve(path.dirname(file)) === tracked) {
+        result.outdatedTracked.push(file);
+        continue;
+      }
+      upsertMarkedBlock(file, GATE_BLOCKS[hook], { keepMode: true });
+      result.refreshed.push(hook);
+    }
+  } catch {
+    // never fails launch, verify or maintain
+  }
+  return result;
+}
+
+/** One line for what {@link refreshGateHooks} did, or undefined when nothing was outdated. */
+export function describeGateHooksRefresh(result: RefreshGateHooksResult): string | undefined {
+  if (result.outdatedTracked.length > 0) {
+    return `Commit gate: HAR's block in ${result.outdatedTracked.join(', ')} is outdated ` +
+      '(HAR_SKIP_GATE=1 is not asked for a reason); run `har hooks install --managed` and commit the change';
+  }
+  if (result.refreshed.length > 0) return `Commit gate: updated HAR's ${result.refreshed.join(', ')} hook to the current version`;
+  return undefined;
+}
+
 export function uninstallHooks(repoPath: string): {
   checkout: string;
   hooksDir: string;
@@ -952,7 +1003,7 @@ export async function recordGateSkipForHead(
     const commitSha = getHeadSha(checkout);
     const tree = tryGit(checkout, 'rev-parse HEAD^{tree}');
     if (!commitSha || !tree) return undefined;
-    const [authorName, authorEmail, committedAt] = (tryGit(checkout, 'log -1 --format=%aN%x00%aE%x00%cI') ?? '').split('\0');
+    const [authorName, authorEmail, committedAt] = (tryGit(checkout, 'log -1 --format=%an%x00%ae%x00%cI') ?? '').split('\0');
     const branch = tryGit(checkout, 'rev-parse --abbrev-ref HEAD');
     const reason = via === 'skip-env' ? env.HAR_SKIP_GATE_REASON?.trim() : undefined;
     const harnessRoot = resolveHarnessRoot(checkout);
@@ -998,7 +1049,7 @@ export function formatGateSkipMessage(skip: Pick<CommitGateSkip, 'commitSha' | '
   }
   return skip.reason
     ? `har: commit ${sha} skipped the commit gate (HAR_SKIP_GATE=1) — recorded with reason: ${skip.reason}`
-    : `har: commit ${sha} skipped the commit gate (HAR_SKIP_GATE=1) — recorded without a reason (set HAR_SKIP_GATE_REASON)`;
+    : `har: commit ${sha} skipped the commit gate (HAR_SKIP_GATE=1) — recorded without a reason: this clone's hooks predate the required HAR_SKIP_GATE_REASON; run har hooks install`;
 }
 
 /** Post-commit: associate the new commit with the validation for its tree. */
