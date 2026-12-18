@@ -20,12 +20,12 @@ manifest**, not a new runner.
 
 ### What changed
 
-| Before (HAR 2.17 and earlier) | Now |
-| --- | --- |
-| `har line <subcommand>` | `har pipeline <subcommand>` (`har line` still works, with a notice) |
-| `--line <id>` | `--pipeline <id>` (`--line` still works, with a notice) |
-| MCP `har_line_create`, `har_add_line`, `har_line_promote`, `har_line_require`, `har_line_unrequire`, `har_line_list`, `har_line_describe`, `har_run_line_gate` | `har_pipeline_create`, `har_add_pipeline`, `har_pipeline_promote`, `har_pipeline_require`, `har_pipeline_unrequire`, `har_pipeline_list`, `har_pipeline_describe`, `har_run_pipeline_gate` |
-| MCP input `line` / `lines` | `pipeline` / `pipelines` (an old name returns an error that names the new one) |
+| Before | Now | Since |
+| --- | --- | --- |
+| `har line <subcommand>` | `har pipeline <subcommand>` (`har line` still works, with a notice) | HAR 2.18 |
+| `--line <id>` | `--pipeline <id>` (`--line` still works, with a notice) | HAR 2.18 |
+| MCP `har_line_create`, `har_add_line`, `har_line_promote`, `har_line_require`, `har_line_unrequire`, `har_line_list`, `har_line_describe`, `har_run_line_gate` | `har_pipeline_create`, `har_add_pipeline`, `har_pipeline_promote`, `har_pipeline_require`, `har_pipeline_unrequire`, `har_pipeline_list`, `har_pipeline_describe`, `har_run_pipeline_gate` | HAR 2.19 |
+| MCP input `line` / `lines` | `pipeline` / `pipelines` (an old name returns an error that names the new one) | HAR 2.19 |
 
 These keep the old name for now, so nothing in your repository changes:
 `.har/lines/`, `line.json`, `line.manifest.json`, `"kind": "line"`,

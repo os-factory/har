@@ -91,7 +91,7 @@ Verification plugins (which *do* join verify) use `har_add_plugin` instead.
 refuses a pipeline bundle — the two apply paths are deliberately not
 interchangeable.
 
-These tools were called factory lines before HAR 2.18 (`har_line_list`,
+These tools were called factory lines before HAR 2.19 (`har_line_list`,
 `har_run_line_gate`, …). A call to an old name, or one that still sends `line`
 or `lines`, returns an error that names the new tool or input.
 
