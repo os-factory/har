@@ -1,7 +1,8 @@
 #!/bin/sh
 # Stand-in for a native checkov in the plugin-ready samples: it fails one check
 # whose message shows the environment and arguments the stage gave it.
+if [ "${1:-}" = --version ]; then echo 3.4.15; exit 0; fi
 cat >/dev/null
-printf '{"check_type": "terraform", "results": {"failed_checks": [{"check_id": "CKV_FAKE_1", "check_name": "home=%s key=%s update_check_skipped=%s args=%s", "file_path": "/main.tf", "file_line_range": [1, 3], "resource": "x"}], "passed_checks": [], "skipped_checks": [], "parsing_errors": []}, "summary": {"passed": 0, "failed": 1, "skipped": 0}}\n' \
-  "$HOME" "${BC_API_KEY:-none}" "${CKV_SKIP_PACKAGE_UPDATE_CHECK:-}" "$*"
+printf '{"check_type": "terraform", "results": {"failed_checks": [{"check_id": "CKV_FAKE_1", "check_name": "home=%s key=%s update_check_skipped=%s proxy=%s args=%s", "file_path": "/main.tf", "file_line_range": [1, 3], "resource": "x"}], "passed_checks": [], "skipped_checks": [], "parsing_errors": []}, "summary": {"passed": 0, "failed": 1, "skipped": 0}}\n' \
+  "$HOME" "${BC_API_KEY:-none}" "${CKV_SKIP_PACKAGE_UPDATE_CHECK:-}" "${HTTPS_PROXY:-none}" "$*"
 exit 1

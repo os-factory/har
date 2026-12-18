@@ -36,17 +36,20 @@
     }
   ],
   "nextSteps": [
-    "Install Checkov: keep Docker running and the stage uses the bridgecrew/checkov image, or pipx install checkov, or brew install checkov",
+    "Install Checkov: keep Docker running and the stage uses the bridgecrew/checkov image, or pipx install checkov==3.4.15",
     "har env launch 1",
     "./.har/stages/iac-scan.sh 1",
     "Open .har/artifacts/iac-scan/report.json for findings",
-    "Accept known findings with #checkov:skip comments or skip-check / soft-fail-on in .checkov.yaml. Read .har/stages/CHECKOV.md for the adaptation guide"
+    "Accept known findings with #checkov:skip comments or skip-check / soft-fail-on in .checkov.yaml. Read .har/stages/CHECKOV.md for the adaptation guide",
+    "If the repo already runs Checkov in CI, copy its version, config, folders, frameworks and options into .har/harness.env (HARNESS_CHECKOV_*), as .har/stages/CHECKOV.md describes. This takes priority over making the stage pass"
   ],
   "docsPath": ".har/stages/CHECKOV.md",
   "detect": {
     "paths": [
       ".checkov.yaml",
-      ".checkov.yml"
+      ".checkov.yml",
+      ".config/.checkov.yaml",
+      ".config/.checkov.yml"
     ]
   }
 }
