@@ -1,3 +1,9 @@
+## [2.20.1](https://github.com/os-factory/har/compare/v2.20.0...v2.20.1) (2026-12-18)
+
+### Bug Fixes
+
+* retry a ZAP proxy bind failure and report it immediately ([#742](https://github.com/os-factory/har/issues/742)) ([791a168](https://github.com/os-factory/har/commit/791a168898a2f323b85491e5814abdb867b7533b)), closes [#725](https://github.com/os-factory/har/issues/725)
+
 ## [2.20.0](https://github.com/os-factory/har/compare/v2.19.0...v2.20.0) (2026-12-18)
 
 ### Features
