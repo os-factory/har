@@ -7,7 +7,7 @@
     {
       "id": "secrets-trufflehog",
       "kind": "test",
-      "description": "TruffleHog secrets scan of the work dir (offline; HARNESS_TRUFFLEHOG_VERIFY=1 checks found secrets with their providers)",
+      "description": "TruffleHog secrets scan of the work dir, or of the commits since a ref (offline; HARNESS_TRUFFLEHOG_VERIFY=1 checks found secrets with their providers)",
       "script": "stages/secrets-trufflehog.sh",
       "requiresAgentId": true,
       "artifacts": [
@@ -40,7 +40,7 @@
     "har env launch 1",
     "./.har/stages/secrets-trufflehog.sh 1",
     "Open .har/artifacts/secrets-trufflehog/report.json for findings (secret values are never written)",
-    "Accept known findings with a trufflehog:ignore comment or .trufflehog-exclude-paths. Verification is off; read .har/stages/TRUFFLEHOG.md before setting HARNESS_TRUFFLEHOG_VERIFY=1"
+    "If the repo runs TruffleHog in CI, copy its version, extra_args and pull-request scope into .har/harness.env, ask the person before turning verification on, and report what can't be copied; otherwise keep the defaults. Accept known findings with a trufflehog:ignore comment or .trufflehog-exclude-paths. Read .har/stages/TRUFFLEHOG.md for the adaptation guide"
   ],
   "docsPath": ".har/stages/TRUFFLEHOG.md"
 }
