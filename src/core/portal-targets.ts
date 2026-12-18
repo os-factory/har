@@ -426,6 +426,17 @@ export function touchPortalConnection(identityKey: string): void {
   writeOrgs(orgs);
 }
 
+/** Save the org's display name (as the portal's whoami gives it) on the login `identityKey` names. */
+export function setPortalConnectionName(identityKey: string, workspaceName: string): PortalTargetRecord | null {
+  const orgs = readOrgs();
+  const index = orgs.findIndex((record) => portalConnectionKey(record) === identityKey);
+  if (index < 0) return null;
+  if (orgs[index].workspaceName === workspaceName) return orgs[index];
+  orgs[index] = { ...orgs[index], workspaceName, updatedAt: new Date().toISOString() };
+  writeOrgs(orgs);
+  return orgs[index];
+}
+
 /**
  * Persist a rotated ingest token for the login `identityKey` names. Ignored
  * when that login is gone, so a refresh that lands after a logout cannot bring

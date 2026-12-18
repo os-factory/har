@@ -103,8 +103,8 @@ describe('har kerno connect, logged in already', () => {
 
     const choices = choicesOf(0);
     expect(choices.map((choice) => choice.name)).toEqual([
-      expect.stringMatching(/antoine.*\(me@example\.test\)$/),
-      expect.stringMatching(/kerno.*\(key expires in 3 days\)$/),
+      'antoine (org_personal)  — me@example.test',
+      'kerno (org_kerno)  — key expires in 3 days',
       'Log in to another org, or again to renew a login (browser)',
     ]);
     // An existing org: no browser, and the repository goes to it.
@@ -162,5 +162,39 @@ describe('har kerno connect, logged in already', () => {
     expect(out.stderr).toContain('Every repository found here already goes to another org');
     expect(out.stderr).toContain(`har kerno repos move ${repo} --org kerno`);
     expect(out.stderr).not.toContain('Connect failed');
+  });
+
+  it("shows each org's name from the portal, not its slug, and saves it", async () => {
+    const DEV = 'https://portal.dev.kerno.io';
+    disconnectPortal();
+    connectPortal({ portalUrl: DEV, workspaceId: 'b9d5', workspaceSlug: 'my-org-whygpc', workspaceName: 'my-org-whygpc', token: 'ta' });
+    connectPortal({ portalUrl: DEV, workspaceId: '7661', workspaceSlug: 'kerno-eldjxo', workspaceName: 'kerno-eldjxo', token: 'tb' });
+    const names: Record<string, { organizationId: string; organizationName: string }> = {
+      ta: { organizationId: 'b9d5', organizationName: 'Antoine org' },
+      // A key that now answers for another org names nothing here.
+      tb: { organizationId: 'other', organizationName: 'Someone else' },
+    };
+    const realFetch = global.fetch;
+    const calls: string[] = [];
+    (global as unknown as { fetch: unknown }).fetch = jest.fn(async (url: string, init?: RequestInit) => {
+      calls.push(String(url));
+      const key = String((init?.headers as Record<string, string>).Authorization).replace('Bearer ', '');
+      return { ok: true, status: 200, json: async () => names[key] };
+    });
+    prompt.mockResolvedValueOnce({ picked: `${DEV}#b9d5` });
+    try {
+      await yargs(['kerno', 'connect', '--portal', DEV, '--no-backfill', '--scope', 'usage'])
+        .scriptName('har')
+        .command(kernoCommand)
+        .exitProcess(false)
+        .parseAsync()
+        .catch(() => undefined);
+    } finally {
+      global.fetch = realFetch;
+    }
+
+    expect(calls).toEqual(['https://api.dev.kerno.io/api/har/ingest/whoami', 'https://api.dev.kerno.io/api/har/ingest/whoami']);
+    expect(choicesOf(0).slice(0, 2).map((choice) => choice.name)).toEqual(['Antoine org (b9d5)', 'kerno-eldjxo (7661)']);
+    expect(getActivePortalConnection()).toMatchObject({ workspaceId: 'b9d5', workspaceName: 'Antoine org', alias: 'my-org-whygpc' });
   });
 });

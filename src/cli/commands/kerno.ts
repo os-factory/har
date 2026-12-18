@@ -36,7 +36,14 @@ import {
 } from '../../core/hq-repositories';
 import { hqLoginDefaults } from '../../core/hq-upgrade';
 import type { KernoOrgTarget } from '../../core/kerno-org-url';
-import { describeHqStatus, disconnectHq, hqStatusJson, runPortalConnect, type HqStatus } from '../../core/portal-connect';
+import {
+  describeHqStatus,
+  disconnectHq,
+  hqStatusJson,
+  refreshPortalOrgNames,
+  runPortalConnect,
+  type HqStatus,
+} from '../../core/portal-connect';
 import {
   displayPortalTargetLabel,
   getPortalConnection,
@@ -456,6 +463,12 @@ interface HqConnectArgs extends ScopeFlags {
 
 const NEW_LOGIN = '\u0000new-login';
 
+/** `Antoine org (b9d5fb7a-…)`: the org's name, then its id. */
+function orgChoiceName(record: PortalTargetRecord): string {
+  const name = record.workspaceName || record.workspaceSlug || record.alias;
+  return name === record.workspaceId ? name : `${name} (${record.workspaceId})`;
+}
+
 /** `in 5 days`, `expired`: when a login's key stops working, if the portal said. */
 function loginExpiry(record: PortalTargetRecord, now = Date.now()): { expired: boolean; note?: string } {
   if (!record.expiresAt) return { expired: false };
@@ -473,8 +486,10 @@ function loginExpiry(record: PortalTargetRecord, now = Date.now()): { expired: b
  */
 async function promptExistingLogin(portalUrl: string): Promise<{ record: PortalTargetRecord; others: PortalTargetRecord[] } | null> {
   const all = listPortalConnections();
-  const here = all.filter((record) => record.portalUrl.replace(/\/+$/, '') === portalUrl.replace(/\/+$/, ''));
-  if (here.length === 0) return null;
+  const sameHost = (record: PortalTargetRecord) => record.portalUrl.replace(/\/+$/, '') === portalUrl.replace(/\/+$/, '');
+  if (!all.some(sameHost)) return null;
+  // Logins saved before the CLI asked the portal for org names show their slug: name them first.
+  const here = await refreshPortalOrgNames(all.filter(sameHost));
   const { picked } = await inquirer.prompt<{ picked: string }>([
     {
       type: 'list',
@@ -485,7 +500,7 @@ async function promptExistingLogin(portalUrl: string): Promise<{ record: PortalT
           const expiry = loginExpiry(record);
           const notes = [...(record.email ? [record.email] : []), ...(expiry.note ? [expiry.note] : [])];
           return {
-            name: `${displayPortalTargetLabel(record)}${notes.length > 0 ? `  (${notes.join(', ')})` : ''}`,
+            name: `${orgChoiceName(record)}${notes.length > 0 ? `  — ${notes.join(', ')}` : ''}`,
             value: portalConnectionKey(record),
             ...(expiry.expired ? { disabled: 'log in again below' } : {}),
           };

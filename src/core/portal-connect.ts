@@ -24,6 +24,7 @@ import {
   listPortalConnections,
   portalConnectionKey,
   readPortalConnectionState,
+  setPortalConnectionName,
   type ConnectPortalResult,
   type PortalTargetRecord,
 } from './portal-targets';
@@ -145,12 +146,54 @@ export function disconnectHq(org?: string): PortalTargetRecord[] {
   return removed;
 }
 
+const NAME_LOOKUP_TIMEOUT_MS = 3_000;
+
+/** The org's display name, per the portal's whoami for this login's key; undefined when it cannot say (never throws). */
+async function orgNameFromWhoami(record: PortalTargetRecord): Promise<string | undefined> {
+  const apiUrl = kernoApiUrlFor(record.portalUrl);
+  if (!apiUrl) return undefined;
+  try {
+    const response = await fetch(`${apiUrl}${KERNO_INGEST_PREFIX}/whoami`, {
+      headers: { Authorization: `Bearer ${record.token}` },
+      signal: AbortSignal.timeout(NAME_LOOKUP_TIMEOUT_MS),
+    });
+    if (!response.ok) return undefined;
+    const body = (await response.json().catch(() => null)) as { organizationId?: unknown; organizationName?: unknown } | null;
+    // Only this org's name: a key that now answers for another org changes nothing here.
+    if (body?.organizationId !== undefined && body.organizationId !== record.workspaceId) return undefined;
+    const name = typeof body?.organizationName === 'string' ? body.organizationName.trim() : '';
+    return name || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The browser login callback names the org by its slug only: its display name is missing. */
+function lacksOrgName(record: PortalTargetRecord): boolean {
+  return !record.workspaceName || record.workspaceName === record.workspaceSlug || record.workspaceName === record.alias;
+}
+
+/**
+ * Fill in the display name ("Antoine org", not its slug) of the logins that
+ * lack it, from the portal's whoami, and save it. Best effort, in parallel,
+ * a few seconds at most: a login the portal cannot name keeps its slug.
+ */
+export async function refreshPortalOrgNames(records: readonly PortalTargetRecord[]): Promise<PortalTargetRecord[]> {
+  return Promise.all(
+    records.map(async (record) => {
+      if (!lacksOrgName(record)) return record;
+      const name = await orgNameFromWhoami(record);
+      return (name && setPortalConnectionName(portalConnectionKey(record), name)) || record;
+    }),
+  );
+}
+
 async function connectViaBrowser(input: PortalConnectInput): Promise<ConnectPortalResult> {
   const creds = await loginViaBrowser(input.portalUrl, {
     repos: listRegisteredReposForConnect(input.repoPath),
     ...(input.org ? { org: input.org } : {}),
   });
-  return connectPortal({
+  const connected = connectPortal({
     portalUrl: input.portalUrl,
     workspaceId: creds.workspaceId,
     workspace: creds.workspace,
@@ -161,6 +204,8 @@ async function connectViaBrowser(input: PortalConnectInput): Promise<ConnectPort
     expiresAt: creds.expiresAt,
     email: creds.email,
   });
+  const [named] = await refreshPortalOrgNames([connected.record]);
+  return { ...connected, record: named };
 }
 
 function listRegisteredReposForConnect(repoPath?: string): string[] {
