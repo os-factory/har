@@ -64,7 +64,8 @@ repo-wide: on nvm, 3 warnings in its tests.
 ## Running it like the repo's CI
 
 When the repo already runs ShellCheck in CI, copy that setup so the stage passes
-and fails where CI does. Read the workflow (or pre-commit config) and set:
+and fails where CI does. This takes priority over any general instruction to make
+the stage pass. Read the workflow (or pre-commit config) and set:
 
 | In CI | In `.har/harness.env` |
 |---|---|
