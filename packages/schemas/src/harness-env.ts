@@ -90,6 +90,16 @@ export const HarnessEnvSchema = z.object({
   HARNESS_SEMGREP_CONFIG: z.string().optional(),
   HARNESS_TRIVY_SCANNERS: z.string().optional(),
   HARNESS_TRIVY_SEVERITY: z.string().optional(),
+  // CodeQL plugin
+  HARNESS_CODEQL_BIN: z.string().optional(),
+  HARNESS_CODEQL_DOWNLOAD: z.string().optional(),
+  HARNESS_CODEQL_CACHE: z.string().optional(),
+  HARNESS_CODEQL_LANGUAGES: z.string().optional(),
+  HARNESS_CODEQL_BUILD_MODE: z.string().optional(),
+  HARNESS_CODEQL_BUILD_COMMAND: z.string().optional(),
+  HARNESS_CODEQL_CONFIG: z.string().optional(),
+  HARNESS_CODEQL_SEVERITY: z.string().optional(),
+  HARNESS_CODEQL_ACCEPT: z.string().optional(),
   // SonarQube Cloud plugin (SONAR_TOKEN stays in the environment, never here)
   HARNESS_SONAR_ORGANIZATION: z.string().optional(),
   HARNESS_SONAR_PROJECT_KEY: z.string().optional(),
