@@ -333,7 +333,9 @@ clicks buttons.
 The stage runs the official `ghcr.io/zaproxy/zaproxy` image, so it needs Docker
 running. It scans `ZAP_TARGET` when set, otherwise the first slot port that
 answers (`FE_PORT`, then `API_PORT`), and fails with a clear error when no app is
-up. `ZAP_TARGET` must be on this machine (`localhost`, `127.0.0.1` or `[::1]`):
+up. On Linux, ZAP shares the host network, so the stage chooses a free proxy
+port and retries once if that port is taken before ZAP binds it. If ZAP exits
+while starting, the stage reports the error immediately. `ZAP_TARGET` must be on this machine (`localhost`, `127.0.0.1` or `[::1]`):
 the stage refuses any other host, so it never crawls a shared environment. ZAP runs with `-silent`, so it makes no update or add-on calls. Reports land in
 `.har/artifacts/dast/`. See `.har/stages/ZAP.md` after install for choosing which
 rules fail.
