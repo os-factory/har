@@ -9,10 +9,17 @@ import { markAllRegisteredDirty } from './sync-context';
 import { includeInSyncSelection } from './control-sync-selection';
 
 /**
- * The CLI holds ONE Kerno (portal) org connection at a time. Every sync, OTel
- * and trajectory upload goes to that org only. Connecting to another org
- * replaces the connection and clears the attached repositories, so nothing is
- * sent to the previous org and no repository syncs to more than one org.
+ * The CLI's Kerno logins: one per org, as many orgs as the user logs in to
+ * (FE-2274). Logging in to another org adds it; it never replaces or touches
+ * the others. Each repository goes to at most one org: the `hq` destination
+ * bound to that org (`destination.org`, see `hq-repositories.ts`) lists it, and
+ * that org's key sends it.
+ *
+ * Stored in `~/.har/kerno-orgs.json` (mode 0600). The one-login store of
+ * earlier CLIs, `~/.har/portal-targets.json` (and the 1.x `credentials.json`
+ * before it), is migrated once and then left with no login. An older CLI
+ * reading it sees no login and sends nothing to Kerno; it never sees, collapses
+ * or deletes the logins kept here.
  */
 export interface PortalTargetRecord {
   alias: string;
@@ -26,23 +33,30 @@ export interface PortalTargetRecord {
   expiresAt?: string;
   email?: string;
   trajectoryForwarding?: boolean;
+  /** Canonical repo paths a 1.x CLI synced to this org (read by the 2.0 logout migration only). */
+  attachedRepos?: string[];
   createdAt: string;
   updatedAt?: string;
   lastUsedAt?: string;
 }
 
-/** The active org connection and the repositories that sync to it. */
+/** The most recent login and its 1.x attachments, plus every login. */
 export interface PortalConnectionState {
+  /** The most recently used login (null when logged out of every org). */
   connection: PortalTargetRecord | null;
-  /** Canonical repo paths attached to {@link connection}. Empty when disconnected. */
+  /** Canonical repo paths attached to {@link connection} by 1.x. Empty when disconnected. */
   attachedRepos: string[];
+  /** Every login, in the order they were made. */
+  connections: PortalTargetRecord[];
 }
 
-/**
- * On-disk shape of `~/.har/portal-targets.json`. Kept readable by older CLIs
- * (which read `targets` / `defaultTarget` / `repoTargets`), but always written
- * with at most one target and every repo mapped to that target only.
- */
+/** On-disk shape of `~/.har/kerno-orgs.json`. */
+interface KernoOrgsFile {
+  version: 2;
+  orgs: PortalTargetRecord[];
+}
+
+/** On-disk shape of the earlier one-login `~/.har/portal-targets.json`. */
 interface PortalTargetsFile {
   version: 1;
   defaultTarget?: string;
@@ -70,15 +84,23 @@ export function portalTargetIdentityKey(portalUrl: string, workspaceId: string):
   return `${normalizePortalUrl(portalUrl)}#${workspaceId}`;
 }
 
-function recordIdentityKey(record: PortalTargetRecord): string {
+/** The stable, non-secret key of a login: `<portal>#<org id>`. */
+export function portalConnectionKey(record: Pick<PortalTargetRecord, 'portalUrl' | 'workspaceId'>): string {
   return portalTargetIdentityKey(record.portalUrl, record.workspaceId);
 }
 
+/** The earlier one-login store, migrated once, then left empty. */
 export function portalTargetsPath(): string {
   if (process.env.HAR_PORTAL_TARGETS_PATH) {
     return path.resolve(process.env.HAR_PORTAL_TARGETS_PATH);
   }
   return path.join(os.homedir(), '.har', 'portal-targets.json');
+}
+
+/** The login store: next to {@link portalTargetsPath} unless `HAR_KERNO_ORGS_PATH` says otherwise. */
+export function kernoOrgsPath(): string {
+  if (process.env.HAR_KERNO_ORGS_PATH) return path.resolve(process.env.HAR_KERNO_ORGS_PATH);
+  return path.join(path.dirname(portalTargetsPath()), 'kerno-orgs.json');
 }
 
 function isRecord(entry: unknown): entry is PortalTargetRecord {
@@ -112,76 +134,146 @@ function reposAttachedTo(raw: unknown, alias: string): string[] {
 }
 
 /**
- * Collapse a stored file — including one from an older CLI that held several
- * org connections — to a single connection: `defaultTarget` when it still
- * exists, else the most recently used one. The other connections, their tokens
- * and their repo attachments are dropped.
+ * The login an earlier `portal-targets.json` held: `defaultTarget` when it
+ * still exists, else the most recently used one (a 1.x store could hold
+ * several; 2.x always wrote one), with its 1.x repo attachments.
  */
-export function collapsePortalTargetsFile(raw: unknown): PortalConnectionState {
+export function collapsePortalTargetsFile(raw: unknown): PortalTargetRecord | null {
   const file = (raw ?? {}) as Partial<PortalTargetsFile>;
   const targets = Array.isArray(file.targets) ? file.targets.filter(isRecord) : [];
-  if (targets.length === 0) return { connection: null, attachedRepos: [] };
-
+  if (targets.length === 0) return null;
   const byDefault =
     typeof file.defaultTarget === 'string'
       ? targets.find((entry) => entry.alias === file.defaultTarget)
       : undefined;
   const connection = byDefault ?? [...targets].sort((a, b) => recencyOf(b) - recencyOf(a))[0];
-  return { connection, attachedRepos: reposAttachedTo(file.repoTargets, connection.alias) };
+  const attached = reposAttachedTo(file.repoTargets, connection.alias);
+  return { ...connection, ...(attached.length > 0 ? { attachedRepos: attached } : {}) };
 }
 
-function toFile(state: PortalConnectionState): PortalTargetsFile {
-  if (!state.connection) return { version: 1, targets: [] };
-  const alias = state.connection.alias;
-  const repos = [...new Set(state.attachedRepos)];
-  return {
-    version: 1,
-    defaultTarget: alias,
-    targets: [state.connection],
-    ...(repos.length > 0
-      ? { repoTargets: Object.fromEntries(repos.map((repoPath) => [repoPath, [alias]])) }
-      : {}),
-  };
-}
-
-function writeState(state: PortalConnectionState): void {
-  const file = portalTargetsPath();
+function writeJson0600(file: string, value: unknown): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify(toFile(state), null, 2) + '\n', { mode: 0o600 });
-  fs.chmodSync(file, 0o600);
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(value, null, 2) + '\n', { mode: 0o600 });
+  fs.chmodSync(tmp, 0o600);
+  fs.renameSync(tmp, file);
 }
 
-function emptyState(): PortalConnectionState {
-  return { connection: null, attachedRepos: [] };
+function writeOrgs(orgs: readonly PortalTargetRecord[]): void {
+  const file: KernoOrgsFile = { version: 2, orgs: [...orgs] };
+  writeJson0600(kernoOrgsPath(), file);
 }
 
-/** Read the active connection, collapsing (and persisting) a multi-connection store. */
-export function readPortalConnectionState(): PortalConnectionState {
-  migrateLegacyCredentialsIfNeeded();
-  const file = portalTargetsPath();
-  let raw: unknown;
-  try {
-    if (!fs.existsSync(file)) return emptyState();
-    raw = JSON.parse(fs.readFileSync(file, 'utf8'));
-  } catch {
-    return emptyState();
-  }
+/** One record per org: a later duplicate of the same `<portal>#<org>` is dropped. */
+function dedupe(records: readonly PortalTargetRecord[]): PortalTargetRecord[] {
+  const seen = new Set<string>();
+  return records.filter((record) => {
+    const key = portalConnectionKey(record);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
 
-  const state = collapsePortalTargetsFile(raw);
-  if (JSON.stringify(toFile(state)) !== JSON.stringify(raw)) {
-    // Persist the collapse right away so the dropped connections' tokens leave disk.
+/**
+ * Move the earlier one-login store into `kerno-orgs.json`, once. Afterwards
+ * `portal-targets.json` holds no login and `credentials.json` is gone, so an
+ * older CLI sees itself logged out (and sends nothing) instead of reading,
+ * collapsing or migrating back a login this store holds.
+ */
+function migrateToKernoOrgsIfNeeded(): void {
+  if (fs.existsSync(kernoOrgsPath())) return;
+  const targetsFile = portalTargetsPath();
+  const legacyFile = legacyCredentialsPath();
+  const hasTargets = fs.existsSync(targetsFile);
+  const hasLegacy = fs.existsSync(legacyFile);
+  if (!hasTargets && !hasLegacy) return;
+
+  let record: PortalTargetRecord | null = null;
+  if (hasTargets) {
     try {
-      writeState(state);
-      if (state.connection) syncLegacyCredentialsFile(state.connection);
+      record = collapsePortalTargetsFile(JSON.parse(fs.readFileSync(targetsFile, 'utf8')));
     } catch {
-      // Unwritable home: keep using the collapsed view in memory.
+      record = null;
     }
+  } else {
+    record = recordFromLegacyCredentials(legacyFile);
   }
-  return state;
+  try {
+    writeOrgs(record ? [record] : []);
+    writeJson0600(targetsFile, { version: 1, targets: [] } satisfies PortalTargetsFile);
+    removeLegacyCredentialsFile();
+  } catch {
+    // Unwritable home: the next run tries again.
+  }
 }
 
+function readOrgs(): PortalTargetRecord[] {
+  migrateToKernoOrgsIfNeeded();
+  try {
+    const file = kernoOrgsPath();
+    if (!fs.existsSync(file)) return [];
+    const raw = JSON.parse(fs.readFileSync(file, 'utf8')) as Partial<KernoOrgsFile>;
+    return dedupe(Array.isArray(raw.orgs) ? raw.orgs.filter(isRecord) : []);
+  } catch {
+    return [];
+  }
+}
+
+/** The most recently used login; on a tie (same millisecond), the one saved last. */
+function mostRecent(records: readonly PortalTargetRecord[]): PortalTargetRecord | null {
+  let best: PortalTargetRecord | null = null;
+  for (const record of records) if (!best || recencyOf(record) >= recencyOf(best)) best = record;
+  return best;
+}
+
+/** Every Kerno login, in the order they were made. */
+export function listPortalConnections(): PortalTargetRecord[] {
+  return readOrgs();
+}
+
+/** The most recent login, its 1.x attachments, and every login. */
+export function readPortalConnectionState(): PortalConnectionState {
+  const connections = readOrgs();
+  const connection = mostRecent(connections);
+  return { connection, attachedRepos: connection?.attachedRepos ?? [], connections };
+}
+
+/**
+ * The most recently used login, or null. Nothing that sends to Kerno uses this
+ * to pick the org: it uses the org its `hq` destination is bound to.
+ */
 export function getActivePortalConnection(): PortalTargetRecord | null {
-  return readPortalConnectionState().connection;
+  return mostRecent(readOrgs());
+}
+
+/** The login whose `<portal>#<org id>` is `key`. */
+export function getPortalConnection(key: string): PortalTargetRecord | null {
+  return readOrgs().find((record) => portalConnectionKey(record) === key) ?? null;
+}
+
+/**
+ * The login `ref` names: its key (`<portal>#<org id>`), org id, slug, name or
+ * alias, case ignored. Throws when two logins match (one name on two portals):
+ * the key or org id tells them apart.
+ */
+export function findPortalConnection(ref: string): PortalTargetRecord | null {
+  const wanted = ref.trim().toLowerCase();
+  if (!wanted) return null;
+  const orgs = readOrgs();
+  const exact = orgs.find(
+    (record) => portalConnectionKey(record).toLowerCase() === wanted || record.workspaceId.toLowerCase() === wanted,
+  );
+  if (exact) return exact;
+  const matches = orgs.filter((record) =>
+    [record.alias, record.workspaceSlug, record.workspaceName].some((value) => value?.trim().toLowerCase() === wanted),
+  );
+  if (matches.length > 1) {
+    throw new Error(
+      `"${ref}" names ${matches.length} Kerno orgs (${matches.map(displayPortalTargetLabel).join(', ')}): use the org id`,
+    );
+  }
+  return matches[0] ?? null;
 }
 
 export function listAttachedRepos(): string[] {
@@ -201,19 +293,26 @@ export function resolveWorkspaceId(input: {
   return 'legacy:default';
 }
 
-/** Internal tag for the connection (kept on disk for older CLIs). */
-function deriveTargetAlias(input: {
-  portalUrl: string;
-  workspace?: string;
-  workspaceSlug?: string;
-  workspaceName?: string;
-}): string {
-  return (
+/** Short name of a login, unique among the logins (`--org` accepts it). */
+function deriveTargetAlias(
+  input: {
+    portalUrl: string;
+    workspace?: string;
+    workspaceSlug?: string;
+    workspaceName?: string;
+  },
+  taken: ReadonlySet<string>,
+): string {
+  const base =
     sanitizeAlias(input.workspaceSlug ?? input.workspace ?? '') ||
     sanitizeAlias(input.workspaceName ?? '') ||
     sanitizeAlias(new URL(input.portalUrl).hostname.replace(/\./g, '-')) ||
-    'default'
-  );
+    'default';
+  if (!taken.has(base)) return base;
+  for (let index = 2; ; index += 1) {
+    const candidate = `${base.slice(0, 60)}-${index}`;
+    if (!taken.has(candidate)) return candidate;
+  }
 }
 
 function sanitizeAlias(raw: string): string {
@@ -234,7 +333,7 @@ export function recordToPortalTarget(record: PortalTargetRecord): PortalTargetRe
     refreshToken: record.refreshToken,
     alias: record.alias,
     workspaceId: record.workspaceId,
-    identityKey: recordIdentityKey(record),
+    identityKey: portalConnectionKey(record),
     email: record.email,
   };
 }
@@ -242,6 +341,7 @@ export function recordToPortalTarget(record: PortalTargetRecord): PortalTargetRe
 export function redactPortalTargetRecord(record: PortalTargetRecord): Record<string, unknown> {
   return {
     alias: record.alias,
+    key: portalConnectionKey(record),
     portalUrl: normalizePortalUrl(record.portalUrl),
     workspaceId: record.workspaceId,
     workspaceName: record.workspaceName,
@@ -258,16 +358,13 @@ export function redactPortalTargetRecord(record: PortalTargetRecord): Record<str
 
 export interface ConnectPortalResult {
   record: PortalTargetRecord;
-  /** The different org this connection replaced; null on first connect or same-org reconnect. */
-  replaced: PortalTargetRecord | null;
-  /** Repos that stopped syncing because the org changed. */
-  detachedRepos: string[];
+  /** No login to this org existed before (false: a same-org login, tokens refreshed). */
+  added: boolean;
 }
 
 /**
- * Make this org the CLI's one connection. Reconnecting to the same org refreshes
- * its tokens and keeps its attached repos; connecting to a different org
- * replaces the connection and clears the attached repos.
+ * Save a login. Logging in to an org already saved refreshes its tokens and
+ * keeps the rest; logging in to another org adds it next to the others.
  */
 export function connectPortal(input: {
   portalUrl: string;
@@ -281,21 +378,23 @@ export function connectPortal(input: {
   email?: string;
   trajectoryForwarding?: boolean;
 }): ConnectPortalResult {
-  const current = readPortalConnectionState();
+  const orgs = readOrgs();
   const workspaceId = resolveWorkspaceId(input);
+  const portalUrl = normalizePortalUrl(input.portalUrl);
+  const key = portalTargetIdentityKey(portalUrl, workspaceId);
   // The same key on the same portal is the same org, whatever id it was saved
   // under: a key connected before the CLI asked the portal for its org is stored as `key:<hash>`.
-  const sameOrg =
-    current.connection !== null &&
-    (recordIdentityKey(current.connection) === portalTargetIdentityKey(input.portalUrl, workspaceId) ||
-      (current.connection.token === input.token &&
-        current.connection.portalUrl === normalizePortalUrl(input.portalUrl)));
-  const previous = sameOrg ? current.connection : null;
+  const index = orgs.findIndex(
+    (record) =>
+      portalConnectionKey(record) === key || (record.token === input.token && record.portalUrl === portalUrl),
+  );
+  const previous = index >= 0 ? orgs[index] : null;
 
   const now = new Date().toISOString();
+  const taken = new Set(orgs.filter((_, at) => at !== index).map((record) => record.alias));
   const record: PortalTargetRecord = {
-    alias: previous?.alias ?? deriveTargetAlias(input),
-    portalUrl: normalizePortalUrl(input.portalUrl),
+    alias: previous?.alias ?? deriveTargetAlias(input, taken),
+    portalUrl,
     workspaceId,
     workspaceName: input.workspaceName ?? input.workspace,
     workspaceSlug: input.workspaceSlug ?? input.workspace,
@@ -304,33 +403,53 @@ export function connectPortal(input: {
     expiresAt: input.expiresAt,
     email: input.email,
     trajectoryForwarding: input.trajectoryForwarding ?? previous?.trajectoryForwarding ?? false,
+    ...(previous?.attachedRepos?.length ? { attachedRepos: previous.attachedRepos } : {}),
     createdAt: previous?.createdAt ?? now,
     updatedAt: now,
     lastUsedAt: now,
   };
 
-  writeState({ connection: record, attachedRepos: sameOrg ? current.attachedRepos : [] });
-  syncLegacyCredentialsFile(record);
+  const next = [...orgs];
+  if (index >= 0) next[index] = record;
+  else next.push(record);
+  writeOrgs(next);
   markAllRegisteredDirty();
-  return {
-    record,
-    replaced: sameOrg ? null : current.connection,
-    detachedRepos: sameOrg ? [] : current.attachedRepos,
-  };
+  return { record, added: index < 0 };
+}
+
+/** Mark a login as just used, so it is the most recent one (what a command with no org acts on). */
+export function touchPortalConnection(identityKey: string): void {
+  const orgs = readOrgs();
+  const index = orgs.findIndex((record) => portalConnectionKey(record) === identityKey);
+  if (index < 0) return;
+  orgs[index] = { ...orgs[index], lastUsedAt: new Date().toISOString() };
+  writeOrgs(orgs);
+}
+
+/** Save the org's display name (as the portal's whoami gives it) on the login `identityKey` names. */
+export function setPortalConnectionName(identityKey: string, workspaceName: string): PortalTargetRecord | null {
+  const orgs = readOrgs();
+  const index = orgs.findIndex((record) => portalConnectionKey(record) === identityKey);
+  if (index < 0) return null;
+  if (orgs[index].workspaceName === workspaceName) return orgs[index];
+  orgs[index] = { ...orgs[index], workspaceName, updatedAt: new Date().toISOString() };
+  writeOrgs(orgs);
+  return orgs[index];
 }
 
 /**
- * Persist a rotated ingest token. Ignored unless `identityKey` still names the
- * active connection, so a refresh that lands after an org switch cannot
- * overwrite the new org's credential.
+ * Persist a rotated ingest token for the login `identityKey` names. Ignored
+ * when that login is gone, so a refresh that lands after a logout cannot bring
+ * it back or overwrite another org's credential.
  */
 export function updatePortalTargetTokens(
   identityKey: string,
   tokens: { token: string; refreshToken?: string; expiresAt?: string },
 ): PortalTargetRecord | null {
-  const state = readPortalConnectionState();
-  const current = state.connection;
-  if (!current || recordIdentityKey(current) !== identityKey) return null;
+  const orgs = readOrgs();
+  const index = orgs.findIndex((record) => portalConnectionKey(record) === identityKey);
+  if (index < 0) return null;
+  const current = orgs[index];
   const next: PortalTargetRecord = {
     ...current,
     token: tokens.token,
@@ -338,28 +457,45 @@ export function updatePortalTargetTokens(
     expiresAt: tokens.expiresAt ?? current.expiresAt,
     updatedAt: new Date().toISOString(),
   };
-  writeState({ ...state, connection: next });
-  syncLegacyCredentialsFile(next);
+  orgs[index] = next;
+  writeOrgs(orgs);
   return next;
 }
 
-/** Remove the connection and every repo attachment. Returns the removed connection. */
-export function disconnectPortal(): PortalTargetRecord | null {
-  const { connection } = readPortalConnectionState();
-  if (!connection) return null;
-  writeState(emptyState());
+/**
+ * Remove the login `identityKey` names, or every login when it is undefined.
+ * The other logins are untouched. Returns the logins removed.
+ */
+export function disconnectPortal(identityKey?: string): PortalTargetRecord[] {
+  const orgs = readOrgs();
+  const removed =
+    identityKey === undefined ? orgs : orgs.filter((record) => portalConnectionKey(record) === identityKey);
+  if (removed.length === 0) return [];
+  writeOrgs(orgs.filter((record) => !removed.includes(record)));
   removeLegacyCredentialsFile();
   markAllRegisteredDirty();
-  return connection;
+  return removed;
 }
 
-/** Attach a repo to the active connection. Throws when there is no connection. */
-export function attachRepoToPortal(repoPath: string): PortalTargetRecord {
-  const state = readPortalConnectionState();
-  if (!state.connection) throw new Error('No Kerno connection — run har kerno connect first.');
+function orgIndex(orgs: readonly PortalTargetRecord[], identityKey?: string): number {
+  if (identityKey !== undefined) return orgs.findIndex((record) => portalConnectionKey(record) === identityKey);
+  const latest = mostRecent(orgs);
+  return latest ? orgs.indexOf(latest) : -1;
+}
+
+/**
+ * Attach a repo (1.x sync) to a login: `identityKey`'s, else the most recent.
+ * Throws when there is no such login.
+ */
+export function attachRepoToPortal(repoPath: string, identityKey?: string): PortalTargetRecord {
+  const orgs = readOrgs();
+  const index = orgIndex(orgs, identityKey);
+  if (index < 0) throw new Error('No Kerno connection — run har kerno connect first.');
   const canonical = canonicalizeControlRepoPath(repoPath);
-  if (!state.attachedRepos.includes(canonical)) {
-    writeState({ ...state, attachedRepos: [...state.attachedRepos, canonical] });
+  const attached = orgs[index].attachedRepos ?? [];
+  if (!attached.includes(canonical)) {
+    orgs[index] = { ...orgs[index], attachedRepos: [...attached, canonical] };
+    writeOrgs(orgs);
   }
   // An attached repo outside a saved sync selection would never reach the workspace.
   includeInSyncSelection(canonical);
@@ -367,7 +503,7 @@ export function attachRepoToPortal(repoPath: string): PortalTargetRecord {
   // opt-out left from an earlier `register --no-portal` would otherwise keep
   // it attached yet silently unsynced.
   setRepoPortalSync(canonical, true);
-  return state.connection;
+  return orgs[index];
 }
 
 export function displayPortalTargetLabel(record: PortalTargetRecord): string {
@@ -395,34 +531,36 @@ function envPortalTarget(): PortalTargetResolution | null {
 }
 
 /**
- * The one org a run sends to. `HAR_PORTAL_URL` + `HAR_PORTAL_TOKEN` override
- * the saved connection for that run. With a `repoPath`, the saved connection
- * only applies when the repo is attached to it — unattached checkouts never
- * sync, so connecting does not ingest every registered repo.
+ * The org a run sends to. `HAR_PORTAL_URL` + `HAR_PORTAL_TOKEN` override the
+ * saved logins for that run (one org per run). With a `repoPath`, only a login
+ * the repo is attached to applies; without one, the most recent login.
  */
 export function resolvePortalTarget(repoPath?: string): PortalTargetResolution | null {
   const env = envPortalTarget();
   if (env) return env;
 
-  const { connection, attachedRepos } = readPortalConnectionState();
-  if (!connection) return null;
-  if (repoPath && !attachedRepos.includes(canonicalizeControlRepoPath(repoPath))) return null;
-  return recordToPortalTarget(connection);
+  const orgs = readOrgs();
+  if (repoPath) {
+    const canonical = canonicalizeControlRepoPath(repoPath);
+    const owner = orgs.find((record) => (record.attachedRepos ?? []).includes(canonical));
+    return owner ? recordToPortalTarget(owner) : null;
+  }
+  const latest = mostRecent(orgs);
+  return latest ? recordToPortalTarget(latest) : null;
 }
 
 /**
- * True while `target` is still the org this CLI may send to. A target taken
- * from the saved connection goes stale once the user switches org or
- * disconnects; every portal request checks this so an in-flight sync stops
- * instead of sending to the previous org.
+ * True while `target` is still a login this CLI may send with. A target taken
+ * from a saved login goes stale once the user logs out of that org; every
+ * portal request checks this so an in-flight sync stops instead of sending
+ * with a login that was removed.
  */
 export function isPortalTargetActive(target: PortalTargetResolution): boolean {
   if (!target.alias) {
     const env = envPortalTarget();
     return env !== null && env.identityKey === target.identityKey;
   }
-  const connection = getActivePortalConnection();
-  return connection !== null && recordIdentityKey(connection) === target.identityKey;
+  return getPortalConnection(target.identityKey) !== null;
 }
 
 function trajectoryEnvOverride(): boolean | null {
@@ -433,22 +571,17 @@ export function isPortalTrajectoryEnabledForTarget(target?: PortalTargetResoluti
   const override = trajectoryEnvOverride();
   if (override !== null) return override;
   if (!target?.alias) return readTelemetryPreference().portalTrajectory === true;
-  const connection = getActivePortalConnection();
-  if (!connection || recordIdentityKey(connection) !== target.identityKey) return false;
-  return connection.trajectoryForwarding === true;
+  return getPortalConnection(target.identityKey)?.trajectoryForwarding === true;
 }
 
-/** Turn trajectory forwarding on/off for the active connection. Throws when disconnected. */
-export function writePortalConnectionTrajectoryPreference(enabled: boolean): PortalTargetRecord {
-  const state = readPortalConnectionState();
-  if (!state.connection) throw new Error('No Kerno connection — run har kerno connect first.');
-  const next: PortalTargetRecord = {
-    ...state.connection,
-    trajectoryForwarding: enabled,
-    updatedAt: new Date().toISOString(),
-  };
-  writeState({ ...state, connection: next });
-  return next;
+/** Turn trajectory forwarding on/off for a login (`identityKey`'s, else the most recent). Throws without one. */
+export function writePortalConnectionTrajectoryPreference(enabled: boolean, identityKey?: string): PortalTargetRecord {
+  const orgs = readOrgs();
+  const index = orgIndex(orgs, identityKey);
+  if (index < 0) throw new Error('No Kerno connection — run har kerno connect first.');
+  orgs[index] = { ...orgs[index], trajectoryForwarding: enabled, updatedAt: new Date().toISOString() };
+  writeOrgs(orgs);
+  return orgs[index];
 }
 
 function legacyCredentialsPath(): string {
@@ -456,31 +589,6 @@ function legacyCredentialsPath(): string {
     return path.resolve(process.env.HAR_CREDENTIALS_PATH);
   }
   return path.join(os.homedir(), '.har', 'credentials.json');
-}
-
-function syncLegacyCredentialsFile(record: PortalTargetRecord): void {
-  const file = legacyCredentialsPath();
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(
-    file,
-    JSON.stringify(
-      {
-        portalUrl: record.portalUrl,
-        token: record.token,
-        workspace: record.workspaceSlug ?? record.workspaceName,
-        email: record.email,
-        createdAt: record.createdAt,
-        refreshToken: record.refreshToken,
-        expiresAt: record.expiresAt,
-        workspaceId: record.workspaceId,
-        targetAlias: record.alias,
-      },
-      null,
-      2,
-    ) + '\n',
-    { mode: 0o600 },
-  );
-  fs.chmodSync(file, 0o600);
 }
 
 function removeLegacyCredentialsFile(): void {
@@ -491,14 +599,8 @@ function removeLegacyCredentialsFile(): void {
   }
 }
 
-/** One-time migration from ~/.har/credentials.json into portal-targets.json. */
-export function migrateLegacyCredentialsIfNeeded(): void {
-  const targetsFile = portalTargetsPath();
-  if (fs.existsSync(targetsFile)) return;
-
-  const legacyFile = legacyCredentialsPath();
-  if (!fs.existsSync(legacyFile)) return;
-
+/** The login a 1.x `~/.har/credentials.json` held, attached to every registered repo (1.x synced them all). */
+function recordFromLegacyCredentials(legacyFile: string): PortalTargetRecord | null {
   try {
     const parsed = JSON.parse(fs.readFileSync(legacyFile, 'utf8')) as {
       portalUrl?: string;
@@ -510,7 +612,7 @@ export function migrateLegacyCredentialsIfNeeded(): void {
       workspaceId?: string;
       targetAlias?: string;
     };
-    if (!parsed.portalUrl || !parsed.token) return;
+    if (!parsed.portalUrl || !parsed.token) return null;
 
     const workspaceId = resolveWorkspaceId({
       workspaceId: parsed.workspaceId,
@@ -520,9 +622,9 @@ export function migrateLegacyCredentialsIfNeeded(): void {
     const alias =
       parsed.targetAlias && sanitizeAlias(parsed.targetAlias)
         ? sanitizeAlias(parsed.targetAlias)
-        : deriveTargetAlias({ portalUrl: parsed.portalUrl, workspace: parsed.workspace });
-
-    const record: PortalTargetRecord = {
+        : deriveTargetAlias({ portalUrl: parsed.portalUrl, workspace: parsed.workspace }, new Set());
+    const attached = listRegisteredRepos();
+    return {
       alias,
       portalUrl: normalizePortalUrl(parsed.portalUrl),
       workspaceId,
@@ -533,11 +635,15 @@ export function migrateLegacyCredentialsIfNeeded(): void {
       expiresAt: parsed.expiresAt,
       email: parsed.email,
       trajectoryForwarding: readTelemetryPreference().portalTrajectory === true,
+      ...(attached.length > 0 ? { attachedRepos: attached } : {}),
       createdAt: new Date().toISOString(),
     };
-
-    writeState({ connection: record, attachedRepos: listRegisteredRepos() });
   } catch {
-    // ignore corrupt legacy files
+    return null;
   }
+}
+
+/** One-time migration of the earlier stores (`portal-targets.json`, 1.x `credentials.json`) into `kerno-orgs.json`. */
+export function migrateLegacyCredentialsIfNeeded(): void {
+  migrateToKernoOrgsIfNeeded();
 }

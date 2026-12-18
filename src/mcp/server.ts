@@ -47,8 +47,7 @@ import { runDoctor } from '../harness/doctor';
 import { collectTelemetryHealth, withTelemetryHealth } from '../core/telemetry-health';
 import { collectIngestHealth, withIngestHealth } from '../core/ingest-health';
 import { runHqUpgradeMigration } from '../core/hq-upgrade';
-import { describeHqStatus } from '../core/portal-connect';
-import { displayPortalTargetLabel, redactPortalTargetRecord } from '../core/portal-targets';
+import { describeHqStatus, hqStatusJson } from '../core/portal-connect';
 import {
   agentIdJsonProperty,
   subagentIdJsonProperty,
@@ -344,7 +343,7 @@ export const HAR_MCP_TOOLS: Tool[] = [
   {
     name: 'har_kerno_status',
     description:
-      'Read-only: whether this machine is logged in to Kerno and which repositories it receives, at which scope (off/usage/outline/full, text none/redacted/masked/raw). Logging in and choosing repositories are human-only (har kerno connect, har kerno repos add).',
+      'Read-only: which Kerno orgs this machine is logged in to and which repositories each receives, at which scope (off/usage/outline/full, text none/redacted/masked/raw); a repository goes to one org. Logging in and choosing repositories are human-only (har kerno connect, har kerno repos add|move).',
     inputSchema: objectJsonSchema({}),
   },
   {
@@ -966,18 +965,7 @@ export async function handleMcpToolCall(
     // `har_hq_status`: the 2.x name, unlisted but still answered for agents with a cached tool list.
     case 'har_hq_status':
     case 'har_kerno_status': {
-      const status = describeHqStatus();
-      return jsonContent({
-        connection: status.connection
-          ? { ...redactPortalTargetRecord(status.connection), label: displayPortalTargetLabel(status.connection) }
-          : null,
-        envToken: status.envToken,
-        repositories: status.repositories,
-        destinationEnabled: status.destinationEnabled,
-        telemetryLevel: status.telemetryLevel,
-        agentTelemetryScoped: status.agentTelemetryScoped,
-        hint: status.hint ?? null,
-      });
+      return jsonContent(hqStatusJson(describeHqStatus()));
     }
 
     case 'har_get_status': {

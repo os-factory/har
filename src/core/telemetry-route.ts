@@ -233,10 +233,17 @@ export function telemetryHasDestination(env: NodeJS.ProcessEnv = process.env): b
     if (agentRouteDestinations(readTelemetryDestinations(env).destinations).length > 0) return true;
     // A signed-in Kerno counts even when no repository it lists has a URL
     // remote yet: sessions then miss it for a reason the summary explains.
-    const hq = readDestinations(env).destinations.find(
+    const hq = readDestinations(env).destinations.filter(
       (destination) => destination.preset === 'hq' && destination.enabled && destination.signals.length > 0,
     );
-    if (hq && resolveHqToken(env) && (hq.repositories ?? []).some((entry) => entry.scope !== 'off')) return true;
+    if (
+      hq.some(
+        (destination) =>
+          resolveHqToken(env, destination) && (destination.repositories ?? []).some((entry) => entry.scope !== 'off'),
+      )
+    ) {
+      return true;
+    }
   } catch {
     // An unreadable destinations file sends nothing.
   }

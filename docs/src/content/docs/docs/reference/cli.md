@@ -884,12 +884,13 @@ are off), `1` otherwise, one warning line per problem. `--json` prints the resul
 ## `har kerno`
 
 ```bash
-har kerno connect [--portal <url>] [--api-key <key>] [--repo <path|url>]... [--scope off|usage|outline|full] [--content none|redacted|masked|raw] [--no-backfill] [--yes] [--json]
-har kerno repos [list] [--json]
-har kerno repos add [<path|url>...] [--scope off|usage|outline|full] [--content none|redacted|masked|raw] [--no-backfill] [--yes] [--json]
-har kerno repos remove [<path|url>...] [--json]
+har kerno connect [--portal <url>] [--org <org id>] [--api-key <key>] [--repo <path|url>]... [--scope off|usage|outline|full] [--content none|redacted|masked|raw] [--no-backfill] [--yes] [--json]
+har kerno repos [list] [--org <org>] [--json]
+har kerno repos add [<path|url>...] [--org <org>] [--scope off|usage|outline|full] [--content none|redacted|masked|raw] [--no-backfill] [--yes] [--json]
+har kerno repos move [<path|url>...] --org <org> [--scope off|usage|outline|full] [--content none|redacted|masked|raw] [--no-backfill] [--json]
+har kerno repos remove [<path|url>...] [--org <org>] [--json]
 har kerno status [--json]               # alias: har kerno list
-har kerno disconnect [--json]
+har kerno disconnect [--org <org> | --all] [--json]
 ```
 
 HAR HQ is now Kerno. The 2.x names keep working through 2.x and are removed in 3.0;
@@ -951,12 +952,57 @@ and the command names them. `status` lists each remote once, with its checkouts:
 ones added and the registered harnesses with the same `origin`. A checkout without an
 `origin` is its own entry, matched by path.
 
-The CLI holds **one Kerno org login at a time**. Logging in to a different org
-removes the previous org's credentials and forgets the repositories chosen for it.
-`status` shows the login (org + portal host, never tokens), the chosen repositories
-and the local level, which caps every destination. `disconnect` removes the login and
-its credentials and keeps the choice; agent telemetry stops going to Kerno at once
-(the hook's config and key file are rewritten). The first 2.0 command on a machine logged in by
+### Several orgs
+
+The CLI can be logged in to **several Kerno orgs at once**, for example a personal
+org for test repositories and your company's org for work. Run `har kerno connect`
+once per org (`--org <org id>` preselects it on the login page). Logging in to
+another org adds it. After a browser login the CLI asks the portal for the org's
+name, so it shows "Antoine org", not its slug. On a terminal, when orgs of that portal are already logged
+in, `connect` first asks which org to use: one of them (no browser; the list
+shows each org's name and the alias `--org` takes, the account and when its key expires, and an expired
+one must log in again), or a browser login to another org or again to renew one. `--org`,
+`--api-key`, `--yes` and `--json` skip that question. In the repository list,
+a repository another org receives is shown but cannot be chosen; when every
+repository found goes to another org, `connect` says so and prints the
+`har kerno repos move` command instead of the list. It never replaces the orgs already logged in or forgets their
+repositories.
+
+**Each repository goes to one org.** Each org has its own `hq` destination
+(`har telemetry destination list` shows them), bound to that org and sent with that
+org's key. `repos add` refuses a repository another org receives and prints the
+command that moves it. `repos move <repo> --org <org>` moves a repository at the
+scope it had (or `--scope`): it leaves the old org, and what was queued for it there
+is deleted, not sent. `repos remove` removes a repository from whichever org
+receives it.
+
+`--org` takes an org's alias (shown by `status`), name, slug or id. When only one org
+is logged in, commands use it and `--org` is not needed. When several are logged in,
+`repos add`, `repos move` and `disconnect` need `--org` and say so (`disconnect --all`
+logs out of every org). `connect` and onboarding choose for the org just logged in.
+
+**Known limitation: an agent session belongs to one org.** An agent session is sent
+to the org of the repository it started in. If the same session then works in a
+repository of another org, its prompts, replies and commands about that repository
+go to the first org, and HAR does not warn about it. The exception is file reads and
+edits in the other repository, and work in its HAR slots: those go to that
+repository's own org once HAR has been used there (`har env init`, `launch` or
+`verify`). To keep the orgs apart, start a separate agent session in the other
+repository.
+
+`status` shows every org: its login (org + portal host, never tokens), its
+repositories, and the orgs logged out whose choice is kept. It also shows the local
+level, which caps every destination. `disconnect --org <org>` logs out of that org,
+deletes what was queued for it and keeps its choice for the next login. Agent
+telemetry stops going to it at once (the hook's config and key file are rewritten).
+The other orgs keep sending.
+
+Logins are stored in `~/.har/kerno-orgs.json` (mode 0600). The first 2.21 command
+moves the single login of earlier versions there and leaves `~/.har/portal-targets.json`
+with no login. An older `har` still installed on the machine (another Node version,
+or a running MCP server) then sees no login and sends nothing to Kerno: it can never
+send a repository to the wrong org. Its Kerno destination, bound to no org, stays
+with that login: it is bound to it when a second org logs in. The first 2.0 command on a machine logged in by
 1.x logs it out once (see [Upgrading to 2.0](/docs/guides/upgrading-to-2-0/)).
 Credentials stay in `~/.har/` and are never committed into `.har/`. The MCP server
 has a read-only `har_kerno_status`; logging in and choosing are human-only.

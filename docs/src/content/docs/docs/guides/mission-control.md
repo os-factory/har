@@ -443,16 +443,22 @@ command to choose.
 With `--api-key <portal API key>` there is no browser: the key decides the org,
 which suits CI (see the [CLI reference](/docs/reference/cli/#har-kerno)).
 
-The CLI holds one org login at a time. Logging in to a different org forgets the
-repositories chosen for the previous one. The login lives in
-`~/.har/portal-targets.json`, the choice in the `hq` destination of
-`~/.har/destinations/destinations.json`; neither is committed into `.har/`.
-`har kerno status` shows both, `har kerno disconnect` logs out and keeps the choice for
-the next login. Anything queued for Kerno and not yet sent belongs to the login
-and repository it was queued for: logging out or switching org deletes it,
-`har kerno repos remove` deletes that repository's, and nothing is queued while
-logged out. `har control login` still works as a deprecated alias. Mission
-Control is not affected by any of this: it receives what the local level records.
+The CLI can be logged in to several orgs at once: run `har kerno connect` once per
+org. Each repository goes to one org (`har kerno repos move <repo> --org <org>`
+changes which), sent with that org's key. With several orgs logged in, name the
+org with `--org`. An agent session goes to the org of the repository it started
+in: work it does in another org's repository during the same session (prompts,
+replies, commands) goes there too, so start a separate session in that repository
+to keep the orgs apart (see [Several orgs](/docs/reference/cli/#several-orgs)).
+The logins live in `~/.har/kerno-orgs.json`, the choice in each org's `hq`
+destination in `~/.har/destinations/destinations.json`; neither is committed into
+`.har/`. `har kerno status` shows both, and `har kerno disconnect --org <org>` logs
+out of one org and keeps its choice for the next login. Anything queued for Kerno
+and not yet sent belongs to the org and repository it was queued for: logging out
+of that org or moving the repository deletes it, `har kerno repos remove` deletes
+that repository's, and nothing is queued for an org while logged out of it.
+`har control login` still works as a deprecated alias. Mission Control is not
+affected by any of this: it receives what the local level records.
 
 ### A slot's trajectory starts at the prompt
 

@@ -90,7 +90,7 @@ describe('2.0 upgrade logs a 1.x Kerno login out', () => {
       '[har] HAR 2.0 sends to Kerno only for repositories you choose. Run `har kerno connect` to log in again.',
     );
     expect(getActivePortalConnection()).toBeNull();
-    expect(fs.readFileSync(process.env.HAR_PORTAL_TARGETS_PATH as string, 'utf8')).not.toContain('org-a-token');
+    expect(fs.readFileSync(path.join(path.dirname(process.env.HAR_PORTAL_TARGETS_PATH as string), 'kerno-orgs.json'), 'utf8')).not.toContain('org-a-token');
     expect(fs.existsSync(process.env.HAR_CREDENTIALS_PATH as string)).toBe(false);
     expect(readDestinations(env).destinations.filter((d) => d.preset === 'hq')).toEqual([]);
     // The 1.x choices are kept, only to pre-select at the next login.
