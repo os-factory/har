@@ -150,6 +150,8 @@ export const HarnessEnvSchema = z.object({
   HARNESS_BANDIT_CONFIG: z.string().optional(),
   HARNESS_BANDIT_REPORT_ONLY: z.string().optional(),
   HARNESS_BANDIT_MEMORY_MB: z.string().optional(),
+  // Checkov plugin
+  HARNESS_CHECKOV_BIN: z.string().optional(),
   // SonarQube Cloud plugin (SONAR_TOKEN stays in the environment, never here)
   HARNESS_SONAR_ORGANIZATION: z.string().optional(),
   HARNESS_SONAR_PROJECT_KEY: z.string().optional(),
