@@ -83,7 +83,7 @@ contract's; a receiver may name its tables differently.
 |---|---|---|---|
 | `WorkUnit` | `workUnitId` | source, url, title, related links, outcome (completed or abandoned, `null` while open) | same |
 | `Attempt` | `attemptId` | work unit, slot, branch, base commit; optional `launchedBy` and `telemetry`; slot, branch and base commit `null` for an automatic attempt (ADR 0004 section 2a, Proposed) | `WorkAttempt` |
-| `SessionSegment` | session + `from` | agent tool, session id, attempt, `from`, `to` (ADR 0004 section 2) | `SessionSlotBinding` |
+| `SessionSegment` | session + `from` (+ subagent, when set) | agent tool, session id, optional subagent id, attempt, `from`, `to` (ADR 0004 sections 2 and 2b) | `SessionSlotBinding` |
 | `FactoryRun` | validation id | attempt, repository, tree, verdict, policy, factory line and station, trace id, start and end, session refs, stages | `ChangeBatch` + `VerificationRun` + `ValidationBinding` |
 | `StageResult` | factory run + stage id | status, added by, duration, log digest, artifact digests | `VerificationStage` |
 | `CommitBinding` | commit SHA | tree, factory run, proof digest, branch | `ValidationCommitBinding` |
@@ -256,6 +256,7 @@ open. Where the ADR was silent, Mission Control's behavior decided.
   verification trace that arrives after its records joins the existing factory
   run.
 - `SessionSegment` carries `attemptId`, equal to `attributes["factory.attempt.id"]`.
+- A `SessionSegment` with `subagentId` is that subagent's own (ADR 0004 section 2b). It is sent only to a receiver that advertises `subagentSegments: true` in `GET v2/capabilities`, and left out, never sent as its session's, for any other. otel-hook stamps the subagent's records with its own work, so every receiver attributes them either way.
   Its key is (agent tool, session id, `from`). Segments are half-open,
   `[from, to)`, ordered and non-overlapping, and only the last one may be open.
 - The CLI sends no `EvidenceBlob` or `Attestation` records. A receiver derives

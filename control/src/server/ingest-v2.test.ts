@@ -54,7 +54,7 @@ import { listRuns } from '@/server/run-history';
 import { listChangeBatches } from '@/server/change-batches';
 import { recordObservations } from '@/server/session-attribution';
 import { ingestOtelMetricsJson } from '@/server/otel-ingest';
-import type { WorkUnitView } from '@/server/work-unit-view';
+import { attemptUsageOf, type WorkUnitView } from '@/server/work-unit-view';
 
 const BASE = 'http://mission-control.test/api';
 
@@ -419,6 +419,78 @@ describe('work unit view', () => {
     expect(response.status).toBe(200);
     const stored = await prisma.attempt.findUnique({ where: { attemptId: 'attempt-automatic' } });
     expect(stored).toMatchObject({ slotId: '', agentId: null, branch: null, baseCommit: null });
+  });
+
+  it('advertises that it stores subagent segments', async () => {
+    const response = await receiver(`${BASE}/v2/capabilities`);
+    expect(await response.json()).toMatchObject({ subagentSegments: true });
+  });
+
+  it("books a subagent's unstamped usage on its own segment, and its session's on the session's", async () => {
+    const session = 'parent-session-602';
+    const attempt = (attemptId: string, workUnitId: string, slotId: string) => [
+      { type: 'WorkUnit', workUnitId, repositoryUrl: 'https://github.com/acme/subagents', source: 'github', links: [] },
+      {
+        type: 'Attempt',
+        attemptId,
+        workUnitId,
+        repositoryUrl: 'https://github.com/acme/subagents',
+        slotId,
+        branch: `branch-${slotId}`,
+        baseCommit: 'a'.repeat(40),
+        startedAt: '2026-11-26T10:00:00.000Z',
+        endedAt: null,
+      },
+    ];
+    const segment = (attemptId: string, subagentId?: string) => ({
+      type: 'SessionSegment',
+      agentTool: 'claude_code',
+      sessionId: session,
+      ...(subagentId ? { subagentId } : {}),
+      attemptId,
+      from: '2026-11-26T10:00:00.000Z',
+      to: null,
+      reason: 'launch',
+      attributes: { 'factory.attempt.id': attemptId },
+    });
+    const response = await receiver(`${BASE}/v2/records`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        records: [
+          ...attempt('attempt-sub-a', 'W-SUB-A', '1'),
+          ...attempt('attempt-session', 'W-SESSION', '2'),
+          // The same instant for both: the subagent's segment is a record of its own.
+          segment('attempt-sub-a', 'sub-a'),
+          segment('attempt-session'),
+        ],
+      }),
+    });
+    expect(response.status).toBe(200);
+    expect(await prisma.sessionSegment.count({ where: { sessionId: session, kind: 'segment' } })).toBe(2);
+    await prisma.repository.create({ data: { id: 'repo-subagents', path: '/home/dev/subagents', gitRemote: null } });
+    const usage = (key: string, tokensInput: number, subagentId?: string) => ({
+      agentTool: 'claude_code',
+      sessionId: session,
+      ...(subagentId ? { subagentId } : {}),
+      observationKey: key,
+      observedAt: new Date('2026-11-26T10:30:00.000Z'),
+      granularity: 'request',
+      source: 'otel' as const,
+      producer: 'claude.api_request',
+      model: 'claude-sonnet-4-5',
+      tokensInput,
+      tokensOutput: 0,
+      costUsd: 0,
+    });
+    await recordObservations('repo-subagents', [
+      usage('session-own', 100),
+      usage('sub-a', 10, 'sub-a'),
+      // A subagent with no segment of its own takes its session's.
+      usage('sub-b', 1, 'sub-b'),
+    ]);
+    expect((await attemptUsageOf('attempt-sub-a')).tokensTotal).toBe(10);
+    expect((await attemptUsageOf('attempt-session')).tokensTotal).toBe(101);
   });
 
   it('keeps an attempt in its repository when a later record of it has no repository URL', async () => {

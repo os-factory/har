@@ -180,14 +180,21 @@ export const IngestV2AttemptRecordSchema = z.object({
 });
 
 /**
- * Key: (`agentTool`, `sessionId`, `from`). The segment as written in the session
- * context file (ADR 0004 section 2), plus its session and attempt.
+ * Key: (`agentTool`, `sessionId`, `from`), plus `subagentId` when set. The
+ * segment as written in the session context file (ADR 0004 section 2), plus its
+ * session and attempt.
  */
 export const IngestV2SessionSegmentRecordSchema = z
   .object({
     type: z.literal('SessionSegment'),
     agentTool: SessionContextAgentToolSchema,
     sessionId: SessionContextSessionIdSchema,
+    /**
+     * A subagent's own segment (ADR 0004 section 2b): it applies to that
+     * subagent's records only, and wins over its session's. Absent: the
+     * session's. Sent only to a receiver that advertises `subagentSegments`.
+     */
+    subagentId: SessionContextSessionIdSchema.optional(),
     /** `attributes["factory.attempt.id"]`, lifted out for indexing. */
     attemptId: IngestV2IdSchema.nullable(),
     ...SESSION_SEGMENT_SHAPE,
@@ -495,7 +502,11 @@ export function ingestV2RecordKey(record: IngestV2Record): string {
     case 'Attempt':
       return JSON.stringify([record.attemptId]);
     case 'SessionSegment':
-      return JSON.stringify([record.agentTool, record.sessionId, new Date(record.from).toISOString()]);
+      return JSON.stringify(
+        record.subagentId === undefined
+          ? [record.agentTool, record.sessionId, new Date(record.from).toISOString()]
+          : [record.agentTool, record.sessionId, new Date(record.from).toISOString(), record.subagentId],
+      );
     case 'FactoryRun':
       return JSON.stringify([record.factoryRunId]);
     case 'StageResult':
@@ -606,5 +617,11 @@ export const IngestV2CapabilitiesSchema = z.looseObject({
    * not, and HAR sends it none.
    */
   slotlessAttempts: z.boolean().optional(),
+  /**
+   * The receiver stores a `SessionSegment` with a `subagentId` as that
+   * subagent's own segment (ADR 0004 section 2b). Absent: it does not, and HAR
+   * keeps attributing a subagent's launch to its session.
+   */
+  subagentSegments: z.boolean().optional(),
 });
 export type IngestV2Capabilities = z.infer<typeof IngestV2CapabilitiesSchema>;

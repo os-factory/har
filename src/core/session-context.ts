@@ -67,6 +67,26 @@ export const SEGMENT_ATTR = {
 export interface AgentSessionRef {
   agentTool: string;
   sessionId: string;
+  /**
+   * Set for a subagent of the session (Claude Code's `agent_id`): it has its
+   * own context file, `<session-id>/subagents/<subagent-id>.json` (ADR 0004
+   * section 2b). Never a slot number: in HAR, `agentId` is the slot.
+   */
+  subagentId?: string;
+}
+
+/** The ref a context file stands for: its session, and its subagent when it is one's own. */
+export function contextRef(context: Pick<SessionContext, 'agentTool' | 'sessionId' | 'subagentId'>): AgentSessionRef {
+  return {
+    agentTool: context.agentTool,
+    sessionId: context.sessionId,
+    ...(context.subagentId ? { subagentId: context.subagentId } : {}),
+  };
+}
+
+/** One key per context file: the session, or one of its subagents. */
+export function contextKey(agent: AgentSessionRef): string {
+  return `${agent.agentTool}\0${agent.sessionId}\0${agent.subagentId ?? ''}`;
 }
 
 /** End time of an attempt that has ended, else undefined. */
@@ -88,7 +108,10 @@ export function sessionContextRoot(home?: string): string {
 /** Path of a session's context file, or undefined when the ids are not safe path segments. */
 export function sessionContextFile(agent: AgentSessionRef, home?: string): string | undefined {
   try {
-    return path.join(sessionContextRoot(home), sessionContextRelativePath(agent.agentTool, agent.sessionId));
+    return path.join(
+      sessionContextRoot(home),
+      sessionContextRelativePath(agent.agentTool, agent.sessionId, agent.subagentId),
+    );
   } catch {
     return undefined;
   }
@@ -128,12 +151,47 @@ export function listSessionContexts(home?: string): SessionContextEntry[] {
       continue;
     }
     for (const name of names) {
-      if (!name.endsWith('.json')) continue;
-      const file = path.join(dir, name);
-      const context = readSessionContextFile(file);
-      if (context) out.push({ file, context });
+      if (name.endsWith('.json')) {
+        const file = path.join(dir, name);
+        const context = readSessionContextFile(file);
+        if (context && !context.subagentId) out.push({ file, context });
+        continue;
+      }
+      // A session's subagents' own files (ADR 0004 section 2b).
+      out.push(...listSubagentContexts(path.join(dir, name, 'subagents'), name));
     }
   }
+  return out;
+}
+
+function listSubagentContexts(dir: string, sessionId: string): SessionContextEntry[] {
+  let names: string[];
+  try {
+    names = fs.readdirSync(dir);
+  } catch {
+    return [];
+  }
+  const out: SessionContextEntry[] = [];
+  for (const name of names) {
+    if (!name.endsWith('.json')) continue;
+    const file = path.join(dir, name);
+    const context = readSessionContextFile(file);
+    // A file stands only for the subagent its name says, of the session its directory says.
+    if (context?.subagentId === name.slice(0, -'.json'.length) && context.sessionId === sessionId) {
+      out.push({ file, context });
+    }
+  }
+  return out;
+}
+
+/** Every context file of one session: its own, then each of its subagents'. */
+export function listContextsOfSession(agent: AgentSessionRef, home?: string): SessionContextEntry[] {
+  const own = sessionContextFile({ agentTool: agent.agentTool, sessionId: agent.sessionId }, home);
+  if (!own) return [];
+  const out: SessionContextEntry[] = [];
+  const context = readSessionContextFile(own);
+  if (context && !context.subagentId) out.push({ file: own, context });
+  out.push(...listSubagentContexts(path.join(own.slice(0, -'.json'.length), 'subagents'), agent.sessionId));
   return out;
 }
 
@@ -337,7 +395,13 @@ function appendSegment(
     if (last.to === null) last.to = at;
   }
   segments.push({ from: at, to: null, reason: segment.reason, attributes: { ...segment.attributes } });
-  return { version: SESSION_CONTEXT_VERSION, agentTool: agent.agentTool, sessionId: agent.sessionId, segments };
+  return {
+    version: SESSION_CONTEXT_VERSION,
+    agentTool: agent.agentTool,
+    sessionId: agent.sessionId,
+    ...(agent.subagentId ? { subagentId: agent.subagentId } : {}),
+    segments,
+  };
 }
 
 export interface OpenSegmentInput {
@@ -457,7 +521,7 @@ export function closeSegmentsForOccupancy(input: {
         const open = lastOpenBelonging(fresh, input.occupancy);
         if (!open) return fresh === current ? undefined : fresh;
         const to = laterOf(open.from, boundary(input.at));
-        closed.push({ agentTool: fresh.agentTool, sessionId: fresh.sessionId, from: open.from, to, attributes: open.attributes });
+        closed.push({ ...contextRef(fresh), from: open.from, to, attributes: open.attributes });
         return { ...fresh, segments: fresh.segments.map((s) => (s === open ? { ...s, to } : s)) };
       });
     },
@@ -483,7 +547,7 @@ export function rebindSessionSegments(input: {
   const ended = input.attemptEndedAt ?? noAttemptEnded;
   repairAllSessionContexts(ended, input.home);
   const opened: AgentSessionRef[] = [];
-  const key = (agent: AgentSessionRef) => `${agent.agentTool}\0${agent.sessionId}`;
+  const key = contextKey;
   const done = new Set<string>();
   let failure: SessionContextLockError | undefined;
   try {
@@ -495,7 +559,7 @@ export function rebindSessionSegments(input: {
           if (!current) return undefined;
           const fresh = repairEndedSegments(current, ended) ?? current;
           if (!lastOpenBelonging(fresh, input.before)) return fresh === current ? undefined : fresh;
-          const agent = { agentTool: fresh.agentTool, sessionId: fresh.sessionId };
+          const agent = contextRef(fresh);
           done.add(key(agent));
           opened.push(agent);
           return appendSegment(agent, fresh, { at: boundary(input.at), reason: 'launch', attributes: input.attributes });
@@ -508,14 +572,15 @@ export function rebindSessionSegments(input: {
   }
   if (input.caller && !done.has(key(input.caller))) {
     try {
+      const caller = contextRef(input.caller);
       const context = openSessionSegment({
-        agent: { agentTool: input.caller.agentTool, sessionId: input.caller.sessionId },
+        agent: caller,
         attributes: input.attributes,
         at: input.at,
         attemptEndedAt: ended,
         home: input.home,
       });
-      if (context) opened.push({ agentTool: input.caller.agentTool, sessionId: input.caller.sessionId });
+      if (context) opened.push(caller);
     } catch (err) {
       if (!(err instanceof SessionContextLockError)) throw err;
       failure = failure ? mergeLockErrors(failure, err) : err;
@@ -799,21 +864,24 @@ export function isAutomaticSegment(segment: SessionSegment, agent: AgentSessionR
 }
 
 /**
- * What a launch did to the launching session's context (ADR 0004 section 2a):
+ * What a launch did to the launching context's file (ADR 0004 sections 2a, 2b):
  *
  * - `none`: no agent session detected, a slot without a work unit, or the
- *   session already works under this occupancy (a resumed launch);
- * - `launch`: the session had no live segment, and now works in the slot;
- * - `orchestrator`: the session held a live segment elsewhere (another slot's
- *   attempt): it orchestrates, so it moved to its automatic attempt instead of
- *   to the new slot;
- * - `automatic`: the session was already on its automatic attempt and stays;
- * - `released`: the session held a live segment elsewhere but the orchestrator
+ *   context already works under this occupancy (a resumed launch);
+ * - `launch`: the context had no live segment, and now works in the slot;
+ * - `orchestrator`: the context held a live segment elsewhere (another slot's
+ *   attempt), or it is a session whose subagents launched other slots: it
+ *   orchestrates, so it moved to its session's automatic attempt instead of to
+ *   the new slot;
+ * - `automatic`: the context was already on its session's automatic attempt and stays;
+ * - `released`: the context held a live segment elsewhere but the orchestrator
  *   rule is off (a receiver or the installed otel-hook cannot handle automatic
- *   attempts yet): that segment is closed and none opened, so the session's
- *   own usage stays unattributed instead of landing on the wrong slot.
+ *   attempts yet): that segment is closed and none opened, so its own usage
+ *   stays unattributed instead of landing on the wrong slot.
+ *
+ * The launching context is a session, or one of its subagents (`agent.subagentId`).
  */
-export type LaunchSegmentResult =
+export type LaunchSegmentAction =
   | { action: 'none'; agent: AgentSessionRef | null }
   | { action: 'launch'; agent: AgentSessionRef; context: SessionContext | undefined }
   | {
@@ -821,19 +889,199 @@ export type LaunchSegmentResult =
       agent: AgentSessionRef;
       context: SessionContext | undefined;
       automatic: AutomaticAttempt;
-      /** The attempt of the segment the session left, when it had one. */
+      /** The attempt of the segment the context left, when it had one. */
       previousAttemptId?: string;
-      /** The work unit of the segment the session left (the slot it already held), when it had one. */
+      /** The work unit of the segment the context left (the slot it already held), when it had one. */
       previousWorkUnitId?: string;
-      /** The repository of the segment the session left, when it said. */
+      /** The repository of the segment the context left, when it said. */
       previousRepositoryUrl?: string;
     }
   | { action: 'automatic'; agent: AgentSessionRef; attemptId?: string }
   | { action: 'released'; agent: AgentSessionRef; previousAttemptId?: string };
 
+/** A slot launched earlier in the same session, by the session or any of its subagents. */
+export interface SessionLaunch {
+  attemptId: string;
+  workUnitId?: string;
+  repositoryUrl?: string;
+}
+
+export type LaunchSegmentResult = LaunchSegmentAction & {
+  /**
+   * A subagent launched: what that did to its session's own file (section 2b).
+   * Absent when the launcher is the session itself, or nothing changed there.
+   */
+  parent?: Exclude<LaunchSegmentAction, { action: 'none' | 'launch' }>;
+  /**
+   * Other slots launched in the same session (by it or by any of its
+   * subagents), when the session now orchestrates: their units go under its
+   * automatic unit too.
+   */
+  sessionLaunches?: SessionLaunch[];
+};
+
 /**
- * `har env launch` succeeded: apply the launch rule to the agent session that
+ * Every slot launched in a session over its lifetime, by the session or any of
+ * its subagents, oldest first: one entry per slot occupancy its `launch`
+ * segments name (a `work-bind` that rebinds the same occupancy is not another
+ * launch), live or ended. A slot completed before the next launch still
+ * counts: a session that launches one slot, completes it and launches another
+ * has orchestrated two (section 2b). Session ids are never mixed: a Claude Code
+ * `/clear` starts a new session id, so it starts from none.
+ */
+export function launchesOfSession(agent: AgentSessionRef, options: { home?: string } = {}): SessionLaunch[] {
+  const byOccupancy = new Map<string, SessionLaunch & { first: number; latest: number }>();
+  for (const { context } of listContextsOfSession(agent, options.home)) {
+    for (const segment of context.segments) {
+      if (segment.reason !== 'launch') continue;
+      const attributes = segment.attributes;
+      const attemptId = attributes[SEGMENT_ATTR.attemptId];
+      if (!attemptId || attributes[SEGMENT_ATTR.workUnitSource] === WORK_UNIT_SOURCE_SESSION) continue;
+      const branch = attributes[SEGMENT_ATTR.branch];
+      const key = branch
+        ? `${attributes[SEGMENT_ATTR.repositoryUrl] ?? ''}\0${attributes[SEGMENT_ATTR.slotId] ?? ''}\0${branch}`
+        : `attempt\0${attemptId}`;
+      const at = Date.parse(segment.from);
+      const seen = byOccupancy.get(key);
+      if (seen && seen.latest > at) {
+        seen.first = Math.min(seen.first, at);
+        continue;
+      }
+      const workUnitId = attributes[SEGMENT_ATTR.workUnitId];
+      const repositoryUrl = attributes[SEGMENT_ATTR.repositoryUrl];
+      byOccupancy.set(key, {
+        attemptId,
+        first: Math.min(seen?.first ?? at, at),
+        latest: at,
+        ...(workUnitId ? { workUnitId } : {}),
+        ...(repositoryUrl ? { repositoryUrl } : {}),
+      });
+    }
+  }
+  return [...byOccupancy.values()]
+    .sort((a, b) => a.first - b.first)
+    .map(({ first: _first, latest: _latest, ...launch }) => launch);
+}
+
+interface LaunchRuleInput {
+  harnessRoot: string;
+  session: SlotOccupancySource;
+  agent: AgentSessionRef;
+  at?: string;
+  home?: string;
+  telemetry?: AttemptTelemetry;
+  orchestrator: boolean;
+  attemptEndedAt: AttemptEndLookup;
+}
+
+/** Move a context to its session's automatic attempt (it orchestrates). */
+function moveToAutomatic(
+  input: LaunchRuleInput,
+  current: SessionSegment | undefined,
+): Extract<LaunchSegmentAction, { action: 'orchestrator' }> {
+  const session = { agentTool: input.agent.agentTool, sessionId: input.agent.sessionId };
+  const automatic = ensureAutomaticAttempt({
+    harnessRoot: input.harnessRoot,
+    agent: session,
+    at: input.at,
+    telemetry: input.telemetry,
+  });
+  const context = openSessionSegment({
+    agent: input.agent,
+    attributes: buildSegmentAttributes({
+      workUnitId: automatic.workUnitId,
+      workUnitSource: WORK_UNIT_SOURCE_SESSION,
+      attemptId: automatic.attemptId,
+      repositoryUrl: slotRepositoryUrl(input.session.workDir, input.harnessRoot),
+    }),
+    at: input.at,
+    attemptEndedAt: input.attemptEndedAt,
+    home: input.home,
+    reason: 'orchestrator',
+  });
+  const previousAttemptId = current?.attributes[SEGMENT_ATTR.attemptId];
+  const previousWorkUnitId = current?.attributes[SEGMENT_ATTR.workUnitId];
+  const previousRepositoryUrl = current?.attributes[SEGMENT_ATTR.repositoryUrl];
+  return {
+    action: 'orchestrator',
+    agent: input.agent,
+    context,
+    automatic,
+    ...(previousAttemptId ? { previousAttemptId } : {}),
+    ...(previousWorkUnitId ? { previousWorkUnitId } : {}),
+    ...(previousRepositoryUrl ? { previousRepositoryUrl } : {}),
+  };
+}
+
+/**
+ * The launch rule for one context file. `orchestrates` says its session
+ * already launched another slot (section 2b): a session that did, and holds no
+ * live segment itself, orchestrates instead of moving into the slot.
+ */
+function applyLaunchRule(input: LaunchRuleInput, orchestrates: boolean): LaunchSegmentAction {
+  const { agent } = input;
+  const current = openSegmentOf(agent, { attemptEndedAt: input.attemptEndedAt, home: input.home, at: input.at });
+  if (!current) {
+    if (orchestrates && input.orchestrator) return moveToAutomatic(input, undefined);
+    const context = openSessionSegment({
+      agent,
+      attributes: slotSegmentAttributes(input.session, input.harnessRoot),
+      at: input.at,
+      attemptEndedAt: input.attemptEndedAt,
+      home: input.home,
+    });
+    return { action: 'launch', agent, context };
+  }
+  if (segmentBelongsTo(current, slotSegmentOccupancy(input.session, input.harnessRoot))) {
+    return { action: 'none', agent };
+  }
+  const previousAttemptId = current.attributes[SEGMENT_ATTR.attemptId];
+  if (!input.orchestrator) {
+    closeOpenSessionSegment({ agent, at: input.at, attemptEndedAt: input.attemptEndedAt, home: input.home });
+    return { action: 'released', agent, ...(previousAttemptId ? { previousAttemptId } : {}) };
+  }
+  if (isAutomaticSegment(current, agent)) {
+    return { action: 'automatic', agent, attemptId: previousAttemptId };
+  }
+  return moveToAutomatic(input, current);
+}
+
+/**
+ * A subagent launched a slot (section 2b): its session's own file. From the
+ * second slot launched in the session, by it or any of its subagents, over the
+ * session's lifetime, the session's own turns go to its automatic attempt,
+ * never to a slot. Before that, it is left alone: a subagent's launch never
+ * binds its session.
+ */
+function applySessionRule(
+  input: LaunchRuleInput,
+  launches: number,
+): Exclude<LaunchSegmentAction, { action: 'none' | 'launch' }> | undefined {
+  if (launches < 2) return undefined;
+  const session: AgentSessionRef = { agentTool: input.agent.agentTool, sessionId: input.agent.sessionId };
+  const current = openSegmentOf(session, { attemptEndedAt: input.attemptEndedAt, home: input.home, at: input.at });
+  const previousAttemptId = current?.attributes[SEGMENT_ATTR.attemptId];
+  if (!input.orchestrator) {
+    // Slotless attempts cannot be sent: a session still in a slot is released from it.
+    if (!current) return undefined;
+    closeOpenSessionSegment({ agent: session, at: input.at, attemptEndedAt: input.attemptEndedAt, home: input.home });
+    return { action: 'released', agent: session, ...(previousAttemptId ? { previousAttemptId } : {}) };
+  }
+  if (current && isAutomaticSegment(current, session)) {
+    return { action: 'automatic', agent: session, attemptId: previousAttemptId };
+  }
+  return moveToAutomatic({ ...input, agent: session }, current);
+}
+
+/**
+ * `har env launch` succeeded: apply the launch rule to the agent context that
  * ran it. No agent session (or an ambiguous process tree) → nothing written.
+ *
+ * With `subagents` on (section 2b), `agent` may be a subagent of its session:
+ * the rule applies to the subagent's own file, and its session's file follows
+ * the session rule ({@link applySessionRule}). A session launching after it or
+ * its subagents launched another slot, live or ended, orchestrates. With it
+ * off, every launch is the session's.
  */
 export function recordLaunchSegment(options: {
   harnessRoot: string;
@@ -850,63 +1098,52 @@ export function recordLaunchSegment(options: {
    * worktree work contexts. Off (the default): such a session is released.
    */
   orchestrator?: boolean;
+  /**
+   * The launching context, when the caller knows it (a subagent included);
+   * `null` for none. Absent: the session from `env`.
+   */
+  agent?: AgentSessionRef | null;
+  /**
+   * Whether subagents are attributed on their own (section 2b): the installed
+   * otel-hook reads their files. Off (the default): a subagent's launch is its
+   * session's, as before.
+   */
+  subagents?: boolean;
 }): LaunchSegmentResult {
-  const agent = currentAgentSession(options.env ?? process.env, options.resolveInnermost);
-  if (!agent) return { action: 'none', agent: null };
+  const found: AgentSessionRef | null =
+    options.agent !== undefined ? options.agent : currentAgentSession(options.env ?? process.env, options.resolveInnermost);
+  if (!found) return { action: 'none', agent: null };
+  const agent: AgentSessionRef =
+    options.subagents && found.subagentId
+      ? { agentTool: found.agentTool, sessionId: found.sessionId, subagentId: found.subagentId }
+      : { agentTool: found.agentTool, sessionId: found.sessionId };
   // A slot without a work unit has no attempt to put the session under.
   if (!options.session.attemptId) return { action: 'none', agent };
-  const attemptEndedAt = workAttemptEndLookup(options.harnessRoot);
-  const current = openSegmentOf(agent, { attemptEndedAt, home: options.home, at: options.at });
-  if (!current) {
-    const context = openSessionSegment({
-      agent,
-      attributes: slotSegmentAttributes(options.session, options.harnessRoot),
-      at: options.at,
-      attemptEndedAt,
-      home: options.home,
-    });
-    return { action: 'launch', agent, context };
-  }
-  if (segmentBelongsTo(current, slotSegmentOccupancy(options.session, options.harnessRoot))) {
-    return { action: 'none', agent };
-  }
-  const previousAttemptId = current.attributes[SEGMENT_ATTR.attemptId];
-  if (!options.orchestrator) {
-    closeOpenSessionSegment({ agent, at: options.at, attemptEndedAt, home: options.home });
-    return { action: 'released', agent, ...(previousAttemptId ? { previousAttemptId } : {}) };
-  }
-  if (isAutomaticSegment(current, agent)) {
-    return { action: 'automatic', agent, attemptId: previousAttemptId };
-  }
-  const automatic = ensureAutomaticAttempt({
+  const input: LaunchRuleInput = {
     harnessRoot: options.harnessRoot,
+    session: options.session,
     agent,
     at: options.at,
-    telemetry: options.telemetry,
-  });
-  const context = openSessionSegment({
-    agent,
-    attributes: buildSegmentAttributes({
-      workUnitId: automatic.workUnitId,
-      workUnitSource: WORK_UNIT_SOURCE_SESSION,
-      attemptId: automatic.attemptId,
-      repositoryUrl: slotRepositoryUrl(options.session.workDir, options.harnessRoot),
-    }),
-    at: options.at,
-    attemptEndedAt,
     home: options.home,
-    reason: 'orchestrator',
-  });
-  const previousWorkUnitId = current.attributes[SEGMENT_ATTR.workUnitId];
-  const previousRepositoryUrl = current.attributes[SEGMENT_ATTR.repositoryUrl];
+    telemetry: options.telemetry,
+    orchestrator: options.orchestrator ?? false,
+    attemptEndedAt: workAttemptEndLookup(options.harnessRoot),
+  };
+  const newAttemptId = options.session.attemptId;
+  // Every other slot the session launched, by it or its subagents, live or ended.
+  const others = launchesOfSession(agent, { home: options.home }).filter((launch) => launch.attemptId !== newAttemptId);
+  // From its second launch on, a session orchestrates.
+  const own = applyLaunchRule(input, !agent.subagentId && others.length > 0);
+  const parent = agent.subagentId ? applySessionRule(input, others.length + 1) : undefined;
+  const orchestrating =
+    own.action === 'orchestrator' ||
+    own.action === 'automatic' ||
+    parent?.action === 'orchestrator' ||
+    parent?.action === 'automatic';
   return {
-    action: 'orchestrator',
-    agent,
-    context,
-    automatic,
-    ...(previousAttemptId ? { previousAttemptId } : {}),
-    ...(previousWorkUnitId ? { previousWorkUnitId } : {}),
-    ...(previousRepositoryUrl ? { previousRepositoryUrl } : {}),
+    ...own,
+    ...(parent ? { parent } : {}),
+    ...(orchestrating && others.length > 0 ? { sessionLaunches: others } : {}),
   };
 }
 

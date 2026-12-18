@@ -96,6 +96,12 @@ export const LaunchEnvironmentInputSchema = z.object({
       }),
     )
     .optional(),
+  subagentId: z
+    .string()
+    .min(1)
+    .max(256)
+    .optional()
+    .describe("Set by HAR's Claude Code PreToolUse hook for a subagent's call; never set it yourself"),
 });
 
 export const AddWorkUnitLinkInputSchema = z.object({

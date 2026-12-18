@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { jsonEqual, renderJsonLike } from '../utils/json-document';
+import { isClaudeSubagentHookCommand } from './claude-subagent-hook';
 
 /**
  * The global agent settings files HAR edits to register its telemetry hooks,
@@ -100,11 +101,12 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** A hook handler HAR owns: otel-hook marks its entries by name or by command. */
+/** A hook handler HAR owns: otel-hook marks its entries by name or by command; the subagent launch hook by its script. */
 function isHarHandler(handler: unknown): boolean {
   if (!isPlainObject(handler)) return false;
   if (handler.name === 'otel-hook') return true;
-  return typeof handler.command === 'string' && isHarHookCommand(handler.command);
+  if (typeof handler.command !== 'string') return false;
+  return isHarHookCommand(handler.command) || isClaudeSubagentHookCommand(handler.command);
 }
 
 /**
