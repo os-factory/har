@@ -170,6 +170,11 @@ export const HarnessEnvSchema = z.object({
   HARNESS_GRYPE_ARGS: z.string().optional(),
   HARNESS_GRYPE_REPORT_ONLY: z.string().optional(),
   HARNESS_GRYPE_MEMORY_MB: z.string().optional(),
+  // TruffleHog plugin
+  HARNESS_TRUFFLEHOG_BIN: z.string().optional(),
+  HARNESS_TRUFFLEHOG_VERIFY: z.string().optional(),
+  HARNESS_TRUFFLEHOG_RESULTS: z.string().optional(),
+  HARNESS_TRUFFLEHOG_EXCLUDE: z.string().optional(),
   // SonarQube Cloud plugin (SONAR_TOKEN stays in the environment, never here)
   HARNESS_SONAR_ORGANIZATION: z.string().optional(),
   HARNESS_SONAR_PROJECT_KEY: z.string().optional(),
