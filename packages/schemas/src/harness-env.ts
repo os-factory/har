@@ -93,6 +93,10 @@ export const HarnessEnvSchema = z.object({
   // ShellCheck plugin
   HARNESS_SHELLCHECK_BIN: z.string().optional(),
   HARNESS_SHELLCHECK_SEVERITY: z.string().optional(),
+  HARNESS_SHELLCHECK_VERSION: z.string().optional(),
+  HARNESS_SHELLCHECK_PATHS: z.string().optional(),
+  HARNESS_SHELLCHECK_ARGS: z.string().optional(),
+  HARNESS_SHELLCHECK_MEMORY_MB: z.string().optional(),
   // SonarQube Cloud plugin (SONAR_TOKEN stays in the environment, never here)
   HARNESS_SONAR_ORGANIZATION: z.string().optional(),
   HARNESS_SONAR_PROJECT_KEY: z.string().optional(),
