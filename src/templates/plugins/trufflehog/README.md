@@ -29,4 +29,6 @@ send each found secret to its provider and learn which ones are live. Read the
 Verification section of `.har/stages/TRUFFLEHOG.md` first, it lists what is sent
 and where. Findings land in `.har/artifacts/secrets-trufflehog/report.json`
 without secret values. Accept known findings with a `trufflehog:ignore` comment
-or a `.trufflehog-exclude-paths` file.
+or a `.trufflehog-exclude-paths` file. When the repo already runs TruffleHog in CI,
+copy its setup with `HARNESS_TRUFFLEHOG_SINCE` (scan the pull request's commits),
+`HARNESS_TRUFFLEHOG_VERSION` and `HARNESS_TRUFFLEHOG_ARGS`.

@@ -610,7 +610,12 @@ section of `.har/stages/TRUFFLEHOG.md` lists exactly what is sent.
 Accept a known finding with a `trufflehog:ignore` comment on its line, or list
 path regexes in `.trufflehog-exclude-paths`. `HARNESS_TRUFFLEHOG_RESULTS`
 picks which results fail (`verified,unknown` fails only on live or unchecked
-secrets once verification is on).
+secrets once verification is on). When the repo already runs TruffleHog in CI,
+copy its setup. `HARNESS_TRUFFLEHOG_SINCE=origin/main` scans the commits since that
+branch plus uncommitted changes, like the TruffleHog GitHub Action on a pull
+request. `HARNESS_TRUFFLEHOG_VERSION` and `HARNESS_TRUFFLEHOG_ARGS` take the
+action's `version` and `extra_args`. The agent asks you before turning
+verification on. A file TruffleHog can't read fails the stage.
 
 The stage uses `trufflehog` on PATH (`brew install trufflehog`) and otherwise
 runs the official `trufflesecurity/trufflehog` Docker image, with no network

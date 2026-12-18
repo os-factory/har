@@ -18,8 +18,14 @@ Either of these:
   To use a pinned binary that is not on PATH, set `HARNESS_TRUFFLEHOG_BIN` in
   `.har/harness.env` to its path.
 - **Docker running.** Without `trufflehog` on PATH, the stage runs the official
-  `trufflesecurity/trufflehog` image (pinned in the stage script, pulled from
-  Docker Hub on first use) with the work dir mounted read-only.
+  `trufflesecurity/trufflehog` image (pulled from Docker Hub on first use) with
+  the work dir mounted read-only, running as your user, 2 CPUs and `HARNESS_TRUFFLEHOG_MEMORY_MB` of
+  memory (default 2048; TruffleHog used about 300 MB on the repos it was tested
+  on).
+
+The stage runs TruffleHog 3.100.2 unless `HARNESS_TRUFFLEHOG_VERSION` says
+otherwise. An installed `trufflehog` at another version is not used: the stage
+runs the image for the version set instead, and logs both versions.
 
 The stage fails fast with install hints when neither is available.
 
@@ -29,12 +35,24 @@ The stage fails fast with install hints when neither is available.
 ./.har/stages/secrets-trufflehog.sh <agent-id>
 ```
 
-The stage scans the files git sees in the work dir, tracked and new, with
-`.gitignore` respected. Ignored files (a local `.env`, `node_modules/`) and
+By default the stage scans the files git sees in the work dir, tracked and new,
+with `.gitignore` respected. Ignored files (a local `.env`, `node_modules/`) and
 HAR's own `.har/` folder are skipped, so the scan covers what could be
-committed. It scans the working tree only. For git history, run
-`trufflehog git file://.` by hand. A repo with nothing to scan passes with
-`files_scanned: 0`.
+committed. A repo with nothing to scan passes with `files_scanned: 0`.
+
+With `HARNESS_TRUFFLEHOG_SINCE` set to a git ref (for example `origin/main`), the
+stage scans what a pull request from this branch would contain instead: every
+commit since the branch left that ref (`trufflehog git --since-commit`), plus the
+files changed but not yet committed. That is what the TruffleHog GitHub Action
+scans on a pull request. Old test data elsewhere in the repo is not scanned, and
+a secret added and removed again on the branch is still found. The same
+exclusions apply. If the ref has no commit in common with HEAD (not fetched, or
+a shallow clone), the stage fails and says so. TruffleHog 3.95.2 can't scan
+commits in a git worktree (HAR's usual slot); 3.95.9 and later can. The stage
+fails with that hint when it happens.
+
+A file TruffleHog can't read (permission denied, for example) fails the stage
+with `status: "error"` naming the file (`--fail-on-scan-errors`).
 
 The stage joins the `verify` line at `quick`, so it runs on every verify.
 
@@ -78,7 +96,7 @@ Written to the **main repo root**, not the worktree:
 
 | Path | Content |
 |---|---|
-| `.har/artifacts/secrets-trufflehog/report.json` | Every finding with detector, status, file, line, decoder and the provider rotation guide when there is one. Secret values are never written |
+| `.har/artifacts/secrets-trufflehog/report.json` | Every finding with detector, status, file, line, commit (when found in a commit), decoder and the provider rotation guide when there is one. Secret values are never written |
 | `.har/artifacts/secrets-trufflehog/trufflehog.log` | TruffleHog stderr, for tool errors |
 
 The stage prints a JSON summary to stdout: `status`, `verification`,
@@ -110,6 +128,37 @@ findings, verified ones first. Exit code 0 = pass, 1 = findings or a tool error
 
 Prefer moving a real secret into the environment and rotating it over accepting
 it. The `rotation_guide` link on a finding explains how for most providers.
+
+## Running it like the repo's CI
+
+When the repo already runs TruffleHog (usually the `trufflesecurity/trufflehog`
+action, sometimes `trufflehog` in a workflow `run:` or a pre-commit hook), its CI
+decides how this stage is set up. This takes priority over any general
+instruction to make the stage pass. Copy the CI setup into `.har/harness.env`:
+
+| In CI | Setting |
+|---|---|
+| The action on pull requests (`base`/`head`, or its defaults) | `HARNESS_TRUFFLEHOG_SINCE=origin/main` (the branch pull requests target) |
+| `version:` input, or a pinned action tag such as `@v3.95.2` (`@main` or no version means the newest release) | `HARNESS_TRUFFLEHOG_VERSION=3.95.2` |
+| `extra_args:` such as `--exclude-detectors=Lob` or `--include-detectors=...` | `HARNESS_TRUFFLEHOG_ARGS="--exclude-detectors=Lob"` |
+| `--results=verified,unknown` or `--only-verified` in `extra_args` | `HARNESS_TRUFFLEHOG_RESULTS=verified,unknown` (or `verified`), only with verification on |
+| Verification: on in the action unless `extra_args` has `--no-verification` | `HARNESS_TRUFFLEHOG_VERIFY=1`, only after asking |
+| `--exclude-paths=file` | the same regexes in `.trufflehog-exclude-paths` |
+
+The action verifies findings by default, so most repos that run it fail only on
+live or unchecked secrets. Before setting `HARNESS_TRUFFLEHOG_VERIFY=1`, ask the
+person one question: "Your CI checks each secret TruffleHog finds against the
+service it belongs to. Do the same here? Each secret found on your machine would
+be sent to that service, and URLs or connection strings would be tried against
+the host they name." Save the answer in `.har/harness.env` either way. With
+verification off, `HARNESS_TRUFFLEHOG_RESULTS` must include `unverified`, so
+the stage may fail on test values CI lets through: accept them with
+`trufflehog:ignore` or `.trufflehog-exclude-paths`, and tell the person.
+
+Report to the person, without changing it, any CI setup that looks weak: a
+scan only on pushes to the default branch, `--only-verified` (unverifiable
+leaks never fail), or detectors excluded without a reason. When the repo doesn't
+run TruffleHog, keep the defaults.
 
 ## TruffleHog or Gitleaks
 
