@@ -179,6 +179,8 @@ upgrade_variant() { # <usage|full>: the scope chosen at the next login (1.x forw
     if (notices !== 1) problems.push(`${notices} logout notices, want 1`);
     const targets = fs.existsSync(`${home}/.har/portal-targets.json`) ? json(`${home}/.har/portal-targets.json`) : { targets: [] };
     if ((targets.targets ?? []).length > 0) problems.push("the 1.x connection is still stored");
+    const orgs = fs.existsSync(`${home}/.har/kerno-orgs.json`) ? json(`${home}/.har/kerno-orgs.json`) : { orgs: [] };
+    if ((orgs.orgs ?? []).length > 0) problems.push("the 1.x connection is still stored in kerno-orgs.json");
     if (fs.existsSync(`${home}/.har/credentials.json`)) problems.push("the 1.x credentials.json is still there");
     const list = fs.existsSync(`${home}/.har/destinations/destinations.json`) ? json(`${home}/.har/destinations/destinations.json`).destinations : [];
     if (list.some((d) => d.preset === "hq")) problems.push("an hq destination was added");

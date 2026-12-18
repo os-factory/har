@@ -2,9 +2,9 @@ import { randomBytes } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import { parseBoolean } from '../utils/parse-boolean';
-import { hqDestination } from './hq-repositories';
+import { hqDestinations } from './hq-repositories';
 import { refreshAgentTelemetryRoute } from './otel-hooks';
-import { disconnectPortal, displayPortalTargetLabel, readPortalConnectionState } from './portal-targets';
+import { disconnectPortal, displayPortalTargetLabel, listPortalConnections, readPortalConnectionState } from './portal-targets';
 import { readTelemetryPreference } from './telemetry-config';
 import { getDestinationsDir, readDestinations, resolveHqToken } from './telemetry-destinations';
 
@@ -158,14 +158,16 @@ export function runHqUpgradeMigration(
  */
 export function hqStatusHint(env: NodeJS.ProcessEnv = process.env): string | undefined {
   try {
-    const token = resolveHqToken(env);
-    if (!token) {
+    const loggedIn = Boolean(env.HAR_PORTAL_TOKEN?.trim()) || listPortalConnections().length > 0;
+    if (!loggedIn) {
       return hqLoginDefaults(env)
         ? 'Logged out of Kerno by the upgrade to 2.0: nothing is sent there. Log in again and choose repositories: har kerno connect'
         : undefined;
     }
-    const hq = hqDestination(readDestinations(env).destinations);
-    const chosen = (hq?.enabled ? (hq.repositories ?? []) : []).filter((entry) => entry.scope !== 'off');
+    const chosen = hqDestinations(readDestinations(env).destinations)
+      .filter((destination) => destination.enabled && resolveHqToken(env, destination))
+      .flatMap((destination) => destination.repositories ?? [])
+      .filter((entry) => entry.scope !== 'off');
     if (chosen.length > 0) return undefined;
     return 'Logged in to Kerno, but no repository is chosen: nothing is sent there. Choose: har kerno repos add <repo> --scope usage';
   } catch {

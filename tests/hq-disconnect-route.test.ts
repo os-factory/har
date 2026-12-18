@@ -92,7 +92,7 @@ describe('har kerno disconnect re-routes agent telemetry', () => {
     expect(hookConfigNamesHq()).toBe(true);
     expect(routeEnv()).toContain(`Bearer ${TOKEN}`);
 
-    expect(disconnectHq()).not.toBeNull();
+    expect(disconnectHq()).toHaveLength(1);
 
     expect(hookConfigNamesHq()).toBe(false);
     expect(routeEnv()).not.toContain(TOKEN);

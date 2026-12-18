@@ -4,7 +4,13 @@ import { createHash } from 'crypto';
 import { canonicalizeControlRepoPath } from './control-repo-path';
 import type { DestinationRepository } from '../harness/schema';
 import { listRegisteredRepos } from './control-registry';
-import { hqDestination, hqRepositoryCheckouts } from './hq-repositories';
+import {
+  bindUnboundHqDestinations,
+  hqDestinationOrg,
+  hqDestinations,
+  hqRepositoryCheckouts,
+} from './hq-repositories';
+import { purgeHqOutbox } from './hq-outbox';
 import { hqStatusHint } from './hq-upgrade';
 import { detectOtelHookFeatures, refreshAgentTelemetryRoute } from './otel-hooks';
 import { isPortalApiKey, KERNO_INGEST_PREFIX, kernoApiUrlFor } from './portal-hosts';
@@ -12,6 +18,11 @@ import { loginViaBrowser } from './portal-login';
 import {
   connectPortal,
   disconnectPortal,
+  displayPortalTargetLabel,
+  redactPortalTargetRecord,
+  getPortalConnection,
+  listPortalConnections,
+  portalConnectionKey,
   readPortalConnectionState,
   type ConnectPortalResult,
   type PortalTargetRecord,
@@ -30,8 +41,10 @@ export interface PortalConnectInput {
 
 export interface PortalConnectResult {
   record: PortalTargetRecord;
-  /** The different org this connect replaced (nothing is sent to it any more). */
-  replaced: PortalTargetRecord | null;
+  /** A login to this org did not exist before (another org's logins are kept either way). */
+  added: boolean;
+  /** The other orgs still logged in. */
+  others: PortalTargetRecord[];
 }
 
 function workspaceIdForApiKey(token: string): string {
@@ -94,28 +107,41 @@ async function connectViaApiKey(portalUrl: string, apiKey: string): Promise<Conn
 }
 
 /**
- * Log the CLI in to one org. This replaces any existing connection to a
- * different org — the CLI never holds keys for several orgs. Logging in sends
- * nothing: Kerno receives only the repositories chosen afterwards
- * (`hq-repositories.ts`).
+ * Log the CLI in to an org, next to the orgs it is already logged in to: a
+ * login to another org adds it, a login to the same org refreshes its key.
+ * Logging in sends nothing: Kerno receives only the repositories chosen for
+ * that org afterwards (`hq-repositories.ts`).
  */
 export async function runPortalConnect(input: PortalConnectInput): Promise<PortalConnectResult> {
+  // The Kerno destination of an earlier single login is bound to no org: bind it
+  // to that login now, so it keeps sending there rather than to the org added next.
+  const before = listPortalConnections();
+  if (before.length === 1) bindUnboundHqDestinations(portalConnectionKey(before[0]));
   const connected = input.apiKey
     ? await connectViaApiKey(input.portalUrl, input.apiKey)
     : await connectViaBrowser(input);
-  // A new key (or a different org) must reach the hook's direct.env now, not at the next launch.
+  // A new key (or a new org) must reach the hook's direct.env now, not at the next launch.
   refreshAgentTelemetryRoute();
-  return { record: connected.record, replaced: connected.replaced };
+  const key = portalConnectionKey(connected.record);
+  return {
+    record: connected.record,
+    added: connected.added,
+    others: listPortalConnections().filter((record) => portalConnectionKey(record) !== key),
+  };
 }
 
 /**
- * `har kerno disconnect`: remove the connection, then re-route agent telemetry so
- * the hook stops sending to Kerno at once — its config drops the `hq`
- * destination and `direct.env` drops the key. Returns the removed connection.
+ * `har kerno disconnect`: log out of one org (`org`, its `<portal>#<org id>`)
+ * or of every org, delete what was queued for it, then re-route agent
+ * telemetry so the hook stops sending to it at once (its destination drops out
+ * of the hook config and its key out of `direct.env`). The other orgs keep
+ * sending. The repositories chosen for it are kept for its next login.
+ * Returns the logins removed.
  */
-export function disconnectHq(): PortalTargetRecord | null {
-  const removed = disconnectPortal();
-  if (removed) refreshAgentTelemetryRoute();
+export function disconnectHq(org?: string): PortalTargetRecord[] {
+  const removed = disconnectPortal(org);
+  for (const record of removed) purgeHqOutbox(process.env, { org: portalConnectionKey(record) });
+  if (removed.length > 0) refreshAgentTelemetryRoute();
   return removed;
 }
 
@@ -143,18 +169,34 @@ function listRegisteredReposForConnect(repoPath?: string): string[] {
   return [...new Set([...(current ? [current] : []), ...listRegisteredRepos()])];
 }
 
+/** One org's part of `har kerno status`: its login and the repositories it receives. */
+export interface HqOrgStatus {
+  /** `<portal>#<org id>`; undefined for a destination bound to no org while several (or no) orgs are logged in. */
+  key?: string;
+  /** The login; null when logged out of it (its choice kept for the next login) or bound to no org. */
+  connection: PortalTargetRecord | null;
+  /** Name of its `hq` destination; undefined when no repository was chosen for it yet. */
+  destination?: string;
+  /** Its destination exists and is enabled. */
+  destinationEnabled: boolean;
+  repositories: (DestinationRepository & { checkouts: string[] })[];
+}
+
 /** What Kerno receives from this machine, as `har kerno status` reports it. */
 export interface HqStatus {
+  /** The most recent login (see {@link orgs} for every org). */
   connection: PortalTargetRecord | null;
+  /** Every org: each login, then each destination of an org not logged in. */
+  orgs: HqOrgStatus[];
   /** `HAR_PORTAL_TOKEN` is set (CI): sends without a stored login. */
   envToken: boolean;
   /**
-   * The chosen repositories and their scopes (the `hq` destination's), each
-   * with the checkouts on this machine that send at that scope: an entry with a
-   * remote covers every checkout of it.
+   * The chosen repositories of every org and their scopes, each with the
+   * checkouts on this machine that send at that scope: an entry with a remote
+   * covers every checkout of it.
    */
-  repositories: (DestinationRepository & { checkouts: string[] })[];
-  /** The `hq` destination exists and is enabled. */
+  repositories: (DestinationRepository & { checkouts: string[]; org?: string })[];
+  /** Some `hq` destination exists and is enabled. */
   destinationEnabled: boolean;
   /** The local level caps what any destination can get. */
   telemetryLevel: TelemetryLevel;
@@ -165,24 +207,79 @@ export interface HqStatus {
 }
 
 export function describeHqStatus(env: NodeJS.ProcessEnv = process.env): HqStatus {
-  const { connection } = readPortalConnectionState();
-  let destination: ReturnType<typeof hqDestination>;
+  const { connection, connections } = readPortalConnectionState();
+  let destinations: ReturnType<typeof hqDestinations>;
   try {
-    destination = hqDestination(readDestinations(env).destinations);
+    destinations = hqDestinations(readDestinations(env).destinations);
   } catch {
-    destination = undefined;
+    destinations = [];
+  }
+  const withCheckouts = (entries: readonly DestinationRepository[]) => {
+    const checkouts = hqRepositoryCheckouts(entries);
+    return entries.map((entry, index) => ({ ...entry, checkouts: checkouts[index] }));
+  };
+  const claimed = new Set<string>();
+  const orgs: HqOrgStatus[] = connections.map((record) => {
+    const key = portalConnectionKey(record);
+    const destination =
+      destinations.find((entry) => entry.org === key) ??
+      destinations.find((entry) => !entry.org && hqDestinationOrg(entry) === key);
+    if (destination) claimed.add(destination.name);
+    return {
+      key,
+      connection: record,
+      ...(destination ? { destination: destination.name } : {}),
+      destinationEnabled: destination?.enabled === true,
+      repositories: withCheckouts(destination?.repositories ?? []),
+    };
+  });
+  for (const destination of destinations) {
+    if (claimed.has(destination.name)) continue;
+    const key = destination.org;
+    orgs.push({
+      ...(key ? { key } : {}),
+      connection: key ? getPortalConnection(key) : null,
+      destination: destination.name,
+      destinationEnabled: destination.enabled,
+      repositories: withCheckouts(destination.repositories ?? []),
+    });
   }
   const features = detectOtelHookFeatures();
   const hint = hqStatusHint(env);
-  const entries = destination?.repositories ?? [];
-  const checkouts = hqRepositoryCheckouts(entries);
   return {
     connection,
+    orgs,
     envToken: Boolean(env.HAR_PORTAL_TOKEN?.trim()),
-    repositories: entries.map((entry, index) => ({ ...entry, checkouts: checkouts[index] })),
-    destinationEnabled: destination?.enabled === true,
+    repositories: orgs.flatMap((org) => org.repositories.map((entry) => ({ ...entry, ...(org.key ? { org: org.key } : {}) }))),
+    destinationEnabled: destinations.some((destination) => destination.enabled),
     telemetryLevel: getTelemetryLevel(),
     agentTelemetryScoped: features ? features.scopes : null,
     ...(hint ? { hint } : {}),
+  };
+}
+
+/** The JSON of one login: its redacted record and label. */
+function connectionJson(record: PortalTargetRecord): Record<string, unknown> {
+  return { ...redactPortalTargetRecord(record), label: displayPortalTargetLabel(record) };
+}
+
+/** `har kerno status --json` and `har_kerno_status`: every org, plus the 2.x fields (most recent login, every repository). */
+export function hqStatusJson(status: HqStatus): Record<string, unknown> {
+  return {
+    connection: status.connection ? connectionJson(status.connection) : null,
+    orgs: status.orgs.map((org) => ({
+      key: org.key ?? null,
+      connection: org.connection ? connectionJson(org.connection) : null,
+      loggedIn: org.connection !== null,
+      destination: org.destination ?? null,
+      destinationEnabled: org.destinationEnabled,
+      repositories: org.repositories,
+    })),
+    envToken: status.envToken,
+    repositories: status.repositories,
+    destinationEnabled: status.destinationEnabled,
+    telemetryLevel: status.telemetryLevel,
+    agentTelemetryScoped: status.agentTelemetryScoped,
+    hint: status.hint ?? null,
   };
 }

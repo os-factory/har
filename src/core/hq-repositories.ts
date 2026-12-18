@@ -13,26 +13,40 @@ import {
   removeRepositories,
   repositoryKey,
   repositoryRoot,
+  resolveRepositoryReference,
   upsertRepositories,
   type RepositoryReference,
 } from './destination-scopes';
 import { readGitRemote, sanitizeGitRemoteUrl } from './git-remote';
 import { queueHqBackfill, type HqBackfillOptions, type HqBackfillResult } from './hq-backfill';
-import { pruneHqOutbox, purgeHqOutbox } from './hq-outbox';
+import { pruneHqOutbox } from './hq-outbox';
 import { queueFactoryLines } from './ingest-publish';
 import { refreshAgentTelemetryRoute } from './otel-hooks';
+import {
+  displayPortalTargetLabel,
+  getActivePortalConnection,
+  getPortalConnection,
+  listPortalConnections,
+  portalConnectionKey,
+  type PortalTargetRecord,
+} from './portal-targets';
 import {
   addDestination,
   buildHqDestination,
   defaultHqIngestBaseUrl,
+  hqConnectionFor,
   readDestinations,
 } from './telemetry-destinations';
 
 /**
  * Which repositories Kerno receives, and how much of each: the `repositories`
- * of the `hq` destination (see `destination-scopes.ts`). `har kerno connect`
- * asks, `har kerno repos add|remove` edits. A repository that is not listed is
- * not sent, including one registered after login.
+ * of the `hq` destinations (see `destination-scopes.ts`), one destination per
+ * logged-in org (`destination.org`). `har kerno connect` asks, `har kerno repos
+ * add|remove|move` edits. A repository that is not listed is not sent,
+ * including one registered after login.
+ *
+ * A repository goes to at most one org: adding it to an org while another org
+ * lists it is refused, and `har kerno repos move` moves it.
  *
  * Kerno identifies a repository by its remote, and so does the choice: an
  * entry with a `url` covers every checkout of that remote on this machine, at
@@ -41,15 +55,131 @@ import {
  * A checkout without an `origin` is its own entry, matched by path.
  */
 
-/** The `hq` destination: the enabled one first, else the first one. */
-export function hqDestination(list: readonly HarDestination[]): HarDestination | undefined {
-  const hq = list.filter((destination) => destination.preset === 'hq');
-  return hq.find((destination) => destination.enabled) ?? hq[0];
+/** Every `hq` destination, in list order. */
+export function hqDestinations(list: readonly HarDestination[]): HarDestination[] {
+  return list.filter((destination) => destination.preset === 'hq');
 }
 
-/** The repositories Kerno receives (every listed entry, `off` included). */
-export function listHqRepositories(env: NodeJS.ProcessEnv = process.env): DestinationRepository[] {
-  return hqDestination(readDestinations(env).destinations)?.repositories ?? [];
+/** The org key (`<portal>#<org id>`) an `hq` destination sends to; undefined when it is bound to none and several orgs (or none) are logged in. */
+export function hqDestinationOrg(destination: HarDestination): string | undefined {
+  if (destination.org) return destination.org;
+  const connection = hqConnectionFor(destination);
+  return connection ? portalConnectionKey(connection) : undefined;
+}
+
+/**
+ * The `hq` destination of an org: the one bound to it, else one bound to no
+ * org that sends with this org's login (the only login), else none. Without
+ * `org`: the enabled `hq` destination first, else the first one.
+ */
+export function hqDestination(list: readonly HarDestination[], org?: string): HarDestination | undefined {
+  const hq = hqDestinations(list);
+  if (org === undefined) return hq.find((destination) => destination.enabled) ?? hq[0];
+  return (
+    hq.find((destination) => destination.org === org) ??
+    hq.find((destination) => !destination.org && hqDestinationOrg(destination) === org)
+  );
+}
+
+/** The repositories Kerno receives (every listed entry, `off` included): `org`'s, else every org's. */
+export function listHqRepositories(env: NodeJS.ProcessEnv = process.env, org?: string): DestinationRepository[] {
+  const list = readDestinations(env).destinations;
+  if (org !== undefined) return hqDestination(list, org)?.repositories ?? [];
+  return hqDestinations(list).flatMap((destination) => destination.repositories ?? []);
+}
+
+/** The `hq` destination that sends a repository (listed above `off`), if any. */
+export function hqDestinationOfRepository(
+  list: readonly HarDestination[],
+  reference: RepositoryReference,
+): HarDestination | undefined {
+  const lookup = { ...(reference.path ? { repoPath: reference.path } : {}), ...(reference.url ? { repositoryUrl: reference.url } : {}) };
+  return hqDestinations(list).find((destination) => {
+    const entry = findRepositoryEntry(destination, lookup);
+    return entry !== undefined && entry.scope !== 'off';
+  });
+}
+
+/**
+ * The org a repository is sent to when nothing names one (onboarding): the
+ * org that already receives it, else the most recent login. Undefined when
+ * logged in to no org.
+ */
+export function defaultHqOrgFor(reference: RepositoryReference, env: NodeJS.ProcessEnv = process.env): string | undefined {
+  try {
+    const owner = hqDestinationOfRepository(readDestinations(env).destinations, reference);
+    const ownerOrg = owner ? hqDestinationOrg(owner) : undefined;
+    if (ownerOrg && getPortalConnection(ownerOrg)) return ownerOrg;
+  } catch {
+    // unreadable list: fall back to the login
+  }
+  const latest = getActivePortalConnection();
+  return latest ? portalConnectionKey(latest) : undefined;
+}
+
+/** Whether some org receives this repository (listed above `off`). Never throws. */
+export function isRepositorySentToHq(repoPath: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  try {
+    return hqDestinationOfRepository(readDestinations(env).destinations, resolveRepositoryReference(repoPath)) !== undefined;
+  } catch {
+    return false;
+  }
+}
+
+/** The login a repository goes to when nothing names an org (see {@link defaultHqOrgFor}); null when logged in to none. */
+export function hqConnectionForRepository(repoPath: string, env: NodeJS.ProcessEnv = process.env): PortalTargetRecord | null {
+  let reference: RepositoryReference;
+  try {
+    reference = resolveRepositoryReference(repoPath);
+  } catch {
+    reference = { path: path.resolve(repoPath) };
+  }
+  const org = defaultHqOrgFor(reference, env);
+  return org ? getPortalConnection(org) : null;
+}
+
+/**
+ * The org a command acts on: `ref` (alias, name, slug, org id or key) when
+ * given, else the one login. Throws when `ref` names no login, or when several
+ * orgs are logged in and none is named. Undefined when no org is logged in.
+ */
+export function resolveHqOrg(ref?: string): PortalTargetRecord | undefined {
+  const logins = listPortalConnections();
+  if (ref !== undefined && ref.trim()) {
+    const wanted = ref.trim().toLowerCase();
+    const exact = logins.find(
+      (record) => portalConnectionKey(record).toLowerCase() === wanted || record.workspaceId.toLowerCase() === wanted,
+    );
+    if (exact) return exact;
+    const matches = logins.filter((record) =>
+      [record.alias, record.workspaceSlug, record.workspaceName].some((value) => value?.trim().toLowerCase() === wanted),
+    );
+    if (matches.length === 1) return matches[0];
+    if (matches.length > 1) {
+      throw new Error(`"${ref}" names ${matches.length} Kerno orgs (${matches.map(displayPortalTargetLabel).join(', ')}): use the org id`);
+    }
+    throw new Error(
+      logins.length === 0
+        ? `Not logged in to Kerno org "${ref}": har kerno connect`
+        : `Not logged in to Kerno org "${ref}". Logged in: ${logins.map(orgChoiceLabel).join(', ')}`,
+    );
+  }
+  if (logins.length > 1) {
+    throw new Error(`Logged in to ${logins.length} Kerno orgs: choose one with --org (${logins.map(orgChoiceLabel).join(', ')})`);
+  }
+  return logins[0];
+}
+
+/** `<alias>` and its label, for messages that list the orgs `--org` accepts. */
+export function orgChoiceLabel(record: PortalTargetRecord): string {
+  return `${record.alias} (${displayPortalTargetLabel(record)})`;
+}
+
+/** A label for the org `key` names: its login's, else the key. */
+export function hqOrgLabel(key: string | undefined): string {
+  if (!key) return 'no org';
+  const connection = getPortalConnection(key);
+  return connection ? displayPortalTargetLabel(connection) : key;
 }
 
 /** A repository the user picks a scope for. */
@@ -74,6 +204,33 @@ export interface HqRepositoriesWrite {
 export interface ChooseHqRepositoriesOptions {
   /** Queue the chosen repositories' recent local runs (default true). */
   backfill?: boolean;
+  /**
+   * The org (`<portal>#<org id>`) that receives them. Default: the one login;
+   * none logged in, the `hq` destination bound to no org (sent once logged in).
+   * Several logged in and no org: throws.
+   */
+  org?: string;
+}
+
+/** A repository another org already receives: refused, with the command that moves it. */
+export class HqRepositoryConflictError extends Error {
+  constructor(
+    readonly entry: DestinationRepository,
+    readonly owner: string | undefined,
+    readonly target: string | undefined,
+  ) {
+    const targetConnection = target ? getPortalConnection(target) : null;
+    super(
+      `${entry.url ?? entry.path ?? 'This repository'} already goes to ${hqOrgLabel(owner)}, and a repository goes to one org. ` +
+        `To send it to ${targetConnection ? displayPortalTargetLabel(targetConnection) : 'this org'} instead: ` +
+        `har kerno repos move ${shellWord(entry.path ?? entry.url ?? '.')}${targetConnection ? ` --org ${targetConnection.alias}` : ''}`,
+    );
+    this.name = 'HqRepositoryConflictError';
+  }
+}
+
+function shellWord(value: string): string {
+  return /^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
 function toEntry(choice: HqRepositoryChoice): DestinationRepository {
@@ -85,6 +242,10 @@ function toEntry(choice: HqRepositoryChoice): DestinationRepository {
   };
 }
 
+function referenceOfEntry(entry: DestinationRepository): { repoPath?: string; repositoryUrl?: string } {
+  return { ...(entry.path ? { repoPath: entry.path } : {}), ...(entry.url ? { repositoryUrl: entry.url } : {}) };
+}
+
 function writeHq(destination: HarDestination, env: NodeJS.ProcessEnv): void {
   addDestination(destination, { replace: true, env });
   // What was queued for a repository no longer sent is deleted, not sent later.
@@ -93,29 +254,71 @@ function writeHq(destination: HarDestination, env: NodeJS.ProcessEnv): void {
   refreshAgentTelemetryRoute();
 }
 
+/** A destination name no other entry has: `hq` for the first, else `kerno-<alias>`. */
+function newHqDestinationName(list: readonly HarDestination[], connection: PortalTargetRecord | null): string {
+  const taken = new Set(list.map((destination) => destination.name));
+  if (!taken.has('hq')) return 'hq';
+  const base = `kerno-${(connection?.alias ?? 'org').replace(/[^A-Za-z0-9._-]+/g, '-')}`.slice(0, 58);
+  if (!taken.has(base)) return base;
+  for (let index = 2; ; index += 1) {
+    const candidate = `${base}-${index}`;
+    if (!taken.has(candidate)) return candidate;
+  }
+}
+
+/** The org `options.org` names, else the one login; throws when several are logged in. */
+function targetOrg(options: ChooseHqRepositoriesOptions): string | undefined {
+  if (options.org) return options.org;
+  const logins = listPortalConnections();
+  if (logins.length > 1) {
+    throw new Error(`Logged in to ${logins.length} Kerno orgs: choose one with --org (${logins.map(orgChoiceLabel).join(', ')})`);
+  }
+  return logins[0] ? portalConnectionKey(logins[0]) : undefined;
+}
+
 /**
- * Add or update repositories of the `hq` destination (added, enabled, when
- * missing). Throws when Kerno's ingest URL is unknown (not logged in).
+ * Add or update repositories of an org's `hq` destination (added, enabled and
+ * bound to the org when missing). Throws when Kerno's ingest URL is unknown
+ * (not logged in), and {@link HqRepositoryConflictError} when another org
+ * already receives one of them (`off` entries in another org are dropped
+ * instead: they send nothing).
  */
 export function chooseHqRepositories(
   choices: readonly HqRepositoryChoice[],
   env: NodeJS.ProcessEnv = process.env,
   options: ChooseHqRepositoriesOptions = {},
 ): HqRepositoriesWrite {
-  const existing = hqDestination(readDestinations(env).destinations);
+  const org = targetOrg(options);
+  const connection = org ? getPortalConnection(org) : null;
+  const list = readDestinations(env).destinations;
+  const existing = org ? hqDestination(list, org) : hqDestination(list);
+  const entries = choices.map(toEntry);
+
+  // A repository goes to one org: refuse one another org sends; forget another org's `off` entry.
+  const others = hqDestinations(list).filter((destination) => destination.name !== existing?.name);
+  const cleared = new Map<string, HarDestination>();
+  for (const entry of entries) {
+    if (entry.scope === 'off') continue;
+    for (const other of others) {
+      const current = cleared.get(other.name) ?? other;
+      const held = findRepositoryEntry(current, referenceOfEntry(entry));
+      if (!held) continue;
+      if (held.scope !== 'off') throw new HqRepositoryConflictError(held, hqDestinationOrg(other), org);
+      cleared.set(other.name, removeRepositories(current, [{ ...(entry.path ? { path: entry.path } : {}), ...(entry.url ? { url: entry.url } : {}) }]).destination);
+    }
+  }
+
   let base = existing;
   if (!base) {
-    const baseUrl = defaultHqIngestBaseUrl(env);
+    const baseUrl = defaultHqIngestBaseUrl(env, connection ?? undefined);
     if (!baseUrl) {
       throw new Error('Kerno ingest URL unknown: log in first (har kerno connect), or set HAR_KERNO_INGEST_URL');
     }
-    base = { ...buildHqDestination({ baseUrl }), repositories: [] };
+    base = { ...buildHqDestination({ baseUrl, name: newHqDestinationName(list, connection), ...(org ? { org } : {}) }), repositories: [] };
   }
-  const entries = choices.map(toEntry);
-  const previous = entries.map((entry) =>
-    findRepositoryEntry(base, { ...(entry.path ? { repoPath: entry.path } : {}), ...(entry.url ? { repositoryUrl: entry.url } : {}) }),
-  );
-  const destination = { ...upsertRepositories(base, entries), enabled: true };
+  const previous = entries.map((entry) => findRepositoryEntry(base, referenceOfEntry(entry)));
+  const destination = { ...upsertRepositories(base, entries), enabled: true, ...(org ? { org } : {}) };
+  for (const other of cleared.values()) addDestination(other, { replace: true, env });
   writeHq(destination, env);
   // A repository Kerno now receives gets its factory lines (connect, repos add), not only after the next line change.
   for (const entry of entries) {
@@ -174,18 +377,83 @@ export function backfillHqRepositories(
 }
 
 /**
- * Remove repositories from the `hq` destination. Returns the entries removed:
- * a checkout of a remote removes the remote, so every checkout of it stops.
+ * Remove repositories from whichever org receives them (`org`: from that org's
+ * destination only). Returns the entries removed: a checkout of a remote
+ * removes the remote, so every checkout of it stops.
  */
 export function removeHqRepositories(
   references: readonly RepositoryReference[],
   env: NodeJS.ProcessEnv = process.env,
+  options: { org?: string } = {},
 ): DestinationRepository[] {
-  const existing = hqDestination(readDestinations(env).destinations);
-  if (!existing) return [];
-  const { destination, removed, entries } = removeRepositories(existing, references);
-  if (removed > 0) writeHq(destination, env);
-  return entries;
+  const list = readDestinations(env).destinations;
+  const targets = options.org !== undefined ? [hqDestination(list, options.org)].filter((d): d is HarDestination => d !== undefined) : hqDestinations(list);
+  const removedEntries: DestinationRepository[] = [];
+  const changed: HarDestination[] = [];
+  for (const existing of targets) {
+    const { destination, removed, entries } = removeRepositories(existing, references);
+    if (removed === 0) continue;
+    removedEntries.push(...entries);
+    changed.push(destination);
+  }
+  changed.forEach((destination, index) => {
+    if (index < changed.length - 1) addDestination(destination, { replace: true, env });
+    else writeHq(destination, env);
+  });
+  return removedEntries;
+}
+
+export interface HqRepositoriesMove extends HqRepositoriesWrite {
+  /** Per reference: the org it left (`<portal>#<org id>`), when another org received it. */
+  movedFrom: (string | undefined)[];
+}
+
+/**
+ * Send repositories to `org` instead of the org that receives them now: each
+ * leaves its old org (what was queued for it there is deleted, never sent) and
+ * joins `org` at `scope`, else at the scope it had. Throws when a repository
+ * is received by no org and no scope is given.
+ */
+export function moveHqRepositories(
+  references: readonly RepositoryReference[],
+  org: string,
+  env: NodeJS.ProcessEnv = process.env,
+  options: { scope?: DestinationRepositoryScope; content?: DestinationRepositoryContent; backfill?: boolean } = {},
+): HqRepositoriesMove {
+  const list = readDestinations(env).destinations;
+  const target = hqDestination(list, org);
+  const movedFrom: (string | undefined)[] = [];
+  const choices: HqRepositoryChoice[] = [];
+  const leaving = new Map<string, HarDestination>();
+  for (const reference of references) {
+    const lookup = { ...(reference.path ? { repoPath: reference.path } : {}), ...(reference.url ? { repositoryUrl: reference.url } : {}) };
+    const own = target ? findRepositoryEntry(target, lookup) : undefined;
+    let from: { destination: HarDestination; entry: DestinationRepository } | undefined;
+    for (const other of hqDestinations(list)) {
+      if (other.name === target?.name) continue;
+      const entry = findRepositoryEntry(leaving.get(other.name) ?? other, lookup);
+      if (entry) {
+        from = { destination: other, entry };
+        break;
+      }
+    }
+    if (from) {
+      const current = leaving.get(from.destination.name) ?? from.destination;
+      leaving.set(from.destination.name, removeRepositories(current, [reference]).destination);
+    }
+    movedFrom.push(from ? hqDestinationOrg(from.destination) : undefined);
+    const was = from?.entry ?? own;
+    const scope = options.scope ?? was?.scope;
+    if (!scope) {
+      throw new Error(`${reference.path ?? reference.url} is not sent to any org yet: give it a scope (--scope usage|outline|full)`);
+    }
+    const content = options.scope ? options.content : (options.content ?? was?.content);
+    choices.push({ reference, scope, ...(content ? { content } : {}) });
+  }
+  // Leave first: the target then holds the only entry, and the old org's outbox is pruned by the write below.
+  for (const destination of leaving.values()) addDestination(destination, { replace: true, env });
+  const written = chooseHqRepositories(choices, env, { org, ...(options.backfill === false ? { backfill: false } : {}) });
+  return { ...written, movedFrom };
 }
 
 /**
@@ -220,23 +488,34 @@ export function hqRepositoryCheckouts(
 }
 
 /**
- * After a login: point the `hq` destination at the logged-in org's ingest URL,
- * and forget the chosen repositories when the login switched org (they were
- * chosen for the previous one). Returns the repositories it forgot.
+ * After a login to `org`: point its `hq` destination at that org's ingest URL,
+ * binding it to the org. A destination bound to no org is the one the earlier
+ * single login used (kept by `har kerno disconnect` for the next login): the
+ * first org to log in while no other is logged in takes it.
  */
-export function alignHqDestinationAfterLogin(
-  options: { switchedOrg: boolean; env?: NodeJS.ProcessEnv },
-): DestinationRepository[] {
+export function alignHqDestinationAfterLogin(options: { org: string; env?: NodeJS.ProcessEnv }): void {
   const env = options.env ?? process.env;
-  // Data queued for the previous org never goes to the new one.
-  if (options.switchedOrg) purgeHqOutbox(env);
-  const existing = hqDestination(readDestinations(env).destinations);
-  if (!existing) return [];
-  const baseUrl = defaultHqIngestBaseUrl(env) ?? existing.baseUrl;
-  const forgotten = options.switchedOrg ? (existing.repositories ?? []) : [];
-  if (baseUrl === existing.baseUrl && forgotten.length === 0) return [];
-  writeHq({ ...existing, baseUrl, ...(options.switchedOrg ? { repositories: [] } : {}) }, env);
-  return forgotten;
+  const list = readDestinations(env).destinations;
+  const others = listPortalConnections().filter((record) => portalConnectionKey(record) !== options.org);
+  const existing =
+    hqDestinations(list).find((destination) => destination.org === options.org) ??
+    (others.length === 0 ? hqDestinations(list).find((destination) => !destination.org) : undefined);
+  if (!existing) return;
+  const connection = getPortalConnection(options.org);
+  const baseUrl = defaultHqIngestBaseUrl(env, connection ?? undefined) ?? existing.baseUrl;
+  if (baseUrl === existing.baseUrl && existing.org === options.org) return;
+  writeHq({ ...existing, baseUrl, org: options.org }, env);
+}
+
+/**
+ * Before a second org logs in: bind the `hq` destinations bound to no org to
+ * the one login there is now, so they keep sending to it, not to whichever org
+ * logs in next. Returns how many were bound.
+ */
+export function bindUnboundHqDestinations(org: string, env: NodeJS.ProcessEnv = process.env): number {
+  const unbound = hqDestinations(readDestinations(env).destinations).filter((destination) => !destination.org);
+  for (const destination of unbound) addDestination({ ...destination, org }, { replace: true, env });
+  return unbound.length;
 }
 
 /** A repository offered at login. */
@@ -251,6 +530,8 @@ export interface HqRepositoryCandidate {
   attachedIn1x: boolean;
   /** Pre-selected: current, attached in 1.x, or already chosen above `off`. */
   preselected: boolean;
+  /** Another org receives it (its label): it cannot be chosen for this one, only moved. */
+  otherOrg?: string;
 }
 
 /**
@@ -260,10 +541,18 @@ export interface HqRepositoryCandidate {
  */
 export function hqRepositoryCandidates(
   currentRepo: string | null,
-  options: { env?: NodeJS.ProcessEnv; attachedIn1x?: readonly string[]; registered?: readonly string[] } = {},
+  options: {
+    env?: NodeJS.ProcessEnv;
+    attachedIn1x?: readonly string[];
+    registered?: readonly string[];
+    /** The org choosing (`<portal>#<org id>`): another org's repositories are marked, not offered. */
+    org?: string;
+  } = {},
 ): HqRepositoryCandidate[] {
   const env = options.env ?? process.env;
-  const destination = hqDestination(readDestinations(env).destinations);
+  const list = readDestinations(env).destinations;
+  const destination = options.org !== undefined ? hqDestination(list, options.org) : hqDestination(list);
+  const others = hqDestinations(list).filter((entry) => entry.name !== destination?.name);
   const attached = new Set((options.attachedIn1x ?? []).map((repo) => path.resolve(repo)));
   const current = currentRepo ? (repositoryRoot(currentRepo) ?? path.resolve(currentRepo)) : null;
   const paths = [
@@ -284,13 +573,18 @@ export function hqRepositoryCandidates(
     const chosen = destination ? findRepositoryEntry(destination, { repoPath, ...(url ? { repositoryUrl: url } : {}) }) : undefined;
     const isCurrent = repoPath === current;
     const attachedIn1x = attached.has(repoPath) || attached.has(path.resolve(raw));
+    const owner = others.find((other) => {
+      const held = findRepositoryEntry(other, { repoPath, ...(url ? { repositoryUrl: url } : {}) });
+      return held !== undefined && held.scope !== 'off';
+    });
     out.push({
       path: repoPath,
       ...(url ? { url } : {}),
       current: isCurrent,
       ...(chosen ? { chosen } : {}),
       attachedIn1x,
-      preselected: chosen ? chosen.scope !== 'off' : isCurrent || attachedIn1x,
+      preselected: owner ? false : chosen ? chosen.scope !== 'off' : isCurrent || attachedIn1x,
+      ...(owner ? { otherOrg: hqOrgLabel(hqDestinationOrg(owner)) } : {}),
     });
   }
   return out;

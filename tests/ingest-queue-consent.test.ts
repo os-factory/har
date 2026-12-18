@@ -299,18 +299,28 @@ describe('ingest queue: evidence a receiver cannot store, and Kerno consent at s
       expect(hqCalls(receiver.calls)).toHaveLength(0);
     });
 
-    it('the identity is the saved org, stable across token refresh, new on an org switch', () => {
+    it('the identity is the org a destination is bound to, stable across token refresh', () => {
       delete process.env.HAR_PORTAL_TOKEN;
+      const orgA = { org: 'http://hq.test#org-a' };
+      const orgB = { org: 'http://hq.test#org-b' };
       expect(hqConnectionIdentity()).toBeUndefined();
       connectPortal({ portalUrl: 'http://hq.test', workspaceId: 'org-a', token: 't1' });
-      const orgA = hqConnectionIdentity();
-      expect(orgA).toBe('http://hq.test#org-a');
+      // One login: a destination bound to no org (written by an earlier CLI) sends with it.
+      expect(hqConnectionIdentity()).toBe(orgA.org);
+      expect(hqConnectionIdentity(process.env, orgA)).toBe(orgA.org);
       connectPortal({ portalUrl: 'http://hq.test', workspaceId: 'org-a', token: 't2' });
-      expect(hqConnectionIdentity()).toBe(orgA);
+      expect(hqConnectionIdentity(process.env, orgA)).toBe(orgA.org);
+      // A second org is added next to the first, never in its place.
       connectPortal({ portalUrl: 'http://hq.test', workspaceId: 'org-b', token: 't3' });
-      expect(hqConnectionIdentity()).toBe('http://hq.test#org-b');
-      disconnectPortal();
+      expect(hqConnectionIdentity(process.env, orgA)).toBe(orgA.org);
+      expect(hqConnectionIdentity(process.env, orgB)).toBe(orgB.org);
+      // Bound to no org while two are logged in: no login, nothing sent.
       expect(hqConnectionIdentity()).toBeUndefined();
+      disconnectPortal(orgA.org);
+      expect(hqConnectionIdentity(process.env, orgA)).toBeUndefined();
+      expect(hqConnectionIdentity(process.env, orgB)).toBe(orgB.org);
+      disconnectPortal();
+      expect(hqConnectionIdentity(process.env, orgB)).toBeUndefined();
     });
 
     describe('purge', () => {
@@ -331,17 +341,32 @@ describe('ingest queue: evidence a receiver cannot store, and Kerno consent at s
         expect(summarizeTelemetrySpool().map((s) => s.receiver)).toEqual(['mission-control']);
       });
 
-      it('on an org switch at login', async () => {
-        await queueForHq();
-        spoolHqCopy({ identity: hqConnectionIdentity() as string, repositoryUrl: REPO_URL });
-        alignHqDestinationAfterLogin({ switchedOrg: true });
-        expect(summarizeIngestQueues().find((q) => q.destination === 'hq')?.depth).toBe(0);
-        expect(summarizeTelemetrySpool()).toEqual([]);
+      it('on logging out of one org: its queue and spool go, the other org keeps its own', async () => {
+        delete process.env.HAR_PORTAL_TOKEN;
+        connectPortal({ portalUrl: 'http://hq.test', workspaceId: 'org-a', token: 'key-a' });
+        connectPortal({ portalUrl: 'http://hq.test', workspaceId: 'org-b', token: 'key-b' });
+        const other = fs.mkdtempSync(path.join(tmp, 'other-'));
+        const orgA: HarDestination = { ...hqFor(tmp), org: 'http://hq.test#org-a' };
+        const orgB: HarDestination = {
+          ...hqFor(other),
+          name: 'kerno-b',
+          org: 'http://hq.test#org-b',
+          repositories: [{ path: other, scope: 'usage' }],
+        };
+        writeDestinations({ version: 2, destinations: [orgA, orgB] });
+        await publishIngest(records(), { destinations: [orgA], repoPath: tmp, drain: false });
+        await publishIngest(records(), { destinations: [orgB], repoPath: other, drain: false });
+        spoolHqCopy({ identity: 'http://hq.test#org-a', repositoryUrl: REPO_URL });
+        const depth = (name: string) => summarizeIngestQueues().find((q) => q.destination === name)?.depth;
+        expect([depth('hq'), depth('kerno-b')]).toEqual([1, 1]);
+
+        expect(purgeHqOutbox(process.env, { org: 'http://hq.test#org-a' })).toEqual({ queued: 1, spooled: 1 });
+        expect([depth('hq'), depth('kerno-b')]).toEqual([0, 1]);
       });
 
-      it('not on a login to the same org', async () => {
+      it('not on a login to an org already logged in', async () => {
         await queueForHq();
-        alignHqDestinationAfterLogin({ switchedOrg: false });
+        alignHqDestinationAfterLogin({ org: 'http://hq.test#org-a' });
         expect(summarizeIngestQueues().find((q) => q.destination === 'hq')?.depth).toBe(1);
       });
 

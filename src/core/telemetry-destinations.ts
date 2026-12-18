@@ -29,7 +29,13 @@ import { getControlApiUrl, isControlEnabled } from './control-config';
 import { buildOtelHookScopes } from './destination-scopes';
 import { kernoApiUrlFor } from './portal-hosts';
 import { warn } from '../utils/logging';
-import { getActivePortalConnection, portalTargetIdentityKey } from './portal-targets';
+import {
+  getActivePortalConnection,
+  getPortalConnection,
+  listPortalConnections,
+  portalTargetIdentityKey,
+  type PortalTargetRecord,
+} from './portal-targets';
 
 /**
  * The one destination list (ADR 0005 section 6): every place HAR sends
@@ -242,33 +248,63 @@ export function destinationIngestBaseUrl(destination: HarDestination): string | 
   return undefined;
 }
 
+/** What of a destination says which Kerno org it sends to. */
+export type HqOrgBinding = Pick<HarDestination, 'org'> | undefined;
+
 /**
- * The Kerno ingest key: `HAR_PORTAL_TOKEN`, else the saved connection's token
- * (`har kerno connect`). Read at send time, never stored in the destination list.
+ * The login an `hq` destination sends with: the org it is bound to
+ * (`destination.org`). A destination bound to no org (written before several
+ * orgs could be logged in), or no destination, takes the one login, and none
+ * while several are. Undefined when that login is missing.
  */
-export function resolveHqToken(env: NodeJS.ProcessEnv = process.env): string | undefined {
-  const fromEnv = env.HAR_PORTAL_TOKEN?.trim();
-  if (fromEnv) return fromEnv;
+export function hqConnectionFor(destination?: HqOrgBinding): PortalTargetRecord | undefined {
   try {
-    return getActivePortalConnection()?.token || undefined;
+    if (destination?.org) return getPortalConnection(destination.org) ?? undefined;
+    const logins = listPortalConnections();
+    return logins.length === 1 ? logins[0] : undefined;
   } catch {
     return undefined;
   }
 }
 
 /**
- * Which Kerno connection data goes to now, as a stable non-secret key: the
- * saved connection's portal and org (`<portal>#<org id>`, unchanged by token
- * refresh), or for a `HAR_PORTAL_TOKEN` override a digest of that key.
- * Undefined when HAR is not logged in. Queued Kerno data is bound to it at
+ * The Kerno ingest key of an `hq` destination: `HAR_PORTAL_TOKEN` (one org per
+ * run, every `hq` destination), else the token of the org it is bound to (see
+ * {@link hqConnectionFor}). Read at send time, never stored in the destination list.
+ */
+export function resolveHqToken(env: NodeJS.ProcessEnv = process.env, destination?: HqOrgBinding): string | undefined {
+  const fromEnv = env.HAR_PORTAL_TOKEN?.trim();
+  if (fromEnv) return fromEnv;
+  return hqConnectionFor(destination)?.token || undefined;
+}
+
+/**
+ * Which Kerno login an `hq` destination's data goes to now, as a stable
+ * non-secret key: its org's portal and id (`<portal>#<org id>`, unchanged by
+ * token refresh), or for a `HAR_PORTAL_TOKEN` override a digest of that key.
+ * Undefined when that org is not logged in. Queued Kerno data is bound to it at
  * enqueue time and sent only while it is unchanged.
  */
-export function hqConnectionIdentity(env: NodeJS.ProcessEnv = process.env): string | undefined {
+export function hqConnectionIdentity(
+  env: NodeJS.ProcessEnv = process.env,
+  destination?: HqOrgBinding,
+): string | undefined {
   const fromEnv = env.HAR_PORTAL_TOKEN?.trim();
   if (fromEnv) return `env:${createHash('sha256').update(fromEnv).digest('hex').slice(0, 32)}`;
+  const connection = hqConnectionFor(destination);
+  return connection?.token ? portalTargetIdentityKey(connection.portalUrl, connection.workspaceId) : undefined;
+}
+
+/**
+ * {@link hqConnectionIdentity} of the `hq` destination named `name` (an OTLP
+ * copy or spool entry knows its destination by name only). Undefined when it
+ * is gone or its org is not logged in.
+ */
+export function hqConnectionIdentityOf(name: string, env: NodeJS.ProcessEnv = process.env): string | undefined {
   try {
-    const connection = getActivePortalConnection();
-    return connection?.token ? portalTargetIdentityKey(connection.portalUrl, connection.workspaceId) : undefined;
+    const destination = readDestinations(env).destinations.find((entry) => entry.name === name);
+    if (env.HAR_PORTAL_TOKEN?.trim()) return hqConnectionIdentity(env, destination);
+    return destination ? hqConnectionIdentity(env, destination) : undefined;
   } catch {
     return undefined;
   }
@@ -285,7 +321,7 @@ export function resolveDestinationHeaders(
 ): Record<string, string> | undefined {
   const headers = { ...destination.headers };
   if (destination.auth?.kind === 'hq-token') {
-    const token = resolveHqToken(env);
+    const token = resolveHqToken(env, destination);
     if (!token) return undefined;
     headers.Authorization = `Bearer ${token}`;
   }
@@ -295,17 +331,21 @@ export function resolveDestinationHeaders(
 /**
  * Default ingest base URL of an `hq` destination: `HAR_KERNO_INGEST_URL` (or
  * the 2.x `HAR_HQ_INGEST_URL`), else
- * derived from the Kerno URL (`HAR_PORTAL_URL` or the saved connection): the
+ * derived from the Kerno URL (`HAR_PORTAL_URL`, else `connection`'s portal, else
+ * the most recent login's): the
  * API host's `/api/har/ingest` when HAR knows it, else `<portal>/ingest`.
  */
-export function defaultHqIngestBaseUrl(env: NodeJS.ProcessEnv = process.env): string | undefined {
+export function defaultHqIngestBaseUrl(
+  env: NodeJS.ProcessEnv = process.env,
+  connection?: Pick<PortalTargetRecord, 'portalUrl'>,
+): string | undefined {
   if (usesLegacyHqIngestUrl(env) && !legacyIngestUrlWarned) {
     legacyIngestUrlWarned = true;
     warn(LEGACY_HQ_INGEST_URL_DEPRECATION);
   }
   const override = env[HQ_INGEST_URL_ENV]?.trim() || env[LEGACY_HQ_INGEST_URL_ENV]?.trim();
   if (override) return override.replace(/\/+$/, '');
-  let portalUrl = env.HAR_PORTAL_URL?.trim();
+  let portalUrl = env.HAR_PORTAL_URL?.trim() || connection?.portalUrl;
   if (!portalUrl) {
     try {
       portalUrl = getActivePortalConnection()?.portalUrl;
@@ -474,6 +514,8 @@ export function buildLangfuseDestination(options: {
 export function buildHqDestination(options: {
   name?: string;
   baseUrl: string;
+  /** The org it sends to (`<portal>#<org id>`). */
+  org?: string;
   signals?: OtlpSignal[];
   records?: boolean;
   proofs?: boolean;
@@ -490,6 +532,7 @@ export function buildHqDestination(options: {
     enabled: options.enabled ?? true,
     baseUrl: options.baseUrl,
     auth: { kind: 'hq-token' },
+    ...(options.org ? { org: options.org } : {}),
     signals: options.signals ?? [...defaults.signals],
     records: options.records ?? defaults.records,
     proofs: options.proofs ?? defaults.proofs,

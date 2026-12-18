@@ -252,7 +252,7 @@ function consentFor(
   repository: () => Omit<IngestQueueConsent, 'identity'>,
 ): IngestQueueConsent | null | undefined {
   if (destination.auth?.kind !== 'hq-token') return null;
-  const identity = hqConnectionIdentity(env);
+  const identity = hqConnectionIdentity(env, destination);
   return identity ? { identity, ...repository() } : undefined;
 }
 

@@ -690,7 +690,7 @@ export function resolveQueueReceiver(
       headers,
       ...holds,
       consent: {
-        currentIdentity: () => hqConnectionIdentity(env),
+        currentIdentity: () => hqConnectionIdentity(env, destination),
         accepts: (target, kind) => {
           try {
             return destinationAcceptsRepository(destination, target, kind);

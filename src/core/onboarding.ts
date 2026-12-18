@@ -15,10 +15,7 @@ import {
   writeTelemetryLevel,
   type TelemetryLevel,
 } from './telemetry-config';
-import {
-  displayPortalTargetLabel,
-  getActivePortalConnection,
-} from './portal-targets';
+import { displayPortalTargetLabel, portalConnectionKey } from './portal-targets';
 import { ensureTelemetryInfrastructure } from './telemetry-ensure';
 import { repositoryKey, resolveRepositoryReference } from './destination-scopes';
 
@@ -30,7 +27,7 @@ function hasUrlOrigin(repoPath: string): boolean {
     return false;
   }
 }
-import { chooseHqRepositories } from './hq-repositories';
+import { chooseHqRepositories, hqConnectionForRepository } from './hq-repositories';
 import {
   DOCKER_INSTALL_URL,
   detectDockerStatus,
@@ -243,13 +240,15 @@ export async function applyOnboardingTelemetry(
  * logged in to Kerno (nothing to apply) or no choice was made.
  */
 export function applyOnboardingHqTrajectory(forward: boolean | undefined, repoPath = '.'): boolean | null {
-  const connection = getActivePortalConnection();
+  const connection = hqConnectionForRepository(repoPath);
   if (!connection || forward === undefined) return null;
   try {
     const reference = resolveRepositoryReference(repoPath);
-    chooseHqRepositories([
-      forward ? { reference, scope: 'full', content: 'raw' } : { reference, scope: 'outline' },
-    ]);
+    chooseHqRepositories(
+      [forward ? { reference, scope: 'full', content: 'raw' } : { reference, scope: 'outline' }],
+      process.env,
+      { org: portalConnectionKey(connection) },
+    );
   } catch (err) {
     warn(`Could not update what Kerno receives: ${err instanceof Error ? err.message : String(err)}`);
     return null;
@@ -268,13 +267,15 @@ export function applyOnboardingHqTrajectory(forward: boolean | undefined, repoPa
  * proofs. Returns the scope, or null when not connected or it failed.
  */
 export function applyOnboardingHqScope(scope: 'usage' | 'outline' | 'full', repoPath = '.'): 'usage' | 'outline' | 'full' | null {
-  const connection = getActivePortalConnection();
+  const connection = hqConnectionForRepository(repoPath);
   if (!connection) {
     warn('Kerno: not signed in, so this repository is not sent. Sign in and add it: har kerno connect');
     return null;
   }
   try {
-    chooseHqRepositories([{ reference: resolveRepositoryReference(repoPath), scope }]);
+    chooseHqRepositories([{ reference: resolveRepositoryReference(repoPath), scope }], process.env, {
+      org: portalConnectionKey(connection),
+    });
   } catch (err) {
     warn(`Could not add this repository to Kerno: ${err instanceof Error ? err.message : String(err)}`);
     return null;

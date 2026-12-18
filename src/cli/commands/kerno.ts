@@ -21,21 +21,28 @@ import {
   backfillHqRepositories,
   chooseHqRepositories,
   defaultHqScope,
+  hqOrgLabel,
   hqRepositoryCandidates,
   hqRepositoryCheckouts,
+  HqRepositoryConflictError,
   listHqRepositories,
+  moveHqRepositories,
+  orgChoiceLabel,
   removeHqRepositories,
+  resolveHqOrg,
   type HqRepositoryCandidate,
   type HqRepositoryChoice,
   type HqRepositoriesWrite,
 } from '../../core/hq-repositories';
-import { purgeHqOutbox } from '../../core/hq-outbox';
 import { hqLoginDefaults } from '../../core/hq-upgrade';
 import type { KernoOrgTarget } from '../../core/kerno-org-url';
-import { describeHqStatus, disconnectHq, runPortalConnect, type HqStatus } from '../../core/portal-connect';
+import { describeHqStatus, disconnectHq, hqStatusJson, runPortalConnect, type HqStatus } from '../../core/portal-connect';
 import {
   displayPortalTargetLabel,
+  listPortalConnections,
+  portalConnectionKey,
   redactPortalTargetRecord,
+  type PortalTargetRecord,
 } from '../../core/portal-targets';
 import { describeTelemetryLevel, getTelemetryLevel, levelIncludes } from '../../core/telemetry-config';
 import {
@@ -56,6 +63,7 @@ const PORTAL_SOURCE_LABEL: Record<PortalUrlSource, string> = {
 };
 
 interface ScopeFlags {
+  org?: string;
   repo?: string[];
   scope?: string;
   content?: string;
@@ -87,6 +95,12 @@ function scopeOptions(y: Argv, repoDescribe: string): Argv {
     });
 }
 
+/** Shown in `har kerno --help`: several orgs, one org per repository, one org per agent session. */
+export const MULTI_ORG_NOTE =
+  'Several orgs: run har kerno connect once per org. Each repository goes to one org (har kerno repos move to change it). ' +
+  'An agent session goes to the org of the repository it started in: work it does in another org\'s repository in the same session ' +
+  '(prompts, replies, commands) goes there too. Start a separate session in that repository to keep the orgs apart.';
+
 /** Printed (stderr) when the 2.x `har hq` name is used: it still works, for now. */
 export const HQ_ALIAS_DEPRECATION = 'har hq is deprecated — HAR HQ is now Kerno: use har kerno';
 
@@ -108,15 +122,21 @@ function kernoCommandModule(name: 'kerno' | 'hq') {
     describe: deprecated ? (false as const) : 'Kerno hosted portal: log in, and choose which repositories it receives',
     builder: (yargs: Argv) =>
       yargs
+        .epilogue(MULTI_ORG_NOTE)
         .command(
           'connect',
-          'Log in to a Kerno org (browser SSO), then choose which repositories it receives and at what scope',
+          'Log in to a Kerno org (browser SSO), then choose which repositories it receives and at what scope. Run it again to add another org',
           (y: Argv) =>
             scopeOptions(
               y
                 .option('portal', {
                   type: 'string',
                   describe: `Portal base URL (or HAR_PORTAL_URL; default ${DEFAULT_PORTAL_URL})`,
+                })
+                .option('org', {
+                  type: 'string',
+                  describe:
+                    'Org id to preselect in the browser login. Logging in to another org adds it: each org keeps its own repositories, and a repository goes to one org',
                 })
                 .option('api-key', {
                   type: 'string',
@@ -140,14 +160,19 @@ function kernoCommandModule(name: 'kerno' | 'hq') {
         )
         .command(
           'repos [action] [repos..]',
-          'List, add or remove the repositories Kerno receives',
+          'List, add, remove or move (to another org) the repositories Kerno receives',
           (y: Argv) =>
             scopeOptions(
               y
                 .positional('action', {
                   type: 'string',
-                  choices: ['list', 'add', 'remove'],
+                  choices: ['list', 'add', 'remove', 'move'],
                   default: 'list',
+                })
+                .option('org', {
+                  type: 'string',
+                  describe:
+                    'The org (alias, name or id, as har kerno status shows): add sends to it, move moves to it, remove and list stick to it. Needed when logged in to several orgs',
                 })
                 .positional('repos', {
                   type: 'string',
@@ -168,9 +193,13 @@ function kernoCommandModule(name: 'kerno' | 'hq') {
         )
         .command(
           'disconnect',
-          'Log out of Kerno (nothing is sent there until you connect again)',
-          (y: Argv) => y.option('json', { type: 'boolean', default: false }),
-          (argv) => run(handleHqDisconnect)(argv as { json: boolean }),
+          'Log out of a Kerno org (nothing is sent there until you connect again); the other orgs keep sending',
+          (y: Argv) =>
+            y
+              .option('org', { type: 'string', describe: 'The org to log out of (needed when logged in to several)' })
+              .option('all', { type: 'boolean', default: false, describe: 'Log out of every org' })
+              .option('json', { type: 'boolean', default: false }),
+          (argv) => run(handleHqDisconnect)(argv as unknown as HqDisconnectArgs),
         )
         .demandCommand(1, 'Please specify a subcommand: connect, repos, status, disconnect'),
     handler: () => {},
@@ -211,9 +240,10 @@ function parseScopeFlags(flags: ScopeFlags): { scope?: DestinationRepositoryScop
 }
 
 /** The exact command that chooses repositories later. */
-function chooseCommand(repos: readonly string[], scope = 'usage'): string {
+function chooseCommand(repos: readonly string[], scope = 'usage', org?: PortalTargetRecord): string {
   const targets = repos.length > 0 ? repos : ['.'];
-  return `har kerno repos add ${targets.map(shellWord).join(' ')} --scope ${scope}`;
+  const orgFlag = org && listPortalConnections().length > 1 ? ` --org ${shellWord(org.alias)}` : '';
+  return `har kerno repos add ${targets.map(shellWord).join(' ')} --scope ${scope}${orgFlag}`;
 }
 
 function shellWord(value: string): string {
@@ -274,6 +304,7 @@ async function promptScope(
 
 function candidateLabel(candidate: HqRepositoryCandidate): string {
   const notes = [
+    ...(candidate.otherOrg ? [`goes to ${candidate.otherOrg}`] : []),
     ...(candidate.current ? ['this repository'] : []),
     ...(candidate.chosen ? [`now: ${candidate.chosen.scope}`] : []),
     ...(!candidate.chosen && candidate.attachedIn1x ? ['sent in 1.x'] : []),
@@ -283,9 +314,13 @@ function candidateLabel(candidate: HqRepositoryCandidate): string {
 }
 
 /** Interactive: which repositories, then one scope for all (or one per repository). */
-async function promptRepositoryChoices(orgLabel: string, currentRepo: string | null): Promise<HqRepositoryChoice[]> {
+async function promptRepositoryChoices(
+  orgLabel: string,
+  currentRepo: string | null,
+  org: string,
+): Promise<HqRepositoryChoice[]> {
   const defaults = hqLoginDefaults();
-  const candidates = hqRepositoryCandidates(currentRepo, { attachedIn1x: defaults?.repositories ?? [] });
+  const candidates = hqRepositoryCandidates(currentRepo, { attachedIn1x: defaults?.repositories ?? [], org });
   if (candidates.length === 0) {
     info('No repository registered on this machine yet: run har kerno repos add <path> --scope usage from one later.');
     return [];
@@ -299,6 +334,8 @@ async function promptRepositoryChoices(orgLabel: string, currentRepo: string | n
         name: candidateLabel(candidate),
         value: candidate.path,
         checked: candidate.preselected,
+        // A repository goes to one org: another org's is moved (har kerno repos move), not chosen here.
+        ...(candidate.otherOrg ? { disabled: 'har kerno repos move to send it here instead' } : {}),
       })),
     },
   ]);
@@ -406,6 +443,14 @@ interface HqConnectArgs extends ScopeFlags {
   deprecated?: boolean;
 }
 
+/** One line on the other orgs still logged in, after a login. */
+function printOtherOrgs(others: readonly PortalTargetRecord[]): void {
+  if (others.length === 0) return;
+  info(
+    `Also logged in to ${others.map(displayPortalTargetLabel).join(', ')}: each org keeps its own repositories (har kerno status).`,
+  );
+}
+
 export async function handleHqConnect(argv: HqConnectArgs): Promise<void> {
   if (argv.deprecated) {
     warn('har control login is deprecated — use har kerno connect');
@@ -429,14 +474,18 @@ export async function handleHqConnect(argv: HqConnectArgs): Promise<void> {
 
   const current = currentRepository();
   const repoFlags = argv.repo ?? [];
+  let loggedIn: PortalTargetRecord | undefined;
   try {
-    const { record, replaced } = await runPortalConnect({
+    const { record, others } = await runPortalConnect({
       portalUrl,
       apiKey: argv.apiKey,
       ...(current?.path ? { repoPath: current.path } : {}),
+      ...(argv.org ? { org: argv.org } : {}),
     });
+    loggedIn = record;
+    const org = portalConnectionKey(record);
     const label = displayPortalTargetLabel(record);
-    const forgotten = alignHqDestinationAfterLogin({ switchedOrg: replaced !== null });
+    alignHqDestinationAfterLogin({ org });
 
     // Repositories and scope: from the flags, else asked on a TTY, else none (print the command).
     let choices: HqRepositoryChoice[] | undefined;
@@ -448,33 +497,35 @@ export async function handleHqConnect(argv: HqConnectArgs): Promise<void> {
     const ask = !choices && !argv.yes && !argv.json && isInteractive();
 
     if (!argv.json) {
-      if (replaced) {
-        warn(`Switched org: ${displayPortalTargetLabel(replaced)} → ${label}. Nothing is sent to the previous org any more.`);
-        if (forgotten.length > 0) info(`${forgotten.length} repositories chosen for the previous org are no longer sent; choose again below.`);
-      }
       success(`Logged in to ${label}`);
       if (record.email) info(`Account: ${record.email}`);
+      printOtherOrgs(others);
     }
 
-    if (ask) choices = await promptRepositoryChoices(label, current?.path ?? null);
+    if (ask) choices = await promptRepositoryChoices(label, current?.path ?? null, org);
     const backfill = argv.backfill !== false;
-    const written = choices && choices.length > 0 ? chooseHqRepositories(choices, process.env, { backfill }) : undefined;
+    const written = choices && choices.length > 0 ? chooseHqRepositories(choices, process.env, { backfill, org }) : undefined;
     // Repositories chosen before this login: nothing was queued for them while logged out.
-    const kept = written ? [] : listHqRepositories().filter((entry) => entry.scope !== 'off');
-    const backfilled = written ? written.backfill : backfill && kept.length > 0 ? backfillHqRepositories(kept) : undefined;
+    const kept = written ? [] : listHqRepositories(process.env, org).filter((entry) => entry.scope !== 'off');
+    const backfilled = written
+      ? written.backfill
+      : backfill && kept.length > 0
+        ? backfillHqRepositories(kept)
+        : undefined;
 
     if (argv.json) {
       const status = describeHqStatus();
+      const own = status.repositories.filter((entry) => entry.org === org);
       process.stdout.write(
         JSON.stringify(
           {
             ok: true,
             connection: redactPortalTargetRecord(record),
-            replaced: replaced ? redactPortalTargetRecord(replaced) : null,
+            others: others.map(redactPortalTargetRecord),
             chosen: written?.entries ?? [],
-            repositories: status.repositories,
+            repositories: own,
             backfill: backfilled ?? null,
-            next: status.repositories.some((entry) => entry.scope !== 'off') ? null : chooseCommand(repoFlags),
+            next: own.some((entry) => entry.scope !== 'off') ? null : chooseCommand(repoFlags, 'usage', record),
           },
           null,
           2,
@@ -492,15 +543,18 @@ export async function handleHqConnect(argv: HqConnectArgs): Promise<void> {
         for (const entry of kept) info(`  ${describeRepositoryEntry(entry)}`);
         printBackfill(backfilled, kept);
       } else {
-        info('No repository chosen: nothing is sent to Kerno yet. Choose with:');
-        info(`  ${chooseCommand(repoFlags)}`);
+        info(`No repository chosen: nothing is sent to ${label} yet. Choose with:`);
+        info(`  ${chooseCommand(repoFlags, 'usage', record)}`);
         info('  (scopes: off, usage, outline, full; with full, --content none|redacted|masked|raw)');
       }
     } else {
-      info('No repository chosen: nothing is sent to Kerno. Choose later with: har kerno repos add <repo> --scope usage');
+      info(`No repository chosen: nothing is sent to ${label}. Choose later with: ${chooseCommand([], 'usage', record)}`);
     }
     printAgentTelemetryNote(describeHqStatus());
   } catch (err) {
+    if (err instanceof HqRepositoryConflictError && loggedIn) {
+      return finishWithError(err, `Logged in to ${displayPortalTargetLabel(loggedIn)}, but not sent: ${err.message}`);
+    }
     return finishWithError(err, `Connect failed: ${(err as Error).message}`);
   }
 }
@@ -512,35 +566,40 @@ function savedPortal(): { portalUrl: string; source: string } {
 
 /**
  * The sign-in half of `har kerno connect`, for onboarding: the browser login and
- * the Kerno destination aligned with the org, without choosing repositories
+ * the org's Kerno destination aligned with it, without choosing repositories
  * (onboarding adds this repository later, with the rest of its writes). The
- * portal is the saved or default one; nothing is asked. Returns the org's
- * label, or null when the sign-in did not complete (said, with the retry).
+ * portal is the saved or default one; nothing is asked. Other orgs stay logged
+ * in. Returns the org's label and key, or null when the sign-in did not
+ * complete (said, with the retry).
  *
  * With a `target` (`har onboard --kerno <url>`) it signs in to that portal,
  * asks the browser to preselect its org, warns when another org was picked
  * there, and throws instead of returning null: onboarding cannot go on without it.
  */
-export async function signInToHq(options: { repoPath: string; target?: KernoOrgTarget }): Promise<{ label: string } | null> {
+export async function signInToHq(options: {
+  repoPath: string;
+  target?: KernoOrgTarget;
+}): Promise<{ label: string; org: string } | null> {
   const { target } = options;
   const { portalUrl, source } = target ? { portalUrl: target.portalUrl, source: '--kerno' } : savedPortal();
   info(`Signing in to Kerno: ${portalUrl} (${source})`);
   try {
-    const { record, replaced } = await runPortalConnect({
+    const { record, others } = await runPortalConnect({
       portalUrl,
       repoPath: options.repoPath,
       ...(target?.orgId ? { org: target.orgId } : {}),
     });
-    alignHqDestinationAfterLogin({ switchedOrg: replaced !== null });
+    const org = portalConnectionKey(record);
+    alignHqDestinationAfterLogin({ org });
     const label = displayPortalTargetLabel(record);
-    if (replaced) warn(`Switched org: ${displayPortalTargetLabel(replaced)} → ${label}. Nothing is sent to the previous org any more.`);
     success(`Logged in to ${label}${record.email ? ` (${record.email})` : ''}`);
+    printOtherOrgs(others);
     if (target?.orgId && record.workspaceId !== target.orgId) {
       warn(
         `Another org was chosen in the browser: signed in to ${label}, not org ${target.orgId} from --kerno. This repository goes to ${label}.`,
       );
     }
-    return { label };
+    return { label, org };
   } catch (err) {
     if (target) throw err;
     warn(`Kerno sign-in did not complete: ${err instanceof Error ? err.message : String(err)}. Later: har kerno connect`);
@@ -563,9 +622,15 @@ interface HqReposArgs extends ScopeFlags {
   yes?: boolean;
 }
 
+/** The org `--org` names (key and label), else the one login; undefined when logged in to none. Throws on an unknown or missing --org. */
+function orgFromFlag(flag: string | undefined): { key: string; label: string; record: PortalTargetRecord } | undefined {
+  const record = resolveHqOrg(flag);
+  return record ? { key: portalConnectionKey(record), label: displayPortalTargetLabel(record), record } : undefined;
+}
+
 async function handleHqRepos(argv: HqReposArgs): Promise<void> {
   const action = argv.action ?? 'list';
-  if (action === 'list') return handleHqStatus({ json: argv.json === true });
+  if (action === 'list') return handleHqStatus({ json: argv.json === true, ...(argv.org ? { org: argv.org } : {}) });
   let flags: ReturnType<typeof parseScopeFlags>;
   try {
     flags = parseScopeFlags(argv);
@@ -577,7 +642,9 @@ async function handleHqRepos(argv: HqReposArgs): Promise<void> {
   try {
     const references = (named.length > 0 ? named : ['.']).map((repo) => resolveRepositoryReference(repo));
     if (action === 'remove') {
-      const removedEntries = removeHqRepositories(references);
+      // A repository goes to one org: remove it from whichever has it (--org: from that one only).
+      const org = argv.org ? orgFromFlag(argv.org) : undefined;
+      const removedEntries = removeHqRepositories(references, process.env, org ? { org: org.key } : {});
       const removed = removedEntries.length;
       // A checkout of a remote removes the remote: name every checkout that stops.
       const checkouts = hqRepositoryCheckouts(removedEntries);
@@ -595,7 +662,7 @@ async function handleHqRepos(argv: HqReposArgs): Promise<void> {
         );
         return;
       }
-      if (removed === 0) info('None of these repositories was sent to Kerno.');
+      if (removed === 0) info(`None of these repositories was sent to ${org ? org.label : 'Kerno'}.`);
       else success(`Kerno no longer receives ${removed === 1 ? 'this repository' : `these ${removed} repositories`}.`);
       removedEntries.forEach((entry, index) => {
         const named = new Set(references.flatMap((reference) => (reference.path ? [reference.path] : [])));
@@ -607,14 +674,54 @@ async function handleHqRepos(argv: HqReposArgs): Promise<void> {
       return;
     }
 
+    if (action === 'move') {
+      const org = orgFromFlag(argv.org);
+      if (!org) {
+        error('Not logged in to Kerno: log in to the org to move to first (har kerno connect).');
+        return finishCommand(1);
+      }
+      const moved = moveHqRepositories(references, org.key, process.env, {
+        ...(flags.scope ? { scope: flags.scope } : {}),
+        ...(flags.content ? { content: flags.content } : {}),
+        backfill: argv.backfill !== false,
+      });
+      if (argv.json) {
+        process.stdout.write(
+          JSON.stringify(
+            {
+              org: redactPortalTargetRecord(org.record),
+              moved: moved.entries.map((entry, index) => ({ ...entry, from: moved.movedFrom[index] ?? null })),
+              repositories: moved.destination.repositories ?? [],
+              backfill: moved.backfill ?? null,
+            },
+            null,
+            2,
+          ) + '\n',
+        );
+        return;
+      }
+      for (const from of new Set(moved.movedFrom)) {
+        if (from) info(`Moved from ${hqOrgLabel(from)}: what was queued for it there is deleted, not sent.`);
+      }
+      printChosen(moved, org.label);
+      printBackfill(moved.backfill, moved.entries);
+      printAgentTelemetryNote(describeHqStatus());
+      return;
+    }
+
+    const org = orgFromFlag(argv.org);
     let scope = flags.scope;
     let content = flags.content;
     if (!scope) {
       if (argv.yes || argv.json || !isInteractive()) {
-        error(`Choose a scope: ${chooseCommand(named)}   (off, usage, outline, full; with full, --content none|redacted|masked|raw)`);
+        error(`Choose a scope: ${chooseCommand(named, 'usage', org?.record)}   (off, usage, outline, full; with full, --content none|redacted|masked|raw)`);
         return finishCommand(1);
       }
-      const answer = await promptScope('What should Kerno receive from it?', defaultHqScope(hqLoginDefaults()), false);
+      const answer = await promptScope(
+        `What should ${org ? org.label : 'Kerno'} receive from it?`,
+        defaultHqScope(hqLoginDefaults()),
+        false,
+      );
       if (answer === 'per-repository') return;
       scope = answer.scope;
       content = answer.content;
@@ -622,20 +729,25 @@ async function handleHqRepos(argv: HqReposArgs): Promise<void> {
     const written = chooseHqRepositories(
       references.map((reference) => ({ reference, scope: scope!, ...(content ? { content } : {}) })),
       process.env,
-      { backfill: argv.backfill !== false },
+      { backfill: argv.backfill !== false, ...(org ? { org: org.key } : {}) },
     );
     if (argv.json) {
       process.stdout.write(
         JSON.stringify(
-          { chosen: written.entries, repositories: written.destination.repositories ?? [], backfill: written.backfill ?? null },
+          {
+            ...(org ? { org: redactPortalTargetRecord(org.record) } : {}),
+            chosen: written.entries,
+            repositories: written.destination.repositories ?? [],
+            backfill: written.backfill ?? null,
+          },
           null,
           2,
         ) + '\n',
       );
       return;
     }
-    printChosen(written, 'Kerno');
-    if (!describeHqStatus().connection && !process.env.HAR_PORTAL_TOKEN) {
+    printChosen(written, org ? org.label : 'Kerno');
+    if (!org && !process.env.HAR_PORTAL_TOKEN) {
       info(
         argv.backfill === false
           ? 'Not logged in: nothing is sent until you log in with har kerno connect.'
@@ -651,66 +763,100 @@ async function handleHqRepos(argv: HqReposArgs): Promise<void> {
   }
 }
 
-async function handleHqStatus(argv: { json: boolean }): Promise<void> {
-  const status = describeHqStatus();
-  const { connection } = status;
+async function handleHqStatus(argv: { json: boolean; org?: string }): Promise<void> {
+  let status = describeHqStatus();
+  if (argv.org) {
+    try {
+      const org = orgFromFlag(argv.org);
+      status = { ...status, orgs: status.orgs.filter((entry) => entry.key === org?.key) };
+    } catch (err) {
+      error((err as Error).message);
+      return finishCommand(1);
+    }
+  }
 
   if (argv.json) {
-    process.stdout.write(
-      JSON.stringify(
-        {
-          connection: connection
-            ? { ...redactPortalTargetRecord(connection), label: displayPortalTargetLabel(connection) }
-            : null,
-          envToken: status.envToken,
-          repositories: status.repositories,
-          destinationEnabled: status.destinationEnabled,
-          telemetryLevel: status.telemetryLevel,
-          agentTelemetryScoped: status.agentTelemetryScoped,
-          hint: status.hint ?? null,
-        },
-        null,
-        2,
-      ) + '\n',
-    );
+    process.stdout.write(JSON.stringify(hqStatusJson(status), null, 2) + '\n');
     return;
   }
 
   header('har kerno status');
-  if (connection) {
-    info(displayPortalTargetLabel(connection));
-    info(`  portal: ${connection.portalUrl}`);
-    if (connection.email) info(`  account: ${connection.email}`);
-  } else if (status.envToken) {
-    info('Using HAR_PORTAL_TOKEN (no stored login).');
-  } else {
+  if (status.envToken) info('Using HAR_PORTAL_TOKEN for this run: every chosen repository is sent with it (one org per run).');
+  if (status.orgs.length === 0 && !status.envToken) {
     info('Not logged in to Kerno: nothing is sent there.');
-  }
-  if (status.repositories.length === 0) {
     info('  repositories: none chosen — nothing is sent (har kerno repos add <repo> --scope usage)');
-  } else {
-    info('  repositories:');
-    for (const entry of status.repositories) info(`    ${describeRepositoryEntry(entry, entry.checkouts)}`);
-    if (!status.destinationEnabled) warn('  the hq destination is disabled: nothing is sent');
+  }
+  const several = status.orgs.length > 1;
+  for (const org of status.orgs) {
+    if (org.connection) {
+      info(`${displayPortalTargetLabel(org.connection)}${several ? `  (--org ${org.connection.alias})` : ''}`);
+      info(`  portal: ${org.connection.portalUrl}`);
+      if (org.connection.email) info(`  account: ${org.connection.email}`);
+    } else if (org.key) {
+      info(`${org.key}: logged out — nothing is sent there; its repositories are kept for the next login (har kerno connect)`);
+    } else {
+      warn(
+        `Repositories bound to no org (${org.destination}): nothing is sent while several orgs are logged in. Send them to one: har kerno repos move <repo> --org <org>`,
+      );
+    }
+    if (org.repositories.length === 0) {
+      info(`  repositories: none chosen — nothing is sent (${chooseCommand([], 'usage', org.connection ?? undefined)})`);
+    } else {
+      info('  repositories:');
+      for (const entry of org.repositories) info(`    ${describeRepositoryEntry(entry, entry.checkouts)}`);
+      if (!org.destinationEnabled) warn(`  the ${org.destination ?? 'hq'} destination is disabled: nothing is sent`);
+    }
+  }
+  if (several) {
+    info('An agent session goes to the org of the repository it started in, whatever other repository it works in.');
   }
   info(`  local telemetry: ${describeTelemetryLevel(status.telemetryLevel).label} (caps every destination — har telemetry on --level <level>)`);
   printAgentTelemetryNote(status);
   if (status.hint) info(status.hint);
 }
 
-async function handleHqDisconnect(argv: { json: boolean }): Promise<void> {
-  const removed = disconnectHq();
-  // Nothing queued for this login is sent after it ends.
-  purgeHqOutbox();
-  if (!removed) {
+interface HqDisconnectArgs {
+  org?: string;
+  all?: boolean;
+  json?: boolean;
+}
+
+async function handleHqDisconnect(argv: HqDisconnectArgs): Promise<void> {
+  let org: string | undefined;
+  if (!argv.all) {
+    try {
+      const target = resolveHqOrg(argv.org);
+      if (!target) {
+        error('Not connected to a Kerno org.');
+        return finishCommand(1);
+      }
+      org = portalConnectionKey(target);
+    } catch (err) {
+      error(`${(err as Error).message}${argv.org ? '' : ', or --all'}`);
+      return finishCommand(1);
+    }
+  }
+  // Nothing queued for a login is sent after it ends; the other orgs keep theirs.
+  const removed = disconnectHq(org);
+  if (removed.length === 0) {
     error('Not connected to a Kerno org.');
     return finishCommand(1);
   }
 
   if (argv.json) {
-    process.stdout.write(JSON.stringify({ removed: redactPortalTargetRecord(removed) }, null, 2) + '\n');
+    process.stdout.write(
+      JSON.stringify(
+        { removed: removed.length === 1 ? redactPortalTargetRecord(removed[0]) : null, removedOrgs: removed.map(redactPortalTargetRecord) },
+        null,
+        2,
+      ) + '\n',
+    );
     return;
   }
   header('har kerno disconnect');
-  success(`Logged out of ${displayPortalTargetLabel(removed)}. The chosen repositories are kept for the next login.`);
+  for (const record of removed) {
+    success(`Logged out of ${displayPortalTargetLabel(record)}. Its chosen repositories are kept for the next login.`);
+  }
+  const left = listPortalConnections();
+  if (left.length > 0) info(`Still logged in to ${left.map(orgChoiceLabel).join(', ')}.`);
 }

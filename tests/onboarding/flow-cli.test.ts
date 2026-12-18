@@ -77,8 +77,9 @@ jest.mock('../../src/core/portal-connect', () => {
     runPortalConnect: jest.fn(async (input: { portalUrl: string; org?: string }) => {
       signIns.push(input.portalUrl);
       signInOrgs.push(input.org);
-      const { connectPortal } = jest.requireActual('../../src/core/portal-targets');
-      return connectPortal({
+      const { connectPortal, listPortalConnections } = jest.requireActual('../../src/core/portal-targets');
+      const before = listPortalConnections() as Array<{ workspaceId: string; portalUrl: string }>;
+      const result = connectPortal({
         portalUrl: input.portalUrl,
         workspaceId: pickedOrg ?? input.org ?? 'ws-1',
         workspaceSlug: 'acme',
@@ -86,6 +87,10 @@ jest.mock('../../src/core/portal-connect', () => {
         token: 'test-token',
         email: 'dev@example.test',
       });
+      const others = before.filter(
+        (record) => record.portalUrl !== result.record.portalUrl || record.workspaceId !== result.record.workspaceId,
+      );
+      return { ...result, others };
     }),
   };
 });
@@ -257,6 +262,7 @@ const REAL_FILES = [
   '.har/error-reporting.json',
   '.har/destinations/destinations.json',
   '.har/portal-targets.json',
+  '.har/kerno-orgs.json',
   '.gitconfig',
 ].map((relative) => path.join(REAL_HOME, relative));
 const fingerprint = () => REAL_FILES.map((file) => (fs.existsSync(file) ? read(file) : null));
@@ -532,9 +538,9 @@ describe('har onboard: seven steps', () => {
         // The sign-in is the only write before the Apply step.
         const written = Object.keys(snapshot(home)).filter((file) => !(file in homeBefore));
         // The login Kerno keeps (and the HQ destination it aligns): nothing else.
-        expect(written).toContain('.har/portal-targets.json');
+        expect(written).toContain('.har/kerno-orgs.json');
         for (const file of written) {
-          expect(['.har/portal-targets.json', '.har/credentials.json', '.har/destinations/destinations.json']).toContain(
+          expect(['.har/kerno-orgs.json', '.har/portal-targets.json', '.har/destinations/destinations.json']).toContain(
             file,
           );
         }
@@ -730,16 +736,19 @@ describe('har onboard --kerno <portal>/<orgId>: onboarding started from the Kern
     expect(hqRepositories()).toEqual([expect.objectContaining({ scope: 'outline' })]);
   });
 
-  it('another org: says in one line it switches from the current connection, then signs in', async () => {
+  it('another org: signs in to it and keeps the org already logged in', async () => {
     const repo = gitRepo();
     connectTo('https://portal.kerno.test', 'org-1', 'One');
     answer({});
 
     const output = await onboard(repo, '--yes', '--skip-guide', '--profile', 'cli', '--agent-slots', '2', '--no-plugins', '--no-control', '--kerno', KERNO);
 
-    expect(output).toContain('Kerno: switching from One @ portal.kerno.test to org org-7 @ portal.kerno.test, from --kerno: signing in in the browser.');
-    expect(output.indexOf('Kerno: switching from')).toBeLessThan(output.indexOf('Signing in to Kerno'));
+    expect(output).toContain('Kerno: signing in to org org-7 @ portal.kerno.test, from --kerno, in the browser.');
+    expect(output).toContain('Also logged in to One @ portal.kerno.test: each org keeps its own repositories (har kerno status).');
+    expect(output).not.toContain('switching from');
     expect(signInOrgs).toEqual(['org-7']);
+    const { listPortalConnections } = jest.requireActual('../../src/core/portal-targets');
+    expect((listPortalConnections() as Array<{ workspaceId: string }>).map((record) => record.workspaceId)).toEqual(['org-1', 'org-7']);
   });
 
   it('--yes (the coding-agent path) signs in and sends this repository at the --telemetry level', async () => {
