@@ -57,7 +57,7 @@
     "@semantic-release/npm": "^13.1.5",
     "@sentry/core": "^11.23.0",
     "@types/jest": "^29.5.12",
-    "@types/node": "^22.5.0",
+    "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/yargs": "^17.0.33",
     "@typescript-eslint/eslint-plugin": "^8.62.0",
