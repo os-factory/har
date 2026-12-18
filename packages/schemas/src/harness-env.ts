@@ -139,6 +139,10 @@ export const HarnessEnvSchema = z.object({
   HARNESS_CODEQL_THREADS: z.string().optional(),
   HARNESS_CODEQL_BASE: z.string().optional(),
   HARNESS_CODEQL_REPORT_ONLY: z.string().optional(),
+  // Bandit plugin
+  HARNESS_BANDIT_BIN: z.string().optional(),
+  HARNESS_BANDIT_SEVERITY: z.string().optional(),
+  HARNESS_BANDIT_CONFIDENCE: z.string().optional(),
   // SonarQube Cloud plugin (SONAR_TOKEN stays in the environment, never here)
   HARNESS_SONAR_ORGANIZATION: z.string().optional(),
   HARNESS_SONAR_PROJECT_KEY: z.string().optional(),
