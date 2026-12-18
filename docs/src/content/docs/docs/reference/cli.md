@@ -960,7 +960,7 @@ once per org (`--org <org id>` preselects it on the login page). Logging in to
 another org adds it. After a browser login the CLI asks the portal for the org's
 name, so it shows "Antoine org", not its slug. On a terminal, when orgs of that portal are already logged
 in, `connect` first asks which org to use: one of them (no browser; the list
-shows each org's name and id, the account and when its key expires, and an expired
+shows each org's name and the alias `--org` takes, the account and when its key expires, and an expired
 one must log in again), or a browser login to another org or again to renew one. `--org`,
 `--api-key`, `--yes` and `--json` skip that question. In the repository list,
 a repository another org receives is shown but cannot be chosen; when every

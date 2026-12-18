@@ -463,10 +463,10 @@ interface HqConnectArgs extends ScopeFlags {
 
 const NEW_LOGIN = '\u0000new-login';
 
-/** `Antoine org (b9d5fb7a-…)`: the org's name, then its id. */
+/** `Antoine org (my-org-whygpc)`: the org's name, then the alias `--org` takes. */
 function orgChoiceName(record: PortalTargetRecord): string {
   const name = record.workspaceName || record.workspaceSlug || record.alias;
-  return name === record.workspaceId ? name : `${name} (${record.workspaceId})`;
+  return name === record.alias ? name : `${name} (${record.alias})`;
 }
 
 /** `in 5 days`, `expired`: when a login's key stops working, if the portal said. */

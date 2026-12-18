@@ -103,8 +103,8 @@ describe('har kerno connect, logged in already', () => {
 
     const choices = choicesOf(0);
     expect(choices.map((choice) => choice.name)).toEqual([
-      'antoine (org_personal)  — me@example.test',
-      'kerno (org_kerno)  — key expires in 3 days',
+      'antoine  — me@example.test',
+      'kerno  — key expires in 3 days',
       'Log in to another org, or again to renew a login (browser)',
     ]);
     // An existing org: no browser, and the repository goes to it.
@@ -194,7 +194,7 @@ describe('har kerno connect, logged in already', () => {
     }
 
     expect(calls).toEqual(['https://api.dev.kerno.io/api/har/ingest/whoami', 'https://api.dev.kerno.io/api/har/ingest/whoami']);
-    expect(choicesOf(0).slice(0, 2).map((choice) => choice.name)).toEqual(['Antoine org (b9d5)', 'kerno-eldjxo (7661)']);
+    expect(choicesOf(0).slice(0, 2).map((choice) => choice.name)).toEqual(['Antoine org (my-org-whygpc)', 'kerno-eldjxo']);
     expect(getActivePortalConnection()).toMatchObject({ workspaceId: 'b9d5', workspaceName: 'Antoine org', alias: 'my-org-whygpc' });
   });
 });
