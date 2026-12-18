@@ -126,7 +126,7 @@ describe('coderabbit code-review stage run', () => {
     fs.writeFileSync(path.join(root, 'sleep'), String(opts.sleep ?? 0));
   };
   const run = (extra: Record<string, string> = {}) =>
-    review.run({ AGENT_ID: '1', WORK_DIR: workDir, HAR_HARNESS_DIR: harnessDir, PATH: '/usr/bin:/bin', CODERABBIT_BIN: fakeCli, ...extra });
+    review.run({ AGENT_ID: '1', WORK_DIR: workDir, HAR_HARNESS_DIR: harnessDir, PATH: '/usr/bin:/bin', HARNESS_CODERABBIT_BIN: fakeCli, ...extra });
   const change = (file = 'src.ts', body = 'export const x = 1;\n') => fs.writeFileSync(path.join(workDir, file), body);
 
   beforeEach(() => {
@@ -186,7 +186,7 @@ describe('coderabbit code-review stage run', () => {
 
   it('fails with install help when the CLI is missing', () => {
     change();
-    const result = run({ CODERABBIT_BIN: '' });
+    const result = run({ HARNESS_CODERABBIT_BIN: '' });
     expect(result.status).toBe('fail');
     expect(result.error).toMatch(/coderabbit CLI not found on PATH[\s\S]*install\.sh/);
   });
@@ -203,7 +203,7 @@ describe('coderabbit code-review stage run', () => {
   it('reviews with CODERABBIT_API_KEY without a saved sign-in, and never writes the key out', () => {
     change();
     fake([finding('minor', 'src.ts', 'Prefer const'), COMPLETE], { signedIn: false });
-    const result = run({ CODERABBIT_API_KEY: 'cr-secret-123', CODERABBIT_REGION: 'eu' });
+    const result = run({ CODERABBIT_API_KEY: 'cr-secret-123', HARNESS_CODERABBIT_REGION: 'eu' });
     expect(result).toMatchObject({ status: 'pass', auth: 'api-key' });
     expect(fs.readFileSync(path.join(root, 'args'), 'utf8').trim()).toBe(
       `review --agent --base-commit ${baseCommit} --include-untracked --region eu --api-key cr-secret-123`,
@@ -216,10 +216,10 @@ describe('coderabbit code-review stage run', () => {
     expect(fs.readFileSync(out('coderabbit.log'), 'utf8')).toContain('--api-key ***');
   });
 
-  it('ignores an unknown CODERABBIT_REGION with a warning', () => {
+  it('ignores an unknown HARNESS_CODERABBIT_REGION with a warning', () => {
     change();
-    const result = run({ CODERABBIT_API_KEY: 'k', CODERABBIT_REGION: 'mars' });
-    expect(result.warnings[0]).toMatch(/CODERABBIT_REGION=mars/);
+    const result = run({ CODERABBIT_API_KEY: 'k', HARNESS_CODERABBIT_REGION: 'mars' });
+    expect(result.warnings[0]).toMatch(/HARNESS_CODERABBIT_REGION=mars/);
     expect(fs.readFileSync(path.join(root, 'args'), 'utf8')).not.toContain('--region');
   });
 
@@ -237,13 +237,13 @@ describe('coderabbit code-review stage run', () => {
     expect(fs.existsSync(out('declined.json'))).toBe(true);
   });
 
-  it('CODE_REVIEW_GATE changes which findings block, and a bad value warns', () => {
+  it('HARNESS_CODERABBIT_GATE changes which findings block, and a bad value warns', () => {
     change();
     fake([finding('major', 'src.ts', 'Unchecked input'), COMPLETE]);
-    expect(run({ CODE_REVIEW_GATE: 'critical' }).status).toBe('pass');
-    const bad = run({ CODE_REVIEW_GATE: 'severe' });
+    expect(run({ HARNESS_CODERABBIT_GATE: 'critical' }).status).toBe('pass');
+    const bad = run({ HARNESS_CODERABBIT_GATE: 'severe' });
     expect(bad).toMatchObject({ status: 'fail', gate: 'major' });
-    expect(bad.warnings[0]).toMatch(/CODE_REVIEW_GATE=severe/);
+    expect(bad.warnings[0]).toMatch(/HARNESS_CODERABBIT_GATE=severe/);
   });
 
   it('fails an incomplete review', () => {
@@ -267,6 +267,6 @@ describe('coderabbit code-review stage run', () => {
     expect(run().error).toMatch(/exited 0 without --agent output/);
 
     fake([COMPLETE], { sleep: 5 });
-    expect(run({ CODE_REVIEW_TIMEOUT_MS: '300' }).error).toMatch(/timed out/);
+    expect(run({ HARNESS_CODERABBIT_TIMEOUT_MS: '300' }).error).toMatch(/timed out/);
   });
 });

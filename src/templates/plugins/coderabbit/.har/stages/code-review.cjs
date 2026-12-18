@@ -84,9 +84,9 @@ function changedFiles(workDir, base) {
   return [...files].filter((f) => !f.startsWith('.har/')).sort();
 }
 
-/** The CLI to run: CODERABBIT_BIN (relative paths are from the work dir), else coderabbit on PATH. */
+/** The CLI to run: HARNESS_CODERABBIT_BIN (relative paths are from the work dir), else coderabbit on PATH. */
 function resolveCli(env, workDir) {
-  const configured = String(env.CODERABBIT_BIN || '').trim();
+  const configured = String(env.HARNESS_CODERABBIT_BIN || '').trim();
   const candidates = [];
   if (configured) {
     if (configured.includes('/')) candidates.push(path.resolve(workDir, configured));
@@ -321,16 +321,16 @@ function run(env = process.env, deps = {}) {
   const declinedPath = path.join(outDir, DECLINED_FILE);
   const artifacts = [{ path: `.har/artifacts/${STAGE_ID}`, kind: 'directory' }];
 
-  const requested = String(env.CODE_REVIEW_GATE || '').trim().toLowerCase();
+  const requested = String(env.HARNESS_CODERABBIT_GATE || '').trim().toLowerCase();
   const warnings = [];
   let gate = DEFAULT_GATE;
   if (requested && GATES.includes(requested)) gate = requested;
-  else if (requested) warnings.push(`CODE_REVIEW_GATE=${requested} is not one of ${GATES.join(', ')}; using ${DEFAULT_GATE}`);
-  const timeoutMs = Number(env.CODE_REVIEW_TIMEOUT_MS) > 0 ? Number(env.CODE_REVIEW_TIMEOUT_MS) : DEFAULT_TIMEOUT_MS;
+  else if (requested) warnings.push(`HARNESS_CODERABBIT_GATE=${requested} is not one of ${GATES.join(', ')}; using ${DEFAULT_GATE}`);
+  const timeoutMs = Number(env.HARNESS_CODERABBIT_TIMEOUT_MS) > 0 ? Number(env.HARNESS_CODERABBIT_TIMEOUT_MS) : DEFAULT_TIMEOUT_MS;
   const apiKey = String(env.CODERABBIT_API_KEY || '').trim();
-  let region = String(env.CODERABBIT_REGION || '').trim().toLowerCase();
+  let region = String(env.HARNESS_CODERABBIT_REGION || '').trim().toLowerCase();
   if (region && !REGIONS.includes(region)) {
-    warnings.push(`CODERABBIT_REGION=${region} is not one of ${REGIONS.join(', ')}; ignored`);
+    warnings.push(`HARNESS_CODERABBIT_REGION=${region} is not one of ${REGIONS.join(', ')}; ignored`);
     region = '';
   }
 
@@ -361,7 +361,7 @@ function run(env = process.env, deps = {}) {
 
   const cli = resolveCli(env, workDir);
   if (!cli) {
-    const what = env.CODERABBIT_BIN ? `CODERABBIT_BIN=${env.CODERABBIT_BIN} is not an executable file` : 'coderabbit CLI not found on PATH';
+    const what = env.HARNESS_CODERABBIT_BIN ? `HARNESS_CODERABBIT_BIN=${env.HARNESS_CODERABBIT_BIN} is not an executable file` : 'coderabbit CLI not found on PATH';
     log(`✗ ${what}`);
     log(`  ${INSTALL_HELP}`);
     return finish({ status: 'fail', summary: 'CodeRabbit CLI not available.', error: `${what}. ${INSTALL_HELP}`, changed_files: changed.length });
@@ -392,7 +392,7 @@ function run(env = process.env, deps = {}) {
 
   if (parsed.events === 0) {
     const why = ran.timedOut
-      ? `timed out after ${Math.round(timeoutMs / 60000)}m (CODE_REVIEW_TIMEOUT_MS)`
+      ? `timed out after ${Math.round(timeoutMs / 60000)}m (HARNESS_CODERABBIT_TIMEOUT_MS)`
       : ran.error
         ? ran.error.message
         : `exited ${ran.code} without --agent output`;
@@ -406,7 +406,7 @@ function run(env = process.env, deps = {}) {
   }
 
   const incomplete = incompleteReasons(parsed);
-  if (ran.timedOut) incomplete.push(`coderabbit review timed out after ${Math.round(timeoutMs / 60000)}m (CODE_REVIEW_TIMEOUT_MS)`);
+  if (ran.timedOut) incomplete.push(`coderabbit review timed out after ${Math.round(timeoutMs / 60000)}m (HARNESS_CODERABBIT_TIMEOUT_MS)`);
   else if (ran.code !== 0 && ran.code !== null && incomplete.length === 0) incomplete.push(`coderabbit review exited ${ran.code}`);
 
   const declinedRaw = fs.existsSync(declinedPath) ? readJson(declinedPath) : undefined;

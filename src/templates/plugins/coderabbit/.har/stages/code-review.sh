@@ -13,13 +13,13 @@
 # The CLI uploads the diff to CodeRabbit, where a model reviews it.
 #
 # Config (.har/harness.env, all optional):
-#   CODE_REVIEW_GATE=critical|major|minor|trivial|info   lowest blocking severity (default major)
-#   CODE_REVIEW_TIMEOUT_MS=<ms>                          review time limit (default 25 minutes)
-#   CODERABBIT_BIN=<path>                                CLI to run (default coderabbit on PATH)
+#   HARNESS_CODERABBIT_GATE=critical|major|minor|trivial|info   lowest blocking severity (default major)
+#   HARNESS_CODERABBIT_TIMEOUT_MS=<ms>                          review time limit (default 25 minutes)
+#   HARNESS_CODERABBIT_BIN=<path>                                CLI to run (default coderabbit on PATH)
+#   HARNESS_CODERABBIT_REGION=us|eu                              region for CODERABBIT_API_KEY (default us)
 #
 # Environment (shell or CI secret, never .har/harness.env):
 #   CODERABBIT_API_KEY=<key>   review with this Agentic API key instead of a saved sign-in
-#   CODERABBIT_REGION=us|eu    region for that key (default us)
 #
 # Files: <work dir>/.har/artifacts/code-review/ (see ./.har/stages/CODERABBIT.md)
 set -euo pipefail
@@ -43,8 +43,8 @@ WORK_DIR="${WORK_DIR:?No slot work dir for agent ${AGENT_ID}. Run har env launch
 START=$(now_ms)
 set +e
 OUTPUT="$(AGENT_ID="$AGENT_ID" WORK_DIR="$WORK_DIR" HAR_HARNESS_DIR="$HARNESS_DIR" \
-  CODE_REVIEW_GATE="${CODE_REVIEW_GATE:-}" CODE_REVIEW_TIMEOUT_MS="${CODE_REVIEW_TIMEOUT_MS:-}" \
-  CODERABBIT_BIN="${CODERABBIT_BIN:-}" node "$STAGES_DIR/code-review.cjs" run)"
+  HARNESS_CODERABBIT_GATE="${HARNESS_CODERABBIT_GATE:-}" HARNESS_CODERABBIT_TIMEOUT_MS="${HARNESS_CODERABBIT_TIMEOUT_MS:-}" \
+  HARNESS_CODERABBIT_BIN="${HARNESS_CODERABBIT_BIN:-}" HARNESS_CODERABBIT_REGION="${HARNESS_CODERABBIT_REGION:-}" node "$STAGES_DIR/code-review.cjs" run)"
 EXIT=$?
 set -e
 END=$(now_ms)
