@@ -111,10 +111,11 @@ const JOBS = 4;
 const files = fs.readFileSync(env.LIST, 'utf8').split('\0').filter(Boolean);
 fs.rmSync(env.LIST, { force: true });
 // Paths stay relative to the work dir so .shellcheckrc is found and report
-// paths are repo-relative in both modes.
+// paths are repo-relative in both modes. The ./ prefix keeps a file named "-"
+// (stdin) or "--norc.sh" from being read as anything but a file.
 const command = (file) => env.RUNNER === 'native'
-  ? [env.SHELLCHECK_BIN, ['-f', 'json1', file]]
-  : ['docker', ['run', '--rm', '--memory', LIMIT_MB + 'm', '--memory-swap', LIMIT_MB + 'm', '--cpus', '1', '-v', env.WORK_DIR + ':/mnt:ro', '-w', '/mnt', env.SHELLCHECK_IMAGE, '-f', 'json1', file]];
+  ? [env.SHELLCHECK_BIN, ['-f', 'json1', './' + file]]
+  : ['docker', ['run', '--rm', '--memory', LIMIT_MB + 'm', '--memory-swap', LIMIT_MB + 'm', '--cpus', '1', '-v', env.WORK_DIR + ':/mnt:ro', '-w', '/mnt', env.SHELLCHECK_IMAGE, '-f', 'json1', './' + file]];
 const running = new Map();
 const watchdog = env.RUNNER === 'native' && setInterval(() => {
   if (!running.size) return;
@@ -127,7 +128,7 @@ const watchdog = env.RUNNER === 'native' && setInterval(() => {
 }, 200);
 const lintOne = (file) => new Promise((resolve) => {
   const [cmd, args] = command(file);
-  const child = spawn(cmd, args, { cwd: env.WORK_DIR });
+  const child = spawn(cmd, args, { cwd: env.WORK_DIR, stdio: ['ignore', 'pipe', 'pipe'] });
   running.set(child.pid, child);
   let out = '';
   let err = '';
@@ -171,7 +172,7 @@ const lintOne = (file) => new Promise((resolve) => {
   fs.writeFileSync(env.LINT_LOG, log);
 
   const findings = comments.map((c) => ({
-    rule: 'SC' + c.code, level: c.level, file: String(c.file).replace(/^\/mnt\//, ''),
+    rule: 'SC' + c.code, level: c.level, file: String(c.file).replace(/^\/mnt\//, '').replace(/^\.\//, ''),
     line: c.line, message: c.message,
   }));
   const failing = findings.filter((f) => RANK[f.level] <= RANK[env.SEVERITY]);
