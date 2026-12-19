@@ -36,11 +36,12 @@
     }
   ],
   "nextSteps": [
-    "Install OSV-Scanner: keep Docker running and the stage uses the ghcr.io/google/osv-scanner image, or brew install osv-scanner",
+    "Install OSV-Scanner: keep Docker running and the stage uses the ghcr.io/google/osv-scanner image, or brew install osv-scanner (version 2.8.0, or set HARNESS_OSV_VERSION)",
     "har env launch 1",
     "./.har/stages/dependency-scan.sh 1",
     "Open .har/artifacts/dependency-scan/report.json for findings",
-    "Accept vulnerabilities in osv-scanner.toml with a reason and set HARNESS_OSV_SEVERITY in .har/harness.env. Read .har/stages/OSV-SCANNER.md for the adaptation guide"
+    "Accept vulnerabilities in osv-scanner.toml with a reason and set HARNESS_OSV_SEVERITY in .har/harness.env. Read .har/stages/OSV-SCANNER.md for the adaptation guide",
+    "If the repo already runs OSV-Scanner in CI, copy its version, scan arguments and branch comparison into .har/harness.env (HARNESS_OSV_*), as .har/stages/OSV-SCANNER.md describes. This takes priority over making the stage pass"
   ],
   "docsPath": ".har/stages/OSV-SCANNER.md",
   "detect": {
