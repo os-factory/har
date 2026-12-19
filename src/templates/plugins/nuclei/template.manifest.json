@@ -1,0 +1,53 @@
+{
+  "id": "nuclei",
+  "verificationStages": [
+    "nuclei-scan"
+  ],
+  "stages": [
+    {
+      "id": "nuclei-scan",
+      "kind": "test",
+      "description": "Nuclei template scan of the slot's running app (exposed files and misconfigurations by default)",
+      "script": "stages/nuclei-scan.sh",
+      "requiresAgentId": true,
+      "artifacts": [
+        {
+          "path": ".har/artifacts/nuclei-scan",
+          "kind": "directory",
+          "description": "Nuclei JSONL findings, scan log and the settings used"
+        },
+        {
+          "path": ".har/artifacts/nuclei-scan/report.jsonl",
+          "kind": "report"
+        }
+      ],
+      "tier": "full"
+    }
+  ],
+  "files": [
+    {
+      "src": ".har/stages/nuclei-scan.sh",
+      "dest": ".har/stages/nuclei-scan.sh",
+      "executable": true
+    },
+    {
+      "src": ".har/stages/NUCLEI.md",
+      "dest": ".har/stages/NUCLEI.md"
+    }
+  ],
+  "optionalFiles": [
+    {
+      "src": ".nuclei/config.yaml",
+      "dest": ".nuclei/config.yaml"
+    }
+  ],
+  "nextSteps": [
+    "Keep Docker running (the first run pulls projectdiscovery/nuclei:v3.11.1, about 350 MB), or install nuclei 3.11.1 (or set HARNESS_NUCLEI_VERSION)",
+    "If the repo already runs Nuclei in CI, copy its version, config file, template flags and whether findings block into .har/harness.env (HARNESS_NUCLEI_*), as .har/stages/NUCLEI.md describes. This takes priority over making the stage pass",
+    "har env launch 1",
+    "./.har/stages/nuclei-scan.sh 1",
+    "Open .har/artifacts/nuclei-scan/report.jsonl for findings",
+    "Choose templates and accept known findings in .nuclei/config.yaml, set HARNESS_NUCLEI_SEVERITY in .har/harness.env. Read .har/stages/NUCLEI.md for the adaptation guide"
+  ],
+  "docsPath": ".har/stages/NUCLEI.md"
+}

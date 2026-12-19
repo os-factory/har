@@ -1,0 +1,14 @@
+id: x-powered-by-header
+info:
+  name: X-Powered-By header names the framework
+  author: har-sample
+  severity: low
+http:
+  - method: GET
+    path:
+      - "{{BaseURL}}/"
+    matchers:
+      - type: regex
+        name: header
+        part: header
+        regex: ["(?i)x-powered-by:"]

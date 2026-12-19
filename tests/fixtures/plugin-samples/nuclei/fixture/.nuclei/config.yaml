@@ -1,0 +1,4 @@
+# The sample's own templates plus one from the pinned nuclei-templates release.
+templates:
+  - .nuclei/templates/
+  - http/exposures/configs/git-config.yaml
