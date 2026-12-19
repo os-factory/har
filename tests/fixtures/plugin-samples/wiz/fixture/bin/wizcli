@@ -1,0 +1,110 @@
+#!/usr/bin/env node
+'use strict';
+// Stand-in for Wiz CLI v1 (`wizcli`), for the plugin-ready samples: no Wiz
+// tenant is available to the test. It follows what the real 1.89.0 binary was
+// seen to do without a tenant (version line, "Not authenticated" exit 3, a
+// failed login exit 1) and the JSON result shape of published wizcli results.
+// It "finds" a secret in any scanned file holding the marker below.
+//   WIZ_FAKE_ENFORCEMENT  BLOCK (default) or AUDIT for the secrets policy
+//   WIZ_FAKE_STATE        status.state to report (default SUCCESS)
+const fs = require('fs');
+const path = require('path');
+
+const args = process.argv.slice(2);
+const out = (s) => process.stdout.write(s + '\n');
+const MARKER = ['FAKE', 'WIZ', 'SECRET='].join('_');
+
+if (args[0] === 'version') {
+  // The real CLI prints its version line to stderr.
+  process.stderr.write('Wiz CLI v1.89.0-fake, built 2026-12-13T09:09:08Z\n');
+  process.exit(0);
+}
+if (args[0] !== 'scan' || args[1] !== 'dir') {
+  process.stderr.write('wizcli: unsupported command in the HAR sample fake: ' + args.join(' ') + '\n');
+  process.exit(2);
+}
+const flag = (name) => {
+  const i = args.indexOf(name);
+  return i === -1 ? undefined : args[i + 1];
+};
+const has = (name) => args.includes(name);
+
+out('Connecting to Wiz');
+if (!has('--use-device-code')) {
+  if (!process.env.WIZ_CLIENT_ID || !process.env.WIZ_CLIENT_SECRET) {
+    out('ERROR: Failed to connect to Wiz');
+    out('ERROR: Not authenticated');
+    process.exit(3);
+  }
+  if (process.env.WIZ_CLIENT_SECRET === 'wrong') {
+    out('ERROR: Failed to connect to Wiz');
+    out('ERROR: failed running command: failed to create scanner: failed to create wiz client: failed to authenticate: authentication general failure');
+    process.exit(1);
+  }
+}
+
+// The stage hands wizcli a copy of what CI would check out.
+const root = path.resolve(args[2] || '.');
+for (const banned of ['node_modules', '.har']) {
+  if (fs.existsSync(path.join(root, banned))) {
+    out('ERROR: sample fake: ' + banned + '/ was handed to the scan');
+    process.exit(2);
+  }
+}
+const secrets = [];
+let filesScanned = 0;
+const walk = (dir) => {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, entry.name);
+    if (entry.isDirectory()) { walk(p); continue; }
+    if (!entry.isFile()) continue;
+    filesScanned += 1;
+    const lines = fs.readFileSync(p, 'utf8').split('\n');
+    lines.forEach((line, i) => {
+      if (line.includes(MARKER)) secrets.push({ path: '/' + path.relative(root, p), lineNumber: i + 1 });
+    });
+  }
+};
+walk(root);
+
+const disabled = (flag('--disabled-scanners') || '').split(',');
+const scanSecrets = !disabled.includes('Secret');
+const requested = flag('--policies');
+const enforcement = process.env.WIZ_FAKE_ENFORCEMENT || 'BLOCK';
+const secretsPolicy = {
+  id: '40b3e31c-9b23-47cd-8b83-eb062d04250e',
+  name: 'Default secrets policy',
+  type: 'SECRETS',
+  builtin: true,
+  policyLifecycleEnforcements: [{ enforcementMethod: enforcement, deploymentLifecycle: 'CLI', enforcementConfig: null }],
+};
+const applies = !requested || requested.split(',').includes(secretsPolicy.name);
+const found = scanSecrets ? secrets : [];
+const failed = applies && found.length ? [{ policy: secretsPolicy, ignoreRules: null }] : [];
+const blocked = failed.length && enforcement === 'BLOCK';
+const verdict = blocked ? 'FAILED_BY_POLICY' : failed.length ? 'WARN_BY_POLICY' : 'PASSED_BY_POLICY';
+
+const result = {
+  id: '00000000-0000-4000-8000-000000000001',
+  createdAt: '2026-12-19T12:00:00.000000Z',
+  status: { state: process.env.WIZ_FAKE_STATE || 'SUCCESS', verdict },
+  policies: applies ? [secretsPolicy] : [],
+  scanOriginResource: { __typename: 'CICDScanOriginDirectory', name: root },
+  result: {
+    secrets: found.map((s) => ({ description: 'Generic secret (---REDACTED---)', type: 'PASSWORD', path: s.path, lineNumber: s.lineNumber, failedPolicyMatches: failed })),
+    failedPolicyMatches: failed,
+    analytics: {
+      vulnerabilities: { infoCount: 0, lowCount: 0, mediumCount: 4, highCount: 2, criticalCount: 0, unfixedCount: 0, totalCount: 0 },
+      secrets: { passwordCount: found.length, totalCount: found.length },
+      hostConfiguration: null,
+      filesScannedCount: filesScanned,
+    },
+  },
+  reportUrl: 'https://app.wiz.io/reports/cicd-scans#~(cicd_scan~%2700000000-0000-4000-8000-000000000001)',
+};
+const jsonFile = flag('--json-output-file');
+if (jsonFile) fs.writeFileSync(jsonFile, JSON.stringify(result, null, 2) + '\n');
+const sarifFile = flag('--sarif-output-file');
+if (sarifFile) fs.writeFileSync(sarifFile, JSON.stringify({ version: '2.1.0', runs: [] }) + '\n');
+out('Scan verdict: ' + verdict);
+process.exit(blocked ? 4 : 0);

@@ -99,6 +99,17 @@ export const HarnessEnvSchema = z.object({
   HARNESS_SONAR_QG_TIMEOUT: z.string().optional(),
   HARNESS_SONAR_SCANNER: z.string().optional(),
   HARNESS_SCRUB_DIRS: z.string().optional(),
+  // Wiz plugin (WIZ_CLIENT_ID and WIZ_CLIENT_SECRET stay in the environment, never here)
+  HARNESS_WIZ_VERSION: z.string().optional(),
+  HARNESS_WIZ_POLICIES: z.string().optional(),
+  HARNESS_WIZ_DISABLED_SCANNERS: z.string().optional(),
+  HARNESS_WIZ_TYPES: z.string().optional(),
+  HARNESS_WIZ_PROJECTS: z.string().optional(),
+  HARNESS_WIZ_PUBLISH: z.string().optional(),
+  HARNESS_WIZ_REPORT_ONLY: z.string().optional(),
+  HARNESS_WIZ_DEVICE_CODE: z.string().optional(),
+  HARNESS_WIZ_TIMEOUT: z.string().optional(),
+  HARNESS_WIZ_BIN: z.string().optional(),
 
   // Xcode / iOS Simulator
   HARNESS_XCODE_WORKSPACE: z.string().optional(),

@@ -56,6 +56,7 @@ describe('onboarding welcome', () => {
     expect(ids).toContain('trivy');
     expect(ids).toContain('semgrep');
     expect(ids).toContain('sonarcloud');
+    expect(ids).toContain('wiz');
     expect(ids).toContain('zap');
     expect(ids).toContain('cypress');
     expect(ids).toContain('ticket-review');
