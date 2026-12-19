@@ -1,0 +1,3 @@
+# Checkov settings for this repo (see .har/stages/CHECKOV.md)
+skip-path:
+  - samples
