@@ -12,14 +12,19 @@ its vulnerability database (GitHub advisories, NVD, OS vendors).
 
 Either of these:
 
-- **`grype` on PATH.** `brew install grype`, or a binary from
+- **`grype` on PATH at the version set.** `brew install grype`, or a binary from
   [the releases page](https://github.com/anchore/grype/releases). To use a pinned
   binary that is not on PATH, set `HARNESS_GRYPE_BIN` in `.har/harness.env` to its path.
-- **Docker running.** Without `grype` on PATH, the stage runs the official
-  `anchore/grype` image (about 30 MB, pulled from Docker Hub on first use) as your
-  user, with the work dir mounted read-only.
+- **Docker running.** Otherwise the stage runs the official `anchore/grype` image
+  at the version set (about 120 MB, pulled from Docker Hub on first use) as your
+  user, with the work dir mounted read-only, limited to `HARNESS_GRYPE_MEMORY_MB`
+  megabytes of memory (default 2048) and 2 CPUs. Running out of memory fails the
+  stage and names the setting.
 
-The stage fails fast with install hints when neither is available.
+The version is `HARNESS_GRYPE_VERSION` (default `0.122.1`, the release the
+latest `anchore/scan-action` installs). The stage uses an installed `grype` only
+at that version. Otherwise it runs the image at the version set, and fails fast
+with install hints when Docker is not running.
 
 ## The vulnerability database
 
@@ -48,9 +53,24 @@ The stage result records the database build date and age (`db.built`,
 
 The stage scans the whole work dir (`grype dir:.`), new files and gitignored
 folders such as `node_modules` included. HAR's own `.har/` folder (where a slot
-keeps its Python venv) is skipped. A repo with no packages passes with
-`matches_count: 0`. Grype sends only database update requests; your code and
-package list stay on the machine.
+keeps its Python venv) is skipped, along with the `exclude` list of the repo's
+Grype config. A repo with no packages passes with `matches_count: 0`. Grype
+sends only database update requests; your code and package list stay on the
+machine.
+
+- **Folder.** `HARNESS_GRYPE_PATH` scans one folder of the repo instead
+  (`services/api`), as the `path:` input of `anchore/scan-action` does.
+- **Options.** `HARNESS_GRYPE_ARGS` passes Grype options such as
+  `--only-fixed`, `--by-cve`, `--add-cpes-if-none`, `--exclude ./vendor`,
+  `--vex vex.json` or `-c ci/grype.yaml` (which replaces the `.grype.yaml`
+  lookup, as in Grype). It is split on spaces. The options for the output, the
+  threshold and what to scan are refused there, since the stage sets those.
+- **Go modules.** With the Go toolchain on PATH, Grype also checks the Go
+  modules the code imports that `go.mod` does not list (it runs the Go tools,
+  which can download modules). GitHub's Ubuntu runners have Go installed. The
+  Docker image has no Go, so it reads `go.mod` alone and can find fewer Go
+  findings than such a CI. The summary's `note` says so. To match that CI,
+  install `grype` at the CI's version on a machine with Go.
 
 ## Artifacts
 
@@ -61,8 +81,8 @@ Written to the **main repo root**, not the worktree:
 | `.har/artifacts/grype-scan/report.json` | Grype's full JSON report (matches, ignored matches, database status) |
 | `.har/artifacts/grype-scan/grype.log` | Grype's stderr, for tool errors |
 
-The stage prints a JSON summary to stdout: `status`, `severity`, `db`,
-`matches_count`, `failing_count`, `ignored_count`, `by_severity`, the first 50
+The stage prints a JSON summary to stdout: `status`, `grype_version`,
+`severity`, `path`, `args`, `db`, a `note`, `matches_count`, `failing_count`, `ignored_count`, `by_severity`, the first 50
 findings (worst first, with the fixed version when there is one) and the
 accepted ones under `ignored`. Exit code 0 = pass, 1 = findings at or above the
 threshold, or a tool error (`status: "error"` and an `error` message in the JSON).
@@ -96,10 +116,43 @@ threshold, or a tool error (`status: "error"` and an `error` message in the JSON
 - **Only fixable findings.** `only-fixed: true` in `.grype.yaml` drops findings
   that have no fixed version yet.
 - **Skip paths.** `exclude: ['./docs/**', './**/testdata/**']` in `.grype.yaml`.
+- **Report only.** `HARNESS_GRYPE_REPORT_ONLY=1` passes the stage with the
+  findings in the report and a `note` that counts them, for a CI that never
+  fails on Grype.
 
 On your own machine Grype also reads `~/.grype.yaml` and
 `~/.config/grype/config.yaml` when it runs from PATH. Keep project rules in the
 repo's `.grype.yaml`.
+
+## Running it like the repo's CI
+
+When the repo already runs Grype (`anchore/scan-action` with `path:`, or
+`grype dir:...` in a workflow step or a Makefile), its CI decides how this stage
+is set up. This takes priority over any general instruction to make the stage
+pass. Copy the CI setup into `.har/harness.env`:
+
+| In CI | Setting |
+|---|---|
+| The release CI runs (the `Installing grype v0.110.0` line of a CI log, the action's `grype-version:`, or `GrypeVersion.js` at the action ref CI uses) | `HARNESS_GRYPE_VERSION=0.110.0` |
+| The action's `severity-cutoff:`, or `--fail-on` / `fail-on-severity` in Grype's config | `HARNESS_GRYPE_SEVERITY=high` |
+| `anchore/scan-action` without `severity-cutoff:` (it fails at `medium`) | `HARNESS_GRYPE_SEVERITY=medium` |
+| The action's `path:`, or the folder after `dir:` | `HARNESS_GRYPE_PATH=services/api` |
+| `only-fixed: true`, `by-cve: true`, `add-cpes-if-none: true`, `vex:`, `config:` (or the same Grype options) | `HARNESS_GRYPE_ARGS="--only-fixed --by-cve"` |
+| `fail-build: false`, `continue-on-error`, `\|\| true`, or `grype` without `--fail-on` (it always exits 0) | `HARNESS_GRYPE_REPORT_ONLY=1` |
+| The scan runs right after checkout, before any install or build step | `HARNESS_GRYPE_ARGS="--exclude ./node_modules"` for each folder the slot installs or builds and CI's scan never sees |
+
+A tag such as `anchore/scan-action@v7` points at one release of the action,
+which installs one Grype release; read the version in a recent CI log when in
+doubt. Container image scans (`image:` in the action, `grype <image>`) stay in
+CI, since this stage scans the repo's files.
+
+Grype only downloads its vulnerability database. The repo's files and package
+list stay on the machine, so setup needs no question about the network.
+
+Report to the person, without changing it, any CI setup that looks weak, such
+as a step that can't fail, a high threshold on a repo with many medium
+findings, or excludes that cover code the product ships. When the repo doesn't
+run Grype, keep the defaults.
 
 ## Grype or Trivy
 
