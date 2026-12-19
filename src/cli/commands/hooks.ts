@@ -3,13 +3,14 @@ import * as path from 'path';
 import type { Argv } from 'yargs';
 import { publishProofsOnPush } from '../../core/proof-publish';
 import {
-  checkCommitGate,
+  formatGateSkipMessage,
   GateHook,
   getHooksStatus,
   installHooks,
   InstallHooksResult,
   missingHooksDirWarning,
   recordCommitAssociation,
+  runPreCommitWorker,
   recordCommitTrailers,
   uninstallHooks,
 } from '../../core/hooks';
@@ -293,7 +294,7 @@ function handleStatus(argv: RepoArgs & { json: boolean }): void {
 }
 
 function handleCheck(): void {
-  const result = checkCommitGate(process.cwd());
+  const result = runPreCommitWorker(process.cwd());
   for (const message of result.messages) {
     process.stderr.write(`${message}\n`);
   }
@@ -302,6 +303,7 @@ function handleCheck(): void {
 
 async function handleRecordCommit(): Promise<void> {
   const result = await recordCommitAssociation(process.cwd());
+  if (result.skip) process.stderr.write(`${formatGateSkipMessage(result.skip)}\n`);
   if (result.proof) process.stderr.write(`${result.proof.message}\n`);
 }
 

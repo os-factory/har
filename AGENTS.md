@@ -174,6 +174,7 @@ from that list when you fix it, never add one.
 | Destination add/list/remove/test (presets, opt-in flags) | `src/core/telemetry-destinations.ts`, `src/cli/commands/telemetry-destination.ts` |
 | Session OTel resource attributes (`session.id`, `factory.*`, `vcs.*`; no `har.*`) | `src/core/telemetry-env.ts` |
 | Verification spans (`cicd.pipeline.run`, per-stage task spans) | `src/core/verification-spans.ts` |
+| Commits made past the commit gate (`HAR_SKIP_GATE=1`, `--no-verify`): record store and pre-commit mark / detection in post-commit / `CommitGateSkip` record and backfill | `src/core/gate-skips.ts` / `src/core/hooks.ts` (`detectGateSkip`, `recordGateSkipForHead`) / `src/core/ingest-publish.ts`, `src/core/hq-backfill.ts` |
 | Factory Commits proof adapter (mode, predicate, attest, notes, trailers) | `src/core/proof.ts`; hooks wiring in `src/core/hooks.ts` |
 | `har proof verify --covers` / `--wait` (does the head's own proof cover a policy and stage; fetch notes until it arrives; `ProofSource` seam for other proof stores) | `src/core/proof-verify.ts` |
 | Publishing proofs (Kerno right after a passing full verify, `sendVerifiedProof`; pre-push hook, `har proof publish`, verify of a pushed HEAD, complete leftovers): notes via `git factory sync`, queued Kerno proofs flushed | `src/core/proof-publish.ts`; selective flush in `src/core/ingest-queue.ts` (`flushQueuedIngestEntries`) |

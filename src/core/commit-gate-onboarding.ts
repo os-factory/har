@@ -1,5 +1,5 @@
 import * as readline from 'readline';
-import { getHooksStatus, installHooks } from './hooks';
+import { describeGateHooksRefresh, getHooksStatus, installHooks, refreshGateHooks } from './hooks';
 import { readCommitGateState, type CommitGateState } from './feature-choices';
 import { readOnboardingPreferences } from './onboarding-preferences';
 import { writeStageRegistry, readCommittedStageRegistry } from '../harness/stages';
@@ -44,7 +44,11 @@ export async function handleCommitGateOnboarding(
   if (before.recorded) {
     info(`Commit policy: ${before.choice} (chosen earlier; change: har env maintain --commit-gate off|warn|block)`);
     if (before.choice === 'off') return false;
-    if (before.hooksInstalled && before.postCommitInstalled) return true;
+    if (before.hooksInstalled && before.postCommitInstalled) {
+      const refreshed = describeGateHooksRefresh(refreshGateHooks(options.repoPath));
+      if (refreshed) info(refreshed);
+      return true;
+    }
     if (options.install === 'never') {
       info('Commit gate hooks not installed (user preference); run `har hooks install` when ready.');
       return false;
@@ -172,9 +176,11 @@ export interface EnsureCommitGateHooksResult {
    * them now; pointer: core.hooksPath decides which hooks run (nothing
    * written); skipped: the `never` preference; failed: the install failed;
    * unchosen: .har/stages.json turns the gate on but nobody chose it (the
-   * scaffold default, a 1.x harness), so nothing is installed without asking.
+   * scaffold default, a 1.x harness), so nothing is installed without asking;
+   * refreshed: the hooks were there and an outdated HAR block was updated (or
+   * a tracked one is reported as outdated).
    */
-  action: 'none' | 'installed' | 'pointer' | 'skipped' | 'failed' | 'unchosen';
+  action: 'none' | 'installed' | 'pointer' | 'skipped' | 'failed' | 'unchosen' | 'refreshed';
   /** One line for the launch output; absent when there is nothing to say. */
   line?: string;
 }
@@ -197,7 +203,11 @@ export function ensureCommitGateHooks(
   } catch {
     return { action: 'none' };
   }
-  if (state.choice === 'off' || !state.configured || !hooksMissing(state)) return { action: 'none' };
+  if (state.choice === 'off' || !state.configured) return { action: 'none' };
+  if (!hooksMissing(state)) {
+    const line = describeGateHooksRefresh(refreshGateHooks(repoPath));
+    return line ? { action: 'refreshed', line } : { action: 'none' };
+  }
   const install = options.install ?? readOnboardingPreferences().commitGate.install;
   if (install === 'never') return { action: 'skipped' };
   if (!state.recorded) {

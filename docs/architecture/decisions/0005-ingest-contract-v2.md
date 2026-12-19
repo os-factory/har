@@ -285,7 +285,7 @@ open. Where the ADR was silent, Mission Control's behavior decided.
   receiver lists their type, asking at most hourly. Until then they stay
   queued, up to the queue's maximum age (14 days), so what was recorded before
   HAR HQ took them reaches it once it does; they never hold up the records
-  queued after them, and no receiver that does not list them is sent them. Two exist, for factory lines (HAR HQ takes both):
+  queued after them, and no receiver that does not list them is sent them. Three exist (HAR HQ takes all three), two for factory lines:
   `FactoryLines`, keyed by `repositoryUrl`, the repository's full list of
   installed team lines with each program, its `programHash` and its
   `required` station (`null` when the line is not required; a line missing
@@ -298,7 +298,14 @@ open. Where the ADR was silent, Mission Control's behavior decided.
   that ran stages is also sent to every receiver as a contract `FactoryRun`
   (keyed by its `gateRunId`, with `factoryLine`, `station` and the policy
   `line:<line>/<station>`), its `StageResult`s (no stage logs) and its proof;
-  a skipped gate, or one that reused an earlier pass, sends none.
+  a skipped gate, or one that reused an earlier pass, sends none. The third,
+  `CommitGateSkip` (BE-3893), keyed by `repositoryUrl` + `commitSha`, is a
+  commit made past the commit gate: its tree, branch, author name and email,
+  committer date, `via` (`skip-env` for `HAR_SKIP_GATE=1`, `no-verify` for a
+  commit the pre-commit gate never let through), `reason` (`HAR_SKIP_GATE_REASON`,
+  which the pre-commit hook requires for `HAR_SKIP_GATE=1`; null for
+  `no-verify` and for hooks installed before it asked) and the slot's agent, work unit and attempt. It is
+  sent by the post-commit hook and when the repository is chosen for HAR HQ.
 - Read APIs (work unit view, factory run, proof by digest, evidence by digest)
   are not part of the ingest contract. Mission Control serves them under
   `/api/v2/`, and each receiver picks its own paths and authentication.

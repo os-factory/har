@@ -142,6 +142,8 @@ export interface VerificationRunResult extends EnvironmentRunResult {
   proofNote?: FactoryProofOutcome;
   /** One line when this verify wrote a proof that names no work unit (the slot is not bound to one, #581). */
   proofHint?: string;
+  /** One line when this verify updated an outdated HAR commit-gate hook, or found one it may not change (BE-3893). */
+  hooksRefreshed?: string;
   /**
    * A passing full verify's proof published right away (#720): sent to Kerno, pushed or not,
    * and with HEAD already on its upstream its note too, since no later push runs the pre-push
