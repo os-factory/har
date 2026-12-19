@@ -1,0 +1,53 @@
+{
+  "id": "grype",
+  "verificationStages": [
+    "grype-scan"
+  ],
+  "stages": [
+    {
+      "id": "grype-scan",
+      "kind": "test",
+      "description": "Grype dependency vulnerability scan (lockfiles and installed packages in the work dir)",
+      "script": "stages/grype-scan.sh",
+      "requiresAgentId": true,
+      "artifacts": [
+        {
+          "path": ".har/artifacts/grype-scan",
+          "kind": "directory",
+          "description": "Grype JSON report and log"
+        },
+        {
+          "path": ".har/artifacts/grype-scan/report.json",
+          "kind": "report"
+        }
+      ],
+      "tier": "quick"
+    }
+  ],
+  "files": [
+    {
+      "src": ".har/stages/grype-scan.sh",
+      "dest": ".har/stages/grype-scan.sh",
+      "executable": true
+    },
+    {
+      "src": ".har/stages/GRYPE.md",
+      "dest": ".har/stages/GRYPE.md"
+    }
+  ],
+  "nextSteps": [
+    "Install Grype: keep Docker running and the stage uses the anchore/grype image, or brew install grype (version 0.122.1, or set HARNESS_GRYPE_VERSION)",
+    "har env launch 1",
+    "./.har/stages/grype-scan.sh 1 (the first run downloads the vulnerability database to ~/.cache/har/grype)",
+    "Open .har/artifacts/grype-scan/report.json for findings",
+    "Accept known findings with ignore rules in .grype.yaml and set HARNESS_GRYPE_SEVERITY in .har/harness.env. Read .har/stages/GRYPE.md for the adaptation guide",
+    "If the repo already runs Grype in CI, copy its version, threshold, folder and options into .har/harness.env (HARNESS_GRYPE_*), as .har/stages/GRYPE.md describes. This takes priority over making the stage pass"
+  ],
+  "docsPath": ".har/stages/GRYPE.md",
+  "detect": {
+    "paths": [
+      ".grype.yaml",
+      ".grype/config.yaml"
+    ]
+  }
+}
