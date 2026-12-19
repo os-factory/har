@@ -20,9 +20,12 @@ har env add-plugin nuclei
 Full verify (`verify --full`) runs the stage. Reports land in
 `.har/artifacts/nuclei-scan/` (`report.jsonl`, `nuclei.log`).
 
-External requirement: `nuclei` on PATH, or Docker (the stage then runs
-`projectdiscovery/nuclei:v3.11.1`). Templates come from a pinned
-nuclei-templates release (`NUCLEI_TEMPLATES_VERSION`, default `v10.5.4`),
+External requirement: `nuclei` 3.11.1 on PATH, or Docker (the stage then runs
+`projectdiscovery/nuclei:v3.11.1`). Set `HARNESS_NUCLEI_VERSION` for another
+release. Templates come from a pinned
+nuclei-templates release (`HARNESS_NUCLEI_TEMPLATES_VERSION`, default `v10.5.4`),
 downloaded once to `~/.cache/har/nuclei-templates/`. Findings at or above
-`NUCLEI_FAIL_ON` (default `medium`) fail the stage. It only scans an app on this
+`HARNESS_NUCLEI_SEVERITY` (default `medium`) fail the stage. It only scans an app on this
 machine (`localhost`), with no out-of-band callbacks and no redirects followed.
+When the repo already runs Nuclei in CI, copy its setup as
+`.har/stages/NUCLEI.md` describes.

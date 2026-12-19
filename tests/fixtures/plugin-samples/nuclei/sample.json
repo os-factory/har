@@ -62,10 +62,10 @@
     },
     {
       "kind": "fail",
-      "name": "NUCLEI_FAIL_ON=low fails on the same finding",
+      "name": "HARNESS_NUCLEI_SEVERITY=low fails on the same finding",
       "setup": "echo powered > .sample-mode",
       "env": {
-        "NUCLEI_FAIL_ON": "low"
+        "HARNESS_NUCLEI_SEVERITY": "low"
       },
       "expect": {
         "exit": 1,
@@ -92,37 +92,37 @@
     },
     {
       "kind": "fail",
-      "name": "unknown NUCLEI_FAIL_ON is refused",
+      "name": "unknown HARNESS_NUCLEI_SEVERITY is refused",
       "env": {
-        "NUCLEI_FAIL_ON": "severe"
+        "HARNESS_NUCLEI_SEVERITY": "severe"
       },
       "expect": {
         "exit": 1,
         "status": "error",
         "match": [
-          "NUCLEI_FAIL_ON must be info, low, medium, high or critical"
+          "HARNESS_NUCLEI_SEVERITY must be info, low, medium, high or critical"
         ]
       }
     },
     {
       "kind": "fail",
-      "name": "NUCLEI_TARGET off this machine is refused",
+      "name": "HARNESS_NUCLEI_TARGET off this machine is refused",
       "env": {
-        "NUCLEI_TARGET": "https://staging.example.com"
+        "HARNESS_NUCLEI_TARGET": "https://staging.example.com"
       },
       "expect": {
         "exit": 1,
         "status": "error",
         "match": [
-          "NUCLEI_TARGET https://staging.example.com is not on this machine"
+          "HARNESS_NUCLEI_TARGET https://staging.example.com is not on this machine"
         ]
       }
     },
     {
       "kind": "pass",
-      "name": "NUCLEI_TARGET overrides the slot ports",
+      "name": "HARNESS_NUCLEI_TARGET overrides the slot ports",
       "env": {
-        "NUCLEI_TARGET": "http://127.0.0.1:${API_PORT}"
+        "HARNESS_NUCLEI_TARGET": "http://127.0.0.1:${API_PORT}"
       },
       "expect": {
         "exit": 0,
@@ -134,15 +134,15 @@
     },
     {
       "kind": "fail",
-      "name": "NUCLEI_TARGET that does not answer is an error",
+      "name": "HARNESS_NUCLEI_TARGET that does not answer is an error",
       "env": {
-        "NUCLEI_TARGET": "http://localhost:18099"
+        "HARNESS_NUCLEI_TARGET": "http://localhost:18099"
       },
       "expect": {
         "exit": 1,
         "status": "error",
         "match": [
-          "NUCLEI_TARGET http://localhost:18099 does not answer"
+          "HARNESS_NUCLEI_TARGET http://localhost:18099 does not answer"
         ]
       }
     },
@@ -160,6 +160,22 @@
       }
     },
     {
+      "name": "a template probing another port does not count as the app stopping",
+      "kind": "pass",
+      "setup": "mkdir -p probe && { printf 'id: other-port-probe\\ninfo:\\n  name: closed port next to the app\\n  author: har\\n  severity: info\\nhttp:\\n  - raw:\\n'; for i in $(seq 1 35); do printf '      - |\\n        @Host: {{Scheme}}://{{Host}}:18097\\n        GET /%s HTTP/1.1\\n        Host: {{Hostname}}\\n\\n' $i; done; } > probe/other-port.yaml",
+      "cleanup": "rm -rf probe",
+      "env": {
+        "HARNESS_NUCLEI_ARGS": "-t probe/other-port.yaml"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"fail_count\": 0"
+        ]
+      }
+    },
+    {
       "kind": "tool-missing",
       "name": "no nuclei and Docker down",
       "run": "direct",
@@ -167,9 +183,158 @@
       "expect": {
         "exit": 1,
         "match": [
-          "nuclei not found on PATH and Docker is not running",
+          "not found on PATH and Docker is not running",
           "projectdiscovery/nuclei",
           "brew install nuclei"
+        ]
+      }
+    },
+    {
+      "name": "HARNESS_NUCLEI_ARGS selects templates like a workflow's args",
+      "kind": "fail",
+      "setup": "echo git > .sample-mode && git rm -q .nuclei/config.yaml",
+      "cleanup": "git checkout -q HEAD -- .nuclei/config.yaml",
+      "env": {
+        "HARNESS_NUCLEI_ARGS": "-t http/exposures/configs/git-config.yaml"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"templates_run\": 1",
+          "\"template\": \"git-config\"",
+          "\"args\": \"-t http/exposures/configs/git-config.yaml\""
+        ]
+      }
+    },
+    {
+      "name": "HARNESS_NUCLEI_CONFIG reads the config file CI uses",
+      "kind": "fail",
+      "setup": "echo env > .sample-mode && mkdir -p ci && git mv .nuclei/config.yaml ci/nuclei.yaml",
+      "cleanup": "git reset -q --hard HEAD && rm -rf ci",
+      "env": {
+        "HARNESS_NUCLEI_CONFIG": "ci/nuclei.yaml"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"config\": \"ci/nuclei.yaml\"",
+          "\"template\": \"exposed-env-file\""
+        ]
+      }
+    },
+    {
+      "name": "report only keeps findings and passes",
+      "kind": "pass",
+      "setup": "echo env > .sample-mode",
+      "env": {
+        "HARNESS_NUCLEI_REPORT_ONLY": "1"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"fail_count\": 1",
+          "\"report_only\": true",
+          "do not fail the stage \\(HARNESS_NUCLEI_REPORT_ONLY=1\\)"
+        ]
+      }
+    },
+    {
+      "name": "an output or target flag in HARNESS_NUCLEI_ARGS is refused",
+      "kind": "fail",
+      "env": {
+        "HARNESS_NUCLEI_ARGS": "-u https://staging.example.com"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "error",
+        "match": [
+          "HARNESS_NUCLEI_ARGS: -u is not taken here"
+        ]
+      }
+    },
+    {
+      "name": "a template outside the repo is refused",
+      "kind": "fail",
+      "env": {
+        "HARNESS_NUCLEI_ARGS": "-t ../templates"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "error",
+        "match": [
+          "-t \\.\\./templates is outside the repo or a URL"
+        ]
+      }
+    },
+    {
+      "name": "a config file outside the repo is refused",
+      "kind": "fail",
+      "env": {
+        "HARNESS_NUCLEI_CONFIG": "/etc/nuclei.yaml"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "error",
+        "match": [
+          "HARNESS_NUCLEI_CONFIG /etc/nuclei.yaml is outside the repo"
+        ]
+      }
+    },
+    {
+      "name": "a version that is not a release is refused",
+      "kind": "fail",
+      "env": {
+        "HARNESS_NUCLEI_VERSION": "latest"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "error",
+        "match": [
+          "HARNESS_NUCLEI_VERSION must be a Nuclei release"
+        ]
+      }
+    },
+    {
+      "name": "memory below 256 MB is refused",
+      "kind": "fail",
+      "env": {
+        "HARNESS_NUCLEI_MEMORY_MB": "128"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "error",
+        "match": [
+          "HARNESS_NUCLEI_MEMORY_MB must be 256 or more"
+        ]
+      }
+    },
+    {
+      "name": "online other than 0 or 1 is refused",
+      "kind": "fail",
+      "env": {
+        "HARNESS_NUCLEI_ONLINE": "yes"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "error",
+        "match": [
+          "HARNESS_NUCLEI_ONLINE must be 0 or 1"
+        ]
+      }
+    },
+    {
+      "name": "nuclei on PATH at another version is not used",
+      "kind": "tool-missing",
+      "run": "direct",
+      "setup": "printf '#!/bin/sh\\necho \"Nuclei Engine Version: v3.0.0\"\\n' > \"$SHIM/nuclei\" && chmod +x \"$SHIM/nuclei\" && printf '#!/bin/sh\\nexit 1\\n' > \"$SHIM/docker\" && chmod +x \"$SHIM/docker\"",
+      "expect": {
+        "exit": 1,
+        "match": [
+          "nuclei on PATH is v3\\.0\\.0, not v3\\.11\\.1",
+          "nuclei v3\\.11\\.1 not found on PATH and Docker is not running"
         ]
       }
     }
