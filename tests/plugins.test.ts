@@ -293,6 +293,29 @@ describe('plugins', () => {
     expect(findPhantomVerificationStageIds(registry)).toEqual([]);
   });
 
+  it('applies codeql plugin to a scaffolded harness', () => {
+    const repoPath = makeTempRepo('har-codeql');
+    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'default' });
+
+    const result = applyPlugin(repoPath, 'codeql', { skipCi: true });
+
+    expect(result.pluginId).toBe('codeql');
+    expect(result.stageId).toBe('code-scan');
+    expect(result.docsPath).toBe('.har/stages/CODEQL.md');
+    expect(fs.existsSync(path.join(repoPath, '.har', 'stages', 'CODEQL.md'))).toBe(true);
+    const stat = fs.statSync(path.join(repoPath, '.har', 'stages', 'code-scan.sh'));
+    expect(stat.mode & 0o111).not.toBe(0);
+
+    const registry = readStageRegistry(repoPath);
+    expect(registry.stages.find((s) => s.id === 'code-scan')).toMatchObject({
+      id: 'code-scan',
+      kind: 'test',
+      script: 'stages/code-scan.sh',
+    });
+    expect(verifyGate(repoPath)).toContain('code-scan@full');
+    expect(findPhantomVerificationStageIds(registry)).toEqual([]);
+  });
+
   it('applies zap plugin to a scaffolded harness', () => {
     const repoPath = makeTempRepo('har-zap');
     scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'default' });
@@ -477,7 +500,7 @@ describe('plugins', () => {
   it('every shipped plugin manifest passes schema validation', () => {
     const ids = listPluginIds();
     expect(ids).toEqual(
-      expect.arrayContaining(['playwright', 'rocketsim', 'kerno', 'gitleaks', 'trivy', 'semgrep', 'sonarcloud', 'cypress', 'ticket-review', 'hadolint', 'zap']),
+      expect.arrayContaining(['playwright', 'rocketsim', 'kerno', 'gitleaks', 'trivy', 'semgrep', 'sonarcloud', 'cypress', 'ticket-review', 'hadolint', 'codeql', 'zap']),
     );
 
     for (const id of ids) {
