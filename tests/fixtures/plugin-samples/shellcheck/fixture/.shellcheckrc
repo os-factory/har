@@ -1,0 +1,2 @@
+# ShellCheck settings for this repo (see .har/stages/SHELLCHECK.md)
+external-sources=false

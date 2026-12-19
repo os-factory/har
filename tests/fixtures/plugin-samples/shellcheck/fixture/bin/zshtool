@@ -1,0 +1,4 @@
+#!/bin/zsh
+typeset -A opts
+opts=(verbose 1)
+print -l ${(k)opts}
