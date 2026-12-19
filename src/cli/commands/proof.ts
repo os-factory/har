@@ -7,12 +7,13 @@ import {
   FACTORY_PROOF_ENV_KEY,
   FACTORY_PROOF_LEVELS,
   FactoryProofQueryResult,
-  resolveFactoryProofModeRoot,
   runFactoryProofCarry,
   runFactoryProofQuery,
   runFactoryProofSync,
   type NoteProof,
 } from '../../core/proof';
+import { tildePath } from '../../core/agent-settings';
+import { proofSettingReadTarget } from '../../core/feature-choices';
 import { removeUnusedProofPieces, resolveCheckoutRoot } from '../../core/hooks';
 import { PROOF_PUBLISH_TIMEOUT_ENV, publishProofs } from '../../core/proof-publish';
 import {
@@ -24,7 +25,7 @@ import {
   type ProofVerifyResult,
   runProofVerify,
 } from '../../core/proof-verify';
-import { getHarnessDir } from '../../harness/manifest';
+import { getHarnessDir, resolveCheckoutHarnessRoot } from '../../harness/manifest';
 import { setHarnessEnvValue } from '../../harness/env';
 import { error, info, success, warn } from '../../utils/logging';
 import { reportProofCleanup } from './hooks';
@@ -308,12 +309,17 @@ async function handlePublish(raw: unknown): Promise<void> {
 function handleDisable(raw: unknown): void {
   const argv = z.object({ repo: z.string().default('.') }).parse(raw);
   try {
-    const checkout = resolveCheckoutRoot(path.resolve(argv.repo));
+    const repoPath = path.resolve(argv.repo);
+    const checkout = resolveCheckoutRoot(repoPath);
     if (!checkout) throw new Error(`Not a git repository: ${argv.repo}`);
-    const root = resolveFactoryProofModeRoot(checkout);
+    // The checkout's own .har/: in a linked or slot worktree this disables the
+    // setting in the worktree, not in the main checkout HAR reads proofs from.
+    const root = resolveCheckoutHarnessRoot(repoPath);
     if (!fs.existsSync(getHarnessDir(root))) throw new Error(`No .har/ in ${root}: nothing to disable`);
     const file = setHarnessEnvValue(root, FACTORY_PROOF_ENV_KEY, 'off');
-    success(`Factory Commits proofs disabled: ${FACTORY_PROOF_ENV_KEY}=off in ${path.relative(root, file) || file} (commit it)`);
+    const { readFrom, takesEffect } = proofSettingReadTarget(root, file);
+    const deferred = takesEffect ? '' : `; takes effect once it is in the main checkout (${tildePath(readFrom)})`;
+    success(`Factory Commits proofs disabled: ${FACTORY_PROOF_ENV_KEY}=off in ${path.relative(root, file) || file} (commit it)${deferred}`);
     const removed = removeUnusedProofPieces(checkout, 'off');
     if (removed.length > 0) reportProofCleanup(removed);
     else info('No proof git config or trailer hook to remove. Notes in refs/notes/factory are kept.');
