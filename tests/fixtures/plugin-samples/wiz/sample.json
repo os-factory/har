@@ -1,0 +1,357 @@
+{
+  "cases": [
+    {
+      "name": "clean repo passes on Wiz's verdict",
+      "kind": "pass",
+      "env": {
+        "HARNESS_WIZ_BIN": "bin/wizcli",
+        "WIZ_CLIENT_ID": "sample-id",
+        "WIZ_CLIENT_SECRET": "sample-secret"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"verdict\": \"PASSED_BY_POLICY\"",
+          "\"wizcli_version\": \"1\\.89\\.0\"",
+          "\"published\": false",
+          "\"login\": \"service-account\"",
+          "\"outcome\": \"passed\""
+        ]
+      }
+    },
+    {
+      "name": "committed secret under a BLOCK policy fails",
+      "kind": "fail",
+      "setup": "printf 'const db = \"FAKE_WIZ_SECRET=hunter2\";\\n' > src/config.js && git add -A && git -c user.email=dev@example.com -c user.name=Fixture -c commit.gpgsign=false commit --no-verify -qm change",
+      "cleanup": "git reset -q --hard HEAD~1",
+      "env": {
+        "HARNESS_WIZ_BIN": "bin/wizcli",
+        "WIZ_CLIENT_ID": "sample-id",
+        "WIZ_CLIENT_SECRET": "sample-secret"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"verdict\": \"FAILED_BY_POLICY\"",
+          "\"name\": \"Default secrets policy\"",
+          "\"enforcement\": \"BLOCK\"",
+          "\"exit_code\": 4",
+          "\"outcome\": \"failed\""
+        ]
+      }
+    },
+    {
+      "name": "a new file not yet committed is scanned",
+      "kind": "fail",
+      "setup": "printf 'const db = \"FAKE_WIZ_SECRET=hunter2\";\\n' > src/config.js",
+      "cleanup": "rm -f src/config.js",
+      "env": {
+        "HARNESS_WIZ_BIN": "bin/wizcli",
+        "WIZ_CLIENT_ID": "sample-id",
+        "WIZ_CLIENT_SECRET": "sample-secret"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"verdict\": \"FAILED_BY_POLICY\"",
+          "\"outcome\": \"failed\""
+        ]
+      }
+    },
+    {
+      "name": "a gitignored folder stays out of the scan",
+      "kind": "pass",
+      "setup": "mkdir -p node_modules/x && printf 'FAKE_WIZ_SECRET=hunter2\\n' > node_modules/x/index.js",
+      "cleanup": "rm -rf node_modules",
+      "env": {
+        "HARNESS_WIZ_BIN": "bin/wizcli",
+        "WIZ_CLIENT_ID": "sample-id",
+        "WIZ_CLIENT_SECRET": "sample-secret"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"verdict\": \"PASSED_BY_POLICY\"",
+          "\"outcome\": \"passed\""
+        ]
+      }
+    },
+    {
+      "name": "an AUDIT policy match passes with a note",
+      "kind": "pass",
+      "setup": "printf 'const db = \"FAKE_WIZ_SECRET=hunter2\";\\n' > src/config.js",
+      "cleanup": "rm -f src/config.js",
+      "env": {
+        "HARNESS_WIZ_BIN": "bin/wizcli",
+        "WIZ_CLIENT_ID": "sample-id",
+        "WIZ_CLIENT_SECRET": "sample-secret",
+        "WIZ_FAKE_ENFORCEMENT": "AUDIT"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"verdict\": \"WARN_BY_POLICY\"",
+          "\"enforcement\": \"AUDIT\"",
+          "policy match\\(es\\) at AUDIT",
+          "\"outcome\": \"warned\""
+        ]
+      }
+    },
+    {
+      "name": "report only keeps the verdict and passes",
+      "kind": "pass",
+      "setup": "printf 'const db = \"FAKE_WIZ_SECRET=hunter2\";\\n' > src/config.js",
+      "cleanup": "rm -f src/config.js",
+      "env": {
+        "HARNESS_WIZ_BIN": "bin/wizcli",
+        "WIZ_CLIENT_ID": "sample-id",
+        "WIZ_CLIENT_SECRET": "sample-secret",
+        "HARNESS_WIZ_REPORT_ONLY": "1"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"verdict\": \"FAILED_BY_POLICY\"",
+          "\"report_only\": true",
+          "HARNESS_WIZ_REPORT_ONLY=1",
+          "\"outcome\": \"failed\""
+        ]
+      }
+    },
+    {
+      "name": "HARNESS_WIZ_POLICIES applies only the named policies",
+      "kind": "pass",
+      "setup": "printf 'const db = \"FAKE_WIZ_SECRET=hunter2\";\\n' > src/config.js",
+      "cleanup": "rm -f src/config.js",
+      "env": {
+        "HARNESS_WIZ_BIN": "bin/wizcli",
+        "WIZ_CLIENT_ID": "sample-id",
+        "WIZ_CLIENT_SECRET": "sample-secret",
+        "HARNESS_WIZ_POLICIES": "Team vulnerabilities policy"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"verdict\": \"PASSED_BY_POLICY\"",
+          "\"Team vulnerabilities policy\"",
+          "\"outcome\": \"passed\""
+        ]
+      }
+    },
+    {
+      "name": "HARNESS_WIZ_DISABLED_SCANNERS turns a scanner off",
+      "kind": "pass",
+      "setup": "printf 'const db = \"FAKE_WIZ_SECRET=hunter2\";\\n' > src/config.js",
+      "cleanup": "rm -f src/config.js",
+      "env": {
+        "HARNESS_WIZ_BIN": "bin/wizcli",
+        "WIZ_CLIENT_ID": "sample-id",
+        "WIZ_CLIENT_SECRET": "sample-secret",
+        "HARNESS_WIZ_DISABLED_SCANNERS": "Secret,SAST"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"verdict\": \"PASSED_BY_POLICY\"",
+          "\"Secret\"",
+          "\"outcome\": \"passed\""
+        ]
+      }
+    },
+    {
+      "name": "published scan reports its Wiz link",
+      "kind": "pass",
+      "env": {
+        "HARNESS_WIZ_BIN": "bin/wizcli",
+        "WIZ_CLIENT_ID": "sample-id",
+        "WIZ_CLIENT_SECRET": "sample-secret",
+        "HARNESS_WIZ_PUBLISH": "1"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"published\": true",
+          "\"report_url\": \"https://app\\.wiz\\.io/"
+        ]
+      }
+    },
+    {
+      "name": "no Wiz login is an error naming the variables",
+      "kind": "fail",
+      "env": {
+        "HARNESS_WIZ_BIN": "bin/wizcli"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "WIZ_CLIENT_ID and WIZ_CLIENT_SECRET are not set",
+          "\"outcome\": \"error\""
+        ]
+      }
+    },
+    {
+      "name": "a login Wiz rejects is an error",
+      "kind": "fail",
+      "env": {
+        "HARNESS_WIZ_BIN": "bin/wizcli",
+        "WIZ_CLIENT_ID": "sample-id",
+        "WIZ_CLIENT_SECRET": "wrong"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "Wiz login failed \\(wizcli exit 1\\)",
+          "\"outcome\": \"error\""
+        ]
+      }
+    },
+    {
+      "name": "a scan Wiz did not finish is an error",
+      "kind": "fail",
+      "env": {
+        "HARNESS_WIZ_BIN": "bin/wizcli",
+        "WIZ_CLIENT_ID": "sample-id",
+        "WIZ_CLIENT_SECRET": "sample-secret",
+        "WIZ_FAKE_STATE": "FAILED"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "Wiz reported the scan as FAILED",
+          "\"outcome\": \"error\""
+        ]
+      }
+    },
+    {
+      "name": "a version that is not a release is refused",
+      "kind": "fail",
+      "env": {
+        "HARNESS_WIZ_BIN": "bin/wizcli",
+        "WIZ_CLIENT_ID": "sample-id",
+        "WIZ_CLIENT_SECRET": "sample-secret",
+        "HARNESS_WIZ_VERSION": "latest"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "HARNESS_WIZ_VERSION must be a Wiz CLI release"
+        ]
+      }
+    },
+    {
+      "name": "an unknown scanner is refused",
+      "kind": "fail",
+      "env": {
+        "HARNESS_WIZ_BIN": "bin/wizcli",
+        "WIZ_CLIENT_ID": "sample-id",
+        "WIZ_CLIENT_SECRET": "sample-secret",
+        "HARNESS_WIZ_DISABLED_SCANNERS": "Secrets"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "HARNESS_WIZ_DISABLED_SCANNERS: Secrets is not one of"
+        ]
+      }
+    },
+    {
+      "name": "an unknown IaC type is refused",
+      "kind": "fail",
+      "env": {
+        "HARNESS_WIZ_BIN": "bin/wizcli",
+        "WIZ_CLIENT_ID": "sample-id",
+        "WIZ_CLIENT_SECRET": "sample-secret",
+        "HARNESS_WIZ_TYPES": "Helm"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "HARNESS_WIZ_TYPES: Helm is not one of"
+        ]
+      }
+    },
+    {
+      "name": "publish other than 0 or 1 is refused",
+      "kind": "fail",
+      "env": {
+        "HARNESS_WIZ_BIN": "bin/wizcli",
+        "WIZ_CLIENT_ID": "sample-id",
+        "WIZ_CLIENT_SECRET": "sample-secret",
+        "HARNESS_WIZ_PUBLISH": "yes"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "HARNESS_WIZ_PUBLISH must be 0 or 1"
+        ]
+      }
+    },
+    {
+      "name": "a timeout that is not a duration is refused",
+      "kind": "fail",
+      "env": {
+        "HARNESS_WIZ_BIN": "bin/wizcli",
+        "WIZ_CLIENT_ID": "sample-id",
+        "WIZ_CLIENT_SECRET": "sample-secret",
+        "HARNESS_WIZ_TIMEOUT": "5 minutes"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "HARNESS_WIZ_TIMEOUT must be a duration"
+        ]
+      }
+    },
+    {
+      "name": "HARNESS_WIZ_BIN at another version is refused",
+      "kind": "fail",
+      "env": {
+        "HARNESS_WIZ_BIN": "bin/wizcli",
+        "WIZ_CLIENT_ID": "sample-id",
+        "WIZ_CLIENT_SECRET": "sample-secret",
+        "HARNESS_WIZ_VERSION": "1.90.0"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "HARNESS_WIZ_BIN is Wiz CLI 1\\.89\\.0, not 1\\.90\\.0"
+        ]
+      }
+    },
+    {
+      "name": "no wizcli and the download failing",
+      "kind": "tool-missing",
+      "run": "direct",
+      "setup": "printf '#!/bin/sh\\nexit 22\\n' > \"$SHIM/curl\" && chmod +x \"$SHIM/curl\"",
+      "env": {
+        "WIZ_CLIENT_ID": "sample-id",
+        "WIZ_CLIENT_SECRET": "sample-secret",
+        "HARNESS_WIZ_VERSION": "1.88.0"
+      },
+      "expect": {
+        "exit": 1,
+        "match": [
+          "Could not read https://downloads\\.wiz\\.io/v1/wizcli/1\\.88\\.0/"
+        ]
+      }
+    }
+  ]
+}
