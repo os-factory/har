@@ -42,11 +42,12 @@
     }
   ],
   "nextSteps": [
-    "Keep Docker running (the first run pulls projectdiscovery/nuclei, about 350 MB), or install nuclei: brew install nuclei",
+    "Keep Docker running (the first run pulls projectdiscovery/nuclei:v3.11.1, about 350 MB), or install nuclei 3.11.1 (or set HARNESS_NUCLEI_VERSION)",
+    "If the repo already runs Nuclei in CI, copy its version, config file, template flags and whether findings block into .har/harness.env (HARNESS_NUCLEI_*), as .har/stages/NUCLEI.md describes. This takes priority over making the stage pass",
     "har env launch 1",
     "./.har/stages/nuclei-scan.sh 1",
     "Open .har/artifacts/nuclei-scan/report.jsonl for findings",
-    "Choose templates and accept known findings in .nuclei/config.yaml, set NUCLEI_FAIL_ON in .har/harness.env. Read .har/stages/NUCLEI.md for the adaptation guide"
+    "Choose templates and accept known findings in .nuclei/config.yaml, set HARNESS_NUCLEI_SEVERITY in .har/harness.env. Read .har/stages/NUCLEI.md for the adaptation guide"
   ],
   "docsPath": ".har/stages/NUCLEI.md"
 }

@@ -105,6 +105,16 @@ export const HarnessEnvSchema = z.object({
   HARNESS_ZIZMOR_ARGS: z.string().optional(),
   HARNESS_ZIZMOR_ONLINE: z.string().optional(),
   HARNESS_ZIZMOR_MEMORY_MB: z.string().optional(),
+  // Nuclei plugin
+  HARNESS_NUCLEI_VERSION: z.string().optional(),
+  HARNESS_NUCLEI_TEMPLATES_VERSION: z.string().optional(),
+  HARNESS_NUCLEI_SEVERITY: z.string().optional(),
+  HARNESS_NUCLEI_TARGET: z.string().optional(),
+  HARNESS_NUCLEI_CONFIG: z.string().optional(),
+  HARNESS_NUCLEI_ARGS: z.string().optional(),
+  HARNESS_NUCLEI_ONLINE: z.string().optional(),
+  HARNESS_NUCLEI_REPORT_ONLY: z.string().optional(),
+  HARNESS_NUCLEI_MEMORY_MB: z.string().optional(),
   // SonarQube Cloud plugin (SONAR_TOKEN stays in the environment, never here)
   HARNESS_SONAR_ORGANIZATION: z.string().optional(),
   HARNESS_SONAR_PROJECT_KEY: z.string().optional(),

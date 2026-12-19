@@ -2,7 +2,7 @@
 # Any nuclei flag works here, in its long form without the dash (`nuclei -h`).
 
 # Templates to run: folders or files of the pinned nuclei-templates release
-# (NUCLEI_TEMPLATES_VERSION), or your own, relative to the repo root.
+# (HARNESS_NUCLEI_TEMPLATES_VERSION), or your own, relative to the repo root.
 templates:
   - http/exposures/
   - http/misconfiguration/

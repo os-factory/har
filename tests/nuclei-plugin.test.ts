@@ -25,17 +25,17 @@ describe('nuclei-scan stage: scans only the app on this machine', () => {
     'http://localhost.example.com',
     'http://localhost@example.com/',
     'http://127.0.0.1.nip.io',
-  ])('refuses NUCLEI_TARGET %s before running anything', (target) => {
-    const { code, json } = runScan({ NUCLEI_TARGET: target });
+  ])('refuses HARNESS_NUCLEI_TARGET %s before running anything', (target) => {
+    const { code, json } = runScan({ HARNESS_NUCLEI_TARGET: target });
     expect(code).toBe(1);
     expect(json.status).toBe('error');
     expect(json.error).toContain('is not on this machine');
   });
 
   it.each(['http://localhost:3010', 'http://127.0.0.1:8010/app', 'http://[::1]:3010', 'http://localhost'])(
-    'accepts NUCLEI_TARGET %s',
+    'accepts HARNESS_NUCLEI_TARGET %s',
     (target) => {
-      const { json } = runScan({ NUCLEI_TARGET: target });
+      const { json } = runScan({ HARNESS_NUCLEI_TARGET: target });
       expect(json.error ?? '').not.toContain('is not on this machine');
     },
   );
