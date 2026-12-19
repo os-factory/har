@@ -69,6 +69,31 @@ describe('harness.env pure-config contract (#230)', () => {
     expect(issue?.message).toContain('cobol');
   });
 
+  it('accepts the Qodo plugin settings its docs tell users to set', () => {
+    const result = validateHarnessEnvSource(
+      [
+        'export HARNESS_PROJECT_NAME=x',
+        'export HARNESS_QODO_SKIP=1',
+        'export HARNESS_QODO_FAIL_ON=action_required,recommended',
+        'export HARNESS_QODO_EFFORT=deep',
+        'export HARNESS_QODO_BASE=origin/main',
+        'export HARNESS_QODO_PATHS="src tests"',
+        'export HARNESS_QODO_BIN=bin/qodo',
+        'export HARNESS_QODO_CONTEXT=.qodo/session-context.json',
+      ].join('\n'),
+    );
+    expect(result.issues).toEqual([]);
+    expect(result.ok).toBe(true);
+  });
+
+  it('rejects a Qodo effort the stage would refuse', () => {
+    const result = validateHarnessEnvSource(
+      'export HARNESS_PROJECT_NAME=x\nexport HARNESS_QODO_EFFORT=thorough\n',
+    );
+    expect(result.ok).toBe(false);
+    expect(result.issues.find((i) => i.key === 'HARNESS_QODO_EFFORT')?.message).toContain('thorough');
+  });
+
   it('tolerates legacy port triplets as warnings', () => {
     const result = validateHarnessEnvSource(
       [

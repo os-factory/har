@@ -1,0 +1,131 @@
+{
+  "profile": "default",
+  "cases": [
+    {
+      "kind": "pass",
+      "name": "nothing to review passes without calling qodo",
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": ["\"findings_count\": 0", "nothing to review"]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "action_required finding fails",
+      "setup": "mkdir -p bin && cp shims/findings bin/qodo && chmod +x bin/qodo && printf '\\n// change\\n' >> src/app.js",
+      "cleanup": "rm -rf bin",
+      "env": { "HARNESS_QODO_BIN": "bin/qodo" },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": ["\"blocking_count\": 1", "action_required", "Off-by-one in pagination", "src/app.js"]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "informational finding passes",
+      "setup": "mkdir -p bin && cp shims/info bin/qodo && chmod +x bin/qodo && printf '\\n// change\\n' >> src/app.js",
+      "cleanup": "rm -rf bin",
+      "env": { "HARNESS_QODO_BIN": "bin/qodo" },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": ["\"blocking_count\": 0", "\"findings_count\": 1", "informational", "Name could be clearer"]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "resolved finding does not fail",
+      "setup": "mkdir -p bin && cp shims/resolved bin/qodo && chmod +x bin/qodo && printf '\\n// change\\n' >> src/app.js",
+      "cleanup": "rm -rf bin",
+      "env": { "HARNESS_QODO_BIN": "bin/qodo" },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": ["\"findings_count\": 1", "\"blocking_count\": 0", "\"open_count\": 0"]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "HARNESS_QODO_FAIL_ON=none records the finding and passes",
+      "setup": "mkdir -p bin && cp shims/findings bin/qodo && chmod +x bin/qodo && printf '\\n// change\\n' >> src/app.js",
+      "cleanup": "rm -rf bin",
+      "env": { "HARNESS_QODO_BIN": "bin/qodo", "HARNESS_QODO_FAIL_ON": "none" },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": ["\"blocking_count\": 0", "action_required"]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "HARNESS_QODO_SKIP does not call qodo",
+      "setup": "printf '\\n// change\\n' >> src/app.js",
+      "env": { "HARNESS_QODO_SKIP": "1" },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": ["\"skipped\": true", "was not sent to Qodo"]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "qodo auth error is an error",
+      "setup": "mkdir -p bin && cp shims/error bin/qodo && chmod +x bin/qodo && printf '\\n// change\\n' >> src/app.js",
+      "cleanup": "rm -rf bin",
+      "env": { "HARNESS_QODO_BIN": "bin/qodo" },
+      "expect": {
+        "exit": 1,
+        "status": "error",
+        "match": ["Sign in to Qodo"]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "incomplete coverage is an error",
+      "setup": "mkdir -p bin && cp shims/incomplete bin/qodo && chmod +x bin/qodo && printf '\\n// change\\n' >> src/app.js",
+      "cleanup": "rm -rf bin",
+      "env": { "HARNESS_QODO_BIN": "bin/qodo" },
+      "expect": {
+        "exit": 1,
+        "status": "error",
+        "match": ["coverage is incomplete"]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "non-JSON review output is an error",
+      "setup": "mkdir -p bin && cp shims/garbage bin/qodo && chmod +x bin/qodo && printf '\\n// change\\n' >> src/app.js",
+      "cleanup": "rm -rf bin",
+      "env": { "HARNESS_QODO_BIN": "bin/qodo" },
+      "expect": {
+        "exit": 1,
+        "status": "error",
+        "match": ["without a JSON result"]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "Qodo CLI older than 2 is rejected",
+      "setup": "mkdir -p bin && cp shims/old bin/qodo && chmod +x bin/qodo && printf '\\n// change\\n' >> src/app.js",
+      "cleanup": "rm -rf bin",
+      "env": { "HARNESS_QODO_BIN": "bin/qodo" },
+      "expect": {
+        "exit": 1,
+        "match": ["2.0.0 or newer", "1.9.0"]
+      }
+    },
+    {
+      "kind": "tool-missing",
+      "name": "qodo not on PATH",
+      "run": "direct",
+      "setup": "printf '\\n// change\\n' >> src/app.js",
+      "env": { "QODO_HOME": "/tmp/har-qodo-missing" },
+      "expect": {
+        "exit": 1,
+        "match": ["qodo CLI not found", "get.qodo.ai"]
+      }
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+#!/bin/sh
+if [ "${1:-}" = "--version" ]; then
+  printf '%s\n' '2.4.0'
+  exit 0
+fi
+cat << 'EOF'
+{
+  "findings": [
+    {
+      "id": "f1",
+      "title": "Off-by-one in pagination",
+      "description": "The cursor skips the last row.",
+      "category": "Correctness",
+      "action_level": "action_required",
+      "location": { "file_path": "src/app.js", "start_line": 2, "end_line": 2 }
+    }
+  ],
+  "finding_state": { "introduced": ["f1"], "still_open": [], "complete": true },
+  "review_agent_comment": "Check the cursor.",
+  "error": null
+}
+EOF
+exit 0
