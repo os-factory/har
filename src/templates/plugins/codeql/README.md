@@ -18,8 +18,9 @@ What it adds:
 The CodeQL CLI is free for open-source code. Scanning private code needs a
 GitHub Advanced Security licence.
 
-It uses `codeql` on PATH, and otherwise downloads the pinned CodeQL bundle (about
-1 GB, once) into `~/.cache/har/codeql` and checks its SHA-256. Compiled languages
+It uses `codeql` on PATH at `HARNESS_CODEQL_VERSION` (2.27.7 by default), and
+otherwise downloads that CodeQL bundle (about 1 GB, once) into
+`~/.cache/har/codeql` and checks its SHA-256. Compiled languages
 need a working build to create the database. No package.json changes.
 
 Run it:
@@ -30,4 +31,6 @@ Run it:
 
 SARIF reports land in `.har/artifacts/code-scan/`. Findings at high severity or
 above fail the stage; set `HARNESS_CODEQL_SEVERITY` in `.har/harness.env` to change
-that. See `.har/stages/CODEQL.md` for accepting known findings.
+that. When the repo already runs CodeQL in CI, copy its setup as
+`.har/stages/CODEQL.md` describes. See the same guide for accepting known
+findings.
