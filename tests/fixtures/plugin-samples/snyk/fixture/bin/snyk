@@ -1,0 +1,106 @@
+#!/usr/bin/env node
+'use strict';
+// Stand-in for the Snyk CLI, for the plugin-ready samples: no Snyk account is
+// available to the test. It follows what the real 1.1310.0 binary was seen to
+// do without an account (version line, "Authentication error (SNYK-0005)"
+// exit 2) and Snyk's documented exit codes and JSON result shapes.
+//   test       flags the dependencies in VULNS in package.json (the root one,
+//              or every one with --all-projects); ids in the policy file are ignored
+//   code test  flags any file holding CODE_MARKER
+//   iac test   flags any .tf file holding IAC_MARKER; no .tf file is exit 3
+const fs = require('fs');
+const path = require('path');
+
+const args = process.argv.slice(2);
+const flag = (name) => {
+  const a = args.find((x) => x.startsWith(name + '='));
+  return a === undefined ? undefined : a.slice(name.length + 1);
+};
+const has = (name) => args.includes(name);
+const say = (s) => process.stdout.write(s + '\n');
+const CODE_MARKER = ['FAKE', 'SNYK', 'CODE', 'ISSUE'].join('_');
+const IAC_MARKER = ['FAKE', 'SNYK', 'IAC', 'ISSUE'].join('_');
+const VULNS = {
+  'fake-vuln-high': { id: 'SNYK-JS-FAKEVULNHIGH-1', severity: 'high', isUpgradable: true },
+  'fake-vuln-low': { id: 'SNYK-JS-FAKEVULNLOW-1', severity: 'low', isUpgradable: false },
+};
+const LEVELS = ['low', 'medium', 'high', 'critical'];
+
+if (has('--version') || args[0] === 'version') {
+  say('1.1310.0');
+  process.exit(0);
+}
+const fail = (title, detail, code) => {
+  say(' ERROR   ' + title);
+  say('         ' + detail);
+  process.exit(code);
+};
+const token = process.env.SNYK_TOKEN;
+if (!token || token === 'wrong') {
+  fail('Authentication error (SNYK-0005)', 'Authentication credentials not recognized, or user access is not provisioned.', 2);
+}
+if (flag('--org') === 'unknown-org') {
+  fail('Unspecified Error (SNYK-CLI-0000)', 'Org unknown-org was not found or you may not have the correct permissions', 2);
+}
+const threshold = LEVELS.indexOf(flag('--severity-threshold') || 'low');
+const write = (data) => {
+  const out = flag('--json-file-output');
+  if (out) fs.writeFileSync(out, JSON.stringify(data, null, 2));
+};
+const walk = (dir, keep) => {
+  const found = [];
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (['node_modules', '.git', '.har', 'bin'].includes(e.name)) continue;
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) found.push(...walk(p, keep));
+    else if (keep(p)) found.push(p);
+  }
+  return found;
+};
+
+if (args[0] === 'test') {
+  const excluded = (flag('--exclude') || '').split(',').filter(Boolean);
+  const manifests = has('--all-projects')
+    ? walk('.', (p) => path.basename(p) === 'package.json').filter((p) => !p.split(path.sep).some((part) => excluded.includes(part)))
+    : fs.existsSync('package.json') ? ['package.json'] : [];
+  if (!manifests.length) fail('Unspecified Error (SNYK-CLI-0000)', 'Could not detect supported target files in ' + process.cwd(), 3);
+  const policyFile = flag('--policy-path') || '.snyk';
+  const policy = fs.existsSync(policyFile) ? fs.readFileSync(fs.statSync(policyFile).isDirectory() ? path.join(policyFile, '.snyk') : policyFile, 'utf8') : '';
+  const failOn = flag('--fail-on');
+  const projects = manifests.map((m) => {
+    const deps = JSON.parse(fs.readFileSync(m, 'utf8')).dependencies || {};
+    const vulnerabilities = Object.keys(deps).filter((d) => VULNS[d]).map((d) => ({
+      ...VULNS[d], title: 'Fake vulnerability', packageName: d, version: deps[d], isPatchable: false, from: ['fixture@1.0.0', d + '@' + deps[d]],
+    })).filter((v) => !policy.includes(v.id) && LEVELS.indexOf(v.severity) >= threshold);
+    return { ok: vulnerabilities.length === 0, vulnerabilities, dependencyCount: Object.keys(deps).length, packageManager: 'npm', displayTargetFile: m, path: process.cwd() };
+  });
+  write(projects.length === 1 ? projects[0] : projects);
+  const blocking = projects.flatMap((p) => p.vulnerabilities).filter((v) => failOn !== 'upgradable' || v.isUpgradable);
+  say('Tested ' + projects.length + ' projects, ' + blocking.length + ' issues found.');
+  process.exit(blocking.length ? 1 : 0);
+}
+if (args[0] === 'code' && args[1] === 'test') {
+  const hits = walk('.', (p) => fs.readFileSync(p, 'utf8').includes(CODE_MARKER));
+  const results = LEVELS.indexOf('high') >= threshold ? hits.map((p) => ({
+    ruleId: 'javascript/FakeRule', level: 'error', message: { text: 'Fake issue' },
+    locations: [{ physicalLocation: { artifactLocation: { uri: p } } }],
+  })) : [];
+  write({ $schema: 'https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json', version: '2.1.0', runs: [{ tool: { driver: { name: 'SnykCode' } }, results }] });
+  say(results.length + ' Code issues found');
+  process.exit(results.length ? 1 : 0);
+}
+if (args[0] === 'iac' && args[1] === 'test') {
+  const files = walk('.', (p) => p.endsWith('.tf'));
+  if (!files.length) fail('Unspecified Error (SNYK-CLI-0000)', 'Could not find any valid IaC files', 3);
+  const projects = files.map((f) => {
+    const issues = fs.readFileSync(f, 'utf8').includes(IAC_MARKER) && LEVELS.indexOf('medium') >= threshold
+      ? [{ id: 'SNYK-CC-TF-FAKE', title: 'Fake misconfiguration', severity: 'medium' }] : [];
+    return { ok: issues.length === 0, infrastructureAsCodeIssues: issues, targetFile: f, projectType: 'terraformconfig' };
+  });
+  write(projects.length === 1 ? projects[0] : projects);
+  const n = projects.reduce((s, p) => s + p.infrastructureAsCodeIssues.length, 0);
+  say(n + ' IaC issues found');
+  process.exit(n ? 1 : 0);
+}
+process.stderr.write('snyk: unsupported command in the HAR sample fake: ' + args.join(' ') + '\n');
+process.exit(2);

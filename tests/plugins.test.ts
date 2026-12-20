@@ -519,6 +519,29 @@ describe('plugins', () => {
     expect(findPhantomVerificationStageIds(registry)).toEqual([]);
   });
 
+  it('applies snyk plugin to a scaffolded harness', () => {
+    const repoPath = makeTempRepo('har-snyk');
+    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'cli' });
+
+    const result = applyPlugin(repoPath, 'snyk', { skipCi: true });
+
+    expect(result.pluginId).toBe('snyk');
+    expect(result.stageId).toBe('snyk-scan');
+    expect(result.docsPath).toBe('.har/stages/SNYK.md');
+    expect(fs.existsSync(path.join(repoPath, '.har', 'stages', 'SNYK.md'))).toBe(true);
+    const stat = fs.statSync(path.join(repoPath, '.har', 'stages', 'snyk-scan.sh'));
+    expect(stat.mode & 0o111).not.toBe(0);
+
+    const registry = readStageRegistry(repoPath);
+    expect(registry.stages.find((s) => s.id === 'snyk-scan')).toMatchObject({
+      id: 'snyk-scan',
+      kind: 'test',
+      script: 'stages/snyk-scan.sh',
+    });
+    expect(verifyGate(repoPath)).toContain('snyk-scan@full');
+    expect(findPhantomVerificationStageIds(registry)).toEqual([]);
+  });
+
   it('sonarcloud keeps an existing sonar-project.properties', () => {
     const repoPath = makeTempRepo('har-sonarcloud-existing');
     scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'cli' });
@@ -742,7 +765,7 @@ describe('plugins', () => {
   it('every shipped plugin manifest passes schema validation', () => {
     const ids = listPluginIds();
     expect(ids).toEqual(
-      expect.arrayContaining(['playwright', 'rocketsim', 'gitleaks', 'trivy', 'osv-scanner', 'semgrep', 'sonarcloud', 'cypress', 'ticket-review', 'hadolint', 'shellcheck', 'codeql', 'wiz', 'zap', 'coderabbit', 'zizmor', 'nuclei', 'bandit', 'checkov', 'grype', 'trufflehog']),
+      expect.arrayContaining(['playwright', 'rocketsim', 'gitleaks', 'trivy', 'osv-scanner', 'semgrep', 'sonarcloud', 'cypress', 'ticket-review', 'hadolint', 'shellcheck', 'codeql', 'wiz', 'snyk', 'zap', 'coderabbit', 'zizmor', 'nuclei', 'bandit', 'checkov', 'grype', 'trufflehog']),
     );
 
     for (const id of ids) {

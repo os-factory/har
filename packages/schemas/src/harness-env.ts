@@ -212,6 +212,18 @@ export const HarnessEnvSchema = z.object({
   HARNESS_WIZ_DEVICE_CODE: z.string().optional(),
   HARNESS_WIZ_TIMEOUT: z.string().optional(),
   HARNESS_WIZ_BIN: z.string().optional(),
+  // Snyk plugin (SNYK_TOKEN stays in the environment, never here)
+  HARNESS_SNYK_VERSION: z.string().optional(),
+  HARNESS_SNYK_PRODUCTS: z.string().optional(),
+  HARNESS_SNYK_SEVERITY_THRESHOLD: z.string().optional(),
+  HARNESS_SNYK_CODE_SEVERITY_THRESHOLD: z.string().optional(),
+  HARNESS_SNYK_FAIL_ON: z.string().optional(),
+  HARNESS_SNYK_ORG: z.string().optional(),
+  HARNESS_SNYK_ALL_PROJECTS: z.string().optional(),
+  HARNESS_SNYK_EXCLUDE: z.string().optional(),
+  HARNESS_SNYK_POLICY_PATH: z.string().optional(),
+  HARNESS_SNYK_REPORT_ONLY: z.string().optional(),
+  HARNESS_SNYK_BIN: z.string().optional(),
 
   // Xcode / iOS Simulator
   HARNESS_XCODE_WORKSPACE: z.string().optional(),
