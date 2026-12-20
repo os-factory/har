@@ -309,6 +309,40 @@
       }
     },
     {
+      "name": "a file built only for another OS is left out",
+      "kind": "pass",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done && mkdir -p internal/greet && printf '%s' 'package greet\n\nimport \"crypto/md5\"\n\nvar _ = md5.Sum(nil)\n' > internal/greet/zz_windows.go",
+      "env": {
+        "HARNESS_GOSEC_BIN": "bin/gosec"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"outcome\": \"passed\"",
+          "\"files\": 2"
+        ]
+      }
+    },
+    {
+      "name": "HARNESS_GOSEC_GOOS scans the files CI's OS builds",
+      "kind": "fail",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done && mkdir -p internal/greet && printf '%s' 'package greet\n\nimport \"crypto/md5\"\n\nvar _ = md5.Sum(nil)\n' > internal/greet/zz_windows.go",
+      "env": {
+        "HARNESS_GOSEC_BIN": "bin/gosec",
+        "HARNESS_GOSEC_GOOS": "windows"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"goos\": \"windows\"",
+          "\"file\": \"internal/greet/zz_windows\\.go\"",
+          "GOOS=windows"
+        ]
+      }
+    },
+    {
       "name": "extra gosec options CI passes are kept",
       "kind": "pass",
       "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done",
@@ -356,7 +390,7 @@
         "match": [
           "\"outcome\": \"error\"",
           "could not import github\\.com/acme/missing/pkg",
-          "run go mod download"
+          "go mod download succeeds"
         ]
       }
     },
@@ -502,6 +536,22 @@
         "status": "fail",
         "match": [
           "HARNESS_GOSEC_PACKAGES holds packages only \\(got '-r'\\)"
+        ]
+      }
+    },
+    {
+      "name": "a GOOS that is not a Go GOOS value is refused",
+      "kind": "fail",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done",
+      "env": {
+        "HARNESS_GOSEC_BIN": "bin/gosec",
+        "HARNESS_GOSEC_GOOS": "Linux x86"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "HARNESS_GOSEC_GOOS must be a Go GOOS value such as linux \\(got 'Linux x86'\\)"
         ]
       }
     },

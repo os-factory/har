@@ -237,6 +237,7 @@ export const HarnessEnvSchema = z.object({
   HARNESS_GOSEC_TESTS: z.string().optional(),
   HARNESS_GOSEC_NOSEC: z.string().optional(),
   HARNESS_GOSEC_CONFIG: z.string().optional(),
+  HARNESS_GOSEC_GOOS: z.string().optional(),
   HARNESS_GOSEC_ARGS: z.string().optional(),
   HARNESS_GOSEC_REPORT_ONLY: z.string().optional(),
 

@@ -98,6 +98,8 @@ const issues = [];
 let files = 0;
 let lines = 0;
 let nosec = 0;
+const KNOWN_OS = ['aix', 'android', 'darwin', 'dragonfly', 'freebsd', 'illumos', 'ios', 'js', 'linux', 'netbsd', 'openbsd', 'plan9', 'solaris', 'wasip1', 'windows'];
+const GOOS = process.env.GOOS || (process.platform === 'win32' ? 'windows' : process.platform);
 const goOnPath = (process.env.PATH || '').split(':').some((d) => d && fs.existsSync(path.join(d, 'go')));
 const modulePath = fs.existsSync('go.mod') ? (fs.readFileSync('go.mod', 'utf8').match(/^module\s+(\S+)/m) || [])[1] : undefined;
 const RULES = [
@@ -118,6 +120,9 @@ for (const pkg of pkgs) {
   log('Checking package: main');
   for (const name of fs.readdirSync(pkg).filter((n) => n.endsWith('.go')).sort()) {
     if (name.endsWith('_test.go') && !opts.tests) continue;
+    // Build constraints by file name: zz_windows.go only for GOOS=windows.
+    const osPart = name.replace(/_test\.go$|\.go$/, '').split('_').pop();
+    if (KNOWN_OS.includes(osPart) && osPart !== GOOS) continue;
     const file = path.join(pkg, name);
     const text = fs.readFileSync(file, 'utf8');
     if (opts['exclude-generated'] && /^\/\/ Code generated .* DO NOT EDIT\.$/m.test(text)) continue;

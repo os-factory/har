@@ -13,8 +13,9 @@ untrusted input (G7xx).
 
 - **Go.** gosec loads and type-checks the packages with the `go` command. The
   stage uses the Go HAR found at launch (`GO_BIN` in the slot env), else `go`
-  on PATH, and fails with an install hint when there is none. Use the Go version the repo's CI uses, or newer. With the default
-  `GOTOOLCHAIN=auto`, an older Go switches to the version `go.mod` asks for.
+  on PATH, and fails with an install hint when there is none. Use the Go
+  version the repo's CI uses, or newer. With the default `GOTOOLCHAIN=auto`,
+  an older Go switches to the version `go.mod` asks for.
 - **The module's dependencies.** `har env launch` runs `go mod download` in a
   Go repo when Go is installed. gosec also fetches a missing module while it
   loads the packages, when the module proxy is reachable. A package it still
@@ -40,6 +41,12 @@ from the Go module proxy, like `go build`.
 The stage runs gosec in the work dir on `HARNESS_GOSEC_PACKAGES` (default
 `./...`, every package in the module). Test files, `vendor/` and `testdata/`
 are left out, as gosec does by default.
+
+Build constraints decide which files gosec scans, and they follow the OS Go
+builds for. On a Mac, files such as `server_linux.go` or files marked
+`//go:build linux` are left out, while a CI job on `ubuntu-latest` scans them.
+Set `HARNESS_GOSEC_GOOS=linux` to scan what a Linux CI job scans. The stage
+sets `GOOS` for gosec alone, so the rest of the slot keeps the host's.
 
 A package gosec can't load or type-check fails the stage as an error, since
 the scan is then incomplete. gosec exits 1 for these too. The usual causes are
@@ -104,6 +111,7 @@ Copy the CI setup into `.har/harness.env`:
 | `-conf=ci/gosec.json` | `HARNESS_GOSEC_CONFIG=ci/gosec.json` |
 | No `-conf`, with a `.gosec.json` in the repo | `HARNESS_GOSEC_CONFIG=none` |
 | `-nosec` or `-nosec=true` (ignore `#nosec`) | `HARNESS_GOSEC_NOSEC=1` |
+| The OS of the job (`runs-on: ubuntu-latest`), or `GOOS` set for the step | `HARNESS_GOSEC_GOOS=linux` (leave it unset when the host is that OS) |
 | `-tags`, `-exclude-rules`, `-nosec-tag`, `-nosec-require-rules`, `-nosec-require-justification`, `-enable-audit` | `HARNESS_GOSEC_ARGS="-tags=integration -exclude-rules=cmd/.*:G204"` |
 | A pinned gosec (`go install github.com/securego/gosec/v2/cmd/gosec@v2.29.0`, a release download) | `HARNESS_GOSEC_VERSION=2.29.0` |
 | A step that can't fail (`-no-fail`, `\|\| true`, `continue-on-error: true`) | `HARNESS_GOSEC_REPORT_ONLY=1` |

@@ -33,6 +33,7 @@ EXCLUDE_GENERATED="${HARNESS_GOSEC_EXCLUDE_GENERATED:-0}"
 TESTS="${HARNESS_GOSEC_TESTS:-0}"
 NOSEC="${HARNESS_GOSEC_NOSEC:-0}"
 CONFIG="${HARNESS_GOSEC_CONFIG:-}"
+TARGET_GOOS="${HARNESS_GOSEC_GOOS:-}"
 REPORT_ONLY="${HARNESS_GOSEC_REPORT_ONLY:-0}"
 GOSEC_BIN="${HARNESS_GOSEC_BIN:-}"
 read -ra EXTRA_ARGS <<<"${HARNESS_GOSEC_ARGS:-}"
@@ -56,7 +57,7 @@ result() {
   REPORT="$REPORT" SCAN_LOG="$SCAN_LOG" WORK_DIR="${WORK_DIR:-}" GOSEC_VERSION="$GOSEC_VERSION" \
   GO_VERSION="${GO_VERSION:-}" PACKAGES="$PACKAGES" SEVERITY="$SEVERITY" CONFIDENCE="$CONFIDENCE" \
   INCLUDE="$INCLUDE" EXCLUDE="$EXCLUDE" EXCLUDE_DIR="$EXCLUDE_DIR" EXCLUDE_GENERATED="$EXCLUDE_GENERATED" \
-  TESTS="$TESTS" NOSEC="$NOSEC" CONFIG_USED="${CONFIG_USED:-}" EXTRA="${HARNESS_GOSEC_ARGS:-}" \
+  TESTS="$TESTS" NOSEC="$NOSEC" TARGET_GOOS="$TARGET_GOOS" CONFIG_USED="${CONFIG_USED:-}" EXTRA="${HARNESS_GOSEC_ARGS:-}" \
   REPORT_ONLY="$REPORT_ONLY" node -e "
 const fs = require('fs');
 const env = process.env;
@@ -91,9 +92,8 @@ if (env.MODE === 'scan') {
     const first = loadErrors[0];
     error = 'gosec could not load ' + loadErrors.length + ' file(s) or package(s), so the scan is incomplete. First: ' +
       (first.where ? first.where + ': ' : '') + (first.error.split('\n').filter(Boolean).pop() || 'no message').slice(0, 300) + '.';
-    if (loadErrors.some((e) => /could not import/.test(e.error))) {
-      error += ' A package it imports is missing: run go mod download in the work dir, and generate any code CI generates before gosec (see .har/stages/GOSEC.md).';
-    }
+    // Usually a dependency that is not downloaded, or code CI generates first (go generate, swag, go:embed assets).
+    error += ' Check that go mod download succeeds in the work dir and that the code CI generates before gosec is there (see .har/stages/GOSEC.md).';
   } else if (issues.length) {
     status = 'fail';
     if (env.REPORT_ONLY === '1') {
@@ -120,6 +120,7 @@ const out = {
   total_ms: Number(env.TOTAL_MS) || 0,
   version: env.GOSEC_VERSION,
   go_version: env.GO_VERSION || undefined,
+  goos: env.TARGET_GOOS || undefined,
   packages: env.PACKAGES.split(/\s+/).filter(Boolean),
   severity: env.SEVERITY,
   confidence: env.CONFIDENCE,
@@ -176,6 +177,8 @@ for pair in "INCLUDE=$INCLUDE" "EXCLUDE=$EXCLUDE"; do
   [ -z "${pair#*=}" ] || [[ "${pair#*=}" =~ ^G[0-9]{3}(,G[0-9]{3})*$ ]] ||
     result error "HARNESS_GOSEC_${pair%%=*} must be gosec rule ids separated by commas, such as G104,G304 (got '${pair#*=}')"
 done
+[ -z "$TARGET_GOOS" ] || [[ "$TARGET_GOOS" =~ ^[a-z0-9]+$ ]] ||
+  result error "HARNESS_GOSEC_GOOS must be a Go GOOS value such as linux (got '$TARGET_GOOS')"
 [ "${#PKGS[@]}" -gt 0 ] || result error "HARNESS_GOSEC_PACKAGES is empty: name the packages CI scans, such as ./..."
 for p in "${PKGS[@]}"; do
   case "$p" in -*) result error "HARNESS_GOSEC_PACKAGES holds packages only (got '$p'): gosec options go in the HARNESS_GOSEC_* settings or HARNESS_GOSEC_ARGS" ;; esac
@@ -256,9 +259,9 @@ else
     base="https://github.com/securego/gosec/releases/download/v$GOSEC_VERSION"
     asset="gosec_${GOSEC_VERSION}_${platform}.tar.gz"
     log "Downloading gosec $GOSEC_VERSION ($platform, about 15 MB) to $CACHE_DIR"
-    mkdir -p "$CACHE_DIR"
     want="$(curl -fsSL --retry 2 "$base/gosec_${GOSEC_VERSION}_checksums.txt" 2>/dev/null | awk -v a="$asset" '$2 == a {print $1}')" || want=""
     [ "${#want}" = 64 ] || result error "Could not read the checksum of $asset from $base/gosec_${GOSEC_VERSION}_checksums.txt (is $GOSEC_VERSION a gosec release?)"
+    mkdir -p "$CACHE_DIR"
     tmp="$(mktemp -d "$CACHE_DIR/.download.XXXXXX")"
     curl -fsSL --retry 2 -o "$tmp/$asset" "$base/$asset" || { rm -rf "$tmp"; result error "Could not download $base/$asset. Check the network and HARNESS_GOSEC_VERSION"; }
     got="$(shasum -a 256 "$tmp/$asset" 2>/dev/null || sha256sum "$tmp/$asset")"
@@ -281,10 +284,16 @@ for d in $EXCLUDE_DIR; do ARGS+=("-exclude-dir=$d"); done
 [ -n "$CONFIG_USED" ] && ARGS+=("-conf=$CONFIG_USED")
 ARGS+=(${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"} "${PKGS[@]}")
 
-log "gosec $GOSEC_VERSION, Go ${GO_VERSION:-unknown}: gosec ${ARGS[*]}"
+log "gosec $GOSEC_VERSION, Go ${GO_VERSION:-unknown}${TARGET_GOOS:+, GOOS=$TARGET_GOOS}: gosec ${ARGS[*]}"
 START=$(now_ms)
 set +e
-(cd "$WORK_DIR" && PATH="$(dirname "$GO"):$PATH" "$GOSEC" "${ARGS[@]}") </dev/null >>"$SCAN_LOG" 2>&1
+# Build constraints pick the files for GOOS, so HARNESS_GOSEC_GOOS scans what CI's OS scans.
+(
+  cd "$WORK_DIR"
+  export PATH="$(dirname "$GO"):$PATH"
+  if [ -n "$TARGET_GOOS" ]; then export GOOS="$TARGET_GOOS"; fi
+  "$GOSEC" "${ARGS[@]}"
+) </dev/null >>"$SCAN_LOG" 2>&1
 EXIT_CODE=$?
 set -e
 TOTAL_MS=$(( $(now_ms) - START ))
