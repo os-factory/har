@@ -13,7 +13,8 @@ untrusted input (G7xx).
 
 - **Go.** gosec loads and type-checks the packages with the `go` command. The
   stage uses the Go HAR found at launch (`GO_BIN` in the slot env), else `go`
-  on PATH, and fails with an install hint when there is none. Use the Go
+  on PATH, and fails with an install hint when there is none. When `GO_BIN`
+  is a path that no longer exists, the stage fails and asks for a new launch. Use the Go
   version the repo's CI uses, or newer. With the default `GOTOOLCHAIN=auto`,
   an older Go switches to the version `go.mod` asks for.
 - **The module's dependencies.** `har env launch` runs `go mod download` in a

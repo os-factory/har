@@ -215,8 +215,12 @@ fi
 
 # ── Go ────────────────────────────────────────────────────────────────────────
 # gosec loads and type-checks the packages with the go command: the Go HAR
-# found at launch (GO_BIN in the slot env), else go on PATH.
-GO="$(command -v "${GO_BIN:-go}" 2>/dev/null || command -v go 2>/dev/null || true)"
+# found at launch (GO_BIN in the slot env), else go on PATH. A GO_BIN path is
+# used as is, so a Go removed since launch fails here instead of another go.
+case "${GO_BIN:-}" in
+  */*) GO=""; [ -x "$GO_BIN" ] && GO="$GO_BIN" ;;
+  *) GO="$(command -v "${GO_BIN:-go}" 2>/dev/null || command -v go 2>/dev/null || true)" ;;
+esac
 [ -n "$GO" ] || result error "gosec needs the Go toolchain and go was not found (GO_BIN, PATH). Install Go (https://go.dev/dl/, the version in go.mod or newer), then run har env launch $AGENT_ID again so HAR downloads the module's dependencies"
 GO_VERSION="$("$GO" version 2>/dev/null | awk '{print $3}' | sed 's/^go//' || true)"
 

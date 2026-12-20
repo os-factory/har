@@ -592,7 +592,7 @@
       "kind": "tool-missing",
       "run": "direct",
       "env": {
-        "GO_BIN": ""
+        "GO_BIN": "/nonexistent/go"
       },
       "expect": {
         "exit": 1,
