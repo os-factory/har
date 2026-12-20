@@ -1,0 +1,61 @@
+{
+  "id": "knip",
+  "verificationStages": [
+    "unused-code"
+  ],
+  "stages": [
+    {
+      "id": "unused-code",
+      "kind": "test",
+      "description": "Knip check for unused files, exports and dependencies, unlisted and unresolved imports, run like the repo's CI",
+      "script": "stages/unused-code.sh",
+      "requiresAgentId": true,
+      "artifacts": [
+        {
+          "path": ".har/artifacts/unused-code",
+          "kind": "directory",
+          "description": "Knip JSON report and log"
+        },
+        {
+          "path": ".har/artifacts/unused-code/report.json",
+          "kind": "report"
+        }
+      ],
+      "tier": "full"
+    }
+  ],
+  "files": [
+    {
+      "src": ".har/stages/unused-code.sh",
+      "dest": ".har/stages/unused-code.sh",
+      "executable": true
+    },
+    {
+      "src": ".har/stages/KNIP.md",
+      "dest": ".har/stages/KNIP.md"
+    }
+  ],
+  "nextSteps": [
+    "The stage runs the repo's own Knip from node_modules, which har env launch installs. A repo without a knip devDependency gets knip 6.57.0 installed once into ~/.cache/har/knip, leaving package.json and the lockfile alone",
+    "If the repo runs Knip in CI, copy its Knip options, the folder it runs in and whether the step can fail into .har/harness.env and report what can't be copied. This takes priority over making the stage pass. Read Running it like the repo's CI in .har/stages/KNIP.md",
+    "har env launch 1",
+    "./.har/stages/unused-code.sh 1",
+    "Open .har/artifacts/unused-code/report.json for the issues and knip.log for Knip's own report"
+  ],
+  "docsPath": ".har/stages/KNIP.md",
+  "detect": {
+    "paths": [
+      "knip.json",
+      "knip.jsonc",
+      ".knip.json",
+      ".knip.jsonc",
+      "knip.ts",
+      "knip.js",
+      "knip.config.ts",
+      "knip.config.js"
+    ],
+    "packageDependencies": [
+      "knip"
+    ]
+  }
+}
