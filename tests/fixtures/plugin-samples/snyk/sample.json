@@ -289,6 +289,24 @@
       }
     },
     {
+      "name": "Snyk Code turned off in the org is an error with Snyk's reason",
+      "kind": "fail",
+      "env": {
+        "HARNESS_SNYK_BIN": "bin/snyk",
+        "SNYK_TOKEN": "sample-token",
+        "HARNESS_SNYK_PRODUCTS": "code",
+        "HARNESS_SNYK_ORG": "no-code-org"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "snyk code exited 2: Snyk Code is not enabled \\(SNYK-CODE-0005\\)",
+          "\"outcome\": \"error\""
+        ]
+      }
+    },
+    {
       "name": "an unknown product is refused",
       "kind": "fail",
       "env": {

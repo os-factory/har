@@ -80,6 +80,10 @@ if (args[0] === 'test') {
   process.exit(blocking.length ? 1 : 0);
 }
 if (args[0] === 'code' && args[1] === 'test') {
+  if (flag('--org') === 'no-code-org') {
+    // What the real CLI prints for an org where Snyk Code is off (seen on a new Free account).
+    fail('Snyk Code is not enabled (SNYK-CODE-0005)', 'This error occurs when Snyk Code is not enabled for the current Organization.', 2);
+  }
   const hits = walk('.', (p) => fs.readFileSync(p, 'utf8').includes(CODE_MARKER));
   const results = LEVELS.indexOf('high') >= threshold ? hits.map((p) => ({
     ruleId: 'javascript/FakeRule', level: 'error', message: { text: 'Fake issue' },

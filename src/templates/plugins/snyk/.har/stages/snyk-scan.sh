@@ -75,6 +75,13 @@ if (env.MODE === 'scan') {
   let logText = '';
   try { logText = fs.readFileSync(env.SCAN_LOG, 'utf8'); } catch {}
   const problems = [];
+  // Snyk's own error line for a product, from its section of the log.
+  const header = { 'open-source': '### snyk test', code: '### snyk code test', iac: '### snyk iac test' };
+  const snykError = (product) => {
+    const section = logText.split(/^(?=### snyk )/m).find((s) => s === header[product] || s.startsWith(header[product] + ' ') || s.startsWith(header[product] + '\n')) || '';
+    const m = section.match(/^\s*ERROR\s+(.+?)\s*$/m);
+    return m ? m[1] : '';
+  };
   for (const pair of list(env.EXITS)) {
     const [product, code] = pair.split('=');
     const exit = Number(code);
@@ -84,7 +91,7 @@ if (env.MODE === 'scan') {
     if (exit === 1) failed.push(product);
     else if (exit === 3) problems.push('Snyk ' + product + ' found nothing it can scan (exit 3)');
     else if (exit !== 0) {
-      const own = r && !Array.isArray(r) && typeof r.error === 'string' ? r.error : '';
+      const own = snykError(product) || (r && !Array.isArray(r) && typeof r.error === 'string' ? r.error : '');
       problems.push('snyk ' + product + ' exited ' + exit + (own ? ': ' + own.slice(0, 300) : ''));
     }
   }

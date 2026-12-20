@@ -23,6 +23,9 @@ organization, and the stage applies them as Snyk does in CI.
   `https://downloads.snyk.io/cli/v<version>/snyk-<platform>` once (about 190 MB)
   into `~/.cache/har/snyk/<version>` and checks it against the SHA-256 Snyk
   publishes next to it.
+- **Snyk Code turned on** in the Snyk organization, when `HARNESS_SNYK_PRODUCTS`
+  includes `code`. It is off on a new account, and `snyk code test` then fails
+  with "Snyk Code is not enabled (SNYK-CODE-0005)".
 
 Each scan sends data to Snyk for analysis. Snyk Open Source sends the dependency
 list, Snyk Code sends the source files, and Snyk IaC sends the IaC files. Scans
@@ -120,11 +123,18 @@ that runs Snyk only on a schedule, or a `latest` CLI.
 Ignores go in the repo's `.snyk` file (`snyk ignore --id=<issue>`) or in the Snyk
 organization, reviewed like any other change to the gate.
 
-## Not yet confirmed on a real account
+## What was confirmed on a real account
 
-The plugin was built against the Snyk CLI 1.1310.0 binary and its help, without a
-Snyk account. The binary itself confirmed the version line, the flags, and
-"Authentication error (SNYK-0005)" with exit 2 when no login is set or the token
-is wrong. The exit codes come from the CLI's help. The JSON result fields used for
-the counts come from Snyk's documentation, and the counts are informational. The
-stage passes or fails on the exit codes.
+The plugin was checked with Snyk CLI 1.1310.0 and a Snyk Free account (2026-12-20):
+
+- Snyk Open Source passed with 0 issues on a project whose CI Snyk check passes
+  at the same commit, and failed with exit 1 on a project with known
+  vulnerabilities. The issue counts matched Snyk's own summary.
+- With no login or a wrong token, the CLI prints "Authentication error
+  (SNYK-0005)" and exits 2.
+- With Snyk Code turned off in the organization, `snyk code test` prints "Snyk
+  Code is not enabled (SNYK-CODE-0005)" and exits 2.
+
+The Snyk Code and Snyk IaC result fields used for the counts come from Snyk's
+documentation. The counts are informational, and the stage passes or fails on
+the exit codes.
