@@ -1,0 +1,164 @@
+#!/usr/bin/env node
+'use strict';
+// Stand-in for gosec 2.30.0, for the plugin-ready samples: the real gosec needs
+// a Go toolchain, which the test machine may not have. It follows what the real
+// 2.30.0 binary was seen to do: the -version text, the JSON report shape, exit 1
+// for issues or packages it could not load, the messages for a bad threshold,
+// a missing or broken -conf file, no packages, an import it cannot resolve, and
+// no go command on PATH. It finds five rules by pattern, line by line:
+//   G401 md5./sha1.New or Sum    MEDIUM/HIGH    G501 import "crypto/md5"  MEDIUM/HIGH
+//   G114 http.ListenAndServe(    MEDIUM/HIGH    G402 InsecureSkipVerify: true  HIGH/HIGH
+//   G101 password = "<high-entropy value>"  HIGH/LOW
+const fs = require('fs');
+const path = require('path');
+
+const LEVELS = ['low', 'medium', 'high'];
+const BOOL = new Set(['exclude-generated', 'tests', 'nosec', 'no-fail', 'stdout', 'quiet', 'sort', 'color', 'terse',
+  'show-ignored', 'track-suppressions', 'version', 'r', 'enable-audit', 'nosec-require-rules', 'nosec-require-justification']);
+const STRING = new Set(['fmt', 'out', 'severity', 'confidence', 'include', 'exclude', 'exclude-dir', 'exclude-rules', 'conf',
+  'tags', 'nosec-tag', 'log', 'concurrency', 'verbose']);
+const stamp = () => new Date().toISOString().replace('T', ' ').replace(/-/g, '/').slice(0, 19);
+const log = (s) => process.stderr.write('[gosec] ' + stamp() + ' ' + s + '\n');
+
+const opts = { 'exclude-dir': [] };
+const args = process.argv.slice(2);
+let i = 0;
+for (; i < args.length && args[i].startsWith('-'); i++) {
+  const raw = args[i].replace(/^--?/, '');
+  const eq = raw.indexOf('=');
+  const name = eq < 0 ? raw : raw.slice(0, eq);
+  let value = eq < 0 ? undefined : raw.slice(eq + 1);
+  if (BOOL.has(name)) value = value === undefined ? true : value !== 'false';
+  else if (STRING.has(name)) {
+    if (value === undefined) value = args[++i];
+  } else {
+    process.stderr.write('flag provided but not defined: -' + name + '\n');
+    process.exit(2);
+  }
+  if (name === 'exclude-dir') opts[name].push(value);
+  else opts[name] = value;
+}
+const targets = args.slice(i);
+
+if (opts.version) {
+  process.stdout.write('Version: 2.30.0\nGit tag: v2.30.0\nBuild date: 2026-10-23T09:12:01Z\n');
+  process.exit(0);
+}
+if (!targets.length) {
+  process.stderr.write("Error: FILE [FILE...] or './...' or -r expected\n");
+  process.exit(1);
+}
+for (const k of ['severity', 'confidence']) {
+  if (opts[k] !== undefined && !LEVELS.includes(opts[k])) {
+    log('Invalid ' + k + " value: provided value '" + opts[k] + "' not valid. Valid options: low, medium, high");
+    process.exit(1);
+  }
+}
+let ignoreNosec = opts.nosec === true;
+if (opts.conf) {
+  let conf;
+  try {
+    conf = JSON.parse(fs.readFileSync(opts.conf, 'utf8'));
+  } catch (err) {
+    log('Failed to load config: ' + (err.code === 'ENOENT' ? 'open ' + opts.conf + ': no such file or directory' : 'invalid character looking for beginning of value'));
+    process.exit(1);
+  }
+  if (conf.global && (conf.global.nosec === 'enabled' || conf.global.nosec === true)) ignoreNosec = true;
+}
+const csv = (s) => (s ? s.split(',').map((x) => x.trim()).filter(Boolean) : []);
+const include = csv(opts.include);
+const exclude = csv(opts.exclude);
+log('Including rules: ' + (include.length ? include.join(', ') : 'default'));
+log('Excluding rules: ' + (exclude.length ? exclude.join(', ') : 'default'));
+
+// Packages: the directories holding .go files under each target (./... recurses).
+const cwd = process.cwd();
+const skipDir = (name) => name.startsWith('.') || name.startsWith('_') || name === 'vendor' || name === 'testdata';
+const excludedDir = (rel) => opts['exclude-dir'].some((d) => rel === d || rel.startsWith(d + '/') || rel.split('/').includes(d));
+const packages = new Set();
+const collect = (dir, recurse) => {
+  if (!fs.existsSync(dir)) return;
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (e.isDirectory()) { if (recurse && !skipDir(e.name)) collect(path.join(dir, e.name), true); }
+    else if (e.name.endsWith('.go')) packages.add(dir);
+  }
+};
+for (const t of targets) {
+  const recurse = t.endsWith('/...') || t === '...';
+  collect(path.resolve(cwd, recurse ? t.slice(0, -3) || '.' : t), recurse);
+}
+const pkgs = [...packages].filter((p) => !excludedDir(path.relative(cwd, p) || '.')).sort();
+if (!pkgs.length) {
+  log('No packages found');
+  process.exit(1);
+}
+
+const errors = {};
+const issues = [];
+let files = 0;
+let lines = 0;
+let nosec = 0;
+const goOnPath = (process.env.PATH || '').split(':').some((d) => d && fs.existsSync(path.join(d, 'go')));
+const modulePath = fs.existsSync('go.mod') ? (fs.readFileSync('go.mod', 'utf8').match(/^module\s+(\S+)/m) || [])[1] : undefined;
+const RULES = [
+  { id: 'G401', test: /\b(md5|sha1)\.(New|Sum)\(/, severity: 'MEDIUM', confidence: 'HIGH', cwe: '328', details: 'Use of weak cryptographic primitive' },
+  { id: 'G501', test: /"crypto\/md5"/, severity: 'MEDIUM', confidence: 'HIGH', cwe: '327', details: 'Blocklisted import crypto/md5: weak cryptographic primitive' },
+  { id: 'G114', test: /http\.ListenAndServe\(/, severity: 'MEDIUM', confidence: 'HIGH', cwe: '676', details: 'Use of net/http serve function that has no support for setting timeouts' },
+  { id: 'G402', test: /InsecureSkipVerify:\s*true/, severity: 'HIGH', confidence: 'HIGH', cwe: '295', details: 'TLS InsecureSkipVerify set true.' },
+  // Real G101 also weighs the value's entropy: it flags "Xk9#mQ2$vL7pR4zT" and leaves "hunter2-very-secret".
+  { id: 'G101', test: { test: (l) => { const m = l.match(/(pass(?:word|wd)?|secret)\w*\s*:?=\s*"([^"]+)"/i); return !!m && [/[a-z]/, /[A-Z]/, /\d/, /[^\w]/].every((r) => r.test(m[2])); } }, severity: 'HIGH', confidence: 'LOW', cwe: '798', details: 'Potential hardcoded credentials' },
+];
+for (const pkg of pkgs) {
+  log('Import directory: ' + pkg);
+  const rel = path.relative(cwd, pkg) || '.';
+  if (!goOnPath) {
+    errors[rel] = [{ line: 0, column: 0, error: 'loading files from package "' + rel + '": err: go command required, not found: exec: "go": executable file not found in $PATH: stderr: ' }];
+    continue;
+  }
+  log('Checking package: main');
+  for (const name of fs.readdirSync(pkg).filter((n) => n.endsWith('.go')).sort()) {
+    if (name.endsWith('_test.go') && !opts.tests) continue;
+    const file = path.join(pkg, name);
+    const text = fs.readFileSync(file, 'utf8');
+    if (opts['exclude-generated'] && /^\/\/ Code generated .* DO NOT EDIT\.$/m.test(text)) continue;
+    log('Checking file: ' + file);
+    const src = text.split('\n');
+    files++;
+    lines += src.length - (text.endsWith('\n') ? 1 : 0);
+    src.forEach((line, n) => {
+      const imp = line.match(/^\s*(?:import\s+)?(?:\w+\s+)?"([^"]+)"\s*$/);
+      if (imp && imp[1].split('/')[0].includes('.')) {
+        const inModule = modulePath && (imp[1] === modulePath || imp[1].startsWith(modulePath + '/'));
+        if (!inModule || !fs.existsSync(path.join(cwd, imp[1].slice(modulePath.length)))) {
+          (errors[file] = errors[file] || []).push({ line: n + 1, column: line.indexOf('"') + 1, error: 'could not import ' + imp[1] + ' (invalid package name: "")' });
+        }
+      }
+      const tag = line.match(/(?:#nosec|\/\/gosec:disable)\s*((?:G\d{3}\s*)*)/);
+      for (const rule of RULES) {
+        if (!rule.test.test(line)) continue;
+        if (include.length && !include.includes(rule.id)) continue;
+        if (exclude.includes(rule.id)) continue;
+        if (tag && !ignoreNosec) {
+          const listed = tag[1].trim().split(/\s+/).filter(Boolean);
+          if (!listed.length || listed.includes(rule.id)) { nosec++; continue; }
+        }
+        if (LEVELS.indexOf(rule.severity.toLowerCase()) < LEVELS.indexOf(opts.severity || 'low')) continue;
+        if (LEVELS.indexOf(rule.confidence.toLowerCase()) < LEVELS.indexOf(opts.confidence || 'low')) continue;
+        issues.push({
+          severity: rule.severity, confidence: rule.confidence,
+          cwe: { id: rule.cwe, url: 'https://cwe.mitre.org/data/definitions/' + rule.cwe + '.html' },
+          rule_id: rule.id, details: rule.details, file, code: (n + 1) + ': ' + line + '\n',
+          line: String(n + 1), column: '1', nosec: false, suppressions: null,
+        });
+      }
+    });
+  }
+}
+const report = { 'Golang errors': errors, Issues: issues, Stats: { files, lines, nosec, found: issues.length }, GosecVersion: '2.30.0' };
+if (opts.fmt !== 'json') {
+  process.stderr.write('gosec stand-in: only -fmt=json is supported\n');
+  process.exit(2);
+}
+if (opts.out) fs.writeFileSync(opts.out, JSON.stringify(report, null, '\t'));
+else process.stdout.write(JSON.stringify(report, null, '\t') + '\n');
+process.exit((issues.length || Object.keys(errors).length) && !opts['no-fail'] ? 1 : 0);

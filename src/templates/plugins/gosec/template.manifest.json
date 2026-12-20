@@ -1,0 +1,51 @@
+{
+  "id": "gosec",
+  "verificationStages": [
+    "go-sast"
+  ],
+  "stages": [
+    {
+      "id": "go-sast",
+      "kind": "test",
+      "description": "gosec Go security scan (the Go packages in HARNESS_GOSEC_PACKAGES, ./... by default)",
+      "script": "stages/go-sast.sh",
+      "requiresAgentId": true,
+      "artifacts": [
+        {
+          "path": ".har/artifacts/go-sast",
+          "kind": "directory",
+          "description": "gosec JSON report and log"
+        },
+        {
+          "path": ".har/artifacts/go-sast/report.json",
+          "kind": "report"
+        }
+      ],
+      "tier": "full"
+    }
+  ],
+  "files": [
+    {
+      "src": ".har/stages/go-sast.sh",
+      "dest": ".har/stages/go-sast.sh",
+      "executable": true
+    },
+    {
+      "src": ".har/stages/GOSEC.md",
+      "dest": ".har/stages/GOSEC.md"
+    }
+  ],
+  "nextSteps": [
+    "Install Go (https://go.dev/dl/), the version in go.mod or newer. The stage downloads gosec 2.30.0 once into ~/.cache/har/gosec, or uses gosec on PATH at that version",
+    "If the repo runs gosec in CI, copy its gosec version, rules, thresholds, excluded folders, config file and packages into .har/harness.env and report what can't be copied. This takes priority over making the stage pass. Read Running it like the repo's CI in .har/stages/GOSEC.md",
+    "har env launch 1",
+    "./.har/stages/go-sast.sh 1",
+    "Open .har/artifacts/go-sast/report.json for findings"
+  ],
+  "docsPath": ".har/stages/GOSEC.md",
+  "detect": {
+    "paths": [
+      ".gosec.json"
+    ]
+  }
+}

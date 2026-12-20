@@ -1,0 +1,572 @@
+{
+  "cases": [
+    {
+      "name": "a clean module passes",
+      "kind": "pass",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done",
+      "env": {
+        "HARNESS_GOSEC_BIN": "bin/gosec"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"outcome\": \"passed\"",
+          "\"version\": \"2\\.30\\.0\"",
+          "\"go_version\": \"1\\.27\\.5\"",
+          "\"config\": \"\\.gosec\\.json\"",
+          "\"files\": 2",
+          "\"issues_count\": 0",
+          "\"packages\": \\[\\s*\"\\./\\.\\.\\.\"\\s*\\]"
+        ]
+      }
+    },
+    {
+      "name": "weak crypto committed fails",
+      "kind": "fail",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done && mkdir -p internal/legacy && printf '%s' 'package legacy\n\nimport \"crypto/md5\"\n\n// Sum hashes b.\nfunc Sum(b []byte) [16]byte { return md5.Sum(b) }\n' > internal/legacy/legacy.go && git add -A && git -c user.email=dev@example.com -c user.name=Fixture -c commit.gpgsign=false commit --no-verify -qm change",
+      "env": {
+        "HARNESS_GOSEC_BIN": "bin/gosec"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"failed\"",
+          "\"G401\": 1",
+          "\"G501\": 1",
+          "\"medium\": 2",
+          "\"file\": \"internal/legacy/legacy\\.go\""
+        ]
+      },
+      "cleanup": "git reset -q --hard HEAD~1"
+    },
+    {
+      "name": "an uncommitted change is scanned",
+      "kind": "fail",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done && mkdir -p internal/legacy && printf '%s' 'package legacy\n\nimport \"crypto/md5\"\n\n// Sum hashes b.\nfunc Sum(b []byte) [16]byte { return md5.Sum(b) }\n' > internal/legacy/legacy.go",
+      "env": {
+        "HARNESS_GOSEC_BIN": "bin/gosec"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"failed\"",
+          "\"issues_count\": 2"
+        ]
+      }
+    },
+    {
+      "name": "a hardcoded credential fails at the default thresholds",
+      "kind": "fail",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done && mkdir -p internal/greet && printf '%s' 'package greet\n\nvar dbPassword = \"Xk9#mQ2$vL7pR4zT\"\n' > internal/greet/creds.go",
+      "env": {
+        "HARNESS_GOSEC_BIN": "bin/gosec"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"G101\": 1",
+          "\"high\": 1",
+          "\"confidence\": \"LOW\""
+        ]
+      }
+    },
+    {
+      "name": "a severity threshold above the finding passes",
+      "kind": "pass",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done && mkdir -p internal/legacy && printf '%s' 'package legacy\n\nimport \"crypto/md5\"\n\n// Sum hashes b.\nfunc Sum(b []byte) [16]byte { return md5.Sum(b) }\n' > internal/legacy/legacy.go",
+      "env": {
+        "HARNESS_GOSEC_BIN": "bin/gosec",
+        "HARNESS_GOSEC_SEVERITY": "high"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"outcome\": \"passed\"",
+          "\"severity\": \"high\""
+        ]
+      }
+    },
+    {
+      "name": "a confidence threshold above the finding passes",
+      "kind": "pass",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done && mkdir -p internal/greet && printf '%s' 'package greet\n\nvar dbPassword = \"Xk9#mQ2$vL7pR4zT\"\n' > internal/greet/creds.go",
+      "env": {
+        "HARNESS_GOSEC_BIN": "bin/gosec",
+        "HARNESS_GOSEC_CONFIDENCE": "medium"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"outcome\": \"passed\"",
+          "\"confidence\": \"medium\""
+        ]
+      }
+    },
+    {
+      "name": "rules CI excludes pass",
+      "kind": "pass",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done && mkdir -p internal/legacy && printf '%s' 'package legacy\n\nimport \"crypto/md5\"\n\n// Sum hashes b.\nfunc Sum(b []byte) [16]byte { return md5.Sum(b) }\n' > internal/legacy/legacy.go",
+      "env": {
+        "HARNESS_GOSEC_BIN": "bin/gosec",
+        "HARNESS_GOSEC_EXCLUDE": "G401,G501"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"outcome\": \"passed\"",
+          "\"exclude\": \"G401,G501\""
+        ]
+      }
+    },
+    {
+      "name": "include runs only the rules CI runs",
+      "kind": "fail",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done && mkdir -p internal/legacy && printf '%s' 'package legacy\n\nimport \"crypto/md5\"\n\n// Sum hashes b.\nfunc Sum(b []byte) [16]byte { return md5.Sum(b) }\n' > internal/legacy/legacy.go && mkdir -p internal/serve && printf '%s' 'package serve\n\nimport \"net/http\"\n\n// Run serves h on addr.\nfunc Run(addr string, h http.Handler) error { return http.ListenAndServe(addr, h) }\n' > internal/serve/serve.go",
+      "env": {
+        "HARNESS_GOSEC_BIN": "bin/gosec",
+        "HARNESS_GOSEC_INCLUDE": "G114"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"G114\": 1",
+          "\"issues_count\": 1",
+          "\"include\": \"G114\""
+        ]
+      }
+    },
+    {
+      "name": "a folder CI excludes passes",
+      "kind": "pass",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done && mkdir -p internal/legacy && printf '%s' 'package legacy\n\nimport \"crypto/md5\"\n\n// Sum hashes b.\nfunc Sum(b []byte) [16]byte { return md5.Sum(b) }\n' > internal/legacy/legacy.go",
+      "env": {
+        "HARNESS_GOSEC_BIN": "bin/gosec",
+        "HARNESS_GOSEC_EXCLUDE_DIR": "legacy"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"outcome\": \"passed\"",
+          "\"exclude_dir\": \\[\\s*\"legacy\"\\s*\\]"
+        ]
+      }
+    },
+    {
+      "name": "only the packages CI scans are scanned",
+      "kind": "pass",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done && mkdir -p internal/legacy && printf '%s' 'package legacy\n\nimport \"crypto/md5\"\n\n// Sum hashes b.\nfunc Sum(b []byte) [16]byte { return md5.Sum(b) }\n' > internal/legacy/legacy.go",
+      "env": {
+        "HARNESS_GOSEC_BIN": "bin/gosec",
+        "HARNESS_GOSEC_PACKAGES": ". ./internal/greet/..."
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"outcome\": \"passed\"",
+          "\"packages\": \\[\\s*\"\\.\",\\s*\"\\./internal/greet/\\.\\.\\.\"\\s*\\]"
+        ]
+      }
+    },
+    {
+      "name": "#nosec with the rule ids passes",
+      "kind": "pass",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done && mkdir -p internal/legacy && printf '%s' 'package legacy\n\nimport \"crypto/md5\" // #nosec G501 -- legacy checksum format\n\n// Sum hashes b.\nfunc Sum(b []byte) [16]byte { return md5.Sum(b) } // #nosec G401 -- legacy checksum format\n' > internal/legacy/legacy.go",
+      "env": {
+        "HARNESS_GOSEC_BIN": "bin/gosec"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"outcome\": \"passed\"",
+          "\"nosec\": 2"
+        ]
+      }
+    },
+    {
+      "name": "HARNESS_GOSEC_NOSEC=1 ignores #nosec like gosec -nosec",
+      "kind": "fail",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done && mkdir -p internal/legacy && printf '%s' 'package legacy\n\nimport \"crypto/md5\" // #nosec G501 -- legacy checksum format\n\n// Sum hashes b.\nfunc Sum(b []byte) [16]byte { return md5.Sum(b) } // #nosec G401 -- legacy checksum format\n' > internal/legacy/legacy.go",
+      "env": {
+        "HARNESS_GOSEC_BIN": "bin/gosec",
+        "HARNESS_GOSEC_NOSEC": "1"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"nosec_ignored\": true",
+          "\"issues_count\": 2"
+        ]
+      }
+    },
+    {
+      "name": "test files are left out by default",
+      "kind": "pass",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done && mkdir -p internal/greet && printf '%s' 'package greet\n\nimport (\n\t\"crypto/md5\"\n\t\"testing\"\n)\n\nfunc TestHello(t *testing.T) { _ = md5.Sum([]byte(Hello(\"x\"))) }\n' > internal/greet/greet_test.go",
+      "env": {
+        "HARNESS_GOSEC_BIN": "bin/gosec"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"outcome\": \"passed\"",
+          "\"tests\": false"
+        ]
+      }
+    },
+    {
+      "name": "HARNESS_GOSEC_TESTS=1 scans test files",
+      "kind": "fail",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done && mkdir -p internal/greet && printf '%s' 'package greet\n\nimport (\n\t\"crypto/md5\"\n\t\"testing\"\n)\n\nfunc TestHello(t *testing.T) { _ = md5.Sum([]byte(Hello(\"x\"))) }\n' > internal/greet/greet_test.go",
+      "env": {
+        "HARNESS_GOSEC_BIN": "bin/gosec",
+        "HARNESS_GOSEC_TESTS": "1"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"tests\": true",
+          "\"file\": \"internal/greet/greet_test\\.go\""
+        ]
+      }
+    },
+    {
+      "name": "generated files are scanned by default",
+      "kind": "fail",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done && mkdir -p internal/greet && printf '%s' '// Code generated by stringer. DO NOT EDIT.\n\npackage greet\n\nimport \"crypto/md5\"\n\nvar _ = md5.Sum(nil)\n' > internal/greet/zz_generated.go",
+      "env": {
+        "HARNESS_GOSEC_BIN": "bin/gosec"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"file\": \"internal/greet/zz_generated\\.go\""
+        ]
+      }
+    },
+    {
+      "name": "HARNESS_GOSEC_EXCLUDE_GENERATED=1 leaves generated files out",
+      "kind": "pass",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done && mkdir -p internal/greet && printf '%s' '// Code generated by stringer. DO NOT EDIT.\n\npackage greet\n\nimport \"crypto/md5\"\n\nvar _ = md5.Sum(nil)\n' > internal/greet/zz_generated.go",
+      "env": {
+        "HARNESS_GOSEC_BIN": "bin/gosec",
+        "HARNESS_GOSEC_EXCLUDE_GENERATED": "1"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"outcome\": \"passed\"",
+          "\"exclude_generated\": true"
+        ]
+      }
+    },
+    {
+      "name": "a .gosec.json at the root is passed to gosec",
+      "kind": "fail",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done && mkdir -p internal/legacy && printf '%s' 'package legacy\n\nimport \"crypto/md5\" // #nosec G501 -- legacy checksum format\n\n// Sum hashes b.\nfunc Sum(b []byte) [16]byte { return md5.Sum(b) } // #nosec G401 -- legacy checksum format\n' > internal/legacy/legacy.go && printf '%s' '{\"global\":{\"nosec\":\"enabled\"}}\n' > .gosec.json",
+      "env": {
+        "HARNESS_GOSEC_BIN": "bin/gosec"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"config\": \"\\.gosec\\.json\"",
+          "\"issues_count\": 2"
+        ]
+      }
+    },
+    {
+      "name": "HARNESS_GOSEC_CONFIG=none leaves the config out",
+      "kind": "pass",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done && mkdir -p internal/legacy && printf '%s' 'package legacy\n\nimport \"crypto/md5\" // #nosec G501 -- legacy checksum format\n\n// Sum hashes b.\nfunc Sum(b []byte) [16]byte { return md5.Sum(b) } // #nosec G401 -- legacy checksum format\n' > internal/legacy/legacy.go && printf '%s' '{\"global\":{\"nosec\":\"enabled\"}}\n' > .gosec.json",
+      "env": {
+        "HARNESS_GOSEC_BIN": "bin/gosec",
+        "HARNESS_GOSEC_CONFIG": "none"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"outcome\": \"passed\"",
+          "\"nosec\": 2"
+        ]
+      }
+    },
+    {
+      "name": "extra gosec options CI passes are kept",
+      "kind": "pass",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done",
+      "env": {
+        "HARNESS_GOSEC_BIN": "bin/gosec",
+        "HARNESS_GOSEC_ARGS": "-tags=integration -nosec-tag=#falsepositive"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"extra_args\": \"-tags=integration -nosec-tag=#falsepositive\"",
+          "gosec -fmt=json .* -tags=integration -nosec-tag=#falsepositive \\./\\.\\.\\."
+        ]
+      }
+    },
+    {
+      "name": "report only keeps the result and passes",
+      "kind": "pass",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done && mkdir -p internal/legacy && printf '%s' 'package legacy\n\nimport \"crypto/md5\"\n\n// Sum hashes b.\nfunc Sum(b []byte) [16]byte { return md5.Sum(b) }\n' > internal/legacy/legacy.go",
+      "env": {
+        "HARNESS_GOSEC_BIN": "bin/gosec",
+        "HARNESS_GOSEC_REPORT_ONLY": "1"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"outcome\": \"failed\"",
+          "HARNESS_GOSEC_REPORT_ONLY=1",
+          "\"report_only\": true"
+        ]
+      }
+    },
+    {
+      "name": "a dependency that is not downloaded is an error naming it",
+      "kind": "fail",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done && mkdir -p internal/greet && printf '%s' 'package greet\n\nimport \"github.com/acme/missing/pkg\"\n\nvar _ = pkg.X\n' > internal/greet/dep.go",
+      "env": {
+        "HARNESS_GOSEC_BIN": "bin/gosec"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"error\"",
+          "could not import github\\.com/acme/missing/pkg",
+          "run go mod download"
+        ]
+      }
+    },
+    {
+      "name": "a config gosec cannot read is an error with its reason",
+      "kind": "fail",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done && printf '%s' '{\"global\": ' > gosec-ci.json",
+      "env": {
+        "HARNESS_GOSEC_BIN": "bin/gosec",
+        "HARNESS_GOSEC_CONFIG": "gosec-ci.json"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "gosec exited 1 without a report: Failed to load config",
+          "\"outcome\": \"error\""
+        ]
+      }
+    },
+    {
+      "name": "no Go packages under the packages set is an error",
+      "kind": "fail",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done",
+      "env": {
+        "HARNESS_GOSEC_BIN": "bin/gosec",
+        "HARNESS_GOSEC_PACKAGES": "./cmd/..."
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "gosec exited 1 without a report: No packages found"
+        ]
+      }
+    },
+    {
+      "name": "a config file that does not exist is refused",
+      "kind": "fail",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done",
+      "env": {
+        "HARNESS_GOSEC_BIN": "bin/gosec",
+        "HARNESS_GOSEC_CONFIG": "ci/gosec.json"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "HARNESS_GOSEC_CONFIG file 'ci/gosec\\.json' not found in the work dir"
+        ]
+      }
+    },
+    {
+      "name": "a threshold that is not a level is refused",
+      "kind": "fail",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done",
+      "env": {
+        "HARNESS_GOSEC_BIN": "bin/gosec",
+        "HARNESS_GOSEC_SEVERITY": "severe"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "HARNESS_GOSEC_SEVERITY must be one of: low medium high \\(got 'severe'\\)"
+        ]
+      }
+    },
+    {
+      "name": "rule ids not separated by commas are refused",
+      "kind": "fail",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done",
+      "env": {
+        "HARNESS_GOSEC_BIN": "bin/gosec",
+        "HARNESS_GOSEC_EXCLUDE": "G104 G115"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "HARNESS_GOSEC_EXCLUDE must be gosec rule ids separated by commas"
+        ]
+      }
+    },
+    {
+      "name": "a switch that is not 0 or 1 is refused",
+      "kind": "fail",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done",
+      "env": {
+        "HARNESS_GOSEC_BIN": "bin/gosec",
+        "HARNESS_GOSEC_REPORT_ONLY": "yes"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "HARNESS_GOSEC_REPORT_ONLY must be 0 or 1 \\(got 'yes'\\)"
+        ]
+      }
+    },
+    {
+      "name": "an option the stage owns is refused in HARNESS_GOSEC_ARGS",
+      "kind": "fail",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done",
+      "env": {
+        "HARNESS_GOSEC_BIN": "bin/gosec",
+        "HARNESS_GOSEC_ARGS": "-no-fail"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "HARNESS_GOSEC_ARGS cannot set -no-fail: the stage sets"
+        ]
+      }
+    },
+    {
+      "name": "an option with its own setting is refused in HARNESS_GOSEC_ARGS",
+      "kind": "fail",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done",
+      "env": {
+        "HARNESS_GOSEC_BIN": "bin/gosec",
+        "HARNESS_GOSEC_ARGS": "--exclude-dir=vendor"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "HARNESS_GOSEC_ARGS cannot set --exclude-dir=vendor: use HARNESS_GOSEC_EXCLUDE_DIR"
+        ]
+      }
+    },
+    {
+      "name": "an option in HARNESS_GOSEC_PACKAGES is refused",
+      "kind": "fail",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done",
+      "env": {
+        "HARNESS_GOSEC_BIN": "bin/gosec",
+        "HARNESS_GOSEC_PACKAGES": "-r"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "HARNESS_GOSEC_PACKAGES holds packages only \\(got '-r'\\)"
+        ]
+      }
+    },
+    {
+      "name": "a version that is not a release is refused",
+      "kind": "fail",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done",
+      "env": {
+        "HARNESS_GOSEC_BIN": "bin/gosec",
+        "HARNESS_GOSEC_VERSION": "latest"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "HARNESS_GOSEC_VERSION must be a gosec release"
+        ]
+      }
+    },
+    {
+      "name": "HARNESS_GOSEC_BIN at another version is refused",
+      "kind": "fail",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done",
+      "env": {
+        "HARNESS_GOSEC_BIN": "bin/gosec",
+        "HARNESS_GOSEC_VERSION": "2.29.0"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "HARNESS_GOSEC_BIN is gosec 2\\.30\\.0, not 2\\.29\\.0"
+        ]
+      }
+    },
+    {
+      "name": "no Go toolchain",
+      "kind": "tool-missing",
+      "run": "direct",
+      "env": {
+        "GO_BIN": ""
+      },
+      "expect": {
+        "exit": 1,
+        "match": [
+          "gosec needs the Go toolchain and go was not found",
+          "\"outcome\": \"error\""
+        ]
+      }
+    },
+    {
+      "name": "no gosec and the download failing",
+      "kind": "tool-missing",
+      "run": "direct",
+      "setup": "cp bin/go \"$SHIM/go\" && printf '#!/bin/sh\\nexit 22\\n' > \"$SHIM/curl\" && chmod +x \"$SHIM/curl\"",
+      "env": {
+        "GO_BIN": "",
+        "HARNESS_GOSEC_VERSION": "2.29.98"
+      },
+      "expect": {
+        "exit": 1,
+        "match": [
+          "Could not read the checksum of gosec_2\\.29\\.98_\\w+\\.tar\\.gz from https://github\\.com/securego/gosec/releases/download/v2\\.29\\.98/gosec_2\\.29\\.98_checksums\\.txt"
+        ]
+      }
+    }
+  ]
+}

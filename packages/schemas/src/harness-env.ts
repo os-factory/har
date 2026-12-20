@@ -224,6 +224,21 @@ export const HarnessEnvSchema = z.object({
   HARNESS_SNYK_POLICY_PATH: z.string().optional(),
   HARNESS_SNYK_REPORT_ONLY: z.string().optional(),
   HARNESS_SNYK_BIN: z.string().optional(),
+  // gosec plugin
+  HARNESS_GOSEC_VERSION: z.string().optional(),
+  HARNESS_GOSEC_BIN: z.string().optional(),
+  HARNESS_GOSEC_PACKAGES: z.string().optional(),
+  HARNESS_GOSEC_SEVERITY: z.string().optional(),
+  HARNESS_GOSEC_CONFIDENCE: z.string().optional(),
+  HARNESS_GOSEC_INCLUDE: z.string().optional(),
+  HARNESS_GOSEC_EXCLUDE: z.string().optional(),
+  HARNESS_GOSEC_EXCLUDE_DIR: z.string().optional(),
+  HARNESS_GOSEC_EXCLUDE_GENERATED: z.string().optional(),
+  HARNESS_GOSEC_TESTS: z.string().optional(),
+  HARNESS_GOSEC_NOSEC: z.string().optional(),
+  HARNESS_GOSEC_CONFIG: z.string().optional(),
+  HARNESS_GOSEC_ARGS: z.string().optional(),
+  HARNESS_GOSEC_REPORT_ONLY: z.string().optional(),
 
   // Xcode / iOS Simulator
   HARNESS_XCODE_WORKSPACE: z.string().optional(),

@@ -1,0 +1,9 @@
+#!/bin/sh
+# Stand-in for the go command, for the plugin-ready samples. The gosec
+# stand-in only needs to find go on PATH; the stage asks for its version.
+if [ "${1:-}" = version ]; then
+  echo "go version go1.27.5 $(uname -s | tr 'A-Z' 'a-z')/$(uname -m)"
+  exit 0
+fi
+echo "go stand-in: unsupported command: $*" >&2
+exit 2
