@@ -1,0 +1,3 @@
+#!/bin/sh
+# Stand-in for curl: every download fails like a 404 with -f.
+exit 22
