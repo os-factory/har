@@ -380,6 +380,31 @@ describe('plugins', () => {
     expect(findPhantomVerificationStageIds(registry)).toEqual([]);
   });
 
+  it('applies axe plugin to a scaffolded harness', () => {
+    const repoPath = makeTempRepo('har-axe');
+    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'default' });
+
+    const result = applyPlugin(repoPath, 'axe', { skipCi: true });
+
+    expect(result.pluginId).toBe('axe');
+    expect(result.stageId).toBe('a11y');
+    expect(result.docsPath).toBe('.har/stages/AXE.md');
+    expect(fs.existsSync(path.join(repoPath, '.har', 'stages', 'AXE.md'))).toBe(true);
+    expect(fs.existsSync(path.join(repoPath, '.har', 'stages', 'a11y-scan.cjs'))).toBe(true);
+    const stat = fs.statSync(path.join(repoPath, '.har', 'stages', 'a11y.sh'));
+    expect(stat.mode & 0o111).not.toBe(0);
+
+    const registry = readStageRegistry(repoPath);
+    expect(registry.stages.find((s) => s.id === 'a11y')).toMatchObject({
+      id: 'a11y',
+      kind: 'test',
+      script: 'stages/a11y.sh',
+    });
+    expect(verifyGate(repoPath)).toContain('a11y@full');
+    expect(findPhantomVerificationStageIds(registry)).toEqual([]);
+    expect(JSON.parse(fs.readFileSync(path.join(repoPath, '.har', 'plugins.json'), 'utf8')).plugins.map((p: { id: string }) => p.id)).toContain('axe');
+  });
+
   it('applies zap plugin to a scaffolded harness', () => {
     const repoPath = makeTempRepo('har-zap');
     scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'default' });
@@ -811,7 +836,7 @@ describe('plugins', () => {
   it('every shipped plugin manifest passes schema validation', () => {
     const ids = listPluginIds();
     expect(ids).toEqual(
-      expect.arrayContaining(['playwright', 'rocketsim', 'gitleaks', 'trivy', 'osv-scanner', 'semgrep', 'sonarcloud', 'cypress', 'ticket-review', 'hadolint', 'shellcheck', 'codeql', 'wiz', 'snyk', 'gosec', 'zap', 'coderabbit', 'zizmor', 'nuclei', 'bandit', 'checkov', 'grype', 'trufflehog', 'actionlint']),
+      expect.arrayContaining(['playwright', 'rocketsim', 'gitleaks', 'trivy', 'osv-scanner', 'semgrep', 'sonarcloud', 'cypress', 'ticket-review', 'hadolint', 'shellcheck', 'codeql', 'wiz', 'snyk', 'gosec', 'zap', 'coderabbit', 'zizmor', 'nuclei', 'bandit', 'checkov', 'grype', 'trufflehog', 'actionlint', 'axe']),
     );
 
     for (const id of ids) {

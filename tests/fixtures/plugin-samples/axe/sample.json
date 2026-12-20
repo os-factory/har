@@ -1,0 +1,638 @@
+{
+  "profile": "default",
+  "cases": [
+    {
+      "kind": "pass",
+      "name": "a clean page passes",
+      "env": {
+        "HARNESS_AXE_MODULES": "axe-stub"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"outcome\": \"passed\"",
+          "\"pages_scanned\": 1",
+          "\"axe_core\": \"4\\.14\\.1\"",
+          "\"target\": \"http://localhost:\\d+\"",
+          "\"impact\": \"minor\""
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "missing alt text fails (critical image-alt)",
+      "env": {
+        "HARNESS_AXE_MODULES": "axe-stub",
+        "HARNESS_AXE_URLS": "/missing-alt"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"failed\"",
+          "\"rule\": \"image-alt\"",
+          "\"impact\": \"critical\"",
+          "\"failing_count\": 1",
+          "\"target\": \"img\""
+        ]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "several clean pages pass",
+      "env": {
+        "HARNESS_AXE_MODULES": "axe-stub",
+        "HARNESS_AXE_URLS": "/ /about"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"pages_scanned\": 2",
+          "\"url\": \"http://localhost:\\d+/about\"",
+          "\"violations\": 0"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "one failing page among several fails and is named",
+      "env": {
+        "HARNESS_AXE_MODULES": "axe-stub",
+        "HARNESS_AXE_URLS": "/,/about,/promo"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"pages_scanned\": 3",
+          "\"page\": \"http://localhost:\\d+/promo\"",
+          "\"rule\": \"link-name\"",
+          "\"serious\": 1"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "a minor violation fails by default, like axe --exit",
+      "env": {
+        "HARNESS_AXE_MODULES": "axe-stub",
+        "HARNESS_AXE_URLS": "/table"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"rule\": \"empty-table-header\"",
+          "\"impact\": \"minor\"",
+          "\"minor\": 1"
+        ]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "violations below HARNESS_AXE_IMPACT=serious pass and are reported",
+      "env": {
+        "HARNESS_AXE_MODULES": "axe-stub",
+        "HARNESS_AXE_URLS": "/region /table",
+        "HARNESS_AXE_IMPACT": "serious"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"failing_count\": 0",
+          "\"violations\": 2",
+          "\"moderate\": 1",
+          "\"region\": \\{",
+          "\"fails\": false",
+          "\"impact\": \"serious\""
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "a serious violation fails at HARNESS_AXE_IMPACT=serious",
+      "env": {
+        "HARNESS_AXE_MODULES": "axe-stub",
+        "HARNESS_AXE_URLS": "/contrast",
+        "HARNESS_AXE_IMPACT": "serious"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"rule\": \"color-contrast\"",
+          "\"impact\": \"serious\"",
+          "\"failing_count\": 1"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "HARNESS_AXE_IMPACT=critical still fails on a critical violation",
+      "env": {
+        "HARNESS_AXE_MODULES": "axe-stub",
+        "HARNESS_AXE_URLS": "/missing-alt /contrast",
+        "HARNESS_AXE_IMPACT": "critical"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"failing_count\": 1",
+          "\"rule\": \"image-alt\"",
+          "\"violations\": 2"
+        ]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "a disabled rule passes",
+      "env": {
+        "HARNESS_AXE_MODULES": "axe-stub",
+        "HARNESS_AXE_URLS": "/contrast",
+        "HARNESS_AXE_DISABLE": "color-contrast"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"outcome\": \"passed\"",
+          "\"disable\": \\[\\s*\"color-contrast\"\\s*\\]",
+          "\"violations\": 0"
+        ]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "WCAG tags leave best-practice rules out",
+      "env": {
+        "HARNESS_AXE_MODULES": "axe-stub",
+        "HARNESS_AXE_URLS": "/region /table",
+        "HARNESS_AXE_TAGS": "wcag2a,wcag2aa"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"violations\": 0",
+          "\"tags\": \\[\\s*\"wcag2a\",\\s*\"wcag2aa\"\\s*\\]"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "WCAG tags still catch a WCAG AA violation",
+      "env": {
+        "HARNESS_AXE_MODULES": "axe-stub",
+        "HARNESS_AXE_URLS": "/contrast",
+        "HARNESS_AXE_TAGS": "wcag2a,wcag2aa"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"rule\": \"color-contrast\""
+        ]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "HARNESS_AXE_RULES runs only the rules listed",
+      "env": {
+        "HARNESS_AXE_MODULES": "axe-stub",
+        "HARNESS_AXE_URLS": "/contrast",
+        "HARNESS_AXE_RULES": "image-alt"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"violations\": 0",
+          "\"rules\": \\[\\s*\"image-alt\"\\s*\\]"
+        ]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "an excluded selector leaves its violation out",
+      "env": {
+        "HARNESS_AXE_MODULES": "axe-stub",
+        "HARNESS_AXE_URLS": "/promo",
+        "HARNESS_AXE_EXCLUDE": "#promo"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"violations\": 0",
+          "\"exclude\": \\[\\s*\"#promo\"\\s*\\]"
+        ]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "an included selector limits the scan",
+      "env": {
+        "HARNESS_AXE_MODULES": "axe-stub",
+        "HARNESS_AXE_URLS": "/region",
+        "HARNESS_AXE_INCLUDE": "main"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"violations\": 0",
+          "\"include\": \\[\\s*\"main\"\\s*\\]"
+        ]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "needs-review results do not fail by default",
+      "env": {
+        "HARNESS_AXE_MODULES": "axe-stub",
+        "HARNESS_AXE_URLS": "/review"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"violations\": 0",
+          "\"needs_review\": false"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "HARNESS_AXE_NEEDS_REVIEW=1 counts them like pa11y",
+      "env": {
+        "HARNESS_AXE_MODULES": "axe-stub",
+        "HARNESS_AXE_URLS": "/review",
+        "HARNESS_AXE_NEEDS_REVIEW": "1"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"rule\": \"color-contrast\"",
+          "\"needs_review\": true",
+          "needs-review result"
+        ]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "report only passes and keeps the violations",
+      "env": {
+        "HARNESS_AXE_MODULES": "axe-stub",
+        "HARNESS_AXE_URLS": "/missing-alt",
+        "HARNESS_AXE_REPORT_ONLY": "1"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"outcome\": \"failed\"",
+          "\"rule\": \"image-alt\"",
+          "not failing the stage \\(HARNESS_AXE_REPORT_ONLY=1\\)"
+        ]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "sitemap pages are scanned on the slot's app",
+      "env": {
+        "HARNESS_AXE_MODULES": "axe-stub",
+        "HARNESS_AXE_SITEMAP": "/sitemap.xml",
+        "HARNESS_AXE_SITEMAP_EXCLUDE": "missing"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"pages_scanned\": 2",
+          "\"url\": \"http://localhost:\\d+/about\"",
+          "\"sitemap\": \"/sitemap\\.xml\""
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "a failing sitemap page fails",
+      "env": {
+        "HARNESS_AXE_MODULES": "axe-stub",
+        "HARNESS_AXE_SITEMAP": "/sitemap.xml"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"pages_scanned\": 3",
+          "\"page\": \"http://localhost:\\d+/missing-alt\"",
+          "\"rule\": \"image-alt\""
+        ]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "a page answering 404 is scanned with a note",
+      "env": {
+        "HARNESS_AXE_MODULES": "axe-stub",
+        "HARNESS_AXE_URLS": "/nope"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"http_status\": 404",
+          "/nope answered HTTP 404",
+          "Check HARNESS_AXE_URLS"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "app not answering is an error naming the ports",
+      "setup": "echo down > .sample-mode",
+      "env": {
+        "HARNESS_AXE_MODULES": "axe-stub"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"error\"",
+          "No app answers on the slot's ports",
+          "har env launch ${SLOT}"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "a page that does not load is an error",
+      "env": {
+        "HARNESS_AXE_MODULES": "axe-stub",
+        "HARNESS_AXE_URLS": "/ /broken"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"error\"",
+          "Could not load http://localhost:\\d+/broken: page\\.goto: net::ERR_EMPTY_RESPONSE"
+        ]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "HARNESS_AXE_TARGET overrides the slot ports",
+      "env": {
+        "HARNESS_AXE_MODULES": "axe-stub",
+        "HARNESS_AXE_TARGET": "http://127.0.0.1:${API_PORT}"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"target\": \"http://127\\.0\\.0\\.1:${API_PORT}\"",
+          "\"outcome\": \"passed\""
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "HARNESS_AXE_TARGET that does not answer is an error",
+      "env": {
+        "HARNESS_AXE_MODULES": "axe-stub",
+        "HARNESS_AXE_TARGET": "http://localhost:18098"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"error\"",
+          "HARNESS_AXE_TARGET http://localhost:18098 does not answer"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "a target off this machine is refused",
+      "env": {
+        "HARNESS_AXE_MODULES": "axe-stub",
+        "HARNESS_AXE_TARGET": "https://www.example.org"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"error\"",
+          "HARNESS_AXE_TARGET https://www\\.example\\.org is not on this machine"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "a page off this machine is refused",
+      "env": {
+        "HARNESS_AXE_MODULES": "axe-stub",
+        "HARNESS_AXE_URLS": "/ https://www.example.org/"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"error\"",
+          "HARNESS_AXE_URLS entry https://www\\.example\\.org/ is not on this machine"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "an unknown impact is refused",
+      "env": {
+        "HARNESS_AXE_MODULES": "axe-stub",
+        "HARNESS_AXE_IMPACT": "high"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"error\"",
+          "HARNESS_AXE_IMPACT must be one of: minor moderate serious critical \\(got 'high'\\)"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "tags and rules together are refused",
+      "env": {
+        "HARNESS_AXE_MODULES": "axe-stub",
+        "HARNESS_AXE_TAGS": "wcag2a",
+        "HARNESS_AXE_RULES": "image-alt"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"error\"",
+          "Set HARNESS_AXE_TAGS or HARNESS_AXE_RULES, not both"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "a version that is not a release is refused",
+      "env": {
+        "HARNESS_AXE_MODULES": "axe-stub",
+        "HARNESS_AXE_VERSION": "latest"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"error\"",
+          "HARNESS_AXE_VERSION must be an axe-core release such as 4\\.14\\.1 \\(got 'latest'\\)"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "a load delay that is not a number is refused",
+      "env": {
+        "HARNESS_AXE_MODULES": "axe-stub",
+        "HARNESS_AXE_LOAD_DELAY": "2s"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"error\"",
+          "HARNESS_AXE_LOAD_DELAY must be a whole number \\(got '2s'\\)"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "a sitemap filter without a sitemap is refused",
+      "env": {
+        "HARNESS_AXE_MODULES": "axe-stub",
+        "HARNESS_AXE_SITEMAP_EXCLUDE": "blog"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"error\"",
+          "HARNESS_AXE_SITEMAP_EXCLUDE only filters HARNESS_AXE_SITEMAP"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "axe-core in HARNESS_AXE_MODULES at another version is refused",
+      "env": {
+        "HARNESS_AXE_MODULES": "axe-stub",
+        "HARNESS_AXE_VERSION": "4.12.1"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"error\"",
+          "axe-core in HARNESS_AXE_MODULES is 4\\.14\\.1, not 4\\.12\\.1 \\(HARNESS_AXE_VERSION\\)"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "HARNESS_AXE_MODULES without playwright-core is an error",
+      "setup": "git rm -rq axe-stub/playwright-core",
+      "env": {
+        "HARNESS_AXE_MODULES": "axe-stub"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"error\"",
+          "has no playwright-core"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "a failed npm install is an error",
+      "run": "direct",
+      "setup": "printf '#!/bin/sh\\necho \"npm error code ETARGET\" >&2\\necho \"npm error notarget No matching version found for axe-core@4.99.0.\" >&2\\nexit 1\\n' > \"$SHIM/npm\" && chmod +x \"$SHIM/npm\"",
+      "env": {
+        "HARNESS_AXE_VERSION": "4.99.0",
+        "HARNESS_AXE_TARGET": "http://localhost:${API_PORT}"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"error\"",
+          "Could not install axe-core 4\\.99\\.0 from npm \\(npm exited 1\\)",
+          "No matching version found for axe-core@4\\.99\\.0"
+        ]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "a missing Chromium is downloaded once",
+      "setup": "rm axe-stub/playwright-core/.browser",
+      "env": {
+        "HARNESS_AXE_MODULES": "axe-stub"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"outcome\": \"passed\"",
+          "Downloading Playwright's Chromium headless shell for playwright-core 1\\.66\\.1",
+          "\"browser\": \"chromium 161\\.0\\.8219\\.4\""
+        ]
+      }
+    },
+    {
+      "kind": "tool-missing",
+      "name": "Chromium missing and its download fails",
+      "setup": "rm axe-stub/playwright-core/.browser && touch axe-stub/playwright-core/.download-fails",
+      "env": {
+        "HARNESS_AXE_MODULES": "axe-stub"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"error\"",
+          "Could not download Playwright's Chromium",
+          "HARNESS_AXE_BROWSER=chrome"
+        ]
+      }
+    },
+    {
+      "kind": "tool-missing",
+      "name": "Google Chrome not installed with HARNESS_AXE_BROWSER=chrome",
+      "env": {
+        "HARNESS_AXE_MODULES": "axe-stub",
+        "HARNESS_AXE_BROWSER": "chrome"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"error\"",
+          "Google Chrome is not installed",
+          "HARNESS_AXE_BROWSER=chromium",
+          "Chromium distribution 'chrome' is not found"
+        ]
+      }
+    }
+  ]
+}
