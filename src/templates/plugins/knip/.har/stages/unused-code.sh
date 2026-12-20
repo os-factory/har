@@ -46,7 +46,7 @@ log() { echo "==> [unused-code agent-$AGENT_ID] $*" >&2; }
 # or hints treated as errors, 2 a config or input error) and its JSON report.
 result() {
   MODE="$1" ERROR="${2:-}" AGENT_ID="$AGENT_ID" TOTAL_MS="${TOTAL_MS:-0}" EXIT_CODE="${EXIT_CODE:-}" \
-  REPORT="$REPORT" LOG="$LOG" KNIP_VERSION="${FOUND_VERSION:-$KNIP_VERSION}" KNIP_SOURCE="${KNIP_SOURCE:-}" \
+  REPORT="$REPORT" LOG="$LOG" KNIP_VERSION="${FOUND_VERSION:-$VERSION_SET}" KNIP_SOURCE="${KNIP_SOURCE:-}" \
   KNIP_DIR="${KNIP_DIR:-}" DIR_SETTING="$KNIP_DIR_SETTING" KNIP_ARGS="$KNIP_ARGS" REPORT_ONLY="$REPORT_ONLY" \
   NODE_VERSION="$(node --version 2>/dev/null || true)" node -e "
 const fs = require('fs');
@@ -58,14 +58,17 @@ let note;
 let report;
 try { report = JSON.parse(fs.readFileSync(env.REPORT, 'utf8')); } catch {}
 let logText = '';
-try { logText = fs.readFileSync(env.LOG, 'utf8'); } catch {}
+try { logText = fs.readFileSync(env.LOG, 'utf8').replace(/\x1b\[[0-9;]*m/g, ''); } catch {}
 const args = env.KNIP_ARGS.split(/\s+/).filter(Boolean);
 
 // Knip 6 lists every issue under its file ({issues: [{file, files: [...], exports: [...]}]}).
 // Knip 5 lists unused files apart ({files: [...]}) and keys enum and class members by parent.
 const issues = [];
 const counts = {};
+// HAR's own .har/ files (the PM2 template) are absent from the repo CI checks out: left out.
+const harFiles = new Set();
 const add = (type, file, item) => {
+  if (/^\.har\//.test(file || '')) { harFiles.add(file); return; }
   counts[type] = (counts[type] || 0) + 1;
   const group = Array.isArray(item) ? item : null;
   const first = group ? group[0] || {} : item || {};
@@ -90,7 +93,7 @@ const suppressed = report && Array.isArray(report.suppressed) ? report.suppresse
 const knipError = () => {
   const lines = logText.split('\n').map((l) => l.trim()).filter(Boolean);
   const own = lines.filter((l) => /^(ERROR:|Error:|Reason:|Unknown option|TypeError|SyntaxError|ReferenceError)/.test(l));
-  return (own.length ? own.slice(0, 3).join(' ') : lines.slice(-2).join(' ')).slice(0, 400);
+  return (own.length ? own : lines).slice(0, 3).join(' ').slice(0, 400);
 };
 // The hints the symbols reporter printed (Knip 6), for hints treated as errors.
 const hints = [];
@@ -107,6 +110,9 @@ if (env.MODE === 'scan') {
     error = 'Knip exited ' + exit + ': ' + (knipError() || 'no message') + '. See .har/artifacts/unused-code/knip.log';
   } else if (!report) {
     error = 'Knip exited ' + exit + ' without a JSON report' + (knipError() ? ': ' + knipError() : '') + '. See .har/artifacts/unused-code/knip.log';
+  } else if (exit === 1 && !total && harFiles.size && !hints.length) {
+    status = 'pass';
+    note = 'Knip reported only HAR files under .har/ (' + [...harFiles].join(', ') + '), which CI does not check out';
   } else if (exit === 1) {
     status = 'fail';
     if (!total) {
@@ -125,7 +131,7 @@ if (env.MODE === 'scan') {
 }
 if (error) status = 'error';
 // outcome tells issues found from a run that broke; report-only keeps it.
-const outcome = error ? 'error' : Number(env.EXIT_CODE) === 1 ? 'failed' : 'passed';
+const outcome = error ? 'error' : Number(env.EXIT_CODE) === 1 && (total || !harFiles.size || hints.length) ? 'failed' : 'passed';
 
 // The config Knip reads: -c/--config, else the first default file, else package.json#knip.
 let config;
@@ -256,7 +262,7 @@ else
     set -e
     if [ "$code" != 0 ] || [ ! -x "$tmp/node_modules/.bin/knip" ]; then
       rm -rf "$tmp"
-      result error "Could not install knip@$KNIP_VERSION with npm (exit $code): $(grep -m1 -E 'npm (ERR|error)' "$LOG" | sed -E 's/^npm (ERR!|error) *//' | cut -c1-200). Check the network, the npm registry and HARNESS_KNIP_VERSION. See .har/artifacts/unused-code/knip.log"
+      result error "Could not install knip@$KNIP_VERSION with npm (exit $code): $(grep -E 'npm (ERR!?|error) ' "$LOG" | grep -vE 'npm (ERR!?|error) (code|errno|syscall) ' | head -1 | sed -E 's/^npm (ERR!|error) *//' | cut -c1-200). Check the network, the npm registry and HARNESS_KNIP_VERSION. See .har/artifacts/unused-code/knip.log"
     fi
     rm -rf "$CACHE_DIR"
     mv "$tmp" "$CACHE_DIR"

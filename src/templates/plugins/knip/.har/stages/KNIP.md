@@ -56,6 +56,8 @@ options in `HARNESS_KNIP_ARGS`, and reads its JSON report and exit code:
 | Exit 1 with no issues | Fail on the configuration or tag hints treated as errors, listed in `hints` |
 | Exit 2, or no JSON report | Error, with Knip's own message (a config it can't load, an unknown issue type, a config file that doesn't exist, an unknown option) |
 
+HAR's own files under `.har/` (such as the PM2 template `.har/ecosystem.agent.template.cjs`) are absent from the checkout CI runs Knip on, so the stage leaves them out of the counts. A run where Knip flagged only those files passes and names them in `note`.
+
 ## Artifacts
 
 Written to the **main repo root**, under `.har/artifacts/unused-code/`:
@@ -109,6 +111,7 @@ and copy the Knip options in that script and in the step into
 | `knip` in the repo's `devDependencies` | Nothing to set. The stage runs that Knip |
 | `npx knip@6.40.0` or `pnpm dlx knip@6` with no knip devDependency | `HARNESS_KNIP_VERSION=6.40.0` (a full version) |
 | A build or codegen step before Knip (`pnpm build` because a config imports built packages, `prisma generate`) | A `.har/hooks/pre-verify.sh` hook, or run it once in the slot after launch |
+| Workflow or job `env:` values that a config Knip loads reads (a `next.config.ts` that validates its environment and exits) | Export the same names with CI's test values in `.har/harness.env` |
 | `npm ci`, `pnpm install --frozen-lockfile`, `yarn install --immutable` before Knip | `HARNESS_INSTALL_CMD="npm ci"` when the launch install differs from CI's |
 
 Write `HARNESS_KNIP_ARGS` without quotes. The stage passes each word to Knip

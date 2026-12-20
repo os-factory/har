@@ -328,6 +328,38 @@
       }
     },
     {
+      "name": "Knip flagging only HAR files under .har/ passes",
+      "kind": "pass",
+      "setup": "node -e \"const fs=require('fs'),c=JSON.parse(fs.readFileSync('knip.json','utf8'));delete c.project;fs.writeFileSync('knip.json',JSON.stringify(c))\" && printf 'module.exports = {};\\n' > .har/sample-template.cjs",
+      "cleanup": "rm -f .har/sample-template.cjs",
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"outcome\": \"passed\"",
+          "\"issues_count\": 0",
+          "Knip reported only HAR files under \\.har\\/ \\(",
+          "\\.har\\/sample-template\\.cjs"
+        ]
+      }
+    },
+    {
+      "name": "HAR files are left out of a run that also finds a repo issue",
+      "kind": "fail",
+      "setup": "node -e \"const fs=require('fs'),c=JSON.parse(fs.readFileSync('knip.json','utf8'));delete c.project;fs.writeFileSync('knip.json',JSON.stringify(c))\" && printf 'module.exports = {};\\n' > .har/sample-template.cjs && printf 'export const orphan = 1;\\n' > src/orphan.js",
+      "cleanup": "rm -f .har/sample-template.cjs",
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"failed\"",
+          "\"issues_count\": 1",
+          "\"files\": 1",
+          "\"symbol\": \"src\\/orphan\\.js\""
+        ]
+      }
+    },
+    {
       "name": "configuration hints alone pass",
       "kind": "pass",
       "setup": "rm -rf src/vendor",

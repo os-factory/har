@@ -101,7 +101,9 @@ const selected = opt.workspace.length ? projects.filter((p) => opt.workspace.som
 for (const proj of selected) {
   const root = path.join(cwd, proj.dir);
   const rel = (f) => path.relative(cwd, f);
-  const sources = walk(path.join(root, 'src')).filter((f) => f.endsWith('.js') && !(config.ignore || []).some((p) => matches(rel(f), p)));
+  // With no project patterns Knip checks every JS file in the repo; here that adds .har/.
+  const extra = proj.dir === '.' && !config.project ? walk(path.join(root, '.har')).filter((f) => /\.[cm]?js$/.test(f)) : [];
+  const sources = walk(path.join(root, 'src')).concat(extra).filter((f) => /\.[cm]?js$/.test(f) && !(config.ignore || []).some((p) => matches(rel(f), p)));
   const isTest = (f) => f.endsWith('.test.js');
   const entries = (proj.dir === '.' && config.entry ? config.entry : [proj.pkg.main || 'src/index.js']).map((e) => path.join(root, e))
     .concat(production ? [] : sources.filter(isTest));
