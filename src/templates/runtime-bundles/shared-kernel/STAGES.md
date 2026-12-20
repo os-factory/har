@@ -1,7 +1,7 @@
 # HAR Stages — authoring guide
 
 Stages are the harness's single vocabulary for runnable checks and lifecycle
-actions. Everything — shipped plugins (`playwright`, `cypress`, `rocketsim`, `gitleaks`, `hadolint`, `shellcheck`, `trivy`, `osv-scanner`, `semgrep`, `codeql`, `sonarcloud`, `wiz`, `snyk`, `gosec`, `zap`, `zizmor`, `nuclei`, `bandit`, `checkov`, `grype`, `trufflehog`, `actionlint`, `axe`, `ticket-review`, `coderabbit`), your
+actions. Everything — shipped plugins (`playwright`, `cypress`, `rocketsim`, `gitleaks`, `hadolint`, `shellcheck`, `trivy`, `osv-scanner`, `semgrep`, `codeql`, `sonarcloud`, `wiz`, `snyk`, `gosec`, `zap`, `zizmor`, `nuclei`, `bandit`, `checkov`, `grype`, `trufflehog`, `actionlint`, `axe`, `lighthouse`, `ticket-review`, `coderabbit`), your
 project's test/lint commands, bespoke validation scripts — registers in
 `.har/stages.json` with the same schema, and agents interact with stages only
 through that registry (CLI `har env verify`, MCP `har_run_stage` /
@@ -147,6 +147,7 @@ or `har env add-plugin grype` (dependency vulnerability scan, any stack),
 or `har env add-plugin trufflehog` (secrets scanning with optional live verification, any stack),
 or `har env add-plugin actionlint` (GitHub Actions workflow check, any stack),
 or `har env add-plugin axe` (axe-core accessibility scan of the running app),
+or `har env add-plugin lighthouse` (Lighthouse CI audit of the running app with the repo's lighthouserc),
 or `har env add-plugin cypress` (browser e2e),
 or `har env add-plugin ticket-review` (checks the change against its ticket's acceptance criteria, any stack),
 or `har env add-plugin qodo` (Qodo local review of the slot diff, any stack)

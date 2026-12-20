@@ -269,6 +269,21 @@ export const HarnessEnvSchema = z.object({
   HARNESS_AXE_REPORT_ONLY: z.string().optional(),
   HARNESS_AXE_TARGET: z.string().optional(),
   HARNESS_AXE_MODULES: z.string().optional(),
+  // Lighthouse CI plugin
+  HARNESS_LHCI_VERSION: z.string().optional(),
+  HARNESS_LHCI_CONFIG: z.string().optional(),
+  HARNESS_LHCI_DIR: z.string().optional(),
+  HARNESS_LHCI_URLS: z.string().optional(),
+  HARNESS_LHCI_STATIC_DIST_DIR: z.string().optional(),
+  HARNESS_LHCI_RUNS: z.string().optional(),
+  HARNESS_LHCI_PRESET: z.string().optional(),
+  HARNESS_LHCI_BUDGETS: z.string().optional(),
+  HARNESS_LHCI_UPLOAD: z.string().optional(),
+  HARNESS_LHCI_REPORT_ONLY: z.string().optional(),
+  HARNESS_LHCI_CHROME_PATH: z.string().optional(),
+  HARNESS_LHCI_CHROME_FLAGS: z.string().optional(),
+  HARNESS_LHCI_BASE_URL: z.string().optional(),
+  HARNESS_LHCI_BIN: z.string().optional(),
 
   // Xcode / iOS Simulator
   HARNESS_XCODE_WORKSPACE: z.string().optional(),
