@@ -134,7 +134,9 @@ The plugin was checked with Snyk CLI 1.1310.0 and a Snyk Free account (2026-12-2
   (SNYK-0005)" and exits 2.
 - With Snyk Code turned off in the organization, `snyk code test` prints "Snyk
   Code is not enabled (SNYK-CODE-0005)" and exits 2.
+- With Snyk Code turned on, `snyk code test` failed with exit 1 on the same
+  vulnerable project. Its SARIF levels (`error`, `warning`, `note`) gave the same
+  high, medium and low counts as Snyk's own summary.
 
-The Snyk Code and Snyk IaC result fields used for the counts come from Snyk's
-documentation. The counts are informational, and the stage passes or fails on
-the exit codes.
+The Snyk IaC result fields used for the counts come from Snyk's documentation.
+The counts are informational, and the stage passes or fails on the exit codes.
