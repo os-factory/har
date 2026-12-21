@@ -36,7 +36,7 @@ whether a verification stage runs on every `har env verify` or only on `--full`.
 files: a ticket, a server's analysis, any remote service. A pipeline gate does not
 repeat a line that already passed on the same files, but that pass says nothing
 about input that may have changed since, so a line that needs such a stage always
-runs. The ticket-review and sonarcloud plugins set it; `har env maintain` adds it to
+runs. The ticket-review, sonarcloud and clearance plugins set it; `har env maintain` adds it to
 those plugins' stages when they were installed before it existed.
 
 ## Stage time limit
@@ -156,7 +156,7 @@ Control uses the same list to render the expected pipeline.
 
 ## Install plugins
 
-Framework integrations (Playwright, Cypress, RocketSim, Kerno, Gitleaks, Hadolint, Trivy, Semgrep, SonarQube Cloud, OWASP ZAP, ticket review, …)
+Framework integrations (Playwright, Cypress, RocketSim, Kerno, Gitleaks, Hadolint, Trivy, Semgrep, SonarQube Cloud, OWASP ZAP, ticket review, Clearance, …)
 ship as **plugins**. They install files and register stages — agents still only
 talk to the stage registry.
 
@@ -173,6 +173,7 @@ har env add-plugin semgrep
 har env add-plugin sonarcloud
 har env add-plugin zap
 har env add-plugin ticket-review
+har env add-plugin clearance
 ```
 
 See [Plugins](/docs/guides/plugins/) for details.

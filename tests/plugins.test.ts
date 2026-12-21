@@ -317,6 +317,43 @@ describe('plugins', () => {
     expect(findPhantomVerificationStageIds(registry)).toEqual([]);
   });
 
+  it('applies clearance plugin to a scaffolded harness', () => {
+    const repoPath = makeTempRepo('har-clearance');
+    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'cli' });
+
+    const result = applyPlugin(repoPath, 'clearance', { skipCi: true });
+
+    expect(result.pluginId).toBe('clearance');
+    expect(result.stageId).toBe('stored-review');
+    expect(result.docsPath).toBe('.har/stages/CLEARANCE.md');
+    for (const file of ['stored-review.sh', 'stored-review.cjs', 'CLEARANCE.md']) {
+      expect(fs.existsSync(path.join(repoPath, '.har', 'stages', file))).toBe(true);
+    }
+    const stat = fs.statSync(path.join(repoPath, '.har', 'stages', 'stored-review.sh'));
+    expect(stat.mode & 0o111).not.toBe(0);
+
+    const registry = readStageRegistry(repoPath);
+    expect(registry.stages.find((s) => s.id === 'stored-review')).toMatchObject({
+      id: 'stored-review',
+      kind: 'test',
+      script: 'stages/stored-review.sh',
+      tier: 'full',
+      reuse: false,
+      timeoutMs: 120000,
+    });
+    expect(registry.verificationStages).toBeUndefined();
+    expect(verifyGate(repoPath)).toContain('stored-review@full');
+    expect(findPhantomVerificationStageIds(registry)).toEqual([]);
+    expect(collectPluginSessionNotes(repoPath)).toEqual([]);
+
+    const ledger = readPluginLedger(repoPath);
+    expect(ledger?.plugins).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: 'clearance', source: 'bundled', stageIds: ['stored-review'] }),
+      ]),
+    );
+  });
+
   it('sonarcloud keeps an existing sonar-project.properties', () => {
     const repoPath = makeTempRepo('har-sonarcloud-existing');
     scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'cli' });
@@ -477,7 +514,7 @@ describe('plugins', () => {
   it('every shipped plugin manifest passes schema validation', () => {
     const ids = listPluginIds();
     expect(ids).toEqual(
-      expect.arrayContaining(['playwright', 'rocketsim', 'kerno', 'gitleaks', 'trivy', 'semgrep', 'sonarcloud', 'cypress', 'ticket-review', 'hadolint', 'zap']),
+      expect.arrayContaining(['playwright', 'rocketsim', 'kerno', 'gitleaks', 'trivy', 'semgrep', 'sonarcloud', 'cypress', 'ticket-review', 'hadolint', 'zap', 'clearance']),
     );
 
     for (const id of ids) {

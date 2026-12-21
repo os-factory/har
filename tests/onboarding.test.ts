@@ -59,6 +59,7 @@ describe('onboarding welcome', () => {
     expect(ids).toContain('zap');
     expect(ids).toContain('cypress');
     expect(ids).toContain('ticket-review');
+    expect(ids).toContain('clearance');
     expect(choices.every((c) => c.label.includes(c.id))).toBe(true);
   });
 });

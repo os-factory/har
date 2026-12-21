@@ -100,6 +100,14 @@ export const HarnessEnvSchema = z.object({
   HARNESS_SONAR_SCANNER: z.string().optional(),
   HARNESS_SCRUB_DIRS: z.string().optional(),
 
+  // Clearance plugin: the stage reads a review already in the local store.
+  // Clearance has no API key; nothing secret belongs in harness.env.
+  HARNESS_CLEARANCE_GATE: z.enum(['must-fix', 'should-fix', 'nit']).optional(),
+  HARNESS_CLEARANCE_TIMEOUT_MS: intString
+    .pipe(z.number().int().positive('must be a positive integer'))
+    .optional(),
+  HARNESS_CLEARANCE_BIN: z.string().optional(),
+
   // Xcode / iOS Simulator
   HARNESS_XCODE_WORKSPACE: z.string().optional(),
   HARNESS_XCODE_PROJECT: z.string().optional(),

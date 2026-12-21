@@ -1,0 +1,53 @@
+{
+  "id": "clearance",
+  "verificationStages": [
+    "stored-review"
+  ],
+  "stages": [
+    {
+      "id": "stored-review",
+      "kind": "test",
+      "description": "Reads the Clearance review of the slot's commit range and fails when a finding at or above the gate is still pending or accepted but not applied",
+      "script": "stages/stored-review.sh",
+      "requiresAgentId": true,
+      "reuse": false,
+      "timeoutMs": 120000,
+      "artifacts": [
+        {
+          "path": ".har/artifacts/stored-review",
+          "kind": "directory",
+          "description": "review.json, clearance.log, findings.json, report.json and report.md (per slot, in the work dir)"
+        },
+        {
+          "path": ".har/artifacts/stored-review/report.md",
+          "kind": "report"
+        }
+      ],
+      "tier": "full"
+    }
+  ],
+  "files": [
+    {
+      "src": ".har/stages/stored-review.sh",
+      "dest": ".har/stages/stored-review.sh",
+      "executable": true
+    },
+    {
+      "src": ".har/stages/stored-review.cjs",
+      "dest": ".har/stages/stored-review.cjs"
+    },
+    {
+      "src": ".har/stages/CLEARANCE.md",
+      "dest": ".har/stages/CLEARANCE.md"
+    }
+  ],
+  "nextSteps": [
+    "Install Clearance 1.0 for macOS 26 or later from https://tryclearance.app/download and put the clearance command on PATH (Clearance Settings, Integration)",
+    "har env launch 1",
+    "./.har/stages/stored-review.sh 1",
+    "Open .har/artifacts/stored-review/report.md in the work dir",
+    "Optional, in .har/harness.env: HARNESS_CLEARANCE_GATE=must-fix|should-fix|nit (default must-fix)",
+    "Read .har/stages/CLEARANCE.md for decisions, declined findings, and what a run sends"
+  ],
+  "docsPath": ".har/stages/CLEARANCE.md"
+}

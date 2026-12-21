@@ -1,0 +1,102 @@
+{
+  "profile": "cli",
+  "cases": [
+    {
+      "kind": "pass",
+      "name": "dismissed must-fix review passes",
+      "setup": "printf '\\n// reviewed\\n' >> src/app.js && git add src/app.js && git -c user.email=dev@example.com -c user.name=Fixture -c commit.gpgsign=false commit --no-verify -qm change",
+      "cleanup": "rm -rf .har/artifacts/stored-review",
+      "env": { "HARNESS_CLEARANCE_BIN": "bin/clearance", "CLEARANCE_SAMPLE": "pass" },
+      "expect": { "exit": 0, "status": "pass", "match": ["\"auth\": \"none\"", "\"blocking_count\": 0", "Dismissed in the app", "<main-worktree>"] }
+    },
+    {
+      "kind": "fail",
+      "name": "pending must-fix blocks",
+      "setup": "printf '\\n// reviewed\\n' >> src/app.js && git add src/app.js && git -c user.email=dev@example.com -c user.name=Fixture -c commit.gpgsign=false commit --no-verify -qm change",
+      "cleanup": "rm -rf .har/artifacts/stored-review",
+      "env": { "HARNESS_CLEARANCE_BIN": "bin/clearance", "CLEARANCE_SAMPLE": "block" },
+      "expect": { "exit": 1, "status": "fail", "match": ["\"blocking_count\": 1", "<email>", "mustFix"] }
+    },
+    {
+      "kind": "tool-missing",
+      "name": "clearance command missing",
+      "run": "direct",
+      "setup": "printf '\\n// reviewed\\n' >> src/app.js && git add src/app.js && git -c user.email=dev@example.com -c user.name=Fixture -c commit.gpgsign=false commit --no-verify -qm change",
+      "cleanup": "rm -rf .har/artifacts/stored-review",
+      "env": { "HARNESS_CLEARANCE_BIN": "bin/missing-clearance" },
+      "expect": { "exit": 1, "status": "fail", "match": ["not an executable"] }
+    },
+    {
+      "kind": "pass",
+      "name": "empty diff skips",
+      "setup": "git reset -q --hard \"$(git merge-base HEAD main)\"",
+      "cleanup": "rm -rf .har/artifacts/stored-review",
+      "env": { "HARNESS_CLEARANCE_BIN": "bin/clearance", "CLEARANCE_SAMPLE": "unavailable" },
+      "expect": { "exit": 0, "status": "pass", "match": ["nothing to review"] }
+    },
+    {
+      "kind": "fail",
+      "name": "uncommitted file is outside the review",
+      "setup": "git reset -q --hard \"$(git merge-base HEAD main)\" && printf 'x\\n' > notes.txt",
+      "cleanup": "rm -rf .har/artifacts/stored-review notes.txt",
+      "env": { "HARNESS_CLEARANCE_BIN": "bin/clearance", "CLEARANCE_SAMPLE": "pass" },
+      "expect": { "exit": 1, "status": "fail", "match": ["Uncommitted or untracked"] }
+    },
+    {
+      "kind": "fail",
+      "name": "clearance is not available",
+      "setup": "printf '\\n// reviewed\\n' >> src/app.js && git add src/app.js && git -c user.email=dev@example.com -c user.name=Fixture -c commit.gpgsign=false commit --no-verify -qm change",
+      "cleanup": "rm -rf .har/artifacts/stored-review",
+      "env": { "HARNESS_CLEARANCE_BIN": "bin/clearance", "CLEARANCE_SAMPLE": "unavailable" },
+      "expect": { "exit": 1, "status": "fail", "match": ["appUnavailable"] }
+    },
+    {
+      "kind": "fail",
+      "name": "list output is not json",
+      "setup": "printf '\\n// reviewed\\n' >> src/app.js && git add src/app.js && git -c user.email=dev@example.com -c user.name=Fixture -c commit.gpgsign=false commit --no-verify -qm change",
+      "cleanup": "rm -rf .har/artifacts/stored-review",
+      "env": { "HARNESS_CLEARANCE_BIN": "bin/clearance", "CLEARANCE_SAMPLE": "badjson" },
+      "expect": { "exit": 1, "status": "fail", "match": ["did not print a JSON"] }
+    },
+    {
+      "kind": "fail",
+      "name": "store read fails",
+      "setup": "printf '\\n// reviewed\\n' >> src/app.js && git add src/app.js && git -c user.email=dev@example.com -c user.name=Fixture -c commit.gpgsign=false commit --no-verify -qm change",
+      "cleanup": "rm -rf .har/artifacts/stored-review",
+      "env": { "HARNESS_CLEARANCE_BIN": "bin/clearance", "CLEARANCE_SAMPLE": "nonzero" },
+      "expect": { "exit": 1, "status": "fail", "match": ["storeAccessFailed"] }
+    },
+    {
+      "kind": "fail",
+      "name": "clearance command times out",
+      "setup": "printf '\\n// reviewed\\n' >> src/app.js && git add src/app.js && git -c user.email=dev@example.com -c user.name=Fixture -c commit.gpgsign=false commit --no-verify -qm change",
+      "cleanup": "rm -rf .har/artifacts/stored-review",
+      "env": { "HARNESS_CLEARANCE_BIN": "bin/clearance", "CLEARANCE_SAMPLE": "timeout", "HARNESS_CLEARANCE_TIMEOUT_MS": "1000" },
+      "expect": { "exit": 1, "status": "fail", "match": ["timed out"] }
+    },
+    {
+      "kind": "pass",
+      "name": "declined finding passes",
+      "setup": "mkdir -p .har/artifacts/stored-review && printf '%s\\n' '{\"0ee3ca3554\":\"fixed in the caller\"}' > .har/artifacts/stored-review/declined.json && printf '\\n// reviewed\\n' >> src/app.js && git add src/app.js && git -c user.email=dev@example.com -c user.name=Fixture -c commit.gpgsign=false commit --no-verify -qm change",
+      "cleanup": "rm -rf .har/artifacts/stored-review",
+      "env": { "HARNESS_CLEARANCE_BIN": "bin/clearance", "CLEARANCE_SAMPLE": "block" },
+      "expect": { "exit": 0, "status": "pass", "match": ["fixed in the caller", "\"blocking_count\": 0"] }
+    },
+    {
+      "kind": "fail",
+      "name": "nit gate blocks a pending nit",
+      "setup": "printf '\\n// reviewed\\n' >> src/app.js && git add src/app.js && git -c user.email=dev@example.com -c user.name=Fixture -c commit.gpgsign=false commit --no-verify -qm change",
+      "cleanup": "rm -rf .har/artifacts/stored-review",
+      "env": { "HARNESS_CLEARANCE_BIN": "bin/clearance", "CLEARANCE_SAMPLE": "pass", "HARNESS_CLEARANCE_GATE": "nit" },
+      "expect": { "exit": 1, "status": "fail", "match": ["Name is long", "\"blocking_count\": 1"] }
+    },
+    {
+      "kind": "fail",
+      "name": "no stored review covers the range",
+      "setup": "printf '\\n// reviewed\\n' >> src/app.js && git add src/app.js && git -c user.email=dev@example.com -c user.name=Fixture -c commit.gpgsign=false commit --no-verify -qm change",
+      "cleanup": "rm -rf .har/artifacts/stored-review",
+      "env": { "HARNESS_CLEARANCE_BIN": "bin/clearance", "CLEARANCE_SAMPLE": "nomatch" },
+      "expect": { "exit": 1, "status": "fail", "match": ["No Clearance review covers"] }
+    }
+  ]
+}
