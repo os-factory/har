@@ -1,3 +1,9 @@
+## [2.26.0](https://github.com/os-factory/har/compare/v2.25.0...v2.26.0) (2026-12-21)
+
+### Features
+
+* **plugins:** remove the Kerno Validate plugin (BE-4034) ([#782](https://github.com/os-factory/har/issues/782)) ([6f44e5f](https://github.com/os-factory/har/commit/6f44e5f5e084951f62b34fd72616ad112f3ffc70)), closes [#770](https://github.com/os-factory/har/issues/770) [#777](https://github.com/os-factory/har/issues/777)
+
 ## [2.25.0](https://github.com/os-factory/har/compare/v2.24.0...v2.25.0) (2026-12-21)
 
 ### Features
