@@ -5,10 +5,12 @@
 On `har env verify --full` the stage runs the Clearance CLI against the review store for the slot's commit range:
 
 ```bash
-clearance -C <main-worktree> context --json
-clearance -C <main-worktree> list --json
-clearance -C <main-worktree> show <review-id> --json
+clearance context -C <main-worktree> --json
+clearance list -C <main-worktree> --json
+clearance show -C <main-worktree> <review-id> --json
 ```
+
+Clearance 1.0 requires macOS 26. `-C` comes after the verb.
 
 Clearance's CLI stores reviews. It does not run one. The stage reads a review that is already in the store and fails when a finding at or above `HARNESS_CLEARANCE_GATE` (default `must-fix`) is still `pending`, or `accepted` and not applied. A `dismissed` finding passes. An empty diff passes without calling Clearance.
 

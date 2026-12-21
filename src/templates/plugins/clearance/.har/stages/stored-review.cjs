@@ -336,6 +336,7 @@ function evaluate({ findings, gate, declined }) {
       title: firstLine(findingTitle(event)),
       atGate,
       declined: reason,
+      completed,
       blocking,
     };
   });
@@ -381,7 +382,13 @@ function renderMarkdown(result) {
   if (rows.length) {
     lines.push('| ID | Severity | Status | Location | Finding | Decision |', '|---|---|---|---|---|---|');
     for (const row of rows) {
-      const decision = row.blocking ? 'blocking' : row.declined ? `declined: ${firstLine(row.declined, 80)}` : 'below gate';
+      const decision = row.blocking
+        ? 'blocking'
+        : row.declined
+          ? `declined: ${firstLine(row.declined, 80)}`
+          : row.completed
+            ? 'applied'
+            : 'below gate';
       const cell = (value) => String(value).replace(/\|/g, '\\|');
       lines.push(`| ${row.id} | ${row.severity} | ${row.status} | ${cell(row.location)} | ${cell(row.title)} | ${cell(decision)} |`);
     }
@@ -507,7 +514,9 @@ function run(env = process.env, deps = {}) {
   const stdoutPath = path.join(outDir, '.stdout');
 
   const call = (args) => {
-    const full = ['-C', store, ...args];
+    // Clearance takes -C after the verb: `clearance context -C <path> --json`.
+    // A leading -C exits 64 with Unknown option '-C'.
+    const full = [args[0], '-C', store, ...args.slice(1)];
     calls.push(full);
     const remaining = timeoutMs - (Date.now() - started);
     if (remaining <= 0) return { code: null, timedOut: true, stdout: '', stderr: '', errorDoc: null };

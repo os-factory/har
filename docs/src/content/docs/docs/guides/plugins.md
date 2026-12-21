@@ -395,9 +395,9 @@ This adds a `stored-review` test stage (tier `full`, `reuse: false`). On
 for the slot's commit range:
 
 ```bash
-clearance -C <main-worktree> context --json
-clearance -C <main-worktree> list --json
-clearance -C <main-worktree> show <review-id> --json
+clearance context -C <main-worktree> --json
+clearance list -C <main-worktree> --json
+clearance show -C <main-worktree> <review-id> --json
 ```
 
 Clearance's command reads and writes the review store. It does not run a
@@ -409,8 +409,8 @@ Clearance. Uncommitted and untracked files outside `.har/` fail the stage,
 because a Clearance review is a commit range.
 
 The store is keyed on the main working tree, so a linked worktree (a HAR slot)
-gets `-C` of that tree. Clearance is a Mac app. On a machine without the
-`clearance` command the stage fails.
+gets `-C` of that tree, after the verb. Clearance 1.0 is a Mac app and requires
+macOS 26. On a machine without the `clearance` command the stage fails.
 
 Clearance has no account and no API key. A run of this stage sends nothing to
 a vendor: it reads the local store and writes `.har/artifacts/stored-review/`.

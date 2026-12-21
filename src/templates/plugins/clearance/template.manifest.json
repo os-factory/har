@@ -42,7 +42,7 @@
     }
   ],
   "nextSteps": [
-    "Install Clearance for macOS from https://tryclearance.app/download and put the clearance command on PATH (Clearance Settings, Integration)",
+    "Install Clearance 1.0 for macOS 26 or later from https://tryclearance.app/download and put the clearance command on PATH (Clearance Settings, Integration)",
     "har env launch 1",
     "./.har/stages/stored-review.sh 1",
     "Open .har/artifacts/stored-review/report.md in the work dir",

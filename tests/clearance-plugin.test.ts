@@ -62,6 +62,7 @@ interface ClearanceStage {
   run: (env: NodeJS.ProcessEnv, deps?: { exec?: (cli: string, args: string[], opts: ExecOptions) => ExecResult }) => StageResult;
   redact: (text: string, env: NodeJS.ProcessEnv) => string;
   resolveCli: (env: NodeJS.ProcessEnv, workDir: string) => string;
+  renderMarkdown: (result: { status: string; summary: string; gate: string; findingsList: unknown[] }) => string;
 }
 
 const gitEnv = {
@@ -123,15 +124,9 @@ function mustFix(status: string, extra: Partial<Finding> = {}): Finding {
 }
 
 function verbOf(args: string[]): string {
-  for (let i = 0; i < args.length; i += 1) {
-    if (args[i] === '-C') {
-      i += 1;
-      continue;
-    }
-    if (args[i].startsWith('-')) continue;
-    return args[i];
-  }
-  return '';
+  // Match the real CLI: the verb is first, and -C follows it.
+  if (!args[0] || args[0].startsWith('-')) return '';
+  return args[0];
 }
 
 function fakeClearance(script: (verb: string) => ExecResult) {
@@ -200,6 +195,14 @@ describe('clearance finding ids and the gate', () => {
     expect(blocking).not.toContain(stage.findingId(findings[3]));
     expect(blocking).not.toContain(stage.findingId(findings[4]));
     expect(outcome.declinedAtGate.map((row) => row.declined)).toContain('Not our code');
+    const report = stage.renderMarkdown({
+      status: 'pass',
+      summary: 'ok',
+      gate: 'must-fix',
+      findingsList: outcome.findings,
+    });
+    expect(report).toMatch(/\| applied \|/);
+    expect(report).toMatch(/Applied/);
   });
 
   it('a declined id clears a pending finding', () => {
@@ -336,7 +339,7 @@ describe('clearance stage run', () => {
     expect(result.status).toBe('fail');
     expect(result.error).toMatch(/appUnavailable/);
     expect(result.error).toMatch(/Open Clearance/);
-    expect(calls.map((args) => args[2])).toEqual(['context']);
+    expect(calls.map((args) => args[0])).toEqual(['context']);
   });
 
   it('passes a matching review whose must-fix finding is dismissed, and redacts home paths and emails', () => {
@@ -458,7 +461,8 @@ describe('clearance stage run', () => {
       return { stdout: review(range, []) };
     });
     expect(result.status).toBe('pass');
-    expect(calls[0].slice(0, 2)).toEqual(['-C', path.resolve(main)]);
+    expect(calls[0].slice(0, 3)).toEqual(['context', '-C', path.resolve(main)]);
+    expect(calls.every((call) => call[0] && !call[0].startsWith('-') && call[1] === '-C')).toBe(true);
     git(main, ['worktree', 'remove', '--force', slot]);
   });
 });

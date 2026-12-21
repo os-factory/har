@@ -14,10 +14,12 @@ In the slot's work dir, against the main working tree (`-C`), because a linked
 worktree keys an empty store:
 
 ```bash
-clearance -C <main-worktree> context --json
-clearance -C <main-worktree> list --json
-clearance -C <main-worktree> show <review-id> --json
+clearance context -C <main-worktree> --json
+clearance list -C <main-worktree> --json
+clearance show -C <main-worktree> <review-id> --json
 ```
+
+Clearance takes `-C` after the verb. A leading `-C` exits 64.
 
 `--json` is on every command. The stage picks the stored review whose resolved
 base and head commits are the slot's `baseCommit` (or the merge-base with
@@ -29,13 +31,21 @@ Run it on its own with `./.har/stages/stored-review.sh <id>` or
 
 ## Setup
 
-1. Install Clearance for macOS from <https://tryclearance.app/download>.
-   Windows and Linux builds are not available yet. On a machine without the
-   `clearance` command, this stage fails.
+1. Install Clearance 1.0 for macOS 26 or later from
+   <https://tryclearance.app/download>. The app and the `clearance` helper
+   require macOS 26. Windows and Linux builds are not available yet. On a
+   machine without the `clearance` command, this stage fails.
 2. Put `clearance` on `PATH` from Clearance Settings, Integration. It is
    `Clearance.app/Contents/Helpers/clearance`.
 3. Have a review of this slot's commit range in the store before full verify.
-   The stage reads it. It does not create it.
+   The stage reads it. It does not create it. A later commit changes `HEAD`,
+   so the earlier review no longer covers the range. Store a review of the new
+   range before the next full verify.
+
+Clearance's skill suggests `clearance create --head-branch <branch>`. With the
+git that ships with macOS (2.39.5), that flag fails with
+`fatal: unrecognized email option: mailmap,trim`. Use a newer git, or create
+the review without `--head-branch`.
 
 ## What fails the stage
 

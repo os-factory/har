@@ -15,15 +15,11 @@ function git(gitArgs) {
 }
 
 function command() {
-  for (let i = 0; i < args.length; i += 1) {
-    if (args[i] === '-C') {
-      i += 1;
-      continue;
-    }
-    if (args[i].startsWith('-')) continue;
-    return args[i];
+  // The real CLI takes the verb first. `-C` before the verb exits 64.
+  if (!args[0] || args[0].startsWith('-')) {
+    fail(64, 'invalidUsage', `Unknown option '${args[0] || ''}'`, 'Run clearance --help');
   }
-  return '';
+  return args[0];
 }
 
 function fail(code, errorCode, message, recovery) {
