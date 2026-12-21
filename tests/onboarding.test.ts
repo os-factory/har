@@ -53,6 +53,7 @@ describe('onboarding welcome', () => {
     expect(ids).toContain('kerno');
     expect(ids).toContain('gitleaks');
     expect(ids).toContain('hadolint');
+    expect(ids).toContain('shellcheck');
     expect(ids).toContain('trivy');
     expect(ids).toContain('semgrep');
     expect(ids).toContain('sonarcloud');
