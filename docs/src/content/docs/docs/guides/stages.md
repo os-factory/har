@@ -156,7 +156,7 @@ Control uses the same list to render the expected pipeline.
 
 ## Install plugins
 
-Framework integrations (Playwright, Cypress, RocketSim, Kerno, Gitleaks, Hadolint, ShellCheck, Trivy, Semgrep, SonarQube Cloud, OWASP ZAP, zizmor, Nuclei, ticket review, Qodo, CodeRabbit, …)
+Framework integrations (Playwright, Cypress, RocketSim, Kerno, Gitleaks, Hadolint, ShellCheck, Trivy, OSV-Scanner, Semgrep, SonarQube Cloud, OWASP ZAP, zizmor, Nuclei, ticket review, Qodo, CodeRabbit, …)
 ship as **plugins**. They install files and register stages — agents still only
 talk to the stage registry.
 
@@ -170,6 +170,7 @@ har env add-plugin gitleaks
 har env add-plugin hadolint
 har env add-plugin shellcheck
 har env add-plugin trivy
+har env add-plugin osv-scanner
 har env add-plugin semgrep
 har env add-plugin sonarcloud
 har env add-plugin zap

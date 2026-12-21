@@ -115,6 +115,15 @@ export const HarnessEnvSchema = z.object({
   HARNESS_NUCLEI_ONLINE: z.string().optional(),
   HARNESS_NUCLEI_REPORT_ONLY: z.string().optional(),
   HARNESS_NUCLEI_MEMORY_MB: z.string().optional(),
+  // OSV-Scanner plugin
+  HARNESS_OSV_BIN: z.string().optional(),
+  HARNESS_OSV_OFFLINE: z.string().optional(),
+  HARNESS_OSV_SEVERITY: z.string().optional(),
+  HARNESS_OSV_VERSION: z.string().optional(),
+  HARNESS_OSV_ARGS: z.string().optional(),
+  HARNESS_OSV_BASE: z.string().optional(),
+  HARNESS_OSV_REPORT_ONLY: z.string().optional(),
+  HARNESS_OSV_MEMORY_MB: z.string().optional(),
   // SonarQube Cloud plugin (SONAR_TOKEN stays in the environment, never here)
   HARNESS_SONAR_ORGANIZATION: z.string().optional(),
   HARNESS_SONAR_PROJECT_KEY: z.string().optional(),

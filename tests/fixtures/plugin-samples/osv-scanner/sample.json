@@ -1,0 +1,394 @@
+{
+  "profile": "default",
+  "cases": [
+    {
+      "kind": "pass",
+      "name": "lockfile without known vulnerabilities passes",
+      "env": {
+        "HARNESS_OSV_OFFLINE": "1",
+        "OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY": "osv-db"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"lockfiles\": 1",
+          "\"packages\": 1",
+          "\"findings_count\": 0",
+          "\"database\": \"local\""
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "vulnerable lodash fails",
+      "setup": "perl -pi -e 's/4\\.17\\.21/4.17.15/g' package-lock.json",
+      "env": {
+        "HARNESS_OSV_OFFLINE": "1",
+        "OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY": "osv-db"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "GHSA-p6mc-m468-83gw",
+          "GHSA-29mw-wpgm-hmr9",
+          "\"failing_count\": 2",
+          "\"lockfile\": \"package-lock.json\""
+        ]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "vulnerabilities accepted in osv-scanner.toml with a reason pass",
+      "setup": "perl -pi -e 's/4\\.17\\.21/4.17.15/g' package-lock.json && printf '[[IgnoredVulns]]\\nid = \"CVE-2020-8203\"\\nreason = \"zipObjectDeep is never called\"\\n\\n[[IgnoredVulns]]\\nid = \"GHSA-29mw-wpgm-hmr9\"\\nreason = \"toNumber only sees trusted input\"\\n' >> osv-scanner.toml",
+      "env": {
+        "HARNESS_OSV_OFFLINE": "1",
+        "OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY": "osv-db"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"findings_count\": 0",
+          "accepted: CVE-2020-8203 .*zipObjectDeep is never called",
+          "accepted: GHSA-29mw-wpgm-hmr9 .*trusted input"
+        ]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "HARNESS_OSV_SEVERITY=high passes a medium finding",
+      "setup": "perl -pi -e 's/4\\.17\\.21/4.17.15/g' package-lock.json && printf '[[IgnoredVulns]]\\nid = \"CVE-2020-8203\"\\nreason = \"zipObjectDeep is never called\"\\n' >> osv-scanner.toml",
+      "env": {
+        "HARNESS_OSV_OFFLINE": "1",
+        "OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY": "osv-db",
+        "HARNESS_OSV_SEVERITY": "high"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"findings_count\": 1",
+          "\"failing_count\": 0",
+          "\"medium\": 1"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "HARNESS_OSV_SEVERITY=high fails a high finding",
+      "setup": "perl -pi -e 's/4\\.17\\.21/4.17.15/g' package-lock.json",
+      "env": {
+        "HARNESS_OSV_OFFLINE": "1",
+        "OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY": "osv-db",
+        "HARNESS_OSV_SEVERITY": "high"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"failing_count\": 1",
+          "\"severity\": \"high\"",
+          "\"score\": 7.4"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "unknown threshold is refused",
+      "env": {
+        "HARNESS_OSV_SEVERITY": "moderate"
+      },
+      "expect": {
+        "exit": 1,
+        "match": [
+          "must be low, medium, high or critical"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "offline without a local database is a tool error",
+      "env": {
+        "HARNESS_OSV_OFFLINE": "1",
+        "OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY": "no-such-db"
+      },
+      "expect": {
+        "exit": 1,
+        "match": [
+          "no local OSV database",
+          "osv-vulnerabilities.storage.googleapis.com"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "ecosystem missing from the local database is a tool error",
+      "setup": "printf 'requests==2.19.0\\n' > requirements.txt",
+      "env": {
+        "HARNESS_OSV_OFFLINE": "1",
+        "OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY": "osv-db"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "error",
+        "match": [
+          "could not check every package",
+          "could not load db for PyPI"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "online scan against osv.dev fails on a 2020 lodash advisory",
+      "setup": "perl -pi -e 's/4\\.17\\.21/4.17.15/g' package-lock.json",
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"database\": \"osv.dev\"",
+          "GHSA-p6mc-m468-83gw"
+        ]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "no lockfile passes with nothing scanned",
+      "setup": "git rm -q package-lock.json",
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"lockfiles\": 0",
+          "\"findings_count\": 0"
+        ]
+      }
+    },
+    {
+      "kind": "tool-missing",
+      "name": "no osv-scanner and Docker down",
+      "run": "direct",
+      "env": {
+        "HARNESS_OSV_BIN": "/nonexistent/osv-scanner"
+      },
+      "setup": "printf '#!/bin/sh\\nexit 1\\n' > \"$SHIM/docker\" && chmod +x \"$SHIM/docker\"",
+      "expect": {
+        "exit": 1,
+        "match": [
+          "Docker is not running",
+          "brew install osv-scanner"
+        ]
+      }
+    },
+    {
+      "name": "HARNESS_OSV_BASE fails only on vulnerabilities the branch adds",
+      "kind": "fail",
+      "setup": "perl -pi -e 's/4\\.17\\.21/4.17.15/g' package-lock.json && git -c user.email=t@t -c user.name=t commit -qam vulnerable --no-verify",
+      "env": {
+        "HARNESS_OSV_OFFLINE": "1",
+        "OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY": "osv-db",
+        "HARNESS_OSV_BASE": "HEAD~1"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"new_count\": 2",
+          "\"failing_count\": 2",
+          "\"ref\": \"HEAD~1\""
+        ]
+      },
+      "cleanup": "git reset -q --hard HEAD~1"
+    },
+    {
+      "name": "HARNESS_OSV_BASE passes vulnerabilities the base branch already has",
+      "kind": "pass",
+      "setup": "perl -pi -e 's/4\\.17\\.21/4.17.15/g' package-lock.json && git -c user.email=t@t -c user.name=t commit -qam vulnerable --no-verify",
+      "env": {
+        "HARNESS_OSV_OFFLINE": "1",
+        "OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY": "osv-db",
+        "HARNESS_OSV_BASE": "HEAD"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"findings_count\": 2",
+          "\"new_count\": 0",
+          "\"failing_count\": 0"
+        ]
+      },
+      "cleanup": "git reset -q --hard HEAD~1"
+    },
+    {
+      "name": "HARNESS_OSV_BASE treats a moved lockfile as nothing new",
+      "kind": "pass",
+      "setup": "perl -pi -e 's/4\\.17\\.21/4.17.15/g' package-lock.json && git -c user.email=t@t -c user.name=t commit -qam vulnerable --no-verify && mkdir web && git mv package-lock.json web/",
+      "env": {
+        "HARNESS_OSV_OFFLINE": "1",
+        "OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY": "osv-db",
+        "HARNESS_OSV_BASE": "HEAD"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"new_count\": 0",
+          "web/package-lock.json"
+        ]
+      },
+      "cleanup": "git reset -q --hard HEAD~1"
+    },
+    {
+      "name": "HARNESS_OSV_BASE that is not a commit is refused",
+      "kind": "fail",
+      "env": {
+        "HARNESS_OSV_OFFLINE": "1",
+        "OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY": "osv-db",
+        "HARNESS_OSV_BASE": "no-such-branch"
+      },
+      "expect": {
+        "exit": 1,
+        "match": [
+          "HARNESS_OSV_BASE=no-such-branch is not a commit"
+        ]
+      }
+    },
+    {
+      "name": "HARNESS_OSV_REPORT_ONLY passes with the findings counted",
+      "kind": "pass",
+      "setup": "perl -pi -e 's/4\\.17\\.21/4.17.15/g' package-lock.json",
+      "env": {
+        "HARNESS_OSV_OFFLINE": "1",
+        "OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY": "osv-db",
+        "HARNESS_OSV_REPORT_ONLY": "1"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "2 finding\\(s\\) do not fail the stage \\(HARNESS_OSV_REPORT_ONLY=1\\)",
+          "GHSA-p6mc-m468-83gw"
+        ]
+      }
+    },
+    {
+      "name": "HARNESS_OSV_ARGS scans only the lockfile CI names",
+      "kind": "pass",
+      "setup": "mkdir old && cp package-lock.json old/ && perl -pi -e 's/4\\.17\\.21/4.17.15/g' old/package-lock.json",
+      "env": {
+        "HARNESS_OSV_OFFLINE": "1",
+        "OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY": "osv-db",
+        "HARNESS_OSV_ARGS": "--lockfile=package-lock.json"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"lockfiles\": 1",
+          "\"args\": \"--lockfile=package-lock.json\""
+        ]
+      }
+    },
+    {
+      "name": "default scan finds the lockfile in a subfolder",
+      "kind": "fail",
+      "setup": "mkdir old && cp package-lock.json old/ && perl -pi -e 's/4\\.17\\.21/4.17.15/g' old/package-lock.json",
+      "env": {
+        "HARNESS_OSV_OFFLINE": "1",
+        "OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY": "osv-db"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"lockfiles\": 2",
+          "old/package-lock.json"
+        ]
+      }
+    },
+    {
+      "name": "HARNESS_OSV_ARGS without --allow-no-lockfiles makes no lockfile an error, as in CI",
+      "kind": "fail",
+      "setup": "git rm -q package-lock.json",
+      "env": {
+        "HARNESS_OSV_OFFLINE": "1",
+        "OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY": "osv-db",
+        "HARNESS_OSV_ARGS": "-r ./"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "error",
+        "match": [
+          "could not check every package"
+        ]
+      }
+    },
+    {
+      "name": "HARNESS_OSV_ARGS output options are refused",
+      "kind": "fail",
+      "env": {
+        "HARNESS_OSV_ARGS": "-r --format=table ."
+      },
+      "expect": {
+        "exit": 1,
+        "match": [
+          "HARNESS_OSV_ARGS cannot set --format=table"
+        ]
+      }
+    },
+    {
+      "name": "HARNESS_OSV_ARGS paths outside the repo are refused",
+      "kind": "fail",
+      "env": {
+        "HARNESS_OSV_ARGS": "--lockfile=../other/package-lock.json"
+      },
+      "expect": {
+        "exit": 1,
+        "match": [
+          "paths must stay inside the repo"
+        ]
+      }
+    },
+    {
+      "name": "HARNESS_OSV_VERSION that is not a release is refused",
+      "kind": "fail",
+      "env": {
+        "HARNESS_OSV_VERSION": "latest"
+      },
+      "expect": {
+        "exit": 1,
+        "match": [
+          "HARNESS_OSV_VERSION must be a release number"
+        ]
+      }
+    },
+    {
+      "name": "HARNESS_OSV_MEMORY_MB that is not megabytes is refused",
+      "kind": "fail",
+      "env": {
+        "HARNESS_OSV_MEMORY_MB": "4g"
+      },
+      "expect": {
+        "exit": 1,
+        "match": [
+          "HARNESS_OSV_MEMORY_MB must be a number of megabytes"
+        ]
+      }
+    },
+    {
+      "name": "installed osv-scanner at another version with Docker down",
+      "kind": "tool-missing",
+      "run": "direct",
+      "setup": "printf '#!/bin/sh\\necho \"osv-scanner version: 1.9.2\"\\n' > \"$SHIM/osv-scanner\" && chmod +x \"$SHIM/osv-scanner\" && printf '#!/bin/sh\\nexit 1\\n' > \"$SHIM/docker\" && chmod +x \"$SHIM/docker\"",
+      "expect": {
+        "exit": 1,
+        "match": [
+          "installed osv-scanner is 1.9.2, not 2.8.0",
+          "osv-scanner 2.8.0 not found on PATH and Docker is not running"
+        ]
+      }
+    }
+  ]
+}
