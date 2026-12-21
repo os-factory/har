@@ -350,6 +350,36 @@ describe('plugins', () => {
     expect(syncBundledPluginStageReuse(repoPath)).toEqual([]);
   });
 
+  it('applies qodo plugin to a scaffolded harness', () => {
+    const repoPath = makeTempRepo('har-qodo');
+    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'cli' });
+
+    const result = applyPlugin(repoPath, 'qodo', { skipCi: true });
+
+    expect(result.pluginId).toBe('qodo');
+    expect(result.stageId).toBe('local-review');
+    expect(result.docsPath).toBe('.har/stages/QODO.md');
+    expect(fs.existsSync(path.join(repoPath, '.har', 'stages', 'QODO.md'))).toBe(true);
+    expect(fs.existsSync(path.join(repoPath, '.har', 'stages', 'local-review.cjs'))).toBe(true);
+    const stat = fs.statSync(path.join(repoPath, '.har', 'stages', 'local-review.sh'));
+    expect(stat.mode & 0o111).not.toBe(0);
+
+    const registry = readStageRegistry(repoPath);
+    expect(registry.stages.find((s) => s.id === 'local-review')).toMatchObject({
+      id: 'local-review',
+      kind: 'test',
+      script: 'stages/local-review.sh',
+      tier: 'full',
+      reuse: false,
+    });
+    expect(verifyGate(repoPath)).toContain('local-review@full');
+    expect(findPhantomVerificationStageIds(registry)).toEqual([]);
+
+    const entry = readPluginLedger(repoPath)?.plugins.find((p) => p.id === 'qodo');
+    expect(entry?.sessionNotes?.join('\n')).toMatch(/qodo login/);
+    expect(entry?.sessionNotes?.join('\n')).not.toMatch(/\bPR\b|pull request/i);
+  });
+
   it('applies ticket-review plugin to a scaffolded harness', () => {
     const repoPath = makeTempRepo('har-ticket-review');
     scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'cli' });

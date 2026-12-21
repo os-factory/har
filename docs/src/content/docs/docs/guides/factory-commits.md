@@ -82,7 +82,7 @@ HAR_FACTORY_PROOF=notes            # off | notes | notes+trailers (unset: off)
 
 Proofs are off by default. They are on only when this line says `notes` or
 `notes+trailers`. `har onboard` and `har env maintain` explain the modes, ask, and
-write the line (`--proofs off|notes|notes+trailers` answers without asking).
+write the pipeline (`--proofs off|notes|notes+trailers` answers without asking).
 
 HAR reads the mode from the main checkout's `.har/harness.env`, also inside slot
 worktrees. Set it there once: verify, the commit hooks and `har hooks status` in every
@@ -134,7 +134,7 @@ removes what HAR added for proofs, printing each item:
   runs or in husky's `.husky/commit-msg` (the rest of that file is kept).
 
 It never touches `refs/notes/factory` or any note. Setting `HAR_FACTORY_PROOF=off`, or
-removing the line, and re-running `har hooks install` (or `har env maintain`, when it
+removing the pipeline, and re-running `har hooks install` (or `har env maintain`, when it
 reinstalls the hooks) does the same; `har hooks status` lists what is left until then.
 Going from `notes+trailers` to `notes` removes only the trailer hook.
 
@@ -198,47 +198,47 @@ that tree.
 Only a passing full validation of the exact committed tree gets a note or trailers.
 Commit a different tree, or commit after a failed verify, and nothing is added.
 
-## Proofs for factory lines
+## Proofs for verification pipelines
 
-Each `har line gate` run that runs stages gets its own proof, in the same modes and
+Each `har pipeline gate` run that runs stages gets its own proof, in the same modes and
 with the same fail-open rules as a verify:
 
 - its policy is `line:<line>/<station>` (for example `line:security/scan`), and the
   policy's required stages are every stage the station's gate needs. The policy hash
-  is a hash of the line's program, the same hash HAR sends Kerno for the line;
+  is a hash of the pipeline's program, the same hash HAR sends Kerno for the pipeline;
 - its run id is the gate run's id (`.har/line-gates/`);
-- the attestation is stored next to the line's result for the tree, in
+- the attestation is stored next to the pipeline's result for the tree, in
   `.har/validations/<tree>.<line>@<station>.attestation.json`.
 
-The `verify` line is the exception: in a slot, a run of it is a verify, whichever
-command runs it. `har line gate --agent <id>` up to `full` records what
+The `verify` pipeline is the exception: in a slot, a run of it is a verify, whichever
+command runs it. `har pipeline gate --agent <id>` up to `full` records what
 `har env verify <id> --full` records (the full verification the commit gate reads,
 and the `har-verify-full` proof); up to `quick`, a quick verify. Such a run gets no
-`line:verify/…` proof. Any other run of the line is an ordinary line run, with a
+`line:verify/…` proof. Any other run of the pipeline is an ordinary pipeline run, with a
 `line:verify/<station>` proof: one without `--agent`, one at a station after `full`,
 or one in a repo that still has a `verificationStages` list (verify runs the list
-there, not the line).
+there, not the pipeline).
 
 The `post-commit` hook adds one statement to the commit's note for each proof of its
 tree: the full verify's (`har-verify-full`), then each team line that passed a station
-on that tree. Line proofs only go **with** the full verify's: every statement in a
-note counts toward its [level](#levels), so a note holding only a line proof
+on that tree. Pipeline proofs only go **with** the full verify's: every statement in a
+note counts toward its [level](#levels), so a note holding only a pipeline proof
 would read as L1 for a commit no full verify ever passed. A tree that only passed
-other lines gets no note.
+other pipelines gets no note.
 
-A failed line run is attested, but never added to a note. A line run that reused an
+A failed pipeline run is attested, but never added to a note. A pipeline run that reused an
 earlier pass on the same tree (`already passed on this tree`) makes no new proof: the
-commit gets the proof of the run it reused. Personal lines are never added to a note.
+commit gets the proof of the run it reused. Personal pipelines are never added to a note.
 As with verify, a run on a tree that HEAD already has adds its proof to HEAD's note
-right away, once that note holds the full verify's proof (a line proof made before it
+right away, once that note holds the full verify's proof (a pipeline proof made before it
 goes in together with it), unless the note already holds a passing proof of the same
-line and station for that tree.
+pipeline and station for that tree.
 
 Trailers come from the full verify only.
 
-Each team line run is also sent to Mission Control and HAR HQ as its own factory run,
+Each team pipeline run is also sent to Mission Control and HAR HQ as its own factory run,
 with its line, station and policy, and carries its proof when one was attested. A
-`verify` line run is sent as the verify it is: policy `har-verify-full`, or
+`verify` pipeline run is sent as the verify it is: policy `har-verify-full`, or
 `har-verify-quick` up to `quick`.
 
 ## Bind a work unit
@@ -293,7 +293,7 @@ har: proof has no work unit — bind one with `har env work-bind 1 --work-id <id
 ```
 
 Under `notes+trailers`, `har env launch` without `--work-id` also says that the slot's
-commits will carry no `Work-Unit` trailer. MCP agents get the verify line as
+commits will carry no `Work-Unit` trailer. MCP agents get the verify pipeline as
 `proofHint` from `har_run_verification`.
 
 ## Show and verify proofs
@@ -315,7 +315,7 @@ alike. A range with one unproven commit fails. (`git factory verify` on its own 
 no minimum to a range.) The lowest level you can pass is `L0`.
 
 For one commit, both commands also list the proofs in its note and what each one
-is for: the verify (`har-verify-full`) or a line and station (`line security/scan`),
+is for: the verify (`har-verify-full`) or a pipeline and station (`line security/scan`),
 with its verdict and run id. HAR reads that list from the note itself. It is not part
 of `--json`, which stays `git factory`'s output; MCP returns it as `proofs`. Whether
 the proofs hold is still `git factory verify`'s call, and it does not check each
@@ -347,6 +347,18 @@ the remote's notes, merges them into `refs/notes/factory` as
 as the proof qualifies, says what it waited for and how long, and once the time runs
 out exits as it would have without `--wait`. CI checkouts do not fetch notes, so
 `--wait` also brings them in on the first round.
+
+A passing full verify also sends its proof to Kerno when the repository is connected, so
+CI can read it there when the notes were never pushed. Give the job a portal API key:
+
+```yaml
+env:
+  HAR_PORTAL_TOKEN: ${{ secrets.HAR_PORTAL_TOKEN }}   # unset: notes only
+```
+
+Kerno is only a second place to read from: every envelope is checked on the runner by the
+same `git factory verify`, and a key that is missing or rejected leaves the notes' answer.
+Pull requests from forks get no secrets, so they use the notes.
 
 ## Push and fetch notes
 
@@ -502,8 +514,8 @@ History is permanent and often public. A HAR proof contains:
 - when the slot is bound to a work unit: the work unit id and tracker (for example
   `github`), and the attempt id;
 - the verify policy (`har-verify-full`) and a hash of what defines it: the `verify`
-  line's program, or `.har/stages.json` in a repository that still lists
-  `verificationStages`; or for a line run its policy (`line:<line>/<station>`) and a
+  pipeline's program, or `.har/stages.json` in a repository that still lists
+  `verificationStages`; or for a pipeline run its policy (`line:<line>/<station>`) and a
   hash of its program; and each
   stage's id, kind, status and duration;
 - the HAR version and whether it ran locally or in CI.

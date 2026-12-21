@@ -1,0 +1,5 @@
+{
+  "decisions": ["Keep the sample as a single module."],
+  "notes": "Expected: add returns the sum of its arguments.",
+  "recent_work": ["Initial sample."]
+}

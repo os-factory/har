@@ -302,12 +302,20 @@ const USAGE_SELECT = {
   pricedWith: true,
 } as const;
 
+type UsageSegment = { agentTool: string; sessionId: string; subagentId?: string | null; from: Date; to: Date | null };
+
+const inForceAt = (segment: { from: Date; to: Date | null }, at: Date) =>
+  segment.from.getTime() <= at.getTime() && (segment.to === null || at.getTime() < segment.to.getTime());
+
 /**
  * The usage units of an attempt: those stamped with `factory.attempt.id`, plus
  * unstamped units of a session while one of the attempt's segments was in
- * force (the CLI recorded that session context, ADR 0004 section 2).
+ * force (the CLI recorded that session context, ADR 0004 section 2). A
+ * subagent's own segment takes that subagent's units only; a session's takes
+ * the session's units, and its subagents' while they have no segment of their
+ * own in force (section 2b).
  */
-async function attemptUsageRows(attemptId: string, segments: Array<{ agentTool: string; sessionId: string; from: Date; to: Date | null }>) {
+async function attemptUsageRows(attemptId: string, segments: UsageSegment[]) {
   const stamped = await prisma.usageObservation.findMany({ where: { attemptId }, select: USAGE_SELECT });
   const bySegment = segments.length
     ? await prisma.usageObservation.findMany({
@@ -316,14 +324,57 @@ async function attemptUsageRows(attemptId: string, segments: Array<{ agentTool: 
           OR: segments.map((segment) => ({
             agentTool: segment.agentTool,
             sessionId: segment.sessionId,
+            ...(segment.subagentId ? { subagentId: segment.subagentId } : {}),
             observedAt: { gte: segment.from, ...(segment.to ? { lt: segment.to } : {}) },
           })),
         },
-        select: USAGE_SELECT,
+        select: { ...USAGE_SELECT, agentTool: true, sessionId: true, subagentId: true, observedAt: true },
       })
     : [];
+  // A subagent unit matched only through its session's segment: it goes to the
+  // subagent's own segment instead, when one is in force (any attempt's).
+  const fromSession = bySegment.filter(
+    (row) =>
+      row.subagentId &&
+      !segments.some(
+        (segment) =>
+          segment.subagentId === row.subagentId &&
+          segment.agentTool === row.agentTool &&
+          segment.sessionId === row.sessionId &&
+          inForceAt(segment, row.observedAt),
+      ),
+  );
+  const own = fromSession.length
+    ? await prisma.sessionSegment.findMany({
+        where: {
+          kind: 'segment',
+          OR: [...new Set(fromSession.map((row) => JSON.stringify([row.agentTool, row.sessionId, row.subagentId])))].map(
+            (key) => {
+              const [agentTool, sessionId, subagentId] = JSON.parse(key) as [string, string, string];
+              return { agentTool, sessionId, subagentId };
+            },
+          ),
+        },
+        select: { agentTool: true, sessionId: true, subagentId: true, from: true, to: true },
+      })
+    : [];
+  const elsewhere = new Set(
+    fromSession
+      .filter((row) =>
+        own.some(
+          (segment) =>
+            segment.agentTool === row.agentTool &&
+            segment.sessionId === row.sessionId &&
+            segment.subagentId === row.subagentId &&
+            inForceAt(segment, row.observedAt),
+        ),
+      )
+      .map((row) => row.id),
+  );
   const seen = new Set<string>();
-  return [...stamped, ...bySegment].filter((row) => (seen.has(row.id) ? false : (seen.add(row.id), true)));
+  return [...stamped, ...bySegment.filter((row) => !elsewhere.has(row.id))].filter((row) =>
+    seen.has(row.id) ? false : (seen.add(row.id), true),
+  );
 }
 
 /** An attempt's usage alone, without the rest of its view (the Work list, #557). */
@@ -354,7 +405,15 @@ export interface AttemptView {
   startedAt: string;
   endedAt: string | null;
   repositoryId: string | null;
-  sessions: Array<{ agentTool: string; sessionId: string; from: string; to: string | null; reason: string | null }>;
+  sessions: Array<{
+    agentTool: string;
+    sessionId: string;
+    /** Set for a subagent's own segment (ADR 0004 section 2b). */
+    subagentId?: string;
+    from: string;
+    to: string | null;
+    reason: string | null;
+  }>;
   factoryRuns: Array<FactoryRunView & { usage: UsageView; trajectoryEvents: number }>;
   usage: UsageView;
   trajectory: { count: number; events: TrajectoryEventView[] };
@@ -415,6 +474,7 @@ async function attemptView(attempt: Attempt): Promise<AttemptView> {
     sessions: segments.map((segment) => ({
       agentTool: segment.agentTool,
       sessionId: segment.sessionId,
+      ...(segment.subagentId ? { subagentId: segment.subagentId } : {}),
       from: segment.from.toISOString(),
       to: iso(segment.to),
       reason: segment.reason,

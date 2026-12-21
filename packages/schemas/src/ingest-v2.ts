@@ -28,6 +28,7 @@ export const INGEST_V2_PATHS = {
   capabilities: 'v2/capabilities',
   records: 'v2/records',
   proofs: 'v2/proofs',
+  proofsLookup: 'v2/proofs/lookup',
   evidenceMissing: 'v2/evidence/missing',
   /** `PUT v2/evidence/{sha256}` */
   evidencePrefix: 'v2/evidence/',
@@ -62,7 +63,7 @@ export type IngestV2RecordType = (typeof INGEST_V2_RECORD_TYPES)[number];
  * never sent a body it cannot parse. They are queued for Kerno only, and kept
  * queued until it lists them.
  */
-export const INGEST_V2_EXTENSION_RECORD_TYPES = ['FactoryLines', 'LineGateRun'] as const;
+export const INGEST_V2_EXTENSION_RECORD_TYPES = ['FactoryLines', 'LineGateRun', 'CommitGateSkip'] as const;
 export type IngestV2ExtensionRecordType = (typeof INGEST_V2_EXTENSION_RECORD_TYPES)[number];
 
 /** OTLP signals a receiver may accept (`otel/v1/<signal>`). */
@@ -179,14 +180,21 @@ export const IngestV2AttemptRecordSchema = z.object({
 });
 
 /**
- * Key: (`agentTool`, `sessionId`, `from`). The segment as written in the session
- * context file (ADR 0004 section 2), plus its session and attempt.
+ * Key: (`agentTool`, `sessionId`, `from`), plus `subagentId` when set. The
+ * segment as written in the session context file (ADR 0004 section 2), plus its
+ * session and attempt.
  */
 export const IngestV2SessionSegmentRecordSchema = z
   .object({
     type: z.literal('SessionSegment'),
     agentTool: SessionContextAgentToolSchema,
     sessionId: SessionContextSessionIdSchema,
+    /**
+     * A subagent's own segment (ADR 0004 section 2b): it applies to that
+     * subagent's records only, and wins over its session's. Absent: the
+     * session's. Sent only to a receiver that advertises `subagentSegments`.
+     */
+    subagentId: SessionContextSessionIdSchema.optional(),
     /** `attributes["factory.attempt.id"]`, lifted out for indexing. */
     attemptId: IngestV2IdSchema.nullable(),
     ...SESSION_SEGMENT_SHAPE,
@@ -428,9 +436,42 @@ export const IngestV2LineGateRunRecordSchema = z.object({
   finishedAt: IngestV2TimestampSchema,
 });
 
+/**
+ * How a commit got past the commit gate: `skip-env` is `HAR_SKIP_GATE=1`;
+ * `no-verify` is a commit whose pre-commit gate never ran (`git commit
+ * --no-verify`), seen by the post-commit hook. Single source of truth.
+ */
+export const INGEST_V2_COMMIT_GATE_SKIP_VIA = ['skip-env', 'no-verify'] as const;
+export type IngestV2CommitGateSkipVia = (typeof INGEST_V2_COMMIT_GATE_SKIP_VIA)[number];
+
+/**
+ * Key: `repositoryUrl` + `commitSha`. A commit made past the commit gate, by
+ * whom, when and why. Sent again on every backfill; a resend updates the
+ * stored record. The receiver gets no local path.
+ */
+export const IngestV2CommitGateSkipRecordSchema = z.object({
+  type: z.literal('CommitGateSkip'),
+  repositoryUrl: RequiredRepositoryUrlSchema,
+  commitSha: GitObjectIdSchema,
+  tree: GitObjectIdSchema,
+  branch: OptionalText(256),
+  authorName: OptionalText(256),
+  authorEmail: OptionalText(320),
+  /** The commit's committer date. */
+  committedAt: IngestV2TimestampSchema,
+  via: z.enum(INGEST_V2_COMMIT_GATE_SKIP_VIA),
+  /** `HAR_SKIP_GATE_REASON`; null when none was given (always null for `no-verify`). */
+  reason: OptionalText(4096),
+  /** The slot the commit was made in, when it was made in one. */
+  agentId: z.number().int().nonnegative().nullable().optional(),
+  workUnitId: IngestV2IdSchema.nullable().optional(),
+  attemptId: IngestV2IdSchema.nullable().optional(),
+});
+
 export const IngestV2ExtensionRecordSchema = z.discriminatedUnion('type', [
   IngestV2FactoryLinesRecordSchema,
   IngestV2LineGateRunRecordSchema,
+  IngestV2CommitGateSkipRecordSchema,
 ]);
 export type IngestV2ExtensionRecord = z.infer<typeof IngestV2ExtensionRecordSchema>;
 
@@ -447,6 +488,8 @@ export function ingestV2ExtensionRecordKey(record: IngestV2ExtensionRecord): str
       return JSON.stringify([record.repositoryUrl]);
     case 'LineGateRun':
       return JSON.stringify([record.gateRunId]);
+    case 'CommitGateSkip':
+      return JSON.stringify([record.repositoryUrl, record.commitSha]);
   }
 }
 
@@ -494,7 +537,11 @@ export function ingestV2RecordKey(record: IngestV2Record): string {
     case 'Attempt':
       return JSON.stringify([record.attemptId]);
     case 'SessionSegment':
-      return JSON.stringify([record.agentTool, record.sessionId, new Date(record.from).toISOString()]);
+      return JSON.stringify(
+        record.subagentId === undefined
+          ? [record.agentTool, record.sessionId, new Date(record.from).toISOString()]
+          : [record.agentTool, record.sessionId, new Date(record.from).toISOString(), record.subagentId],
+      );
     case 'FactoryRun':
       return JSON.stringify([record.factoryRunId]);
     case 'StageResult':
@@ -525,6 +572,35 @@ export const IngestV2ProofsResponseSchema = z.object({
     .optional(),
 });
 export type IngestV2ProofsResponse = z.infer<typeof IngestV2ProofsResponseSchema>;
+
+/**
+ * `POST v2/proofs/lookup`: the proofs a receiver holds for these commits and
+ * trees, at most {@link INGEST_V2_MAX_PROOF_LOOKUP} together. Optional for a
+ * receiver (Kerno answers it); one that does not answers 404.
+ */
+export const INGEST_V2_MAX_PROOF_LOOKUP = 250;
+export const IngestV2ProofsLookupRequestSchema = z
+  .object({ shas: z.array(GitObjectIdSchema).default([]), trees: z.array(GitObjectIdSchema).default([]) })
+  .refine((body) => body.shas.length + body.trees.length <= INGEST_V2_MAX_PROOF_LOOKUP, {
+    message: `at most ${INGEST_V2_MAX_PROOF_LOOKUP} commits and trees`,
+  });
+export type IngestV2ProofsLookupRequest = z.infer<typeof IngestV2ProofsLookupRequestSchema>;
+
+/**
+ * The stored envelopes, newest first. The receiver is a transport, not a
+ * signer (SPEC §7.4): it gives no verdict, and the caller checks each one.
+ */
+export const IngestV2ProofsLookupResponseSchema = z.object({
+  proofs: z.array(
+    z.object({
+      statementDigest: StatementDigestSchema,
+      predicateType: z.string().nullable().optional(),
+      tree: z.string().nullable().optional(),
+      envelope: DsseEnvelopeSchema,
+    }),
+  ),
+});
+export type IngestV2ProofsLookupResponse = z.infer<typeof IngestV2ProofsLookupResponseSchema>;
 
 // ---------------------------------------------------------------------------
 // Evidence (POST v2/evidence/missing, PUT v2/evidence/{sha256})
@@ -576,5 +652,11 @@ export const IngestV2CapabilitiesSchema = z.looseObject({
    * not, and HAR sends it none.
    */
   slotlessAttempts: z.boolean().optional(),
+  /**
+   * The receiver stores a `SessionSegment` with a `subagentId` as that
+   * subagent's own segment (ADR 0004 section 2b). Absent: it does not, and HAR
+   * keeps attributing a subagent's launch to its session.
+   */
+  subagentSegments: z.boolean().optional(),
 });
 export type IngestV2Capabilities = z.infer<typeof IngestV2CapabilitiesSchema>;

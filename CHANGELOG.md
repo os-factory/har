@@ -1,3 +1,35 @@
+## [2.22.0](https://github.com/os-factory/har/compare/v2.21.0...v2.22.0) (2026-12-21)
+
+### Features
+
+* **hooks:** BE-3893 record every commit made past the commit gate ([#762](https://github.com/os-factory/har/issues/762)) ([f530068](https://github.com/os-factory/har/commit/f530068f162dcc6bfd2809add9c5962f4821d4a5)), closes [kernoio/becore#2753](https://github.com/kernoio/becore/issues/2753)
+
+## [2.21.0](https://github.com/os-factory/har/compare/v2.20.1...v2.21.0) (2026-12-18)
+
+### Features
+
+* **attribution:** attribute each Claude Code subagent like its own session ([#722](https://github.com/os-factory/har/issues/722)) ([438fbac](https://github.com/os-factory/har/commit/438fbac6cc059ec421da61a118a8370cfc3c2705)), closes [#602](https://github.com/os-factory/har/issues/602) [os-factory/otel-hook#92](https://github.com/os-factory/otel-hook/issues/92)
+* **kerno:** log in to several Kerno orgs at once, one org per repository ([#768](https://github.com/os-factory/har/issues/768)) ([c0dbad7](https://github.com/os-factory/har/commit/c0dbad7c1a3d088f8f1810fc9425fddcf836fe62))
+
+## [2.20.1](https://github.com/os-factory/har/compare/v2.20.0...v2.20.1) (2026-12-18)
+
+### Bug Fixes
+
+* retry a ZAP proxy bind failure and report it immediately ([#742](https://github.com/os-factory/har/issues/742)) ([791a168](https://github.com/os-factory/har/commit/791a168898a2f323b85491e5814abdb867b7533b)), closes [#725](https://github.com/os-factory/har/issues/725)
+
+## [2.20.0](https://github.com/os-factory/har/compare/v2.19.0...v2.20.0) (2026-12-18)
+
+### Features
+
+* **proof:** look proofs up in Kerno when the git notes lack one ([#761](https://github.com/os-factory/har/issues/761)) ([12bc9d4](https://github.com/os-factory/har/commit/12bc9d4c403594e15472dcf3f38f7057e799a0d8))
+
+## [2.19.0](https://github.com/os-factory/har/compare/v2.18.0...v2.19.0) (2026-12-18)
+
+### Features
+
+* **control:** BE-3974 say verification pipelines in Mission Control ([#746](https://github.com/os-factory/har/issues/746)) ([8d92924](https://github.com/os-factory/har/commit/8d92924a48dc962f567a2a279d9e531e5f65f93e)), closes [#743](https://github.com/os-factory/har/issues/743) [#745](https://github.com/os-factory/har/issues/745) [#747](https://github.com/os-factory/har/issues/747) [#743](https://github.com/os-factory/har/issues/743)
+* **mcp:** BE-3972 rename the pipeline tools, with a clear error for old names ([#745](https://github.com/os-factory/har/issues/745)) ([f231da5](https://github.com/os-factory/har/commit/f231da5c9197a27f6f39ccb3ff77006c28368e66)), closes [#743](https://github.com/os-factory/har/issues/743) [#746](https://github.com/os-factory/har/issues/746) [#747](https://github.com/os-factory/har/issues/747) [#743](https://github.com/os-factory/har/issues/743) [#743](https://github.com/os-factory/har/issues/743)
+
 ## [2.18.0](https://github.com/os-factory/har/compare/v2.17.1...v2.18.0) (2026-12-18)
 
 ### Features

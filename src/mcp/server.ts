@@ -39,7 +39,7 @@ import {
 import { addWorkUnitLinks } from '../core/work-units';
 import { FACTORY_PROOF_LEVELS, type FactoryProofQueryResult, runFactoryProofCarry, runFactoryProofQuery } from '../core/proof';
 import { publishProofs } from '../core/proof-publish';
-import { MAX_PROOF_WAIT_MS, parseCoversSpec, runProofVerify } from '../core/proof-verify';
+import { MAX_PROOF_WAIT_MS, parseCoversSpec, PROOF_STORES, runProofVerify } from '../core/proof-verify';
 import { summarizeRequiredLines, verifyLinesNextStep } from '../core/verify-lines';
 import { bindWorkUnit } from '../core/work-bind';
 import { resolveHarnessRoot } from '../harness/manifest';
@@ -47,10 +47,10 @@ import { runDoctor } from '../harness/doctor';
 import { collectTelemetryHealth, withTelemetryHealth } from '../core/telemetry-health';
 import { collectIngestHealth, withIngestHealth } from '../core/ingest-health';
 import { runHqUpgradeMigration } from '../core/hq-upgrade';
-import { describeHqStatus } from '../core/portal-connect';
-import { displayPortalTargetLabel, redactPortalTargetRecord } from '../core/portal-targets';
+import { describeHqStatus, hqStatusJson } from '../core/portal-connect';
 import {
   agentIdJsonProperty,
+  subagentIdJsonProperty,
   objectJsonSchema,
   repoJsonProperty,
   stageKindJsonProperty,
@@ -211,6 +211,7 @@ export const HAR_MCP_TOOLS: Tool[] = [
             required: ['source', 'url'],
           },
         },
+        subagentId: subagentIdJsonProperty,
       },
       ['agentId'],
     ),
@@ -290,6 +291,7 @@ export const HAR_MCP_TOOLS: Tool[] = [
       {
         repo: repoJsonProperty,
         agentId: agentIdJsonProperty,
+        subagentId: subagentIdJsonProperty,
       },
       ['agentId'],
     ),
@@ -341,7 +343,7 @@ export const HAR_MCP_TOOLS: Tool[] = [
   {
     name: 'har_kerno_status',
     description:
-      'Read-only: whether this machine is logged in to Kerno and which repositories it receives, at which scope (off/usage/outline/full, text none/redacted/masked/raw). Logging in and choosing repositories are human-only (har kerno connect, har kerno repos add).',
+      'Read-only: which Kerno orgs this machine is logged in to and which repositories each receives, at which scope (off/usage/outline/full, text none/redacted/masked/raw); a repository goes to one org. Logging in and choosing repositories are human-only (har kerno connect, har kerno repos add|move).',
     inputSchema: objectJsonSchema({}),
   },
   {
@@ -439,7 +441,7 @@ export const HAR_MCP_TOOLS: Tool[] = [
   {
     name: 'har_proof_verify',
     description:
-      "Verify Factory Commits proofs on a commit or range A..B (passes through `git factory verify --json`: per-commit level none|L0..L3 and problem codes). minLevel defaults to L1 for one commit and for a range. code 1 = below minLevel or problems found. `covers` (one commit only) adds `result.covers` (true only when the proof verified and the commit's own attestation for its exact tree passed under that policy, with that stage passed; never for a carried or copied proof) and `result.coverage` (reason, attestation); code 1 when it does not cover. `waitSeconds` keeps fetching the remote's notes (fetch and merge, never a push or an overwrite of local notes) and checking until the proof qualifies or the time runs out, then reports `result.wait` (for, outcome present|arrived|timed-out|stopped, fetches, sources). Read-only, except that waiting merges the remote's notes into refs/notes/factory.",
+      "Verify Factory Commits proofs on a commit or range A..B (passes through `git factory verify --json`: per-commit level none|L0..L3 and problem codes). minLevel defaults to L1 for one commit and for a range. code 1 = below minLevel or problems found. `covers` (one commit only) adds `result.covers` (true only when the proof verified and the commit's own attestation for its exact tree passed under that policy, with that stage passed; never for a carried or copied proof) and `result.coverage` (reason, attestation); code 1 when it does not cover. `waitSeconds` keeps fetching the remote's notes (fetch and merge, never a push or an overwrite of local notes) and checking until the proof qualifies or the time runs out, then reports `result.wait` (for, outcome present|arrived|timed-out|stopped, fetches, sources). When the repository is connected to Kerno, a commit the local notes do not prove is also looked up there (its id and tree are sent; `result.kerno`), checked by the same verifier and never written to the notes; `store: notes` turns that off. Read-only, except that waiting merges the remote's notes into refs/notes/factory.",
     inputSchema: objectJsonSchema({
       repo: repoJsonProperty,
       rev: { type: 'string', description: 'Commit or range A..B (default HEAD)' },
@@ -458,6 +460,7 @@ export const HAR_MCP_TOOLS: Tool[] = [
         description: `When the proof is not there yet, keep fetching the remote's notes and checking for up to this many seconds (at most ${MAX_PROOF_WAIT_MS / 1000})`,
       },
       remote: { type: 'string', description: "Remote waitSeconds fetches notes from (default: the branch's upstream remote, else origin)" },
+      store: { type: 'string', enum: [...PROOF_STORES], description: 'Proof stores to read: the factory notes, Kerno, or all (default: the notes, then Kerno when this repository is connected or HAR_PORTAL_TOKEN is set)' },
     }),
   },
   {
@@ -800,6 +803,7 @@ export async function handleMcpToolCall(
         relatedLinks: input.relatedLinks,
         capture: true,
         trigger: 'mcp',
+        ...(input.subagentId ? { subagentId: input.subagentId } : {}),
       });
       const parsed = LaunchEnvironmentOutputSchema.parse(result);
       return {
@@ -825,6 +829,7 @@ export async function handleMcpToolCall(
         relatedLinks: input.relatedLinks,
         capture: true,
         trigger: 'mcp',
+        ...(input.subagentId ? { subagentId: input.subagentId } : {}),
       });
       const parsed = LaunchEnvironmentOutputSchema.parse(result);
       return {
@@ -935,6 +940,7 @@ export async function handleMcpToolCall(
           ...(result.proof ? { proof: result.proof } : {}),
           ...(result.proofNote ? { proofNote: result.proofNote } : {}),
           ...(result.proofHint ? { proofHint: result.proofHint } : {}),
+          ...(result.hooksRefreshed ? { hooksRefreshed: result.hooksRefreshed } : {}),
           ...(result.proofPublish ? { proofPublish: result.proofPublish } : {}),
           ...(result.verifyLine ? { line: `${result.verifyLine.lineId}@${result.verifyLine.station}` } : {}),
           ...(result.requiredLines ? { requiredLines: summarizeRequiredLines(result.requiredLines) } : {}),
@@ -960,18 +966,7 @@ export async function handleMcpToolCall(
     // `har_hq_status`: the 2.x name, unlisted but still answered for agents with a cached tool list.
     case 'har_hq_status':
     case 'har_kerno_status': {
-      const status = describeHqStatus();
-      return jsonContent({
-        connection: status.connection
-          ? { ...redactPortalTargetRecord(status.connection), label: displayPortalTargetLabel(status.connection) }
-          : null,
-        envToken: status.envToken,
-        repositories: status.repositories,
-        destinationEnabled: status.destinationEnabled,
-        telemetryLevel: status.telemetryLevel,
-        agentTelemetryScoped: status.agentTelemetryScoped,
-        hint: status.hint ?? null,
-      });
+      return jsonContent(hqStatusJson(describeHqStatus()));
     }
 
     case 'har_get_status': {
@@ -1060,7 +1055,7 @@ export async function handleMcpToolCall(
     }
 
     case 'har_proof_verify': {
-      const { covers: coversRaw, waitSeconds, remote, ...query } = ProofVerifyInputSchema.parse({ ...args, repo });
+      const { covers: coversRaw, waitSeconds, remote, store, ...query } = ProofVerifyInputSchema.parse({ ...args, repo });
       const covers = coversRaw !== undefined ? parseCoversSpec(coversRaw) : undefined;
       if (covers && 'error' in covers) {
         return proofResult({ available: true, code: 2, stdout: '', stderr: covers.error, result: null });
@@ -1071,6 +1066,7 @@ export async function handleMcpToolCall(
         ...(covers ? { covers } : {}),
         ...(waitSeconds ? { waitMs: waitSeconds * 1000 } : {}),
         ...(remote ? { remote } : {}),
+        ...(store ? { store } : {}),
       });
       return proofResult(result);
     }

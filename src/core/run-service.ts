@@ -37,6 +37,7 @@ import { resolveHarnessRoot } from '../harness/manifest';
 import { collectPluginSessionNotes } from '../harness/plugin-ledger';
 import { runDoctor, summarizeDoctorReport } from '../harness/doctor';
 import { ensureCommitGateHooks } from './commit-gate-onboarding';
+import { describeGateHooksRefresh, refreshGateHooks } from './hooks';
 import { describeAgentTelemetryRoute } from './telemetry-route';
 import { getArtifactsDir } from '../harness/stages';
 import { resolveVerifyLinePlan } from '../harness/verify-line';
@@ -45,7 +46,13 @@ import { validateAgentId } from '../utils/validation';
 import { ensureTelemetryInfrastructure } from './telemetry-ensure';
 import { isTelemetryEnabled } from './telemetry-config';
 import { resolveWorktreeMode } from './worktree-mode';
-import { currentAgentSession, recordLaunchBinding, recordReleaseBindings } from './session-bindings';
+import {
+  currentAgentSession,
+  launchingAgentContext,
+  recordLaunchBinding,
+  recordReleaseBindings,
+  type LaunchingAgent,
+} from './session-bindings';
 import {
   SessionContextLockError,
   automaticWorkUnitId,
@@ -53,6 +60,7 @@ import {
   linkUnderAutomaticUnit,
   recordLaunchSegment,
   slotRepositoryUrl,
+  type AgentSessionRef,
   type LaunchSegmentResult,
 } from './session-context';
 import {
@@ -61,6 +69,7 @@ import {
   publishSlotRecords,
   publishWorkUnit,
   receiversTakeSlotlessAttempts,
+  refreshSubagentSegmentsCapability,
 } from './ingest-publish';
 import { publishProofsIfPushed, sendVerifiedProof } from './proof-publish';
 import {
@@ -417,72 +426,123 @@ export class RunService {
             telemetry,
           });
         }
+        // ADR 0004 §2b: a subagent's launch is the subagent's, never its session's, once the
+        // installed otel-hook reads subagent files (it stamps their records itself, so every
+        // receiver attributes them). Without it, a launch is its session's, as before.
+        const subagents =
+          launchingAgent?.agentTool === 'claude_code' && options.subagentId !== undefined && session.attemptId !== undefined
+            ? (await import('./otel-hooks')).otelHookReadsSubagentContext()
+            : false;
+        const launchContext: LaunchingAgent | null = launchingAgent
+          ? launchingAgentContext(process.env, { subagents, subagentId: options.subagentId })
+          : null;
+        if (launchContext?.subagentId) {
+          // Its segments go only to receivers that said they store them: know which, before queueing.
+          await refreshSubagentSegmentsCapability({ env: process.env, repoPath: harnessRoot });
+        }
         try {
-          // ADR 0003: the agent session that ran this launch works in the slot from now on.
-          recordLaunchBinding({ harnessRoot, session, env: process.env });
+          // ADR 0003: the agent context that ran this launch works in the slot from now on.
+          recordLaunchBinding({ harnessRoot, session, env: process.env, agent: launchContext });
         } catch {
           // Attribution evidence is best-effort; launch still succeeded.
         }
         let launchSegment: LaunchSegmentResult | undefined;
         try {
-          // ADR 0004 §2 and §2a: the calling agent session works under this slot's attempt from
+          // ADR 0004 §2 and §2a: the calling agent context works under this slot's attempt from
           // now on, unless it already works in another slot: then it orchestrates, and moves to
-          // its automatic attempt instead.
+          // its session's automatic attempt instead. §2b: a subagent's launch leaves its session
+          // alone until the session's second launch (by it or any subagent, over its lifetime).
           // The automatic attempt needs every receiver to store slotless attempts and the installed
-          // otel-hook to read worktree contexts; without both, an orchestrating session is released.
+          // otel-hook to read worktree contexts; without both, an orchestrating context is released.
           const orchestrator =
-            launchingAgent !== null && session.attemptId !== undefined
+            launchContext !== null && session.attemptId !== undefined
               ? (await import('./otel-hooks')).otelHookReadsWorktreeContext() &&
                 (await receiversTakeSlotlessAttempts({ env: process.env, repoPath: harnessRoot }))
               : false;
-          launchSegment = recordLaunchSegment({ harnessRoot, session, env: process.env, telemetry, orchestrator });
+          launchSegment = recordLaunchSegment({
+            harnessRoot,
+            session,
+            env: process.env,
+            telemetry,
+            orchestrator,
+            agent: launchContext,
+            subagents,
+          });
         } catch (err) {
           // Launch still succeeded; a session file that stayed locked was not written, and says so.
           if (err instanceof SessionContextLockError) launchNotices.push(err.message);
         }
-        if (launchSegment?.action === 'orchestrator') {
-          const automaticId = launchSegment.automatic.workUnitId;
-          // The slot the session already holds and the new one go under the automatic unit; a
-          // parent a unit already has (an explicit --parent-work-id included) is kept.
-          // Only a unit of this harness: a slot held in another repository keeps its records there.
-          const previousAttempt = launchSegment.previousAttemptId
-            ? findWorkAttempt(harnessRoot, launchSegment.previousAttemptId)
+        const who = (agent: AgentSessionRef) => (agent.subagentId ? 'This subagent' : 'This agent session');
+        const sessionLaunchUnits = (launchSegment?.sessionLaunches ?? [])
+          .filter((launch) => launch.workUnitId && findWorkAttempt(harnessRoot, launch.attemptId)?.workUnitId === launch.workUnitId)
+          .map((launch) => launch.workUnitId as string);
+        const orchestrated = [launchSegment, launchSegment?.parent].find(
+          (result): result is Extract<LaunchSegmentResult, { action: 'orchestrator' }> => result?.action === 'orchestrator',
+        );
+        if (orchestrated) {
+          const sessionRef = { agentTool: orchestrated.agent.agentTool, sessionId: orchestrated.agent.sessionId };
+          const automaticId = orchestrated.automatic.workUnitId;
+          // The slot the context already holds, the session's other launched slots and the new one go
+          // under the automatic unit; a parent a unit already has (an explicit --parent-work-id
+          // included) is kept. Only a unit of this harness: a slot held in another repository
+          // keeps its records there.
+          const previousAttempt = orchestrated.previousAttemptId
+            ? findWorkAttempt(harnessRoot, orchestrated.previousAttemptId)
             : undefined;
           const held =
-            previousAttempt && previousAttempt.workUnitId === launchSegment.previousWorkUnitId
-              ? launchSegment.previousWorkUnitId
+            previousAttempt && previousAttempt.workUnitId === orchestrated.previousWorkUnitId
+              ? orchestrated.previousWorkUnitId
               : undefined;
           // Each unit linked is named in the automatic unit's title, in link order.
-          const heldLinked =
-            held !== undefined && linkUnderAutomaticUnit(harnessRoot, launchSegment.agent, held) === 'linked';
-          if (session.workUnitId) linkUnderAutomaticUnit(harnessRoot, launchSegment.agent, session.workUnitId);
-          const linked = linkedUnder(harnessRoot, automaticId, [held, session.workUnitId]);
+          const relinked = new Set<string>();
+          for (const unit of [held, ...sessionLaunchUnits]) {
+            if (unit !== undefined && unit !== session.workUnitId && linkUnderAutomaticUnit(harnessRoot, sessionRef, unit) === 'linked') {
+              relinked.add(unit);
+            }
+          }
+          if (session.workUnitId) linkUnderAutomaticUnit(harnessRoot, sessionRef, session.workUnitId);
+          const linked = linkedUnder(harnessRoot, automaticId, [held, ...sessionLaunchUnits, session.workUnitId]);
           launchNotices.push(
-            `This agent session already works in another slot, so it stays out of slot ${options.agentId}: its own work is booked on work unit ${automaticId}${describeLinkedUnits(linked)}. An agent started in the slot is attributed to the slot by its work context.`,
+            orchestrated === launchSegment
+              ? `${who(orchestrated.agent)} already works in another slot, so it stays out of slot ${options.agentId}: its own work is booked on work unit ${automaticId}${describeLinkedUnits(linked)}. An agent started in the slot is attributed to the slot by its work context.`
+              : `This subagent's session has launched two or more slots, so the session's own work is booked on work unit ${automaticId}${describeLinkedUnits(linked)}.`,
           );
           const repositoryUrl = slotRepositoryUrl(session.workDir, harnessRoot) ?? null;
           await publishAutomaticAttemptRecords({
             harnessRoot,
             workUnitId: automaticId,
-            attemptId: launchSegment.automatic.attemptId,
+            attemptId: orchestrated.automatic.attemptId,
             repositoryUrl,
-            previousAttemptId: launchSegment.previousAttemptId,
+            previousAttemptId: orchestrated.previousAttemptId,
           });
-          if (heldLinked && held !== session.workUnitId) {
-            // The held slot's unit is not republished by this launch otherwise: receivers get its parent now.
+          const alsoOrchestrated = launchSegment?.parent?.action === 'orchestrator' && orchestrated === launchSegment
+            ? launchSegment.parent
+            : undefined;
+          if (alsoOrchestrated?.previousAttemptId) {
+            // The session left a slot too, in the same launch: receivers get that segment's end.
+            await publishSessionSegmentsOf({ harnessRoot, attemptId: alsoOrchestrated.previousAttemptId });
+          }
+          for (const unit of relinked) {
+            // These units are not republished by this launch otherwise: receivers get their parent now.
             await publishWorkUnit({
               harnessRoot,
-              workUnitId: held,
-              repositoryUrl: launchSegment.previousRepositoryUrl ?? repositoryUrl,
+              workUnitId: unit,
+              repositoryUrl: (unit === held ? orchestrated.previousRepositoryUrl : undefined) ?? repositoryUrl,
             });
           }
         }
-        if (launchSegment?.action === 'automatic' && session.workUnitId) {
+        const staysAutomatic = [launchSegment, launchSegment?.parent].find(
+          (result): result is Extract<LaunchSegmentResult, { action: 'automatic' }> => result?.action === 'automatic',
+        );
+        if (!orchestrated && staysAutomatic && session.workUnitId) {
           // A further slot of a session that already orchestrates goes under its automatic unit too.
-          const automaticId = automaticWorkUnitId(launchSegment.agent);
-          if (linkUnderAutomaticUnit(harnessRoot, launchSegment.agent, session.workUnitId) === 'linked') {
+          const sessionRef = { agentTool: staysAutomatic.agent.agentTool, sessionId: staysAutomatic.agent.sessionId };
+          const automaticId = automaticWorkUnitId(sessionRef);
+          if (linkUnderAutomaticUnit(harnessRoot, sessionRef, session.workUnitId) === 'linked') {
             launchNotices.push(
-              `This agent session already orchestrates other slots, so it stays out of slot ${options.agentId}: its own work stays booked on work unit ${automaticId}${describeLinkedUnits([session.workUnitId])}.`,
+              staysAutomatic === launchSegment
+                ? `${who(staysAutomatic.agent)} already orchestrates other slots, so it stays out of slot ${options.agentId}: its own work stays booked on work unit ${automaticId}${describeLinkedUnits([session.workUnitId])}.`
+                : `This subagent's session already orchestrates other slots: its own work stays booked on work unit ${automaticId}${describeLinkedUnits([session.workUnitId])}.`,
             );
             // Its title now names the new unit: receivers get it.
             await publishWorkUnit({
@@ -492,14 +552,17 @@ export class RunService {
             });
           }
         }
-        if (launchSegment?.action === 'released') {
+        for (const released of [launchSegment, launchSegment?.parent]) {
+          if (released?.action !== 'released') continue;
           launchNotices.push(
-            `This agent session already worked in another slot: it is not moved into slot ${options.agentId}, and its own usage is no longer booked on a slot. An agent started in the slot is attributed to it.`,
+            released === launchSegment
+              ? `${who(released.agent)} already worked in another slot: it is not moved into slot ${options.agentId}, and its own usage is no longer booked on a slot. An agent started in the slot is attributed to it.`
+              : `This subagent's session has launched two or more slots: its own usage is no longer booked on a slot.`,
           );
-        }
-        if (launchSegment?.action === 'released' && launchSegment.previousAttemptId) {
-          // The segment it left is closed: receivers get its end.
-          await publishSessionSegmentsOf({ harnessRoot, attemptId: launchSegment.previousAttemptId });
+          if (released.previousAttemptId) {
+            // The segment it left is closed: receivers get its end.
+            await publishSessionSegmentsOf({ harnessRoot, attemptId: released.previousAttemptId });
+          }
         }
         // ADR 0004 §2a: declare the occupancy in the slot worktree's git dir (fail-open).
         const workContext = writeSlotWorkContext({ harnessRoot, session });
@@ -647,6 +710,8 @@ export class RunService {
     let proof: VerificationRunResult['proof'];
     let proofNote: VerificationRunResult['proofNote'];
     let proofHint: VerificationRunResult['proofHint'];
+    // BE-3893: keep the clone's commit-gate hooks current (HAR_SKIP_GATE=1 must give a reason).
+    const hooksRefreshed = describeGateHooksRefresh(refreshGateHooks(options.repoPath));
     let proofPublish: VerificationRunResult['proofPublish'];
     let verifyLineOutcome: VerificationRunResult['verifyLine'];
     if (verification) {
@@ -739,6 +804,7 @@ export class RunService {
       ...(proof ? { proof } : {}),
       ...(proofNote ? { proofNote } : {}),
       ...(proofHint ? { proofHint } : {}),
+      ...(hooksRefreshed ? { hooksRefreshed } : {}),
       ...(proofPublish ? { proofPublish } : {}),
       ...(verifyLineOutcome ? { verifyLine: verifyLineOutcome } : {}),
     };

@@ -9,8 +9,8 @@ description: Install framework-specific verification bundles that register stage
 |---|---|---|
 | **Profile** | Ordered runtime bundles composing a stack scaffold (`default`, `cli`, `ios`) | `har onboard --profile …` |
 | **Stage** | Runtime operation in `.har/stages.json` | `har_run_stage`, `har env verify` |
-| **Plugin** | Installable bundle that *registers* one or more stages **and adds them to verify** (the `verify` line, or `verificationStages`) | `har env add-plugin …` |
-| **Factory line** | Installable *program* — stations plus a cumulative gate. Registers stages but **never** joins `verificationStages` | `har line add …` |
+| **Plugin** | Installable bundle that *registers* one or more stages **and adds them to verify** (the `verify` pipeline, or `verificationStages`) | `har env add-plugin …` |
+| **Verification pipeline** | Installable *program* — stations plus a cumulative gate. Registers stages but **never** joins `verificationStages` | `har pipeline add …` |
 
 Profiles are defined in `templates/profiles/<id>/profile.manifest.json` as an ordered
 list of runtime bundles (shared kernel, PM2, Xcode, profile overlay). Core detects
@@ -23,14 +23,14 @@ registry — never with stack-specific MCP tools like `run_playwright`.
 Profiles and plugins share one ledger file (`.har/plugins.json`): init records
 `profile` + `bundles`; each `add-plugin` appends to `plugins[]`. They are still
 different layers — profiles scaffold the environment; plugins add verification stages.
-Factory lines keep their own ledger (`.har/lines.json`) for the same reason they
+Verification pipelines keep their own ledger (`.har/lines.json`) for the same reason they
 have their own command: installing one must not widen verification.
 
 **Which one do I want?** Ask whether the check should run on every
 `har env verify --full`. Yes → a plugin (this guide). No, it gates a *station*
-of a program → a [factory line](/docs/guides/factory-lines/), installed with
-`har line add`. Programs install with `har line add`, not `add-plugin` —
-`add-plugin` refuses a line bundle and points you at the right command.
+of a program → a [verification pipeline](/docs/guides/verification-pipelines/), installed with
+`har pipeline add`. Programs install with `har pipeline add`, not `add-plugin` —
+`add-plugin` refuses a pipeline bundle and points you at the right command.
 
 ## Discovery and install
 
@@ -117,7 +117,7 @@ This adds:
 - artifact directories, plus a CI workflow when `--with-ci` is passed (CI files are skipped by default).
 
 Adapt selectors and URLs after installation. Full verification runs the stage when
-it is on the `verify` line, or listed in `verificationStages` in a repository that still
+it is on the `verify` pipeline, or listed in `verificationStages` in a repository that still
 has that list (the plugin adds it for you).
 
 ## Cypress
@@ -320,7 +320,7 @@ This adds:
   scan against the slot's running app. ZAP spiders the app for a minute and checks
   every response passively (headers, cookies, error pages, information leaks). It
   sends no attack payloads, but it submits the app's forms, so it changes the
-  slot's data. It joins the `verify` line at `full`;
+  slot's data. It joins the `verify` pipeline at `full`;
 - a `.zap/rules.tsv` that fails the stage on stack traces and debug errors,
   sensitive data in URLs, PII and known-malicious script hosts, and reports every
   other rule as a warning (skipped if the repo already has one).
@@ -333,7 +333,9 @@ clicks buttons.
 The stage runs the official `ghcr.io/zaproxy/zaproxy` image, so it needs Docker
 running. It scans `ZAP_TARGET` when set, otherwise the first slot port that
 answers (`FE_PORT`, then `API_PORT`), and fails with a clear error when no app is
-up. `ZAP_TARGET` must be on this machine (`localhost`, `127.0.0.1` or `[::1]`):
+up. On Linux, ZAP shares the host network, so the stage chooses a free proxy
+port and retries once if that port is taken before ZAP binds it. If ZAP exits
+while starting, the stage reports the error immediately. `ZAP_TARGET` must be on this machine (`localhost`, `127.0.0.1` or `[::1]`):
 the stage refuses any other host, so it never crawls a shared environment. ZAP runs with `-silent`, so it makes no update or add-on calls. Reports land in
 `.har/artifacts/dast/`. See `.har/stages/ZAP.md` after install for choosing which
 rules fail.
@@ -381,6 +383,31 @@ The plugin only produces evidence. It never opens, edits or comments on a PR,
 and it doesn't tell the agent to. To have the table on your PRs, say so in your
 own `AGENTS.md` (for example: "When you open a PR, add
 `.har/artifacts/ticket-review/report.md` to its description").
+
+## Qodo
+
+```bash
+har env add-plugin qodo
+```
+
+This adds a `local-review` test stage (tier `full`) that runs
+[`qodo review`](https://docs.qodo.ai/agentic-toolbox/agentic-toolbox-codebase-review-skill)
+on the session worktree and fails when an open finding is `action_required`.
+
+The Qodo Agentic Toolbox CLI 2.0.0 or newer is an external requirement
+(`curl -fsSL https://get.qodo.ai | sh`, then `qodo login`). Node.js 20 or newer.
+`har onboard` adds the plugin when the repository already has a `.qodo` directory.
+
+`qodo review` sends the local diff, and `.qodo/session-context.json` when that
+file exists, to Qodo's review engine. It is not an offline check.
+`HARNESS_QODO_SKIP=1` in `.har/harness.env` passes the stage without sending
+the diff. A clean worktree (nothing outside `.har/` and `.qodo/` changed
+against the base) passes without calling Qodo.
+
+The raw result lands in `.har/artifacts/local-review/review.json`. Severities,
+the comparison base and the effort (`auto`, `fast`, `deep`) are covered in
+`.har/stages/QODO.md`. The stage sets `"reuse": false`: the review engine lives
+outside the git tree, so a line gate runs it every time.
 
 ## CodeRabbit code review
 
@@ -461,7 +488,7 @@ None of them may ask for a handoff or publishing step: open a PR, paste into a P
 or ticket, comment, push, commit, complete or tear down.
 
 **Where the rest goes.** Rules about PRs and handoff belong in the team's own
-`AGENTS.md`. A plugin's docs may show a line a team can copy, for example:
+`AGENTS.md`. A plugin's docs may show a pipeline a team can copy, for example:
 
 ```markdown
 When you open a PR, include .har/artifacts/ticket-review/report.md in its description.
@@ -473,7 +500,7 @@ scripts for publishing wording and commands (`tests/plugin-contract.test.ts`).
 **Proving a bundled plugin works.** Each plugin in `src/templates/plugins/` ships
 samples in `tests/fixtures/plugin-samples/<id>/`: a starting repo and a list of
 cases, with at least one that passes, one that fails and one where the tool is
-missing. The `plugin-ready` factory line installs the plugin into throwaway repos
+missing. The `plugin-ready` verification pipeline installs the plugin into throwaway repos
 and runs every case in a real slot, then checks that `har env verify` passes and
 fails with it. Run it with `scripts/plugin-ready.sh <id>`; CI runs it for every
 plugin a pull request changes. Details are in `.har/lines/plugin-ready/README.md`.

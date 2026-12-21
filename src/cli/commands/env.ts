@@ -405,6 +405,11 @@ export const envCommand = {
               describe:
                 'Additional tracker link: source|url or source|url|label (repeatable)',
             })
+            .option('subagent-id', {
+              type: 'string',
+              hidden: true,
+              describe: "The Claude Code subagent running this launch (set by HAR's PreToolUse hook)",
+            })
             .epilog(LAUNCH_EPILOG),
         handleLaunch,
       )
@@ -1486,9 +1491,12 @@ export async function handleLaunch(argv: {
   workTitle?: string;
   parentWorkId?: string;
   workLink?: string[];
+  subagentId?: string;
 }): Promise<void> {
   const repo = path.resolve(argv.repo);
   const agentId = validateAgentId(argv.id, repo);
+  // ADR 0004 section 2b: the Claude Code subagent running this launch, as HAR's PreToolUse hook passes it.
+  const subagentId = argv.subagentId || process.env.HAR_SUBAGENT_ID || undefined;
 
   // The launch guard runs exactly once, inside run-service (also on --resume);
   // this layer only renders the outcome.
@@ -1505,6 +1513,7 @@ export async function handleLaunch(argv: {
     parentWorkUnitId: argv.parentWorkId,
     relatedLinks: argv.workLink?.map(parseWorkLinkSpec),
     capture: false,
+    ...(subagentId ? { subagentId } : {}),
   });
   if (result.blocked) {
     error(result.stderr || 'Launch blocked: slot is occupied.');
@@ -1739,6 +1748,7 @@ export async function handleVerify(argv: {
     else warn(result.proofNote.message);
   }
   if (result.proofHint) warn(result.proofHint);
+  if (result.hooksRefreshed) info(result.hooksRefreshed);
   if (result.proofPublish) {
     if (result.proofPublish.status === 'attested') info(result.proofPublish.message);
     else warn(result.proofPublish.message);

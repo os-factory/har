@@ -22,7 +22,7 @@ question, and links the page with the details.
 | 7. Help us improve HAR | Send crash reports to the HAR maintainers (yes; published builds only). |
 
 At a terminal the steps are drawn as a git graph: each step opens a node, its
-lines run down a rail, and answering closes it into a commit with a one-line
+pipelines run down a rail, and answering closes it into a commit with a one-line
 summary of the answers. Step 2 draws a slot for each agent in parallel, step 4
 shows what one agent turn records at the chosen level and where it goes, and
 step 5 previews a proof on the repository's own last commit: the
@@ -43,7 +43,7 @@ har onboard [--repo .] [--yes] [--skip-guide] [--skip-init]
             [--profile default|cli|ios]
             [--telemetry full|outline|usage|off] [--kerno-trajectory|--no-kerno-trajectory]
             [--control|--no-control] [--kerno <portal-url>/<orgId>]
-            [--plugins playwright,cypress,rocketsim,kerno,gitleaks,hadolint,trivy,semgrep,sonarcloud,zap,ticket-review,coderabbit|--no-plugins]
+            [--plugins playwright,cypress,rocketsim,kerno,gitleaks,hadolint,trivy,semgrep,sonarcloud,zap,ticket-review,qodo,coderabbit|--no-plugins]
             [--agent-slots <n>]
             [--error-reporting on|off]
             [--force]
@@ -230,10 +230,10 @@ har env maintain [--yes] [--finalize] [--verify-line]
 ```
 
 `maintain` also moves a `verificationStages` list to the required
-`verify` line, and prints what it did: a line already called `verify` is renamed
-to `verify-team`, a list next to HAR's own `verify` line is added to that line's
+`verify` pipeline, and prints what it did: a pipeline already called `verify` is renamed
+to `verify-team`, a list next to HAR's own `verify` pipeline is added to that line's
 gate, and a list that names an unregistered stage is left as it is
-([Moving to the verify line](/docs/guides/upgrading/#moving-to-the-verify-line)).
+([Moving to the verify pipeline](/docs/guides/upgrading/#moving-to-the-verify-pipeline)).
 
 Besides validating `.har/`, `maintain` runs the steps of
 [`har onboard`](#har-onboard) whose answer is not recorded yet, in the same order and
@@ -270,8 +270,8 @@ feature with its state and how to change it. `maintain` creates
 `.cursor/rules/har-workflow.mdc` only on `--cursor-rule`; it refreshes one that
 exists.
 
-A repository with neither a `verificationStages` list nor the `verify` line gets a
-warning, and nothing is written: the `verify` line is required at `full`, so creating
+A repository with neither a `verificationStages` list nor the `verify` pipeline gets a
+warning, and nothing is written: the `verify` pipeline is required at `full`, so creating
 it makes commits depend on it, and that is the team's choice. `--verify-line` creates
 it, with the profile's default stages.
 
@@ -297,6 +297,7 @@ har env add-plugin semgrep [--force] [--with-ci]
 har env add-plugin sonarcloud [--force] [--with-ci]
 har env add-plugin zap [--force]
 har env add-plugin ticket-review [--force]
+har env add-plugin qodo [--force]
 har env add-plugin coderabbit [--force]
 har env add-plugin ./my-plugin [--force]
 har env add-plugin @org/har-cypress [--force]
@@ -318,9 +319,9 @@ in 1.0 — one-liner checks are plain command stages in `.har/stages.json`. See
 `.har/STAGES.md` in every generated harness and the [Plugins](/docs/guides/plugins/)
 guide.
 
-A **factory line** is the other bundle kind: it registers stages but never adds
-them to `verificationStages`. `add-plugin` refuses a line bundle and points at
-`har line add` — see [`har line`](#har-line).
+A **verification pipeline** is the other bundle kind: it registers stages but never adds
+them to `verificationStages`. `add-plugin` refuses a pipeline bundle and points at
+`har pipeline add` — see [`har pipeline`](#har-pipeline).
 
 ### Launch and recovery
 
@@ -382,7 +383,7 @@ for a `--no-worktree` launch. The same warning appears in `har env status --json
 ### Verify and finish
 
 ```bash
-har env verify 1 [--full] [--json] [--line <id> --station <id>]
+har env verify 1 [--full] [--json] [--pipeline <id> --station <id>]
 har env complete 1 [--verify]
 har env teardown 1 [--delete-branch]
 ```
@@ -408,7 +409,7 @@ dir's own `.har/stages.json`, its stage scripts and its
 `.har/hooks/pre-verify.sh`, whichever checkout you run it from. A harness
 change committed (or just edited) on the session branch is the one verified,
 and the factory run and the Factory Commits proof list that file's stages and
-its digest. `run-stage` and `har line gate --agent <id>` (with the slot's line
+its digest. `run-stage` and `har pipeline gate --agent <id>` (with the slot's pipeline
 programs) do the same. Only when the work dir has no `.har/stages.json` — a
 harness not committed yet — do they read the main checkout's. What belongs to
 the machine rather than the tree stays in the main checkout: the slot registry,
@@ -434,53 +435,53 @@ run lists each stage's log and the files the stage wrote under
 `.har/artifacts/` with their SHA-256, and a full verify's Factory Commits proof
 lists the same digests in `stages[].artifacts[]`. The factory run also records
 the agent sessions that worked on the attempt up to the verify (plus those of
-earlier runs of the same tree) and, with `--line` and `--station` (MCP `line`,
-`station`), the factory line station it ran at.
+earlier runs of the same tree) and, with `--pipeline` and `--station` (MCP `pipeline`,
+`station`), the verification pipeline station it ran at.
 
 `har env launch` records which agent session launched the slot in
 `~/.har/sessions/<agent-tool>/<session-id>.json` (attempt, work unit, slot,
 repository URL and branch; never paths). `teardown` and `complete` close the
 attempt's open segments in every session file, whoever runs them.
 
-**The `verify` line.** In a repository that has a team line called `verify`
+**The `verify` pipeline.** In a repository that has a team pipeline called `verify`
 and no `verificationStages` list in `.har/stages.json`, verify runs that line
 instead of the list. `har env verify <id>` runs it up to its `quick` station.
-`--full` runs it up to `full`, then every other required line, like
-`har line gate --agent <id>`. A required line that fails makes the full verify
+`--full` runs it up to `full`, then every other required pipeline, like
+`har pipeline gate --agent <id>`. A required line that fails makes the full verify
 fail, exactly as it makes the commit gate refuse the change. The text output adds
 a section for each line, and `--json` and MCP `har_run_verification` add `line`
 (e.g. `verify@full`) and `requiredLines` (`pass`, and for each line `lineId`,
 `station`, `pass`, `skipped`, `reusedFrom`, `failed`). Each run is also recorded
-as the `verify` line's gate run and its result for the tree, so a later
-`har line gate` reuses it. The validation record, factory run, proof and trace are
-the same as before. It works the other way too: `har line gate --agent <id>` running
-the `verify` line is a verify. Up to `full` it records the full verification the
+as the `verify` pipeline's gate run and its result for the tree, so a later
+`har pipeline gate` reuses it. The validation record, factory run, proof and trace are
+the same as before. It works the other way too: `har pipeline gate --agent <id>` running
+the `verify` pipeline is a verify. Up to `full` it records the full verification the
 commit gate reads, the `har-verify-full` proof and a verify factory run, as
 `har env verify <id> --full` would; up to `quick`, a quick verify (factory run
 policy `har-verify-quick`). In a repository that still lists `verificationStages`,
-verify runs that list as it always has. When `--line` is left out, commands
-that pick "the only installed line" skip `verify` unless it is the only one.
+verify runs that list as it always has. When `--pipeline` is left out, commands
+that pick "the only installed pipeline" skip `verify` unless it is the only one.
 
-**Factory lines after verify.** Except for the `verify` line above, verify
-never runs a [line](#har-line) and never asks about one. When lines are installed and verify passes, it lists
+**Verification pipelines after verify.** Except for the `verify` pipeline above, verify
+never runs a [pipeline](#har-pipeline) and never asks about one. When pipelines are installed and verify passes, it lists
 them as an optional next step, each with the command that runs every station
 against the slot it just verified:
 
 ```
-Optional next step — factory lines installed (not run by verify):
+Optional next step — verification pipelines installed (not run by verify):
   alpha-line    Alpha (S1 → S2, next: S2)
-    har line gate S2 --line alpha-line --agent 1
-  example-line  Example factory line (S1 → S2 → S3, all stations green)
-    har line gate S3 --line example-line --agent 1 --force
-What a line checks: har line describe <id>
+    har pipeline gate S2 --pipeline alpha-line --agent 1
+  example-line  Example verification pipeline (S1 → S2 → S3, all stations green)
+    har pipeline gate S3 --pipeline example-line --agent 1 --force
+What a line checks: har pipeline describe <id>
 ```
 
 `--force` appears for lines that declare an opt-in env var. `--json` and MCP
 `har_run_verification` return the same data as `lines` (`lineId`, `title`,
 `stationIds`, `nextStationId`, `allGreen`, `runAll: { station, force, command }`).
-With the `verify` line, the list shows only the optional lines that are not
-green yet, because full verify already ran the required ones. Use `har line
-describe <id>` (MCP: `har_pipeline_describe`) to decide whether a line covers your
+With the `verify` pipeline, the list shows only the optional lines that are not
+green yet, because full verify already ran the required ones. Use `har pipeline
+describe <id>` (MCP: `har_pipeline_describe`) to decide whether a pipeline covers your
 change.
 
 ### Doctor
@@ -577,43 +578,43 @@ classifies active slots and orphan directories under `~/worktrees`, and runs
 full harness teardown for approved rows. Use `--dry-run` to preview the plan;
 pin live sessions with `--keep har-portal:4` or a worktree path.
 
-## `har line`
+## `har pipeline`
 
 ```bash
-har line create <id> [--stations S1,S2,S3] [--title <text>]
+har pipeline create <id> [--stations S1,S2,S3] [--title <text>]
                      [--description <text>] [--opt-in-env <VAR>]
                      [--no-gate-stage] [--personal] [--force]
-har line add <id|./path|@org/pkg|github:org/repo> [--personal] [--force]
-har line promote <id> [--json]
-har line require <id> [--station <station>] [--json]
-har line unrequire <id> [--json]
-har line list [--scope team|personal] [--json]
-har line describe [id] [--json]
-har line gate [station] [--line <id>]... [--all] [--agent <slot>] [--force] [--rerun] [--json]
+har pipeline add <id|./path|@org/pkg|github:org/repo> [--personal] [--force]
+har pipeline promote <id> [--json]
+har pipeline require <id> [--station <station>] [--json]
+har pipeline unrequire <id> [--json]
+har pipeline list [--scope team|personal] [--json]
+har pipeline describe [id] [--json]
+har pipeline gate [station] [--pipeline <id>]... [--all] [--agent <slot>] [--force] [--rerun] [--json]
 ```
 
-A **factory line** is a program: an ordered set of stations plus a cumulative
+A **verification pipeline** is a program: an ordered set of stations plus a cumulative
 gate. It composes what HAR already has — work units, slots, stages, plugins,
 skills, MCP — and is installed through the same channels as a plugin (path →
 git → bundled id → npm).
 
-The difference is the apply path. Installing a line registers its stages in
+The difference is the apply path. Installing a pipeline registers its stages in
 `.har/stages.json` and records the install in `.har/lines.json`, but **never**
 touches `verificationStages`. Default `har env verify --full` takes exactly as
-long as it did before. Line gate stages run on demand:
+long as it did before. Pipeline gate stages run on demand:
 
 ```bash
-har line gate S2 --line my-line            # one line, up to station S2
-har line gate                              # every required line, up to its required station
-har line gate --line a-line --line b-line  # named lines, each to its last station
-har line gate --all                        # every team line, each to its last station
+har pipeline gate S2 --pipeline my-line            # one line, up to station S2
+har pipeline gate                              # every required line, up to its required station
+har pipeline gate --pipeline a-line --pipeline b-line  # named lines, each to its last station
+har pipeline gate --all                        # every team line, each to its last station
 ```
 
 Running several lines, every line runs even when an earlier one fails, so one
 call reports everything to fix; each line still stops at its first failing
-station. The command exits 1 unless every line that ran passed. A line whose
-opt-in env var is not set is skipped; a skipped **required** line counts as not
-passed. Personal lines run only when named. Each run is also recorded against
+station. The command exits 1 unless every line that ran passed. A pipeline whose
+opt-in env var is not set is skipped; a skipped **required** pipeline counts as not
+passed. Personal pipelines run only when named. Each run is also recorded against
 the working tree it checked, in `.har/validations/lines/<tree>.json`.
 
 Gates do not repeat work. A line that already passed the station, or a later
@@ -624,107 +625,107 @@ several lines share runs once, and its result counts for each of them (shown as
 reused). Single stages are never reused across calls: a stage can depend on
 ignored output an earlier stage left, such as `dist/`, which the tree hash does
 not see. `--rerun` turns both off and runs everything (`--force` is unrelated:
-it runs a line whose opt-in env var is not set). A line that needs a stage with
+it runs a pipeline whose opt-in env var is not set). A line that needs a stage with
 `"reuse": false` (it reads input outside the files, such as a ticket or a
 server's analysis) is never reused across calls: it always runs.
 
 In CI (the `CI` environment variable is set), `ci.lines` in `.har/stages.json`
-decides how lines are checked. Its default and for now only value, `rerun`, never
+decides how pipelines are checked. Its default and for now only value, `rerun`, never
 takes a pass recorded earlier for the tree: every line runs. A stage several lines
-share still runs once per call. With no required line to check, `har line gate`
+share still runs once per call. With no required pipeline to check, `har pipeline gate`
 in CI warns and passes; `ci.requireLines: true` makes it fail. See
 [Run HAR in CI](/docs/guides/verification/#run-har-in-ci).
 
-With [Factory Commits proofs](/docs/guides/factory-commits/#proofs-for-factory-lines) on,
+With [Factory Commits proofs](/docs/guides/factory-commits/#proofs-for-verification-pipelines) on,
 each line that runs stages also gets its own proof, policy `line:<line>/<station>`,
 and the next commit of that tree carries it in its note, next to the full verify's
-proof (never alone). A failed line is attested but not noted; a reused pass keeps
-the proof of the run it reused. The `verify` line gets the verify's proof
+proof (never alone). A failed pipeline is attested but not noted; a reused pass keeps
+the proof of the run it reused. The `verify` pipeline gets the verify's proof
 (`har-verify-full`), not one of its own.
 
-`har line list` is the inventory: each installed line's title, first sentence
+`har pipeline list` is the inventory: each installed pipeline's title, first sentence
 of its description, stations, progress and the command that runs every
-station, plus the lines available to install. `har line describe <id>` shows
-what a line checks and where it stands — description, stations with gate
+station, plus the pipelines available to install. `har pipeline describe <id>` shows
+what a pipeline checks and where it stands — description, stations with gate
 progress, each gate stage with its description and last run, registered
 stages, any stage that leaked onto the verify plan, and slots in flight — so
-you (or an agent) can decide whether a line covers your change before running
+you (or an agent) can decide whether a pipeline covers your change before running
 it. Without an id it describes every installed line.
 
-After a passing `har env verify`, the installed lines are listed as an
+After a passing `har env verify`, the installed pipelines are listed as an
 optional next step (see [Verify and finish](#verify-and-finish)).
 
 `gate.stages[].fromStation` is the ratchet: a stage tagged at a station is
-required at that station **and every later one**, so growing a line can never
+required at that station **and every later one**, so growing a pipeline can never
 drop an earlier station's checks.
 
-`har line create` scaffolds a publishable bundle at `.har/lines/<id>/`
+`har pipeline create` scaffolds a publishable bundle at `.har/lines/<id>/`
 (`line.manifest.json`, `line.json`, an off-verify gate stage, README);
-`har line add <id>` installs it. Publishing to git or npm later needs no format
+`har pipeline add <id>` installs it. Publishing to git or npm later needs no format
 change.
 
-Lines have a **scope**. A team line (the default) lives in `.har/lines/<id>/`
+Pipelines have a **scope**. A team pipeline (the default) lives in `.har/lines/<id>/`
 and `.har/lines.json`, both committed. Pass `--personal` to `create` or `add`
-to keep a line for your own workflow instead: it lives in `.har/local/lines/<id>/`
+to keep a pipeline for your own workflow instead: it lives in `.har/local/lines/<id>/`
 and `.har/local/lines.json`, its stage scripts are copied to
 `.har/local/stages/`, and `.har/local/` is gitignored (`har env maintain` adds
-the rule to older harnesses). `list`, `describe`, `gate` and the line offer
+the rule to older harnesses). `list`, `describe`, `gate` and the pipeline offer
 after `har env verify` read both scopes and tag each line `[team]` or
-`[personal]` (`scope` in `--json`). `har line list --scope personal` (or
-`team`) shows only that scope. `add` and `create` say who will see the line:
+`[personal]` (`scope` in `--json`). `har pipeline list --scope personal` (or
+`team`) shows only that scope. `add` and `create` say who will see the pipeline:
 only you, or your team and CI once you commit it. An id may exist in only one
 scope; installing the same id in both is refused, and `har env doctor` reports
 one made by hand.
 
-A personal line's stages go to the gitignored overlay `.har/local/stages.json`,
+A personal pipeline's stages go to the gitignored overlay `.har/local/stages.json`,
 never to `.har/stages.json`, so installing one leaves every committed file
-unchanged. HAR reads both files, so `har line gate` and `har env run-stage` run
+unchanged. HAR reads both files, so `har pipeline gate` and `har env run-stage` run
 overlay stages. The overlay can hold only `stages`, and `har env verify` reads
 the committed file alone, so overlay stages never run on verify. A stage id in
 both files is an error, never an override. Reinstalling a personal line from an
-older HAR (`har line add <id> --personal --force`) moves its stage from
+older HAR (`har pipeline add <id> --personal --force`) moves its stage from
 `.har/stages.json` into the overlay. `har env doctor` warns about any that are
 left.
 
 Git does not copy gitignored files into a new worktree, so a worktree slot has
 no `.har/local/` of its own. Inside a slot, HAR reads and writes the main
 checkout's `.har/local/` instead, just as run records already live in the main
-checkout. A personal line you install once shows up in every slot, and
+checkout. A personal pipeline you install once shows up in every slot, and
 installing one from a slot puts it in the main checkout. Its gate still runs in
 the slot: the stage script comes from the main checkout, and it runs with the
 slot's work dir as its working directory.
 
-`har line promote <id>` shares a personal line with the team. It moves the
+`har pipeline promote <id>` shares a personal line with the team. It moves the
 line from `.har/local/` into `.har/lines/<id>/`, copies its stage scripts to
 `.har/stages/`, moves its stages from the overlay into `.har/stages.json`, and
 moves its ledger entry into `.har/lines.json`. `verificationStages` is not
 touched. The result is an ordinary diff; the command prints the files to
-commit. It checks everything first and rolls back on a failed write, so a line
-never ends up in both scopes. A line you only scaffolded with
-`har line create --personal` can be promoted too. Promoting runs one way: there
+commit. It checks everything first and rolls back on a failed write, so a pipeline
+never ends up in both scopes. A pipeline you only scaffolded with
+`har pipeline create --personal` can be promoted too. Promoting runs one way: there
 is no demote, because teammates and CI may already rely on a team line.
 
-`har line require <id> [--station S]` marks a team line as required up to
-station `S` (default: its last station); `har line unrequire <id>` drops it.
-The policy is a `required` block on the line's entry in the committed
-`.har/lines.json` — not in the line program, which is a shared bundle — and
-`har line add --force` keeps it. `har line list` and `describe` show it. The
-commit gate and `har env complete` refuse a tree on which a required line has
-not passed, at its required station or a later one; `har line gate` with no
-line runs every required line. (Up to HAR 2.6, `required` was only recorded
+`har pipeline require <id> [--station S]` marks a team pipeline as required up to
+station `S` (default: its last station); `har pipeline unrequire <id>` drops it.
+The policy is a `required` block on the pipeline's entry in the committed
+`.har/lines.json` — not in the pipeline program, which is a shared bundle — and
+`har pipeline add --force` keeps it. `har pipeline list` and `describe` show it. The
+commit gate and `har env complete` refuse a tree on which a required pipeline has
+not passed, at its required station or a later one; `har pipeline gate` with no
+pipeline runs every required line. (Up to HAR 2.6, `required` was only recorded
 and checked by `har env doctor`: it did not block commits or `complete`.) Only
-team lines can be required: `har env doctor` fails on a required personal
-line, on a required station the program does not have, and on a gate stage up
+team pipelines can be required: `har env doctor` fails on a required personal
+pipeline, on a required station the program does not have, and on a gate stage up
 to the required station that is not registered in the committed
 `.har/stages.json`.
 
-Poka-yoke runs both ways: `har env add-plugin` refuses a line bundle, and
-`har line add` refuses a verification-plugin manifest. If a check should gate
-*every* verify, it is a plugin, not a line. `har env doctor` fails if a line
+Poka-yoke runs both ways: `har env add-plugin` refuses a pipeline bundle, and
+`har pipeline add` refuses a verification-plugin manifest. If a check should gate
+*every* verify, it is a plugin, not a line. `har env doctor` fails if a pipeline
 stage ever appears in the verify plan: `verificationStages`, or the `verify`
-line's gate in a repo without the list. Only the `verify` line itself joins verify.
+pipeline's gate in a repo without the list. Only the `verify` pipeline itself joins verify.
 
-See the [Factory lines](/docs/guides/factory-lines/) guide.
+See the [Verification pipelines](/docs/guides/verification-pipelines/) guide.
 
 ## `har agents`
 
@@ -795,7 +796,7 @@ network. `git push --no-verify` skips it. `status` shows whether it is installed
 
 ```bash
 har proof show [rev] [--repo .] [--json]
-har proof verify [rev|A..B] [--min-level L0|L1|L2|L3] [--allowed-signers <file>] [--accept-carried] [--covers <policy>[:<stage>]] [--wait <duration>] [--remote <name>] [--repo .] [--json]
+har proof verify [rev|A..B] [--min-level L0|L1|L2|L3] [--allowed-signers <file>] [--accept-carried] [--covers <policy>[:<stage>]] [--wait <duration>] [--remote <name>] [--store all|notes|kerno] [--repo .] [--json]
 har proof carry <original> [rebased] --base <rev> [--old-base <rev>] [--repo .] [--json]
 har proof publish [rev...] [--remote <name>] [--timeout <seconds>] [--repo .] [--json]
 har proof sync [remote] [--no-push] [--repo .] [--json]
@@ -833,6 +834,18 @@ It prints what it waited for and how it ended, and `--json` adds `wait`: `for`,
 `arrived`, `timed-out`, or `stopped`: no remote to ask, or `verify` could not run) and the
 last answer of each `sources` entry. Once the time runs out, the exit code is what it
 would be without `--wait`.
+
+`--store` names where `verify` reads proofs: `notes`, `kerno` or `all` (the default).
+With `all`, the local notes come first. When they do not prove the commit and the
+repository is connected to Kerno with a scope above `off`, or `HAR_PORTAL_TOKEN` is set
+(CI: a portal API key; `HAR_PORTAL_URL` for a Kerno other than the hosted one), HAR asks
+Kerno for the proofs it holds for that commit and its tree: once, or on every round with
+`--wait`. Only the commit and tree ids are sent. Kerno gives envelopes, not a verdict:
+the same `git factory verify` checks each one, on a throwaway copy of the notes, so
+nothing is written to `refs/notes/factory`. `coverage.attestation.source` says `notes` or
+`kerno`, and `--json` adds `kerno` (`status`, `detail`, `proofs`, and the ones `refused`,
+with their problem code) when it was asked. Kerno down, or a rejected key, is one warning
+and the answer is the notes'. A range reads the notes only.
 
 `--accept-carried` also accepts proofs carried across a rebase: level L1, printed as
 `(carried from <commit>)`. `carry` carries the passing proof of `<original>` onto its
@@ -873,12 +886,13 @@ are off), `1` otherwise, one warning line per problem. `--json` prints the resul
 ## `har kerno`
 
 ```bash
-har kerno connect [--portal <url>] [--api-key <key>] [--repo <path|url>]... [--scope off|usage|outline|full] [--content none|redacted|masked|raw] [--no-backfill] [--yes] [--json]
-har kerno repos [list] [--json]
-har kerno repos add [<path|url>...] [--scope off|usage|outline|full] [--content none|redacted|masked|raw] [--no-backfill] [--yes] [--json]
-har kerno repos remove [<path|url>...] [--json]
+har kerno connect [--portal <url>] [--org <org id>] [--api-key <key>] [--repo <path|url>]... [--scope off|usage|outline|full] [--content none|redacted|masked|raw] [--no-backfill] [--yes] [--json]
+har kerno repos [list] [--org <org>] [--json]
+har kerno repos add [<path|url>...] [--org <org>] [--scope off|usage|outline|full] [--content none|redacted|masked|raw] [--no-backfill] [--yes] [--json]
+har kerno repos move [<path|url>...] --org <org> [--scope off|usage|outline|full] [--content none|redacted|masked|raw] [--no-backfill] [--json]
+har kerno repos remove [<path|url>...] [--org <org>] [--json]
 har kerno status [--json]               # alias: har kerno list
-har kerno disconnect [--json]
+har kerno disconnect [--org <org> | --all] [--json]
 ```
 
 HAR HQ is now Kerno. The 2.x names keep working through 2.x and are removed in 3.0;
@@ -940,12 +954,57 @@ and the command names them. `status` lists each remote once, with its checkouts:
 ones added and the registered harnesses with the same `origin`. A checkout without an
 `origin` is its own entry, matched by path.
 
-The CLI holds **one Kerno org login at a time**. Logging in to a different org
-removes the previous org's credentials and forgets the repositories chosen for it.
-`status` shows the login (org + portal host, never tokens), the chosen repositories
-and the local level, which caps every destination. `disconnect` removes the login and
-its credentials and keeps the choice; agent telemetry stops going to Kerno at once
-(the hook's config and key file are rewritten). The first 2.0 command on a machine logged in by
+### Several orgs
+
+The CLI can be logged in to **several Kerno orgs at once**, for example a personal
+org for test repositories and your company's org for work. Run `har kerno connect`
+once per org (`--org <org id>` preselects it on the login page). Logging in to
+another org adds it. After a browser login the CLI asks the portal for the org's
+name, so it shows "Antoine org", not its slug. On a terminal, when orgs of that portal are already logged
+in, `connect` first asks which org to use: one of them (no browser; the list
+shows each org's name and the alias `--org` takes, the account and when its key expires, and an expired
+one must log in again), or a browser login to another org or again to renew one. `--org`,
+`--api-key`, `--yes` and `--json` skip that question. In the repository list,
+a repository another org receives is shown but cannot be chosen; when every
+repository found goes to another org, `connect` says so and prints the
+`har kerno repos move` command instead of the list. It never replaces the orgs already logged in or forgets their
+repositories.
+
+**Each repository goes to one org.** Each org has its own `hq` destination
+(`har telemetry destination list` shows them), bound to that org and sent with that
+org's key. `repos add` refuses a repository another org receives and prints the
+command that moves it. `repos move <repo> --org <org>` moves a repository at the
+scope it had (or `--scope`): it leaves the old org, and what was queued for it there
+is deleted, not sent. `repos remove` removes a repository from whichever org
+receives it.
+
+`--org` takes an org's alias (shown by `status`), name, slug or id. When only one org
+is logged in, commands use it and `--org` is not needed. When several are logged in,
+`repos add`, `repos move` and `disconnect` need `--org` and say so (`disconnect --all`
+logs out of every org). `connect` and onboarding choose for the org just logged in.
+
+**Known limitation: an agent session belongs to one org.** An agent session is sent
+to the org of the repository it started in. If the same session then works in a
+repository of another org, its prompts, replies and commands about that repository
+go to the first org, and HAR does not warn about it. The exception is file reads and
+edits in the other repository, and work in its HAR slots: those go to that
+repository's own org once HAR has been used there (`har env init`, `launch` or
+`verify`). To keep the orgs apart, start a separate agent session in the other
+repository.
+
+`status` shows every org: its login (org + portal host, never tokens), its
+repositories, and the orgs logged out whose choice is kept. It also shows the local
+level, which caps every destination. `disconnect --org <org>` logs out of that org,
+deletes what was queued for it and keeps its choice for the next login. Agent
+telemetry stops going to it at once (the hook's config and key file are rewritten).
+The other orgs keep sending.
+
+Logins are stored in `~/.har/kerno-orgs.json` (mode 0600). The first 2.21 command
+moves the single login of earlier versions there and leaves `~/.har/portal-targets.json`
+with no login. An older `har` still installed on the machine (another Node version,
+or a running MCP server) then sees no login and sends nothing to Kerno: it can never
+send a repository to the wrong org. Its Kerno destination, bound to no org, stays
+with that login: it is bound to it when a second org logs in. The first 2.0 command on a machine logged in by
 1.x logs it out once (see [Upgrading to 2.0](/docs/guides/upgrading-to-2-0/)).
 Credentials stay in `~/.har/` and are never committed into `.har/`. The MCP server
 has a read-only `har_kerno_status`; logging in and choosing are human-only.
@@ -1192,19 +1251,19 @@ receiver in the list (ADR 0005, ingest contract v2):
 after `launch` (work unit, attempt, session segments), on `teardown` / `complete`
 (closed segments, the attempt's end), on `verify` (factory run, stage results, then the
 proof's DSSE envelope, then — after a full verify, passing or failing — the stage logs and
-artifacts the receiver lacks, via `v2/evidence/missing`), on each team line's `har line gate`
+artifacts the receiver lacks, via `v2/evidence/missing`), on each team pipeline's `har pipeline gate`
 run that ran stages (its own factory run, with its line, station and `line:<line>/<station>`
 policy, its stage results and its proof; no stage logs), and from the post-commit hook (the
 commit binding). Choosing a repository for Kerno also queues its last 14 days of these
-records (see [`har kerno`](#har-kerno); `--no-backfill` skips it). Factory lines go on `har line create|add|promote` and when a repository is
-chosen for Kerno, and each team line's `har line gate` run after it finishes — only to
+records (see [`har kerno`](#har-kerno); `--no-backfill` skips it). Verification pipelines go on `har pipeline create|add|promote` and when a repository is
+chosen for Kerno, and each team pipeline's `har pipeline gate` run after it finishes — only to
 Kerno once it lists them in `capabilities.extensionRecordTypes`; until then they wait in its
 queue, up to 14 days. Each destination has its own retry queue in `~/.har/queue/<destination>/`
 (override `HAR_INGEST_QUEUE_DIR`): evidence bytes are copied into it at verify time, so
 deleting a slot's work dir loses nothing. Receivers upsert by natural key, so a resend
 is a no-op. Sending never blocks verify, commit or teardown; every `har` command drains
 what is due within about 1.5 s, and `har telemetry flush` sends everything now (exit 1
-while something is still queued, line records waiting for Kerno aside). Entries a receiver rejects (HTTP 400/413/422) move to
+while something is still queued, pipeline records waiting for Kerno aside). Entries a receiver rejects (HTTP 400/413/422) move to
 `dead/`; entries older than 14 days expire. `har env doctor` adds one line per receiver
 with its queue and whether it answers `GET v2/capabilities`, and names a receiver that
 does not support ingest v2 yet.
@@ -1223,11 +1282,11 @@ subscribed to `traces` (about 3 s each, in parallel), and queues each copy that 
 taken, for that receiver alone, in `~/.har/spool/traces` (64 MB, 24 h), so every
 receiver gets each trace exactly once. Local paths are never sent to a destination or
 the spool. Delivery never changes verify's result; a failed delivery prints one dim
-line, and a queued one another. `har telemetry off` sends none.
+pipeline, and a queued one another. `har telemetry off` sends none.
 
 `flush` (`har telemetry flush`, or `destination flush`) sends both queues now and prints
 how many were sent, retried, rejected (or withdrawn, or expired) and left, and apart from
-those the line records held for Kerno until it takes them.
+those the pipeline records held for Kerno until it takes them.
 
 ## `har worktree`
 

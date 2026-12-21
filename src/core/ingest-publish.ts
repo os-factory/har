@@ -8,6 +8,7 @@ import {
   INGEST_V2_MAX_RECORDS_PER_BATCH,
   IngestV2ExtensionRecordSchema,
   IngestV2RecordSchema,
+  type CommitGateSkip,
   type DsseEnvelope,
   type FactoryRunSessionRef,
   type HarDestination,
@@ -32,7 +33,9 @@ import {
   enqueueIngest,
   getIngestQueueRoot,
   readIngestQueueState,
+  receiverAdvertises,
   receiverTakesSlotlessAttempts,
+  receiverTakesSubagentSegments,
   resolveQueueReceiver,
   type DrainResult,
   type EvidenceFileRef,
@@ -120,6 +123,11 @@ function isSlotlessAttempt(record: IngestV2Record): boolean {
   return record.type === 'Attempt' && (record.slotId === null || record.branch === null || record.baseCommit === null);
 }
 
+/** A `SessionSegment` of a subagent: only for a receiver that says it stores them. */
+function isSubagentSegment(record: IngestV2Record): boolean {
+  return record.type === 'SessionSegment' && record.subagentId !== undefined;
+}
+
 /**
  * Whether every receiver that takes this repository's records stores slotless
  * (automatic) attempts (`slotlessAttempts` in its capabilities). The strictest
@@ -132,6 +140,43 @@ function isSlotlessAttempt(record: IngestV2Record): boolean {
 export async function receiversTakeSlotlessAttempts(
   options: PublishOptions & { timeoutMs?: number; now?: () => number } = {},
 ): Promise<boolean> {
+  return everyReceiverAdvertises('slotlessAttempts', options);
+}
+
+/**
+ * Ask every receiver of this repository's records whose `subagentSegments`
+ * answer is missing or older than an hour, so the queue knows which ones take
+ * a subagent's own segments: those that do not get none (ADR 0004 section 2b).
+ * Best-effort and brief; never throws.
+ */
+export async function refreshSubagentSegmentsCapability(
+  options: PublishOptions & { timeoutMs?: number; now?: () => number } = {},
+): Promise<void> {
+  try {
+    const env = options.env ?? process.env;
+    const root = getIngestQueueRoot(env);
+    if (!root) return;
+    const now = options.now ?? Date.now;
+    for (const destination of ingestReceiversFor('records', options)) {
+      if (receiverAdvertises(readIngestQueueState(root, destination.name), 'subagentSegments', now()) !== undefined) continue;
+      const receiver = resolveQueueReceiver(destination.name, env, options.destinations);
+      if (receiver === 'withdrawn' || 'error' in receiver) continue;
+      await checkReceiverCapabilities(receiver, {
+        env,
+        now,
+        timeoutMs: options.timeoutMs ?? 1_500,
+        ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+      });
+    }
+  } catch {
+    // The queue then leaves the subagent's segments out for that receiver: never wrong, only less.
+  }
+}
+
+async function everyReceiverAdvertises(
+  capability: 'slotlessAttempts',
+  options: PublishOptions & { timeoutMs?: number; now?: () => number },
+): Promise<boolean> {
   try {
     const env = options.env ?? process.env;
     const root = getIngestQueueRoot(env);
@@ -140,7 +185,7 @@ export async function receiversTakeSlotlessAttempts(
     if (destinations.length === 0) return false;
     const now = options.now ?? Date.now;
     for (const destination of destinations) {
-      let takes = receiverTakesSlotlessAttempts(readIngestQueueState(root, destination.name), now());
+      let takes = receiverAdvertises(readIngestQueueState(root, destination.name), capability, now());
       if (takes === undefined) {
         const receiver = resolveQueueReceiver(destination.name, env, options.destinations);
         if (receiver === 'withdrawn' || 'error' in receiver) return false;
@@ -150,7 +195,7 @@ export async function receiversTakeSlotlessAttempts(
           timeoutMs: options.timeoutMs ?? 1_500,
           ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
         });
-        takes = check.capabilities?.slotlessAttempts === true;
+        takes = check.capabilities?.[capability] === true;
       }
       if (!takes) return false;
     }
@@ -190,7 +235,7 @@ export function invalidIngestRecords(records: readonly unknown[]): Array<{ recor
   return out;
 }
 
-/** Keep the extension records (`FactoryLines`, `LineGateRun`) that parse with their schemas. */
+/** Keep the extension records (`FactoryLines`, `LineGateRun`, `CommitGateSkip`) that parse with their schemas. */
 export function validIngestExtensionRecords(records: readonly unknown[]): IngestV2ExtensionRecord[] {
   const out: IngestV2ExtensionRecord[] = [];
   for (const record of records) {
@@ -252,7 +297,7 @@ function consentFor(
   repository: () => Omit<IngestQueueConsent, 'identity'>,
 ): IngestQueueConsent | null | undefined {
   if (destination.auth?.kind !== 'hq-token') return null;
-  const identity = hqConnectionIdentity(env);
+  const identity = hqConnectionIdentity(env, destination);
   return identity ? { identity, ...repository() } : undefined;
 }
 
@@ -311,6 +356,12 @@ export function queueIngest(batch: IngestPublishBatch, options: PublishOptions =
         // A receiver that never said it stores slotless attempts gets none: it would reject the whole batch.
         if (adapted.some(isSlotlessAttempt) && receiverTakesSlotlessAttempts(readIngestQueueState(queueRoot, destination.name), Date.now()) !== true) {
           adapted = adapted.filter((record) => !isSlotlessAttempt(record));
+        }
+        // Nor a subagent's own segments: a receiver that ignores `subagentId` would store them as
+        // its session's (same key), over the session's own segment. Left out, the receiver keeps the
+        // session's segments as they are; the subagent's records still carry otel-hook's stamp.
+        if (adapted.some(isSubagentSegment) && receiverTakesSubagentSegments(readIngestQueueState(queueRoot, destination.name), Date.now()) !== true) {
+          adapted = adapted.filter((record) => !isSubagentSegment(record));
         }
         for (let index = 0; index < adapted.length; index += INGEST_V2_MAX_RECORDS_PER_BATCH) {
           const chunk = adapted.slice(index, index + INGEST_V2_MAX_RECORDS_PER_BATCH);
@@ -448,6 +499,7 @@ export function buildSegmentRecord(context: SessionContext, segment: SessionSegm
     type: 'SessionSegment',
     agentTool: context.agentTool,
     sessionId: context.sessionId,
+    ...(context.subagentId ? { subagentId: context.subagentId } : {}),
     attemptId: segment.attributes[SEGMENT_ATTR.attemptId] ?? null,
     ...segment,
   };
@@ -974,6 +1026,66 @@ export async function publishLineGateRun(
     const extensionRecords = record ? [...(lines ? [lines] : []), record] : [];
     if (extensionRecords.length === 0 && run.records.length === 0) return { queued: [] };
     return await publishIngest({ records: run.records, proofs: run.proofs, extensionRecords }, { repoPath, ...options });
+  } catch {
+    return { queued: [] };
+  }
+}
+
+const GIT_OBJECT_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+
+/**
+ * `CommitGateSkip` from a gate skip record (`.har/gate-skips/…`), with the
+ * repository URL in place of every local path (BE-3893). Undefined for a
+ * repository without a remote, which keeps it local.
+ */
+export function buildCommitGateSkipRecord(skip: CommitGateSkip, repositoryUrl: string | undefined): unknown {
+  if (!repositoryUrl || !GIT_OBJECT_ID.test(skip.commitSha) || !GIT_OBJECT_ID.test(skip.tree)) return undefined;
+  const committedAt = Date.parse(skip.committedAt);
+  return {
+    type: 'CommitGateSkip',
+    repositoryUrl,
+    commitSha: skip.commitSha,
+    tree: skip.tree,
+    branch: nullable(skip.branch)?.slice(0, 256) ?? null,
+    authorName: nullable(skip.authorName)?.slice(0, 256) ?? null,
+    authorEmail: nullable(skip.authorEmail)?.slice(0, 320) ?? null,
+    committedAt: new Date(Number.isNaN(committedAt) ? Date.parse(skip.recordedAt) : committedAt).toISOString(),
+    via: skip.via,
+    reason: skip.via === 'skip-env' ? nullable(skip.reason)?.slice(0, GATE_REASON_MAX) ?? null : null,
+    agentId: skip.agentId ?? null,
+    workUnitId: nullable(skip.workUnitId),
+    attemptId: nullable(skip.attemptId),
+  };
+}
+
+/** Queue gate skip records for Kerno (sent once it lists `CommitGateSkip`). Never throws. */
+export function queueCommitGateSkips(
+  harnessRoot: string,
+  skips: readonly CommitGateSkip[],
+  options: PublishOptions = {},
+): string[] {
+  try {
+    if (!getIngestQueueRoot(options.env) || skips.length === 0) return [];
+    const repositoryUrl = originUrl(harnessRoot);
+    const records = skips.map((skip) => buildCommitGateSkipRecord(skip, repositoryUrl)).filter((record) => record !== undefined);
+    const queued = new Set<string>();
+    for (let i = 0; i < records.length; i += INGEST_V2_MAX_RECORDS_PER_BATCH) {
+      queueIngest({ extensionRecords: records.slice(i, i + INGEST_V2_MAX_RECORDS_PER_BATCH) }, { repoPath: harnessRoot, ...options })
+        .forEach((name) => queued.add(name));
+    }
+    return [...queued];
+  } catch {
+    return [];
+  }
+}
+
+/** Post-commit: send one commit made past the gate (queued for Kerno, bounded, fail-open). Never throws. */
+export async function publishCommitGateSkip(skip: CommitGateSkip, options: PublishOptions = {}): Promise<PublishResult> {
+  try {
+    if (!getIngestQueueRoot(options.env)) return { queued: [] };
+    const record = buildCommitGateSkipRecord(skip, originUrl(skip.harnessRoot));
+    if (!record) return { queued: [] };
+    return await publishIngest({ extensionRecords: [record] }, { repoPath: skip.harnessRoot, ...options });
   } catch {
     return { queued: [] };
   }

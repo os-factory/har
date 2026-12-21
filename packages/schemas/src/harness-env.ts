@@ -99,6 +99,14 @@ export const HarnessEnvSchema = z.object({
   HARNESS_SONAR_QG_TIMEOUT: z.string().optional(),
   HARNESS_SONAR_SCANNER: z.string().optional(),
   HARNESS_SCRUB_DIRS: z.string().optional(),
+  // Qodo local review plugin (the stage skips only on 1 or true)
+  HARNESS_QODO_SKIP: z.enum(['1', '0', 'true', 'false']).optional(),
+  HARNESS_QODO_FAIL_ON: z.string().optional(),
+  HARNESS_QODO_EFFORT: z.enum(['auto', 'fast', 'deep']).optional(),
+  HARNESS_QODO_BASE: z.string().optional(),
+  HARNESS_QODO_PATHS: z.string().optional(),
+  HARNESS_QODO_BIN: z.string().optional(),
+  HARNESS_QODO_CONTEXT: z.string().optional(),
   // CodeRabbit plugin (CODERABBIT_API_KEY stays in the environment, never here)
   HARNESS_CODERABBIT_GATE: z.string().optional(),
   HARNESS_CODERABBIT_TIMEOUT_MS: z.string().optional(),

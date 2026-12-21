@@ -81,7 +81,7 @@ Everything else — runs, work units, attempts, factory runs and stages, commit
 bindings, proofs, evidence, usage and the trajectory — reaches Mission Control
 like any other receiver, as ingest v2 records from the CLI and OTLP from
 otel-hook (ADR 0005 section 7). Slot "last verify", History, the verification
-trend, stage badges and factory lines read each factory run as a verify run, with
+trend, stage badges and verification pipelines read each factory run as a verify run, with
 its stage results; the slot, occupancy and work dir of a factory run follow from its
 attempt and the live slot view. Runs a 1.x CLI synced stay in a migrated database
 and still display next to them. A 2.0 factory run records no list of changed files:
@@ -206,26 +206,26 @@ Historical repositories remain compatible: runs, validations, and slots without
 work metadata continue to appear under Operations and repository detail. They are
 not guessed into work units.
 
-## Factory lines
+## Verification pipelines
 
-Repository detail links to **Factory lines** (`/repos/<id>/lines`): a board over
-the [factory lines](/docs/guides/factory-lines/) installed in that repository.
+Repository detail links to **Verification pipelines** (`/repos/<id>/lines`): a board over
+the [verification pipelines](/docs/guides/verification-pipelines/) installed in that repository.
 It shows stations in order, the cumulative gate and which of its stages are
 green, the workstations currently in use, and the skills, MCP servers and
 plugins each line declares.
 
 The board reads the repository's own `.har/lines.json` and program — the same
-source `har line describe` reads — so the dashboard and the CLI always agree. It
-is read-only: installing or adapting a line is `har line add` plus the
+source `har pipeline describe` reads — so the dashboard and the CLI always agree. It
+is read-only: installing or adapting a pipeline is `har pipeline add` plus the
 adaptation prompt that install writes, and running a gate is
-`har line gate <station>`.
+`har pipeline gate <station>`.
 
-Line gate stages are absent from `verificationStages` by design, so the board
+Pipeline gate stages are absent from `verificationStages` by design, so the board
 never lists them among verification stages. It says so on the card, and flags
-the reverse case — a line stage that has leaked onto the verify plan — as an
+the reverse case — a pipeline stage that has leaked onto the verify plan — as an
 error, matching `har env doctor`.
 
-A repository with a harness and no line bundle gets an empty state naming the
+A repository with a harness and no pipeline bundle gets an empty state naming the
 CLI, not an install button.
 
 ## Operations: runtime and infrastructure
@@ -443,16 +443,22 @@ command to choose.
 With `--api-key <portal API key>` there is no browser: the key decides the org,
 which suits CI (see the [CLI reference](/docs/reference/cli/#har-kerno)).
 
-The CLI holds one org login at a time. Logging in to a different org forgets the
-repositories chosen for the previous one. The login lives in
-`~/.har/portal-targets.json`, the choice in the `hq` destination of
-`~/.har/destinations/destinations.json`; neither is committed into `.har/`.
-`har kerno status` shows both, `har kerno disconnect` logs out and keeps the choice for
-the next login. Anything queued for Kerno and not yet sent belongs to the login
-and repository it was queued for: logging out or switching org deletes it,
-`har kerno repos remove` deletes that repository's, and nothing is queued while
-logged out. `har control login` still works as a deprecated alias. Mission
-Control is not affected by any of this: it receives what the local level records.
+The CLI can be logged in to several orgs at once: run `har kerno connect` once per
+org. Each repository goes to one org (`har kerno repos move <repo> --org <org>`
+changes which), sent with that org's key. With several orgs logged in, name the
+org with `--org`. An agent session goes to the org of the repository it started
+in: work it does in another org's repository during the same session (prompts,
+replies, commands) goes there too, so start a separate session in that repository
+to keep the orgs apart (see [Several orgs](/docs/reference/cli/#several-orgs)).
+The logins live in `~/.har/kerno-orgs.json`, the choice in each org's `hq`
+destination in `~/.har/destinations/destinations.json`; neither is committed into
+`.har/`. `har kerno status` shows both, and `har kerno disconnect --org <org>` logs
+out of one org and keeps its choice for the next login. Anything queued for Kerno
+and not yet sent belongs to the org and repository it was queued for: logging out
+of that org or moving the repository deletes it, `har kerno repos remove` deletes
+that repository's, and nothing is queued for an org while logged out of it.
+`har control login` still works as a deprecated alias. Mission Control is not
+affected by any of this: it receives what the local level records.
 
 ### A slot's trajectory starts at the prompt
 

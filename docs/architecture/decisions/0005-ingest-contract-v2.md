@@ -83,7 +83,7 @@ contract's; a receiver may name its tables differently.
 |---|---|---|---|
 | `WorkUnit` | `workUnitId` | source, url, title, related links, outcome (completed or abandoned, `null` while open) | same |
 | `Attempt` | `attemptId` | work unit, slot, branch, base commit; optional `launchedBy` and `telemetry`; slot, branch and base commit `null` for an automatic attempt (ADR 0004 section 2a, Proposed) | `WorkAttempt` |
-| `SessionSegment` | session + `from` | agent tool, session id, attempt, `from`, `to` (ADR 0004 section 2) | `SessionSlotBinding` |
+| `SessionSegment` | session + `from` (+ subagent, when set) | agent tool, session id, optional subagent id, attempt, `from`, `to` (ADR 0004 sections 2 and 2b) | `SessionSlotBinding` |
 | `FactoryRun` | validation id | attempt, repository, tree, verdict, policy, factory line and station, trace id, start and end, session refs, stages | `ChangeBatch` + `VerificationRun` + `ValidationBinding` |
 | `StageResult` | factory run + stage id | status, added by, duration, log digest, artifact digests | `VerificationStage` |
 | `CommitBinding` | commit SHA | tree, factory run, proof digest, branch | `ValidationCommitBinding` |
@@ -256,6 +256,7 @@ open. Where the ADR was silent, Mission Control's behavior decided.
   verification trace that arrives after its records joins the existing factory
   run.
 - `SessionSegment` carries `attemptId`, equal to `attributes["factory.attempt.id"]`.
+- A `SessionSegment` with `subagentId` is that subagent's own (ADR 0004 section 2b). It is sent only to a receiver that advertises `subagentSegments: true` in `GET v2/capabilities`, and left out, never sent as its session's, for any other. otel-hook stamps the subagent's records with its own work, so every receiver attributes them either way.
   Its key is (agent tool, session id, `from`). Segments are half-open,
   `[from, to)`, ordered and non-overlapping, and only the last one may be open.
 - The CLI sends no `EvidenceBlob` or `Attestation` records. A receiver derives
@@ -284,7 +285,7 @@ open. Where the ADR was silent, Mission Control's behavior decided.
   receiver lists their type, asking at most hourly. Until then they stay
   queued, up to the queue's maximum age (14 days), so what was recorded before
   HAR HQ took them reaches it once it does; they never hold up the records
-  queued after them, and no receiver that does not list them is sent them. Two exist, for factory lines (HAR HQ takes both):
+  queued after them, and no receiver that does not list them is sent them. Three exist (HAR HQ takes all three), two for factory lines:
   `FactoryLines`, keyed by `repositoryUrl`, the repository's full list of
   installed team lines with each program, its `programHash` and its
   `required` station (`null` when the line is not required; a line missing
@@ -297,7 +298,14 @@ open. Where the ADR was silent, Mission Control's behavior decided.
   that ran stages is also sent to every receiver as a contract `FactoryRun`
   (keyed by its `gateRunId`, with `factoryLine`, `station` and the policy
   `line:<line>/<station>`), its `StageResult`s (no stage logs) and its proof;
-  a skipped gate, or one that reused an earlier pass, sends none.
+  a skipped gate, or one that reused an earlier pass, sends none. The third,
+  `CommitGateSkip` (BE-3893), keyed by `repositoryUrl` + `commitSha`, is a
+  commit made past the commit gate: its tree, branch, author name and email,
+  committer date, `via` (`skip-env` for `HAR_SKIP_GATE=1`, `no-verify` for a
+  commit the pre-commit gate never let through), `reason` (`HAR_SKIP_GATE_REASON`,
+  which the pre-commit hook requires for `HAR_SKIP_GATE=1`; null for
+  `no-verify` and for hooks installed before it asked) and the slot's agent, work unit and attempt. It is
+  sent by the post-commit hook and when the repository is chosen for HAR HQ.
 - Read APIs (work unit view, factory run, proof by digest, evidence by digest)
   are not part of the ingest contract. Mission Control serves them under
   `/api/v2/`, and each receiver picks its own paths and authentication.

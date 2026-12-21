@@ -20,6 +20,7 @@ import {
   MAX_PROOF_WAIT_MS,
   parseCoversSpec,
   parseWaitDuration,
+  PROOF_STORES,
   type ProofVerifyResult,
   runProofVerify,
 } from '../../core/proof-verify';
@@ -38,6 +39,7 @@ const ProofArgsSchema = z.object({
   covers: z.string().optional(),
   wait: z.union([z.string(), z.number()]).optional(),
   remote: z.string().optional(),
+  store: z.enum(PROOF_STORES).optional(),
 });
 
 const ProofCarryArgsSchema = z.object({
@@ -176,6 +178,13 @@ function summarizeCoversAndWait(result: ProofVerifyResult): void {
       if (source.status !== 'fetched' && source.detail) warn(`  ${source.source}: ${source.detail}`);
     }
   }
+  const kerno = result.kerno;
+  if (kerno && kerno.status !== 'fetched') {
+    if (!wait) warn(`Kerno not read, notes only: ${kerno.detail ?? kerno.status}`);
+  } else if (kerno) {
+    info(`Kerno: ${kerno.proofs} proof${kerno.proofs === 1 ? '' : 's'} for this commit or its tree`);
+    for (const reason of kerno.refused) warn(`  refused: ${reason}`);
+  }
   const coverage = result.coverage;
   if (coverage) {
     const spec = formatCoversSpec({ policy: coverage.policy, ...(coverage.stage ? { stage: coverage.stage } : {}) });
@@ -205,9 +214,10 @@ async function handleVerify(raw: unknown): Promise<void> {
     ...(covers ? { covers } : {}),
     ...(typeof waitMs === 'number' ? { waitMs } : {}),
     ...(argv.remote ? { remote: argv.remote } : {}),
+    ...(argv.store ? { store: argv.store } : {}),
     onWait: (message) => info(message),
   });
-  if (!result.covers && !result.coverage && !result.wait) {
+  if (!result.coverage && !result.wait && !result.kerno) {
     report('verify', argv.json, result);
   } else {
     if (argv.json) process.stdout.write(`${JSON.stringify(result.result, null, 2)}\n`);
@@ -339,6 +349,7 @@ export const proofCommand = {
             .option('min-level', { type: 'string', choices: [...FACTORY_PROOF_LEVELS], describe: 'Minimum level for every commit (default L1, ranges too)' })
             .option('allowed-signers', { type: 'string', describe: 'ssh allowed_signers file for L2' })
             .option('accept-carried', { type: 'boolean', default: false, describe: 'Accept proofs carried across a patch-identical rebase (reported as L1, carried from <commit>; needs git-factory 0.3.0+)' })
+            .option('store', { type: 'string', choices: [...PROOF_STORES], describe: 'Proof stores to read: the factory notes, Kerno, or all (default: the notes, then Kerno when this repository is connected or HAR_PORTAL_TOKEN is set)' })
             .option('covers', { type: 'string', describe: "Also require the commit's own proof to attest a passing run of its exact tree under <policy>, with <stage> passed (e.g. har-verify-full:unit-tests); exit 1 and covers: false otherwise" })
             .option('wait', { type: 'string', describe: `When the proof is not there yet, keep fetching the remote's notes and checking until it is, for up to this long (e.g. 60s, 2m; at most ${MAX_PROOF_WAIT_MS / 60_000}m)` })
             .option('remote', { type: 'string', describe: "Remote --wait fetches notes from (default: the branch's upstream remote, else origin)" }),

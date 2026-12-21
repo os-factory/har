@@ -376,6 +376,14 @@ export const harDestinationSchema = z
     /** Header values are secrets: never printed unmasked, never written to the hook config. */
     headers: z.record(headerNameSchema, z.string().max(8192)).default({}),
     auth: destinationAuthSchema.optional(),
+    /**
+     * The Kerno org an `hq` destination sends to, as `<portal>#<org id>`: that
+     * org's login (`har kerno connect`) supplies its key. Each org has its own
+     * `hq` destination, and a repository is listed in at most one of them.
+     * Absent (written before several orgs could be logged in): the one login,
+     * and nothing while several are.
+     */
+    org: z.string().min(1).max(2048).optional(),
     /** OTLP signals this destination receives (empty: none). */
     signals: z.array(z.enum(OTLP_SIGNALS)).default([]),
     /** Ingest v2 records (`POST v2/records`). */
@@ -421,6 +429,7 @@ export const harDestinationSchema = z
     if (destination.preset === 'git-notes' && destination.signals.length > 0) {
       issue('a git-notes destination takes no OTLP signals', 'signals');
     }
+    if (destination.org !== undefined && destination.preset !== 'hq') issue('only an hq destination has an org', 'org');
     if (destination.preset === 'mission-control' && (destination.auth || Object.keys(destination.headers).length > 0)) {
       issue('Mission Control takes no credentials', 'headers');
     }

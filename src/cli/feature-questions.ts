@@ -39,9 +39,14 @@ import {
   type ProofState,
 } from '../core/feature-choices';
 import { FACTORY_PROOF_VERSION } from '../core/factory-proof-install';
-import { chooseHqRepositories, hqDestination } from '../core/hq-repositories';
+import {
+  chooseHqRepositories,
+  hqConnectionForRepository,
+  hqDestinationOfRepository,
+  isRepositorySentToHq,
+} from '../core/hq-repositories';
 import { disableOtelHooksExport, getOtelHooksHome } from '../core/otel-hooks';
-import { getActivePortalConnection, displayPortalTargetLabel } from '../core/portal-targets';
+import { displayPortalTargetLabel, portalConnectionKey } from '../core/portal-targets';
 import {
   describeEnsureFactoryProof,
   ensureFactoryProof,
@@ -170,7 +175,7 @@ export const COMMIT_GATE_EXPLANATION = [
   '  warn   unverified commits go through, with a warning',
   '  block  unverified commits are refused in agent slots (the main checkout gets a warning)',
   ...COMMIT_GATE_HOOKS_LINES,
-  'Anyone can bypass it: HAR_SKIP_GATE=1 git commit …, or git commit --no-verify.',
+  'Anyone can bypass it: HAR_SKIP_GATE=1 git commit …, or git commit --no-verify. Both are recorded.',
 ] as const;
 
 /**
@@ -369,27 +374,12 @@ async function askProofStorage(
   return hqChosen && !picked.includes('hq') ? [...picked, 'hq'] : picked;
 }
 
-function isRepositorySentToHq(repoPath: string): boolean {
-  try {
-    const hq = hqDestination(readDestinations().destinations);
-    if (!hq) return false;
-    const reference = resolveRepositoryReference(repoPath);
-    const entry = findRepositoryEntry(hq, {
-      ...(reference.path ? { repoPath: reference.path } : {}),
-      ...(reference.url ? { repositoryUrl: reference.url } : {}),
-    });
-    return Boolean(entry && entry.scope !== 'off');
-  } catch {
-    return false;
-  }
-}
-
 /** Kerno chosen for proofs: add this repository (scope usage) when connected, else say how. */
 function sendRepositoryToHq(repoPath: string): {
   connected: boolean;
   line: string;
 } {
-  const connection = getActivePortalConnection();
+  const connection = hqConnectionForRepository(repoPath);
   if (!connection) {
     return {
       connected: false,
@@ -403,7 +393,9 @@ function sendRepositoryToHq(repoPath: string): {
     };
   }
   try {
-    chooseHqRepositories([{ reference: resolveRepositoryReference(repoPath), scope: 'usage' }]);
+    chooseHqRepositories([{ reference: resolveRepositoryReference(repoPath), scope: 'usage' }], process.env, {
+      org: portalConnectionKey(connection),
+    });
     return {
       connected: true,
       line: `Kerno: ${displayPortalTargetLabel(connection)} now receives this repository’s proofs, runs and agent telemetry, at scope usage (more: har kerno repos add . --scope outline|full)`,
@@ -784,9 +776,9 @@ export function describeTelemetryNowhereLine(options: {
  */
 export function hqSessionsBlockedByRemote(repoPath: string): { scope: string; repoPath: string } | undefined {
   try {
-    const hq = hqDestination(readDestinations().destinations);
-    if (!hq || !hq.enabled) return undefined;
     const reference = resolveRepositoryReference(repoPath);
+    const hq = hqDestinationOfRepository(readDestinations().destinations, reference);
+    if (!hq || !hq.enabled) return undefined;
     const entry = findRepositoryEntry(hq, {
       ...(reference.path ? { repoPath: reference.path } : {}),
       ...(reference.url ? { repositoryUrl: reference.url } : {}),

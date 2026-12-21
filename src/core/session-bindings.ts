@@ -129,6 +129,39 @@ export function currentAgentSession(
   return launchingAgentSession(env, resolveInnermost(has));
 }
 
+/** A launching agent context: a session, or one of its subagents (ADR 0004 section 2b). */
+export interface LaunchingAgent {
+  agentTool: AgentTool;
+  sessionId: string;
+  subagentId?: string;
+}
+
+/** A subagent id HAR accepts: a safe path segment, as session ids are. */
+export const SUBAGENT_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$/;
+
+/** Whether `id` is a subagent id HAR can key a context file by. */
+export function isValidSubagentId(id: string | undefined): id is string {
+  return typeof id === 'string' && SUBAGENT_ID_PATTERN.test(id) && !id.includes('..');
+}
+
+/**
+ * The agent context running a launch. The session comes from the env, as
+ * {@link currentAgentSession}. `subagentId` is the subagent that ran the
+ * launch, as Claude Code's PreToolUse hook passed it (`--subagent-id`, the
+ * `HAR_SUBAGENT_ID` variable or the MCP tool's `subagentId` argument): with
+ * `subagents` on, a Claude Code subagent's launch is the subagent's, never its
+ * session's. Without one, or with `subagents` off, it is the session's.
+ */
+export function launchingAgentContext(
+  env: Env,
+  options: { subagents: boolean; subagentId?: string; resolveInnermost?: InnermostAgentResolver },
+): LaunchingAgent | null {
+  const session = currentAgentSession(env, options.resolveInnermost);
+  if (!session || !options.subagents || session.agentTool !== 'claude_code') return session;
+  if (!isValidSubagentId(options.subagentId)) return session;
+  return { ...session, subagentId: options.subagentId };
+}
+
 function slotFields(
   session: SlotRegistryEntry,
 ): Pick<SessionSlotBinding, 'slotId' | 'occupancyKey' | 'branch'> {
@@ -150,8 +183,11 @@ export function recordLaunchBinding(options: {
   env?: Env;
   at?: string;
   resolveInnermost?: InnermostAgentResolver;
+  /** The launching context, when the caller found it (a subagent included); `null` for none. */
+  agent?: LaunchingAgent | null;
 }): SessionSlotBinding | null {
-  const agent = currentAgentSession(options.env ?? process.env, options.resolveInnermost);
+  const agent =
+    options.agent !== undefined ? options.agent : currentAgentSession(options.env ?? process.env, options.resolveInnermost);
   if (!agent) return null;
   return recordSessionBinding(options.harnessRoot, {
     ...agent,

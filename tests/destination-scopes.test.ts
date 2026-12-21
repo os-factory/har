@@ -235,13 +235,12 @@ describe('choosing repositories', () => {
     expect(destinationAcceptsRepository(destination, { repoPath: later })).toBe(false);
   });
 
-  it('forgets the choices when the login switches org, keeps them otherwise', () => {
+  it('keeps the choices at a login, and binds the destination to the org logged in', () => {
     const app = gitRepo('app', 'https://example.test/acme/app.git');
     chooseHqRepositories([{ reference: resolveRepositoryReference(app), scope: 'usage' }]);
-    expect(alignHqDestinationAfterLogin({ switchedOrg: false })).toEqual([]);
+    alignHqDestinationAfterLogin({ org: 'https://portal.example.test#org_a' });
     expect(listHqRepositories()).toHaveLength(1);
-    expect(alignHqDestinationAfterLogin({ switchedOrg: true })).toHaveLength(1);
-    expect(listHqRepositories()).toEqual([]);
+    expect(readDestinations().destinations.find((d) => d.preset === 'hq')?.org).toBe('https://portal.example.test#org_a');
   });
 
   it('offers registered repositories with the current one, 1.x attachments and existing choices pre-selected', () => {

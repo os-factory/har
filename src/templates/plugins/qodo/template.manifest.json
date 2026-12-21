@@ -1,0 +1,61 @@
+{
+  "id": "qodo",
+  "verificationStages": [
+    "local-review"
+  ],
+  "stages": [
+    {
+      "id": "local-review",
+      "kind": "test",
+      "description": "Qodo local review of the slot diff (fails on action_required findings)",
+      "script": "stages/local-review.sh",
+      "requiresAgentId": true,
+      "reuse": false,
+      "artifacts": [
+        {
+          "path": ".har/artifacts/local-review",
+          "kind": "directory",
+          "description": "Qodo review JSON, the stage log, and the findings summary"
+        },
+        {
+          "path": ".har/artifacts/local-review/review.json",
+          "kind": "report"
+        }
+      ],
+      "tier": "full"
+    }
+  ],
+  "files": [
+    {
+      "src": ".har/stages/local-review.sh",
+      "dest": ".har/stages/local-review.sh",
+      "executable": true
+    },
+    {
+      "src": ".har/stages/local-review.cjs",
+      "dest": ".har/stages/local-review.cjs"
+    },
+    {
+      "src": ".har/stages/QODO.md",
+      "dest": ".har/stages/QODO.md"
+    }
+  ],
+  "nextSteps": [
+    "Install the Qodo Agentic Toolbox (Node.js 20 or newer): curl -fsSL https://get.qodo.ai | sh",
+    "Sign in: qodo login",
+    "har env launch 1",
+    "./.har/stages/local-review.sh 1",
+    "Open .har/artifacts/local-review/review.json for the findings",
+    "Read .har/stages/QODO.md to set the comparison base, effort and which severities fail the stage"
+  ],
+  "docsPath": ".har/stages/QODO.md",
+  "sessionNotes": [
+    "local-review: full verify sends the slot diff to Qodo and writes findings to .har/artifacts/local-review/review.json. If the stage says you are not signed in, run qodo login and verify again.",
+    "Optional context for the review goes in .qodo/session-context.json in the work dir (decisions, notes, recent_work). See .har/stages/QODO.md."
+  ],
+  "detect": {
+    "paths": [
+      ".qodo"
+    ]
+  }
+}

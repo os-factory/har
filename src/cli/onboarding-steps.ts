@@ -4,14 +4,21 @@ import chalk from 'chalk';
 import { readAgentHookConsent, describeAgentHookConsent } from '../core/agent-hook-consent';
 import { detectInstalledAgents, tildePath, type AgentSettingsAgent } from '../core/agent-settings';
 import { detectDockerStatus, isDockerUsable, describeDockerStatus, type DockerStatus } from '../core/docker-status';
-import { findRepositoryEntry, resolveRepositoryReference } from '../core/destination-scopes';
-import { hqDestination } from '../core/hq-repositories';
+import { hqConnectionForRepository, isRepositorySentToHq } from '../core/hq-repositories';
 import { readHeadCommit } from '../core/git-head';
 import { HAR_DOCS_URL, ONBOARDING_WELCOME_LINES } from '../core/onboarding';
 import { HarUsageError } from '../core/expected-errors';
 import { describeKernoOrgTarget, kernoConnectionMatches, type KernoOrgTarget } from '../core/kerno-org-url';
 import { getHarPackageVersion } from '../core/package-version';
-import { displayPortalTargetLabel, getActivePortalConnection } from '../core/portal-targets';
+import {
+  displayPortalTargetLabel,
+  getActivePortalConnection,
+  getPortalConnection,
+  listPortalConnections,
+  portalConnectionKey,
+  touchPortalConnection,
+  type PortalTargetRecord,
+} from '../core/portal-targets';
 import {
   DEFAULT_TELEMETRY_LEVEL,
   currentTelemetryLevelOrDefault,
@@ -21,7 +28,6 @@ import {
   readTelemetryPreference,
   type TelemetryLevel,
 } from '../core/telemetry-config';
-import { readDestinations } from '../core/telemetry-destinations';
 import { telemetryHasDestination } from '../core/telemetry-route';
 import type { HarnessProfile } from '../harness/generator';
 import { AGENT_SKILL_TARGETS, scaffoldedAgents } from '../harness/agent-skills';
@@ -502,21 +508,6 @@ export function offeredTelemetryLevel(): TelemetryLevel {
   return preferredTelemetryLevel();
 }
 
-function isRepositorySentToHq(repoPath: string): boolean {
-  try {
-    const hq = hqDestination(readDestinations().destinations);
-    if (!hq) return false;
-    const reference = resolveRepositoryReference(repoPath);
-    const entry = findRepositoryEntry(hq, {
-      ...(reference.path ? { repoPath: reference.path } : {}),
-      ...(reference.url ? { repositoryUrl: reference.url } : {}),
-    });
-    return Boolean(entry && entry.scope !== 'off');
-  } catch {
-    return false;
-  }
-}
-
 const TELEMETRY_WHY = [
   'See what your agents did, step by step, and what it cost.',
   'HAR’s hooks record the sessions of the agents you set up, in every repository on this machine.',
@@ -730,7 +721,8 @@ async function askTelemetryWhere(options: {
     );
   }
   let hqScope: HqScope | undefined;
-  const connection = getActivePortalConnection();
+  // The org this repository goes to: the one that receives it already, else the most recent login.
+  const connection = hqConnectionForRepository(options.repoPath);
   const sent = isRepositorySentToHq(options.repoPath);
   const hqLevel = options.level as HqScope;
   if (options.kerno) {
@@ -787,24 +779,24 @@ function sayHqChosen(label: string, scope: HqScope, repoPath: string): void {
 
 /**
  * `--kerno`: the portal onboarding was started from is where the sessions go.
- * The active connection is reused when it is that portal (and that org, when
- * the URL names one); otherwise one line says which connection is replaced by
- * which, and the browser sign-in runs, preselecting the org. Throws when the
- * sign-in does not complete: nothing has been written yet.
+ * A login already held for that portal (and that org, when the URL names one)
+ * is reused; otherwise the browser sign-in runs, preselecting the org, and adds
+ * that org next to the ones logged in. Throws when the sign-in does not
+ * complete: nothing has been written yet.
  */
 export async function connectKernoTarget(target: KernoOrgTarget, repoPath: string): Promise<{ label: string }> {
-  const connection = getActivePortalConnection();
-  if (connection && kernoConnectionMatches(connection, target)) {
+  // Any org already logged in can be the target: logging in to another adds it, the others stay.
+  const connection = listPortalConnections().find((record) => kernoConnectionMatches(record, target));
+  if (connection) {
     const label = displayPortalTargetLabel(connection);
     say(`Kerno: already signed in to ${label}, from --kerno: using it.`);
+    // The most recent login is the one this repository goes to (unless another org receives it already).
+    touchPortalConnection(portalConnectionKey(connection));
+    sayRepositoryOwner(repoPath, connection);
     return { label };
   }
-  say(
-    connection
-      ? `Kerno: switching from ${displayPortalTargetLabel(connection)} to ${describeKernoOrgTarget(target)}, from --kerno: signing in in the browser.`
-      : `Kerno: signing in to ${describeKernoOrgTarget(target)}, from --kerno, in the browser.`,
-  );
-  let signedIn: { label: string } | null;
+  say(`Kerno: signing in to ${describeKernoOrgTarget(target)}, from --kerno, in the browser.`);
+  let signedIn: { label: string; org: string } | null;
   try {
     signedIn = await signInToHq({ repoPath, target });
   } catch (err) {
@@ -813,7 +805,18 @@ export async function connectKernoTarget(target: KernoOrgTarget, repoPath: strin
     );
   }
   if (!signedIn) throw new HarUsageError('Kerno sign-in did not complete. Nothing was written: run the same command again.');
-  return signedIn;
+  const signedInConnection = getPortalConnection(signedIn.org);
+  if (signedInConnection) sayRepositoryOwner(repoPath, signedInConnection);
+  return { label: signedIn.label };
+}
+
+/** Said when another org than `target` already receives this repository: it stays there, and how to move it. */
+function sayRepositoryOwner(repoPath: string, target: PortalTargetRecord): void {
+  const owner = hqConnectionForRepository(repoPath);
+  if (!owner || portalConnectionKey(owner) === portalConnectionKey(target) || !isRepositorySentToHq(repoPath)) return;
+  warn(
+    `This repository already goes to ${displayPortalTargetLabel(owner)} and stays there (a repository goes to one org). To send it to ${displayPortalTargetLabel(target)}: har kerno repos move . --org ${target.alias}`,
+  );
 }
 
 /**
