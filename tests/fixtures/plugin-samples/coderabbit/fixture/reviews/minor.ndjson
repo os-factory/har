@@ -1,0 +1,3 @@
+{"type":"status","status":"review_started"}
+{"type":"finding","severity":"minor","fileName":"src/app.js","title":"Prefer an arrow function","codegenInstructions":"Rewrite add as an arrow function.","startLine":1,"endLine":3}
+{"type":"complete","status":"review_completed","findings":1}

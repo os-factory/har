@@ -1,0 +1,11 @@
+#!/bin/sh
+# Stand-in for the CodeRabbit CLI: prints reviews/$FAKE_REVIEW.ndjson.
+if [ "$1" = auth ]; then
+  if [ "${FAKE_SIGNED_IN:-yes}" = no ]; then
+    echo '{"type":"status","phase":"auth","status":"not_authenticated","authenticated":false}'
+  else
+    echo '{"type":"status","phase":"auth","status":"authenticated","authenticated":true}'
+  fi
+  exit 0
+fi
+cat "reviews/${FAKE_REVIEW:-minor}.ndjson"

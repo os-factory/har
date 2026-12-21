@@ -60,6 +60,7 @@ describe('onboarding welcome', () => {
     expect(ids).toContain('cypress');
     expect(ids).toContain('ticket-review');
     expect(ids).toContain('qodo');
+    expect(ids).toContain('coderabbit');
     expect(choices.every((c) => c.label.includes(c.id))).toBe(true);
   });
 });

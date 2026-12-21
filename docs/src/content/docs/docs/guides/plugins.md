@@ -409,6 +409,42 @@ the comparison base and the effort (`auto`, `fast`, `deep`) are covered in
 `.har/stages/QODO.md`. The stage sets `"reuse": false`: the review engine lives
 outside the git tree, so a line gate runs it every time.
 
+## CodeRabbit code review
+
+```bash
+har env add-plugin coderabbit
+```
+
+This adds a `code-review` test stage (tier `full`) that runs a
+[CodeRabbit CLI](https://docs.coderabbit.ai/cli) review of the slot's diff on
+every `har env verify --full`:
+
+```bash
+coderabbit review --agent --base-commit <slot base> --include-untracked
+```
+
+The review covers everything since the slot's base commit, uncommitted and new
+files included. The stage fails when the CLI is missing or not signed in (it
+checks `coderabbit auth status` first, so it never waits on a browser login),
+when the review is incomplete (an error, a sign-in or payment prompt, no
+`complete` event, a failed outcome, unreviewed files or the time limit), or
+when a finding at or above `HARNESS_CODERABBIT_GATE` (default `major`) is not declined
+with a reason in `.har/artifacts/code-review/declined.json`. It writes
+`review.ndjson`, `findings.json` and `report.md` in the work dir. With no
+changes in the session it skips and passes without calling CodeRabbit.
+
+Install the CLI with `curl -fsSL https://cli.coderabbit.ai/install.sh | sh` (or
+`brew install coderabbit`) and sign in with `coderabbit auth login`, or save an
+Agentic API key with `coderabbit auth login --api-key <key>`. To review without
+a saved sign-in (CI, fresh machines), export `CODERABBIT_API_KEY`: the stage
+passes it to `coderabbit review --api-key` and masks it in its output. EU
+accounts also set `HARNESS_CODERABBIT_REGION=eu` in `.har/harness.env`, where
+`HARNESS_CODERABBIT_GATE`, `HARNESS_CODERABBIT_TIMEOUT_MS` and
+`HARNESS_CODERABBIT_BIN` go too. Each run uploads the diff to
+CodeRabbit, where a model reviews it, and uses the organization's review
+allowance. The review is a remote analysis, so the stage has `"reuse": false`.
+See `.har/stages/CODERABBIT.md` after install.
+
 ## Writing a plugin
 
 A plugin produces evidence, and nothing else. Its stages check the change and
@@ -427,7 +463,9 @@ evidence on PRs itself, once, for every plugin.
 
 - commits, pushes or merges;
 - opens, edits or comments on a PR, issue or ticket, or posts to a chat;
-- calls a language model;
+- calls a language model API itself. A stage may run a vendor's analysis tool
+  that uses one on the vendor's side (the coderabbit plugin runs CodeRabbit's
+  CLI), when the stage docs say what the tool sends and what it costs;
 - sends data anywhere but HAR's own evidence pipeline (run records, verification
   traces). If a tool it runs talks to its vendor (rule downloads, metrics, as
   Semgrep's `auto` config does), say so in the stage docs and offer a

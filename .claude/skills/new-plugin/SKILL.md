@@ -26,7 +26,9 @@ In short:
 - Stages read (repo, git, slot env, tracker or `gh` to get inputs), run local
   tools, and write under `.har/artifacts/<stage-id>/`. Nothing more.
 - A stage never commits, pushes, opens, edits or comments on a PR or ticket,
-  calls a model, or sends data outside HAR's evidence pipeline.
+  calls a model API itself, or sends data outside HAR's evidence pipeline. A
+  vendor analysis tool the stage runs (SonarCloud scanner, CodeRabbit CLI) may
+  talk to its vendor when the stage docs say what it sends.
 - `nextSteps` (shown once, after install) is one-time setup. `sessionNotes`
   (shown at every launch) and the stage's printed actions may only ask for
   what the stage needs to produce its evidence.

@@ -107,6 +107,11 @@ export const HarnessEnvSchema = z.object({
   HARNESS_QODO_PATHS: z.string().optional(),
   HARNESS_QODO_BIN: z.string().optional(),
   HARNESS_QODO_CONTEXT: z.string().optional(),
+  // CodeRabbit plugin (CODERABBIT_API_KEY stays in the environment, never here)
+  HARNESS_CODERABBIT_GATE: z.string().optional(),
+  HARNESS_CODERABBIT_TIMEOUT_MS: z.string().optional(),
+  HARNESS_CODERABBIT_BIN: z.string().optional(),
+  HARNESS_CODERABBIT_REGION: z.string().optional(),
 
   // Xcode / iOS Simulator
   HARNESS_XCODE_WORKSPACE: z.string().optional(),
