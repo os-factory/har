@@ -284,6 +284,11 @@ export const HarnessEnvSchema = z.object({
   HARNESS_LHCI_CHROME_FLAGS: z.string().optional(),
   HARNESS_LHCI_BASE_URL: z.string().optional(),
   HARNESS_LHCI_BIN: z.string().optional(),
+  // Knip plugin
+  HARNESS_KNIP_ARGS: z.string().optional(),
+  HARNESS_KNIP_DIR: z.string().optional(),
+  HARNESS_KNIP_VERSION: z.string().optional(),
+  HARNESS_KNIP_REPORT_ONLY: z.string().optional(),
 
   // Xcode / iOS Simulator
   HARNESS_XCODE_WORKSPACE: z.string().optional(),

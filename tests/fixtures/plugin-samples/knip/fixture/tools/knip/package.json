@@ -1,0 +1,8 @@
+{
+  "name": "knip",
+  "version": "6.57.0",
+  "description": "Stand-in for the Knip CLI used by the HAR plugin samples",
+  "bin": {
+    "knip": "bin/knip.js"
+  }
+}

@@ -1,0 +1,762 @@
+{
+  "cases": [
+    {
+      "name": "a clean project passes with the repo's own Knip",
+      "kind": "pass",
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"outcome\": \"passed\"",
+          "\"knip_version\": \"6\\.57\\.0\"",
+          "\"knip_source\": \"repo\"",
+          "\"config\": \"knip\\.json\"",
+          "\"issues_count\": 0",
+          "\"dir\": \"\\.\""
+        ]
+      }
+    },
+    {
+      "name": "an unused file committed fails",
+      "kind": "fail",
+      "setup": "printf 'export const orphan = 1;\\n' > src/orphan.js && git add -A && git -c user.email=dev@example.com -c user.name=Fixture -c commit.gpgsign=false commit --no-verify -qm change",
+      "cleanup": "git reset -q --hard HEAD~1",
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"failed\"",
+          "\"files\": 1",
+          "\"type\": \"files\"",
+          "\"file\": \"src\\/orphan\\.js\"",
+          "\"exit_code\": 1"
+        ]
+      }
+    },
+    {
+      "name": "an uncommitted unused export fails",
+      "kind": "fail",
+      "setup": "printf '\\nexport function shout(name) {\\n  return greet(name).toUpperCase();\\n}\\n' >> src/greet.js",
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"failed\"",
+          "\"exports\": 1",
+          "\"symbol\": \"shout\"",
+          "\"file\": \"src\\/greet\\.js\"",
+          "\"line\": 5"
+        ]
+      }
+    },
+    {
+      "name": "an unused dependency fails",
+      "kind": "fail",
+      "setup": "node -e \"const fs=require('fs'),f='package.json',p=JSON.parse(fs.readFileSync(f,'utf8'));p.dependencies={'left-pad':'1.3.0'};fs.writeFileSync(f,JSON.stringify(p,null,2)+'\\n')\" && mkdir -p node_modules/left-pad && printf '{\"name\":\"left-pad\",\"version\":\"1.0.0\",\"main\":\"index.js\"}\\n' > node_modules/left-pad/package.json && printf 'module.exports = 1;\\n' > node_modules/left-pad/index.js",
+      "cleanup": "rm -rf node_modules/left-pad",
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"failed\"",
+          "\"dependencies\": 1",
+          "\"symbol\": \"left-pad\"",
+          "\"file\": \"package\\.json\""
+        ]
+      }
+    },
+    {
+      "name": "an unused devDependency fails",
+      "kind": "fail",
+      "setup": "node -e \"const fs=require('fs'),f='package.json',p=JSON.parse(fs.readFileSync(f,'utf8'));p.devDependencies['is-odd']='1.0.0';fs.writeFileSync(f,JSON.stringify(p,null,2)+'\\n')\" && mkdir -p node_modules/is-odd && printf '{\"name\":\"is-odd\",\"version\":\"1.0.0\",\"main\":\"index.js\"}\\n' > node_modules/is-odd/package.json && printf 'module.exports = 1;\\n' > node_modules/is-odd/index.js",
+      "cleanup": "rm -rf node_modules/is-odd",
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"failed\"",
+          "\"devDependencies\": 1",
+          "\"symbol\": \"is-odd\""
+        ]
+      }
+    },
+    {
+      "name": "an unlisted dependency and an unresolved import fail",
+      "kind": "fail",
+      "setup": "printf 'import chalk from \"chalk\";\\nimport missing from \"./missing.js\";\\nimport { greet } from \"./greet.js\";\\n\\nconsole.log(chalk, missing, greet(\"x\"));\\n' > src/index.js",
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"failed\"",
+          "\"unlisted\": 1",
+          "\"unresolved\": 1",
+          "\"symbol\": \"chalk\"",
+          "\"symbol\": \"\\.\\/missing\\.js\"",
+          "\"issues_count\": 2"
+        ]
+      }
+    },
+    {
+      "name": "production mode leaves devDependencies out",
+      "kind": "pass",
+      "setup": "node -e \"const fs=require('fs'),f='package.json',p=JSON.parse(fs.readFileSync(f,'utf8'));p.devDependencies['is-odd']='1.0.0';fs.writeFileSync(f,JSON.stringify(p,null,2)+'\\n')\" && mkdir -p node_modules/is-odd && printf '{\"name\":\"is-odd\",\"version\":\"1.0.0\",\"main\":\"index.js\"}\\n' > node_modules/is-odd/package.json && printf 'module.exports = 1;\\n' > node_modules/is-odd/index.js",
+      "cleanup": "rm -rf node_modules/is-odd",
+      "env": {
+        "HARNESS_KNIP_ARGS": "--production"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"outcome\": \"passed\"",
+          "\"args\": \\[\\s*\"--production\"\\s*\\]"
+        ]
+      }
+    },
+    {
+      "name": "code only a test uses passes outside production mode",
+      "kind": "pass",
+      "setup": "printf 'import { greet } from \"./greet.js\";\\n\\nexport const helper = (n) => greet(n);\\n' > src/helper.js && printf 'import assert from \"node:assert/strict\";\\nimport test from \"node:test\";\\nimport { helper } from \"./helper.js\";\\n\\ntest(\"helper\", () => assert.ok(helper(\"x\")));\\n' > src/helper.test.js",
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"outcome\": \"passed\"",
+          "\"issues_count\": 0"
+        ]
+      }
+    },
+    {
+      "name": "production mode reports code only a test uses",
+      "kind": "fail",
+      "setup": "printf 'import { greet } from \"./greet.js\";\\n\\nexport const helper = (n) => greet(n);\\n' > src/helper.js && printf 'import assert from \"node:assert/strict\";\\nimport test from \"node:test\";\\nimport { helper } from \"./helper.js\";\\n\\ntest(\"helper\", () => assert.ok(helper(\"x\")));\\n' > src/helper.test.js",
+      "env": {
+        "HARNESS_KNIP_ARGS": "-p"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"failed\"",
+          "\"files\": 1",
+          "\"file\": \"src\\/helper\\.js\""
+        ]
+      }
+    },
+    {
+      "name": "strict mode reports a devDependency production code imports",
+      "kind": "fail",
+      "setup": "node -e \"const fs=require('fs'),f='package.json',p=JSON.parse(fs.readFileSync(f,'utf8'));p.devDependencies['is-odd']='1.0.0';fs.writeFileSync(f,JSON.stringify(p,null,2)+'\\n')\" && mkdir -p node_modules/is-odd && printf '{\"name\":\"is-odd\",\"version\":\"1.0.0\",\"main\":\"index.js\"}\\n' > node_modules/is-odd/package.json && printf 'module.exports = 1;\\n' > node_modules/is-odd/index.js && printf 'import isOdd from \"is-odd\";\\nimport { greet } from \"./greet.js\";\\n\\nconsole.log(isOdd, greet(\"x\"));\\n' > src/index.js",
+      "cleanup": "rm -rf node_modules/is-odd",
+      "env": {
+        "HARNESS_KNIP_ARGS": "--strict"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"failed\"",
+          "\"unlisted\": 1",
+          "\"symbol\": \"is-odd\""
+        ]
+      }
+    },
+    {
+      "name": "include files leaves an unused export out",
+      "kind": "pass",
+      "setup": "printf '\\nexport function shout(name) {\\n  return greet(name).toUpperCase();\\n}\\n' >> src/greet.js",
+      "env": {
+        "HARNESS_KNIP_ARGS": "--include files"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"outcome\": \"passed\"",
+          "\"issues_count\": 0"
+        ]
+      }
+    },
+    {
+      "name": "exclude exports leaves an unused export out",
+      "kind": "pass",
+      "setup": "printf '\\nexport function shout(name) {\\n  return greet(name).toUpperCase();\\n}\\n' >> src/greet.js",
+      "env": {
+        "HARNESS_KNIP_ARGS": "--exclude=exports"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"outcome\": \"passed\"",
+          "\"args\": \\[\\s*\"--exclude=exports\"\\s*\\]"
+        ]
+      }
+    },
+    {
+      "name": "the files shortcut still reports an unused file",
+      "kind": "fail",
+      "setup": "printf '\\nexport function shout(name) {\\n  return greet(name).toUpperCase();\\n}\\n' >> src/greet.js && printf 'export const orphan = 1;\\n' > src/orphan.js",
+      "env": {
+        "HARNESS_KNIP_ARGS": "--files"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"failed\"",
+          "\"issues_count\": 1",
+          "\"files\": 1"
+        ]
+      }
+    },
+    {
+      "name": "tags=-knipignore leaves a tagged export out",
+      "kind": "pass",
+      "setup": "printf '\\n/** @knipignore */\\nexport function shout(name) {\\n  return greet(name);\\n}\\n' >> src/greet.js",
+      "env": {
+        "HARNESS_KNIP_ARGS": "--tags=-knipignore"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"outcome\": \"passed\""
+        ]
+      }
+    },
+    {
+      "name": "a tagged export fails without the tags option",
+      "kind": "fail",
+      "setup": "printf '\\n/** @knipignore */\\nexport function shout(name) {\\n  return greet(name);\\n}\\n' >> src/greet.js",
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"failed\"",
+          "\"symbol\": \"shout\""
+        ]
+      }
+    },
+    {
+      "name": "an entry file's exports are left out by default",
+      "kind": "pass",
+      "setup": "printf 'export const VERSION = \"1\";\\n' >> src/index.js",
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"outcome\": \"passed\""
+        ]
+      }
+    },
+    {
+      "name": "include-entry-exports reports an entry file's unused export",
+      "kind": "fail",
+      "setup": "printf 'export const VERSION = \"1\";\\n' >> src/index.js",
+      "env": {
+        "HARNESS_KNIP_ARGS": "--include-entry-exports"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"failed\"",
+          "\"symbol\": \"VERSION\"",
+          "\"file\": \"src\\/index\\.js\""
+        ]
+      }
+    },
+    {
+      "name": "every workspace is checked by default",
+      "kind": "fail",
+      "setup": "node -e \"const fs=require('fs'),f='package.json',p=JSON.parse(fs.readFileSync(f,'utf8'));p.workspaces=['packages/*'];fs.writeFileSync(f,JSON.stringify(p,null,2)+'\\n')\" && mkdir -p packages/a/src packages/b/src && printf '{\"name\":\"@sample/a\",\"private\":true,\"type\":\"module\",\"main\":\"src/index.js\"}\\n' > packages/a/package.json && printf 'console.log(\"a\");\\n' > packages/a/src/index.js && printf '{\"name\":\"@sample/b\",\"private\":true,\"type\":\"module\",\"main\":\"src/index.js\"}\\n' > packages/b/package.json && printf 'console.log(\"b\");\\n' > packages/b/src/index.js && printf 'export const extra = 1;\\n' > packages/b/src/extra.js",
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"failed\"",
+          "\"file\": \"packages\\/b\\/src\\/extra\\.js\""
+        ]
+      }
+    },
+    {
+      "name": "workspace runs Knip on the workspaces CI names",
+      "kind": "pass",
+      "setup": "node -e \"const fs=require('fs'),f='package.json',p=JSON.parse(fs.readFileSync(f,'utf8'));p.workspaces=['packages/*'];fs.writeFileSync(f,JSON.stringify(p,null,2)+'\\n')\" && mkdir -p packages/a/src packages/b/src && printf '{\"name\":\"@sample/a\",\"private\":true,\"type\":\"module\",\"main\":\"src/index.js\"}\\n' > packages/a/package.json && printf 'console.log(\"a\");\\n' > packages/a/src/index.js && printf '{\"name\":\"@sample/b\",\"private\":true,\"type\":\"module\",\"main\":\"src/index.js\"}\\n' > packages/b/package.json && printf 'console.log(\"b\");\\n' > packages/b/src/index.js && printf 'export const extra = 1;\\n' > packages/b/src/extra.js",
+      "env": {
+        "HARNESS_KNIP_ARGS": "--workspace packages/a"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"outcome\": \"passed\"",
+          "\"args\": \\[\\s*\"--workspace\",\\s*\"packages/a\"\\s*\\]"
+        ]
+      }
+    },
+    {
+      "name": "a config file CI passes with --config is used",
+      "kind": "fail",
+      "setup": "printf '{ \"project\": [\"src/**/*.js\"] }\\n' > knip.ci.json",
+      "env": {
+        "HARNESS_KNIP_ARGS": "--config knip.ci.json"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"failed\"",
+          "\"config\": \"knip\\.ci\\.json\"",
+          "\"file\": \"src\\/vendor\\/legacy\\.js\""
+        ]
+      }
+    },
+    {
+      "name": "the knip key in package.json is read when there is no knip.json",
+      "kind": "pass",
+      "setup": "rm knip.json && node -e \"const fs=require('fs'),f='package.json',p=JSON.parse(fs.readFileSync(f,'utf8'));p.knip={project:['src/**/*.js'],ignore:['src/vendor/**']};fs.writeFileSync(f,JSON.stringify(p,null,2)+'\\n')\"",
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"outcome\": \"passed\"",
+          "\"config\": \"package\\.json#knip\""
+        ]
+      }
+    },
+    {
+      "name": "Knip flagging only HAR files under .har/ passes",
+      "kind": "pass",
+      "setup": "node -e \"const fs=require('fs'),c=JSON.parse(fs.readFileSync('knip.json','utf8'));delete c.project;fs.writeFileSync('knip.json',JSON.stringify(c))\" && printf 'module.exports = {};\\n' > .har/sample-template.cjs",
+      "cleanup": "rm -f .har/sample-template.cjs",
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"outcome\": \"passed\"",
+          "\"issues_count\": 0",
+          "Knip reported only HAR files under \\.har\\/ \\(",
+          "\\.har\\/sample-template\\.cjs"
+        ]
+      }
+    },
+    {
+      "name": "HAR files are left out of a run that also finds a repo issue",
+      "kind": "fail",
+      "setup": "node -e \"const fs=require('fs'),c=JSON.parse(fs.readFileSync('knip.json','utf8'));delete c.project;fs.writeFileSync('knip.json',JSON.stringify(c))\" && printf 'module.exports = {};\\n' > .har/sample-template.cjs && printf 'export const orphan = 1;\\n' > src/orphan.js",
+      "cleanup": "rm -f .har/sample-template.cjs",
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"failed\"",
+          "\"issues_count\": 1",
+          "\"files\": 1",
+          "\"symbol\": \"src\\/orphan\\.js\""
+        ]
+      }
+    },
+    {
+      "name": "configuration hints alone pass",
+      "kind": "pass",
+      "setup": "rm -rf src/vendor",
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"outcome\": \"passed\"",
+          "Configuration hints \\(1\\)"
+        ]
+      }
+    },
+    {
+      "name": "configuration hints treated as errors fail with the hint",
+      "kind": "fail",
+      "setup": "rm -rf src/vendor",
+      "env": {
+        "HARNESS_KNIP_ARGS": "--treat-config-hints-as-errors"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"failed\"",
+          "\"issues_count\": 0",
+          "src/vendor/\\*\\* Remove from knip\\.json → ignore \\(no matches\\)",
+          "hint\\(s\\) treated as errors"
+        ]
+      }
+    },
+    {
+      "name": "a config Knip cannot read is an error with its reason",
+      "kind": "fail",
+      "setup": "printf '{ \"entri\": [\"src/index.js\"] }\\n' > knip.json",
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"error\"",
+          "Knip exited 2: ERROR: Invalid input \\(unrecognized_keys: entri\\)"
+        ]
+      }
+    },
+    {
+      "name": "a config file CI names that does not exist is an error",
+      "kind": "fail",
+      "env": {
+        "HARNESS_KNIP_ARGS": "-c ci/knip.json"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"error\"",
+          "Unable to find ci\\/knip\\.json"
+        ]
+      }
+    },
+    {
+      "name": "an unknown issue type is an error",
+      "kind": "fail",
+      "env": {
+        "HARNESS_KNIP_ARGS": "--include bogus"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"error\"",
+          "Invalid issue type: bogus"
+        ]
+      }
+    },
+    {
+      "name": "an option Knip does not know is an error",
+      "kind": "fail",
+      "env": {
+        "HARNESS_KNIP_ARGS": "--frobnicate"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"error\"",
+          "Knip exited 1 without a JSON report: Unknown option '--frobnicate'"
+        ]
+      }
+    },
+    {
+      "name": "report only keeps the issues and passes",
+      "kind": "pass",
+      "setup": "printf 'export const orphan = 1;\\n' > src/orphan.js",
+      "env": {
+        "HARNESS_KNIP_REPORT_ONLY": "1"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"outcome\": \"failed\"",
+          "\"report_only\": true",
+          "\"files\": 1",
+          "Not failing the stage \\(HARNESS_KNIP_REPORT_ONLY=1\\)"
+        ]
+      }
+    },
+    {
+      "name": "max-issues above the count passes with a note",
+      "kind": "pass",
+      "setup": "printf 'export const orphan = 1;\\n' > src/orphan.js",
+      "env": {
+        "HARNESS_KNIP_ARGS": "--max-issues 3"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"outcome\": \"passed\"",
+          "\"issues_count\": 1",
+          "within --max-issues"
+        ]
+      }
+    },
+    {
+      "name": "max-issues below the count fails",
+      "kind": "fail",
+      "setup": "printf 'export const orphan = 1;\\n' > src/orphan.js && printf '\\nexport function shout(name) {\\n  return greet(name).toUpperCase();\\n}\\n' >> src/greet.js",
+      "env": {
+        "HARNESS_KNIP_ARGS": "--max-issues=1"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"failed\"",
+          "\"issues_count\": 2"
+        ]
+      }
+    },
+    {
+      "name": "HARNESS_KNIP_DIR runs the Knip installed in that folder",
+      "kind": "pass",
+      "setup": "printf 'export const orphan = 1;\\n' > src/orphan.js && mkdir -p web/src && printf '{\"name\":\"web\",\"private\":true,\"type\":\"module\",\"main\":\"src/index.js\",\"devDependencies\":{\"knip\":\"file:../tools/knip\"}}\\n' > web/package.json && printf 'console.log(\"web\");\\n' > web/src/index.js && (cd web && npm install --silent --no-audit --no-fund --no-package-lock)",
+      "cleanup": "rm -rf web",
+      "env": {
+        "HARNESS_KNIP_DIR": "web"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"outcome\": \"passed\"",
+          "\"dir\": \"web\"",
+          "\"knip_source\": \"repo\"",
+          "\"config\": \"none\""
+        ]
+      }
+    },
+    {
+      "name": "a repo without Knip of its own uses knip@HARNESS_KNIP_VERSION from the cache",
+      "kind": "pass",
+      "setup": "node -e \"const fs=require('fs'),f='package.json',p=JSON.parse(fs.readFileSync(f,'utf8'));delete p.devDependencies;fs.writeFileSync(f,JSON.stringify(p,null,2)+'\\n')\" && mv node_modules node_modules.off && C=.knip-cache/har/knip/6.57.0/node_modules && mkdir -p $C/.bin && cp -R tools/knip $C/knip && ln -s ../knip/bin/knip.js $C/.bin/knip",
+      "cleanup": "rm -rf node_modules .knip-cache && mv node_modules.off node_modules",
+      "env": {
+        "XDG_CACHE_HOME": ".knip-cache",
+        "npm_config_registry": "http://127.0.0.1:9/",
+        "npm_config_fetch_retries": "0"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"outcome\": \"passed\"",
+          "\"knip_source\": \"cache\"",
+          "\"knip_version\": \"6\\.57\\.0\""
+        ]
+      }
+    },
+    {
+      "name": "Knip 5 lists unused files apart and they are counted",
+      "kind": "fail",
+      "setup": "node -e \"const fs=require('fs'),f='package.json',p=JSON.parse(fs.readFileSync(f,'utf8'));delete p.devDependencies;fs.writeFileSync(f,JSON.stringify(p,null,2)+'\\n')\" && mv node_modules node_modules.off && C=.knip-cache/har/knip/5.88.1/node_modules && mkdir -p $C/.bin && cp -R tools/knip $C/knip && ln -s ../knip/bin/knip.js $C/.bin/knip && node -e \"const fs=require('fs'),f='$C/knip/package.json',p=JSON.parse(fs.readFileSync(f,'utf8'));p.version='5.88.1';fs.writeFileSync(f,JSON.stringify(p))\" && printf 'export const orphan = 1;\\n' > src/orphan.js",
+      "cleanup": "rm -rf node_modules .knip-cache && mv node_modules.off node_modules",
+      "env": {
+        "XDG_CACHE_HOME": ".knip-cache",
+        "npm_config_registry": "http://127.0.0.1:9/",
+        "npm_config_fetch_retries": "0",
+        "HARNESS_KNIP_VERSION": "5.88.1"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"failed\"",
+          "\"knip_version\": \"5\\.88\\.1\"",
+          "\"files\": 1",
+          "\"file\": \"src\\/orphan\\.js\""
+        ]
+      }
+    },
+    {
+      "name": "a HARNESS_KNIP_VERSION other than the repo's Knip is refused",
+      "kind": "fail",
+      "env": {
+        "HARNESS_KNIP_VERSION": "6.50.0"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"error\"",
+          "HARNESS_KNIP_VERSION is 6\\.50\\.0 but the repo installs Knip 6\\.57\\.0"
+        ]
+      }
+    },
+    {
+      "name": "dependencies that are not installed",
+      "kind": "tool-missing",
+      "setup": "mv node_modules node_modules.off",
+      "cleanup": "rm -rf node_modules && mv node_modules.off node_modules",
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"error\"",
+          "The project's dependencies are not installed"
+        ]
+      }
+    },
+    {
+      "name": "knip in package.json but not in node_modules",
+      "kind": "tool-missing",
+      "setup": "mv node_modules/.bin/knip .off-bin-knip && mv node_modules/knip .off-knip",
+      "cleanup": "mv .off-bin-knip node_modules/.bin/knip && mv .off-knip node_modules/knip",
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"error\"",
+          "Knip is in package\\.json but not installed in node_modules"
+        ]
+      }
+    },
+    {
+      "name": "no Knip in the repo and the install failing",
+      "kind": "tool-missing",
+      "setup": "node -e \"const fs=require('fs'),f='package.json',p=JSON.parse(fs.readFileSync(f,'utf8'));delete p.devDependencies;fs.writeFileSync(f,JSON.stringify(p,null,2)+'\\n')\" && mv node_modules node_modules.off",
+      "cleanup": "rm -rf node_modules .knip-cache && mv node_modules.off node_modules",
+      "env": {
+        "XDG_CACHE_HOME": ".knip-cache",
+        "npm_config_registry": "http://127.0.0.1:9/",
+        "npm_config_fetch_retries": "0",
+        "HARNESS_KNIP_VERSION": "6.57.98"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"error\"",
+          "Could not install knip@6\\.57\\.98 with npm"
+        ]
+      }
+    },
+    {
+      "name": "a report-only switch that is not 0 or 1 is refused",
+      "kind": "fail",
+      "env": {
+        "HARNESS_KNIP_REPORT_ONLY": "yes"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"error\"",
+          "HARNESS_KNIP_REPORT_ONLY must be 0 or 1 \\(got 'yes'\\)"
+        ]
+      }
+    },
+    {
+      "name": "a version that is not a release is refused",
+      "kind": "fail",
+      "env": {
+        "HARNESS_KNIP_VERSION": "latest"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"error\"",
+          "HARNESS_KNIP_VERSION must be a Knip release"
+        ]
+      }
+    },
+    {
+      "name": "a folder outside the repo is refused",
+      "kind": "fail",
+      "env": {
+        "HARNESS_KNIP_DIR": "../elsewhere"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"error\"",
+          "HARNESS_KNIP_DIR must be a folder inside the repo"
+        ]
+      }
+    },
+    {
+      "name": "a folder that does not exist is refused",
+      "kind": "fail",
+      "env": {
+        "HARNESS_KNIP_DIR": "apps/web"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"error\"",
+          "HARNESS_KNIP_DIR folder 'apps\\/web' not found"
+        ]
+      }
+    },
+    {
+      "name": "no-exit-code is refused in favour of report only",
+      "kind": "fail",
+      "env": {
+        "HARNESS_KNIP_ARGS": "--no-exit-code"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"error\"",
+          "cannot set --no-exit-code: use HARNESS_KNIP_REPORT_ONLY=1"
+        ]
+      }
+    },
+    {
+      "name": "a reporter option is refused",
+      "kind": "fail",
+      "env": {
+        "HARNESS_KNIP_ARGS": "--reporter compact"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"error\"",
+          "cannot set --reporter: the stage sets Knip's reporter and output itself"
+        ]
+      }
+    },
+    {
+      "name": "fix is refused",
+      "kind": "fail",
+      "env": {
+        "HARNESS_KNIP_ARGS": "--fix --allow-remove-files"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"error\"",
+          "cannot set --fix: the stage only reports"
+        ]
+      }
+    },
+    {
+      "name": "directory is refused in favour of HARNESS_KNIP_DIR",
+      "kind": "fail",
+      "env": {
+        "HARNESS_KNIP_ARGS": "--directory=web"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"error\"",
+          "cannot set --directory=web: use HARNESS_KNIP_DIR"
+        ]
+      }
+    },
+    {
+      "name": "quotes in the options are refused",
+      "kind": "fail",
+      "env": {
+        "HARNESS_KNIP_ARGS": "--workspace \"packages/*\""
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"error\"",
+          "write it without quotes"
+        ]
+      }
+    }
+  ]
+}
