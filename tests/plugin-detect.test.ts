@@ -34,7 +34,7 @@ describe('plugin detect rules (#661)', () => {
   it('every bundled plugin manifest with a detect rule parses, and the file-marker tools all have one', () => {
     const withDetect = listPluginIds().filter((id) => readPluginManifest(id).detect !== undefined);
     expect(withDetect).toEqual(
-      expect.arrayContaining(['codeql', 'actionlint', 'axe', 'cypress', 'gitleaks', 'gosec', 'hadolint', 'osv-scanner', 'lighthouse', 'knip', 'playwright', 'qodo', 'semgrep', 'shellcheck', 'snyk', 'sonarcloud', 'trivy', 'wiz', 'zap', 'zizmor', 'bandit', 'checkov', 'grype']),
+      expect.arrayContaining(['codeql', 'actionlint', 'axe', 'cloudsmith', 'cypress', 'gitleaks', 'gosec', 'hadolint', 'osv-scanner', 'lighthouse', 'knip', 'playwright', 'qodo', 'semgrep', 'shellcheck', 'snyk', 'sonarcloud', 'trivy', 'wiz', 'zap', 'zizmor', 'bandit', 'checkov', 'grype']),
     );
   });
 
@@ -52,6 +52,18 @@ describe('plugin detect rules (#661)', () => {
     expect(matchPluginDetect(repo, { packageDependencies: ['cypress', 'playwright'] })).toEqual([
       'cypress in package.json',
     ]);
+  });
+
+  it('matches a file whose text matches a contents pattern', () => {
+    const rule = { contents: [{ path: '.npmrc', pattern: '^\\s*registry\\s*=\\s*https://npm\\.cloudsmith\\.io/' }] };
+    expect(PluginDetectSchema.safeParse(rule).success).toBe(true);
+    expect(PluginDetectSchema.safeParse({ contents: [{ path: '.npmrc', pattern: '(' }] }).success).toBe(false);
+    expect(matchPluginDetect(repo, rule)).toEqual([]);
+    write('.npmrc', '@acme:registry=https://npm.cloudsmith.io/acme/private/\n');
+    expect(matchPluginDetect(repo, rule)).toEqual([]);
+    write('.npmrc', 'save-exact=true\nregistry=https://npm.cloudsmith.io/acme/npm/\n');
+    expect(matchPluginDetect(repo, rule)).toEqual(['.npmrc']);
+    expect(detectPlugins(repo).map((plugin) => plugin.id)).toContain('cloudsmith');
   });
 
   it('finds nothing in an empty repository, even with an unreadable package.json', () => {

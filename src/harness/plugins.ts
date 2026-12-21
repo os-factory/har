@@ -66,10 +66,26 @@ export const PluginDetectSchema = z
     paths: z.array(RepoRelativePathSchema).optional(),
     /** Package names looked up in the root package.json's dependency sections. */
     packageDependencies: z.array(z.string().min(1)).optional(),
+    /** A repo-relative file whose text matches a regex (multiline), e.g. `.npmrc` naming a registry. */
+    contents: z
+      .array(
+        z.object({
+          path: RepoRelativePathSchema,
+          pattern: z.string().min(1).refine((value) => {
+            try {
+              new RegExp(value, 'm');
+              return true;
+            } catch {
+              return false;
+            }
+          }, 'detect.contents pattern must be a valid regex'),
+        }),
+      )
+      .optional(),
   })
   .refine(
-    (value) => (value.paths?.length ?? 0) + (value.packageDependencies?.length ?? 0) > 0,
-    'detect needs at least one of paths or packageDependencies',
+    (value) => (value.paths?.length ?? 0) + (value.packageDependencies?.length ?? 0) + (value.contents?.length ?? 0) > 0,
+    'detect needs at least one of paths, packageDependencies or contents',
   );
 export type PluginDetect = z.infer<typeof PluginDetectSchema>;
 

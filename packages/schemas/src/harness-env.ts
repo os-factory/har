@@ -289,6 +289,12 @@ export const HarnessEnvSchema = z.object({
   HARNESS_KNIP_DIR: z.string().optional(),
   HARNESS_KNIP_VERSION: z.string().optional(),
   HARNESS_KNIP_REPORT_ONLY: z.string().optional(),
+  // Cloudsmith plugin (CLOUDSMITH_API_KEY stays in the environment, never here)
+  HARNESS_CLOUDSMITH_REPO: z.string().optional(),
+  HARNESS_CLOUDSMITH_REGISTRY_URL: z.string().optional(),
+  HARNESS_CLOUDSMITH_API_URL: z.string().optional(),
+  HARNESS_CLOUDSMITH_PROJECT_DIR: z.string().optional(),
+  HARNESS_CLOUDSMITH_SCAN_WAIT: z.string().optional(),
 
   // Xcode / iOS Simulator
   HARNESS_XCODE_WORKSPACE: z.string().optional(),

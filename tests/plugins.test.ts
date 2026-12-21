@@ -659,6 +659,29 @@ describe('plugins', () => {
     expect(findPhantomVerificationStageIds(registry)).toEqual([]);
   });
 
+  it('applies cloudsmith plugin to a scaffolded harness', () => {
+    const repoPath = makeTempRepo('har-cloudsmith');
+    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'cli' });
+
+    const result = applyPlugin(repoPath, 'cloudsmith', { skipCi: true });
+
+    expect(result.pluginId).toBe('cloudsmith');
+    expect(result.stageId).toBe('package-policy');
+    expect(result.docsPath).toBe('.har/stages/CLOUDSMITH.md');
+    expect(fs.existsSync(path.join(repoPath, '.har', 'stages', 'CLOUDSMITH.md'))).toBe(true);
+    const stat = fs.statSync(path.join(repoPath, '.har', 'stages', 'package-policy.sh'));
+    expect(stat.mode & 0o111).not.toBe(0);
+
+    const registry = readStageRegistry(repoPath);
+    expect(registry.stages.find((s) => s.id === 'package-policy')).toMatchObject({
+      id: 'package-policy',
+      kind: 'test',
+      script: 'stages/package-policy.sh',
+    });
+    expect(verifyGate(repoPath)).toContain('package-policy@full');
+    expect(findPhantomVerificationStageIds(registry)).toEqual([]);
+  });
+
   it('sonarcloud keeps an existing sonar-project.properties', () => {
     const repoPath = makeTempRepo('har-sonarcloud-existing');
     scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'cli' });
@@ -882,7 +905,7 @@ describe('plugins', () => {
   it('every shipped plugin manifest passes schema validation', () => {
     const ids = listPluginIds();
     expect(ids).toEqual(
-      expect.arrayContaining(['playwright', 'rocketsim', 'gitleaks', 'trivy', 'osv-scanner', 'semgrep', 'sonarcloud', 'cypress', 'ticket-review', 'hadolint', 'shellcheck', 'codeql', 'wiz', 'snyk', 'gosec', 'knip', 'zap', 'coderabbit', 'zizmor', 'nuclei', 'bandit', 'checkov', 'grype', 'trufflehog', 'actionlint', 'axe', 'lighthouse']),
+      expect.arrayContaining(['playwright', 'rocketsim', 'gitleaks', 'trivy', 'osv-scanner', 'semgrep', 'sonarcloud', 'cypress', 'ticket-review', 'hadolint', 'shellcheck', 'codeql', 'wiz', 'snyk', 'gosec', 'knip', 'cloudsmith', 'zap', 'coderabbit', 'zizmor', 'nuclei', 'bandit', 'checkov', 'grype', 'trufflehog', 'actionlint', 'axe', 'lighthouse']),
     );
 
     for (const id of ids) {
