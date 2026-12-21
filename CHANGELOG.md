@@ -1,3 +1,16 @@
+## [2.27.0](https://github.com/os-factory/har/compare/v2.26.0...v2.27.0) (2026-12-21)
+
+### Features
+
+* **plugins:** add the actionlint plugin, GitHub Actions workflow checks set up like the repo's CI ([#773](https://github.com/os-factory/har/issues/773)) ([db5c188](https://github.com/os-factory/har/commit/db5c18844f41999552a0f6fa400361bbcfcc5d8f))
+* **plugins:** add the axe plugin, accessibility scans of the slot's app set up like the repo's CI ([#774](https://github.com/os-factory/har/issues/774)) ([2b1f869](https://github.com/os-factory/har/commit/2b1f869b4f8f6f050242b82dd94d21bd2f10bba9))
+* **plugins:** add the Cloudsmith plugin, checking npm packages against the team's Cloudsmith policies ([#777](https://github.com/os-factory/har/issues/777)) ([3d783c1](https://github.com/os-factory/har/commit/3d783c19214d94f8e11881d1eeca5c872488ce1e))
+* **plugins:** add the gosec plugin, a Go security scan run like the repo's CI ([#772](https://github.com/os-factory/har/issues/772)) ([d191456](https://github.com/os-factory/har/commit/d1914568dec44a330a47d178c3257367a2e27257))
+* **plugins:** add the Knip plugin, an unused-code stage run like the repo's CI ([#776](https://github.com/os-factory/har/issues/776)) ([632bbb3](https://github.com/os-factory/har/commit/632bbb317fe7914e25f2b8c345d95f2b7a8f0562))
+* **plugins:** add the Lighthouse CI plugin, a web-audit stage that runs lhci against the slot's app ([#775](https://github.com/os-factory/har/issues/775)) ([74b834b](https://github.com/os-factory/har/commit/74b834bc04f374fb6c66884bf18002bc2ae1b22c))
+* **plugins:** add the Snyk plugin, Snyk Open Source, Code and IaC scans gated on the repo's threshold ([#771](https://github.com/os-factory/har/issues/771)) ([3fbae77](https://github.com/os-factory/har/commit/3fbae77f684bba54cb124609d8dbd77f59512eef))
+* **plugins:** add the Wiz plugin, a wizcli scan gated by the team's Wiz policies ([#770](https://github.com/os-factory/har/issues/770)) ([b90ddf5](https://github.com/os-factory/har/commit/b90ddf5175e1e1cefb750d5fd1fd651535486e84))
+
 ## [2.26.0](https://github.com/os-factory/har/compare/v2.25.0...v2.26.0) (2026-12-21)
 
 ### Features
