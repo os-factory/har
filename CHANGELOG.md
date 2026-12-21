@@ -1,3 +1,9 @@
+## [2.24.0](https://github.com/os-factory/har/compare/v2.23.0...v2.24.0) (2026-12-21)
+
+### Features
+
+* add CodeRabbit code review plugin ([#760](https://github.com/os-factory/har/issues/760)) ([7f932ed](https://github.com/os-factory/har/commit/7f932ed75d982e210007906d38228fb77c926d10))
+
 ## [2.23.0](https://github.com/os-factory/har/compare/v2.22.0...v2.23.0) (2026-12-21)
 
 ### Features
