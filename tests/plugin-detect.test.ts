@@ -34,7 +34,7 @@ describe('plugin detect rules (#661)', () => {
   it('every bundled plugin manifest with a detect rule parses, and the file-marker tools all have one', () => {
     const withDetect = listPluginIds().filter((id) => readPluginManifest(id).detect !== undefined);
     expect(withDetect).toEqual(
-      expect.arrayContaining(['codeql', 'cypress', 'gitleaks', 'hadolint', 'osv-scanner', 'playwright', 'qodo', 'semgrep', 'shellcheck', 'snyk', 'sonarcloud', 'trivy', 'wiz', 'zap', 'zizmor', 'bandit', 'checkov', 'grype']),
+      expect.arrayContaining(['codeql', 'cypress', 'gitleaks', 'gosec', 'hadolint', 'osv-scanner', 'playwright', 'qodo', 'semgrep', 'shellcheck', 'snyk', 'sonarcloud', 'trivy', 'wiz', 'zap', 'zizmor', 'bandit', 'checkov', 'grype']),
     );
   });
 
