@@ -37,6 +37,7 @@ import { resolveHarnessRoot } from '../harness/manifest';
 import { collectPluginSessionNotes } from '../harness/plugin-ledger';
 import { runDoctor, summarizeDoctorReport } from '../harness/doctor';
 import { ensureCommitGateHooks } from './commit-gate-onboarding';
+import { describeGateHooksRefresh, refreshGateHooks } from './hooks';
 import { describeAgentTelemetryRoute } from './telemetry-route';
 import { getArtifactsDir } from '../harness/stages';
 import { resolveVerifyLinePlan } from '../harness/verify-line';
@@ -709,6 +710,8 @@ export class RunService {
     let proof: VerificationRunResult['proof'];
     let proofNote: VerificationRunResult['proofNote'];
     let proofHint: VerificationRunResult['proofHint'];
+    // BE-3893: keep the clone's commit-gate hooks current (HAR_SKIP_GATE=1 must give a reason).
+    const hooksRefreshed = describeGateHooksRefresh(refreshGateHooks(options.repoPath));
     let proofPublish: VerificationRunResult['proofPublish'];
     let verifyLineOutcome: VerificationRunResult['verifyLine'];
     if (verification) {
@@ -801,6 +804,7 @@ export class RunService {
       ...(proof ? { proof } : {}),
       ...(proofNote ? { proofNote } : {}),
       ...(proofHint ? { proofHint } : {}),
+      ...(hooksRefreshed ? { hooksRefreshed } : {}),
       ...(proofPublish ? { proofPublish } : {}),
       ...(verifyLineOutcome ? { verifyLine: verifyLineOutcome } : {}),
     };

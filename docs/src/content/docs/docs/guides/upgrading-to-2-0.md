@@ -94,7 +94,7 @@ is skipped. Crash reports come last, after the harness is updated:
   passed a full verify. `warn` lets an unverified commit through with a warning;
   `block` refuses it in agent slots and warns in the main checkout (set
   `commitGate.scope` to `all` to block there too). `HAR_SKIP_GATE=1` or
-  `git commit --no-verify` bypasses it.
+  `git commit --no-verify` bypasses it, and the commit is recorded.
 - **Proofs.** Turning them on installs a pinned `git factory` under
   `~/.har/factory-proof` and adds a notes fetch refspec and `notes.rewriteRef` to
   the repository's git config; each passing full verify then writes a git note on

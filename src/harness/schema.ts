@@ -11,3 +11,4 @@ export * from '../../packages/schemas/src/telemetry-destinations';
 export * from '../../packages/schemas/src/session-context';
 export * from '../../packages/schemas/src/work-context';
 export * from '../../packages/schemas/src/ingest-v2';
+export * from '../../packages/schemas/src/gate-skip';
