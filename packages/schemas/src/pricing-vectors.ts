@@ -8,7 +8,8 @@ import { estimateModelCostUsd, GENAI_PRICES_LABEL, type ModelUsageTotals } from 
  * generated rows; Mission Control's tests fail when it is out of date.
  *
  * Token buckets are disjoint, as every HAR producer reports them: uncached
- * input, output, cache reads, cache writes.
+ * input, output, cache reads, cache writes. When present,
+ * `tokensCacheCreation1h` is the 1-hour-TTL subset of `tokensCacheCreation`.
  */
 
 export interface PricingVectorCase {
@@ -19,6 +20,8 @@ export interface PricingVectorCase {
   tokensOutput: number;
   tokensCacheRead: number;
   tokensCacheCreation: number;
+  /** Subset of `tokensCacheCreation` written with the 1-hour TTL (Anthropic `ephemeral_1h`). */
+  tokensCacheCreation1h?: number;
 }
 
 export interface PricingVector extends PricingVectorCase {
@@ -28,11 +31,18 @@ export interface PricingVector extends PricingVectorCase {
   pricedWith: string;
 }
 
-const T = (tokensInput: number, tokensOutput: number, tokensCacheRead = 0, tokensCacheCreation = 0) => ({
+const T = (
+  tokensInput: number,
+  tokensOutput: number,
+  tokensCacheRead = 0,
+  tokensCacheCreation = 0,
+  tokensCacheCreation1h?: number,
+) => ({
   tokensInput,
   tokensOutput,
   tokensCacheRead,
   tokensCacheCreation,
+  ...(tokensCacheCreation1h !== undefined ? { tokensCacheCreation1h } : {}),
 });
 
 export const PRICING_VECTOR_CASES: readonly PricingVectorCase[] = [
@@ -41,6 +51,9 @@ export const PRICING_VECTOR_CASES: readonly PricingVectorCase[] = [
   { provider: 'claude_code', model: 'claude-sonnet-4-5-20250929', ...T(250_000, 4_000, 10_000, 0) },
   { provider: 'claude_code', model: 'claude-opus-4-1', ...T(3_000, 1_500, 120_000, 8_000) },
   { provider: 'claude_code', model: 'claude-haiku-4-5', ...T(20_000, 2_000, 0, 0) },
+  // 1-hour cache writes (`tokensCacheCreation1h` is a subset of `tokensCacheCreation`).
+  { provider: 'claude_code', model: 'claude-sonnet-4-5', ...T(1_200, 800, 45_000, 3_000, 3_000) },
+  { provider: 'claude_code', model: 'claude-opus-5-5', ...T(2_000, 1_000, 40_000, 10_000, 6_000) },
   { provider: 'codex', model: 'gpt-5', ...T(12_000, 3_000, 40_000, 0) },
   { provider: 'codex', model: 'gpt-5-codex', ...T(8_000, 2_500, 64_000, 0) },
   { provider: 'codex', model: 'gpt-4.1', ...T(5_000, 1_000) },
@@ -59,6 +72,9 @@ export function generatePricingVectors(cases: readonly PricingVectorCase[] = PRI
       tokensOutput: vector.tokensOutput,
       tokensCacheRead: vector.tokensCacheRead,
       tokensCacheCreation: vector.tokensCacheCreation,
+      ...(vector.tokensCacheCreation1h !== undefined
+        ? { tokensCacheCreation1h: vector.tokensCacheCreation1h }
+        : {}),
     };
     return {
       ...vector,
