@@ -1,3 +1,9 @@
+## [2.23.0](https://github.com/os-factory/har/compare/v2.22.0...v2.23.0) (2026-12-21)
+
+### Features
+
+* add Qodo local review plugin ([#744](https://github.com/os-factory/har/issues/744)) ([f0c9972](https://github.com/os-factory/har/commit/f0c9972d311cc08f5d60a0c223a84b26045936dd))
+
 ## [2.22.0](https://github.com/os-factory/har/compare/v2.21.0...v2.22.0) (2026-12-21)
 
 ### Features
