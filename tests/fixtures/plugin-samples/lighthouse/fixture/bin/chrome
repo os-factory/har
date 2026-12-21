@@ -1,0 +1,3 @@
+#!/bin/sh
+# Stand-in for Chrome in the lighthouse plugin samples: the stand-in lhci never starts it.
+echo "Google Chrome 159.0.8154.108"

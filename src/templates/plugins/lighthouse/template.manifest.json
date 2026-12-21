@@ -1,0 +1,71 @@
+{
+  "id": "lighthouse",
+  "verificationStages": [
+    "web-audit"
+  ],
+  "stages": [
+    {
+      "id": "web-audit",
+      "kind": "test",
+      "description": "Lighthouse CI audit of the slot's running app with the repo's lighthouserc assertions (performance, accessibility, best practices, SEO)",
+      "script": "stages/web-audit.sh",
+      "requiresAgentId": true,
+      "reuse": false,
+      "artifacts": [
+        {
+          "path": ".har/artifacts/web-audit",
+          "kind": "directory",
+          "description": "Lighthouse reports (HTML and JSON per run), assertion results, the run plan and the lhci log"
+        },
+        {
+          "path": ".har/artifacts/web-audit/reports",
+          "kind": "report"
+        },
+        {
+          "path": ".har/artifacts/web-audit/lhci.log",
+          "kind": "log"
+        }
+      ],
+      "tier": "full"
+    }
+  ],
+  "files": [
+    {
+      "src": ".har/stages/web-audit.sh",
+      "dest": ".har/stages/web-audit.sh",
+      "executable": true
+    },
+    {
+      "src": ".har/stages/web-audit-serve.cjs",
+      "dest": ".har/stages/web-audit-serve.cjs"
+    },
+    {
+      "src": ".har/stages/LIGHTHOUSE.md",
+      "dest": ".har/stages/LIGHTHOUSE.md"
+    }
+  ],
+  "nextSteps": [
+    "If the repo runs Lighthouse CI in CI (lhci autorun, treosh/lighthouse-ci-action), copy its config path, URLs, number of runs, budgets file and Chrome flags into .har/harness.env, make har env launch serve the app the way CI serves it, and report what can't be copied. This takes priority over making the stage pass. Read .har/stages/LIGHTHOUSE.md for the adaptation guide",
+    "har env launch 1",
+    "har env run-stage 1 web-audit",
+    "Open .har/artifacts/web-audit/reports/ for the Lighthouse reports and assertion-results.json for what failed"
+  ],
+  "docsPath": ".har/stages/LIGHTHOUSE.md",
+  "detect": {
+    "paths": [
+      "lighthouserc.js",
+      "lighthouserc.cjs",
+      "lighthouserc.json",
+      "lighthouserc.yml",
+      "lighthouserc.yaml",
+      ".lighthouserc.js",
+      ".lighthouserc.cjs",
+      ".lighthouserc.json",
+      ".lighthouserc.yml",
+      ".lighthouserc.yaml"
+    ],
+    "packageDependencies": [
+      "@lhci/cli"
+    ]
+  }
+}

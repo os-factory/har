@@ -70,6 +70,7 @@ describe('onboarding welcome', () => {
     expect(ids).toContain('trufflehog');
     expect(ids).toContain('actionlint');
     expect(ids).toContain('axe');
+    expect(ids).toContain('lighthouse');
     expect(ids).toContain('cypress');
     expect(ids).toContain('ticket-review');
     expect(ids).toContain('qodo');
