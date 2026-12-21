@@ -58,6 +58,7 @@ describe('onboarding welcome', () => {
     expect(ids).toContain('osv-scanner');
     expect(ids).toContain('semgrep');
     expect(ids).toContain('sonarcloud');
+    expect(ids).toContain('wiz');
     expect(ids).toContain('zap');
     expect(ids).toContain('zizmor');
     expect(ids).toContain('nuclei');
