@@ -1,3 +1,9 @@
+## [2.22.0](https://github.com/os-factory/har/compare/v2.21.0...v2.22.0) (2026-12-21)
+
+### Features
+
+* **hooks:** BE-3893 record every commit made past the commit gate ([#762](https://github.com/os-factory/har/issues/762)) ([f530068](https://github.com/os-factory/har/commit/f530068f162dcc6bfd2809add9c5962f4821d4a5)), closes [kernoio/becore#2753](https://github.com/kernoio/becore/issues/2753)
+
 ## [2.21.0](https://github.com/os-factory/har/compare/v2.20.1...v2.21.0) (2026-12-18)
 
 ### Features
