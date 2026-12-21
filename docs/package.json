@@ -29,12 +29,12 @@
     "@fontsource/instrument-serif": "^5.3.1",
     "astro": "^7.4.14",
     "mermaid": "^12.4.1",
-    "posthog-js": "^1.457.10",
+    "posthog-js": "^1.458.10",
     "sharp": "^0.35.6"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
-    "@playwright/test": "^1.65.2",
+    "@playwright/test": "^1.66.0",
     "axe-core": "^4.14.1",
     "typescript": "^6.0.3"
   }
