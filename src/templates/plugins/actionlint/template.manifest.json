@@ -1,0 +1,55 @@
+{
+  "id": "actionlint",
+  "verificationStages": [
+    "workflow-lint"
+  ],
+  "stages": [
+    {
+      "id": "workflow-lint",
+      "kind": "test",
+      "description": "actionlint check of the GitHub Actions workflows in the work dir (syntax, expressions, runner labels, action inputs, ShellCheck and pyflakes on run: scripts when installed)",
+      "script": "stages/workflow-lint.sh",
+      "requiresAgentId": true,
+      "artifacts": [
+        {
+          "path": ".har/artifacts/workflow-lint",
+          "kind": "directory",
+          "description": "actionlint JSON report and log"
+        },
+        {
+          "path": ".har/artifacts/workflow-lint/actionlint.json",
+          "kind": "report"
+        },
+        {
+          "path": ".har/artifacts/workflow-lint/actionlint.log",
+          "kind": "log"
+        }
+      ],
+      "tier": "quick"
+    }
+  ],
+  "files": [
+    {
+      "src": ".har/stages/workflow-lint.sh",
+      "dest": ".har/stages/workflow-lint.sh",
+      "executable": true
+    },
+    {
+      "src": ".har/stages/ACTIONLINT.md",
+      "dest": ".har/stages/ACTIONLINT.md"
+    }
+  ],
+  "nextSteps": [
+    "If the repo runs actionlint in CI, copy its version, config file, ignore patterns, files, ShellCheck and pyflakes setup and failure mode into .har/harness.env, and report what can't be copied. CI on GitHub's ubuntu runners or in the rhysd/actionlint image runs ShellCheck on run: scripts, so set HARNESS_ACTIONLINT_REQUIRE to match. This takes priority over making the stage pass. Read .har/stages/ACTIONLINT.md for the adaptation guide",
+    "har env launch 1",
+    "./.har/stages/workflow-lint.sh 1",
+    "Open .har/artifacts/workflow-lint/actionlint.json for the problems actionlint found"
+  ],
+  "docsPath": ".har/stages/ACTIONLINT.md",
+  "detect": {
+    "paths": [
+      ".github/actionlint.yaml",
+      ".github/actionlint.yml"
+    ]
+  }
+}

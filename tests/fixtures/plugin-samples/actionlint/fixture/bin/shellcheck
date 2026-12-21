@@ -1,0 +1,3 @@
+#!/bin/sh
+# Stand-in for ShellCheck 0.12.0 (bin/actionlint reports its findings).
+case "$1" in --version) printf "ShellCheck - shell script analysis tool\nversion: 0.12.0\n" ;; esac

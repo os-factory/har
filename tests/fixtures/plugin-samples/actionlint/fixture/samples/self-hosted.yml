@@ -1,0 +1,7 @@
+name: self-hosted
+on: push
+jobs:
+  build:
+    runs-on: fixture-runner
+    steps:
+      - run: make

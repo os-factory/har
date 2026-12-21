@@ -179,6 +179,17 @@ export const HarnessEnvSchema = z.object({
   HARNESS_TRUFFLEHOG_SINCE: z.string().optional(),
   HARNESS_TRUFFLEHOG_ARGS: z.string().optional(),
   HARNESS_TRUFFLEHOG_MEMORY_MB: z.string().optional(),
+  // actionlint plugin
+  HARNESS_ACTIONLINT_VERSION: z.string().optional(),
+  HARNESS_ACTIONLINT_BIN: z.string().optional(),
+  HARNESS_ACTIONLINT_CONFIG: z.string().optional(),
+  HARNESS_ACTIONLINT_IGNORE: z.string().optional(),
+  HARNESS_ACTIONLINT_FILES: z.string().optional(),
+  HARNESS_ACTIONLINT_SHELLCHECK: z.string().optional(),
+  HARNESS_ACTIONLINT_SHELLCHECK_OPTS: z.string().optional(),
+  HARNESS_ACTIONLINT_PYFLAKES: z.string().optional(),
+  HARNESS_ACTIONLINT_REQUIRE: z.string().optional(),
+  HARNESS_ACTIONLINT_REPORT_ONLY: z.string().optional(),
   // SonarQube Cloud plugin (SONAR_TOKEN stays in the environment, never here)
   HARNESS_SONAR_ORGANIZATION: z.string().optional(),
   HARNESS_SONAR_PROJECT_KEY: z.string().optional(),

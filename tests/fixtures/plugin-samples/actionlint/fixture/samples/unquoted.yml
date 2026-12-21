@@ -1,0 +1,9 @@
+name: unquoted
+on: push
+jobs:
+  greet:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo $GREETING
+        env:
+          GREETING: hello
