@@ -1,0 +1,13 @@
+# Nuclei settings for the nuclei-scan stage (see .har/stages/NUCLEI.md).
+# Any nuclei flag works here, in its long form without the dash (`nuclei -h`).
+
+# Templates to run: folders or files of the pinned nuclei-templates release
+# (HARNESS_NUCLEI_TEMPLATES_VERSION), or your own, relative to the repo root.
+templates:
+  - http/exposures/
+  - http/misconfiguration/
+
+# Accepted findings: <template-id>, or <template-id>:<matcher-name> for one
+# matcher, drop out of the results. Note why next to each one.
+# exclude-matchers:
+#   - git-config            # public repo, the config holds nothing private

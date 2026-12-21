@@ -339,6 +339,30 @@ describe('plugins', () => {
     expect(findPhantomVerificationStageIds(registry)).toEqual([]);
   });
 
+  it('applies nuclei plugin to a scaffolded harness', () => {
+    const repoPath = makeTempRepo('har-nuclei');
+    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'default' });
+
+    const result = applyPlugin(repoPath, 'nuclei', { skipCi: true });
+
+    expect(result.pluginId).toBe('nuclei');
+    expect(result.stageId).toBe('nuclei-scan');
+    expect(result.docsPath).toBe('.har/stages/NUCLEI.md');
+    expect(fs.existsSync(path.join(repoPath, '.har', 'stages', 'NUCLEI.md'))).toBe(true);
+    expect(fs.existsSync(path.join(repoPath, '.nuclei', 'config.yaml'))).toBe(true);
+    const stat = fs.statSync(path.join(repoPath, '.har', 'stages', 'nuclei-scan.sh'));
+    expect(stat.mode & 0o111).not.toBe(0);
+
+    const registry = readStageRegistry(repoPath);
+    expect(registry.stages.find((s) => s.id === 'nuclei-scan')).toMatchObject({
+      id: 'nuclei-scan',
+      kind: 'test',
+      script: 'stages/nuclei-scan.sh',
+    });
+    expect(verifyGate(repoPath)).toContain('nuclei-scan@full');
+    expect(findPhantomVerificationStageIds(registry)).toEqual([]);
+  });
+
   it('applies zap plugin to a scaffolded harness', () => {
     const repoPath = makeTempRepo('har-zap');
     scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'default' });
@@ -586,7 +610,7 @@ describe('plugins', () => {
   it('every shipped plugin manifest passes schema validation', () => {
     const ids = listPluginIds();
     expect(ids).toEqual(
-      expect.arrayContaining(['playwright', 'rocketsim', 'kerno', 'gitleaks', 'trivy', 'semgrep', 'sonarcloud', 'cypress', 'ticket-review', 'hadolint', 'shellcheck', 'zap', 'coderabbit', 'zizmor']),
+      expect.arrayContaining(['playwright', 'rocketsim', 'kerno', 'gitleaks', 'trivy', 'semgrep', 'sonarcloud', 'cypress', 'ticket-review', 'hadolint', 'shellcheck', 'zap', 'coderabbit', 'zizmor', 'nuclei']),
     );
 
     for (const id of ids) {
