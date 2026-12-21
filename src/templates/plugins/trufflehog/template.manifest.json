@@ -1,0 +1,46 @@
+{
+  "id": "trufflehog",
+  "verificationStages": [
+    "secrets-trufflehog"
+  ],
+  "stages": [
+    {
+      "id": "secrets-trufflehog",
+      "kind": "test",
+      "description": "TruffleHog secrets scan of the work dir, or of the commits since a ref (offline; HARNESS_TRUFFLEHOG_VERIFY=1 checks found secrets with their providers)",
+      "script": "stages/secrets-trufflehog.sh",
+      "requiresAgentId": true,
+      "artifacts": [
+        {
+          "path": ".har/artifacts/secrets-trufflehog",
+          "kind": "directory",
+          "description": "Redacted TruffleHog findings report and log"
+        },
+        {
+          "path": ".har/artifacts/secrets-trufflehog/report.json",
+          "kind": "report"
+        }
+      ],
+      "tier": "quick"
+    }
+  ],
+  "files": [
+    {
+      "src": ".har/stages/secrets-trufflehog.sh",
+      "dest": ".har/stages/secrets-trufflehog.sh",
+      "executable": true
+    },
+    {
+      "src": ".har/stages/TRUFFLEHOG.md",
+      "dest": ".har/stages/TRUFFLEHOG.md"
+    }
+  ],
+  "nextSteps": [
+    "Install TruffleHog: keep Docker running and the stage uses the trufflesecurity/trufflehog image, or brew install trufflehog",
+    "har env launch 1",
+    "./.har/stages/secrets-trufflehog.sh 1",
+    "Open .har/artifacts/secrets-trufflehog/report.json for findings (secret values are never written)",
+    "If the repo runs TruffleHog in CI, copy its version, extra_args and pull-request scope into .har/harness.env, ask the person before turning verification on, and report what can't be copied; otherwise keep the defaults. Accept known findings with a trufflehog:ignore comment or .trufflehog-exclude-paths. Read .har/stages/TRUFFLEHOG.md for the adaptation guide"
+  ],
+  "docsPath": ".har/stages/TRUFFLEHOG.md"
+}
