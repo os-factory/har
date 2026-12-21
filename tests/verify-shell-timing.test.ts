@@ -58,6 +58,7 @@ describe('plugin template stage scripts follow the 1.0 stage surface', () => {
     'src/templates/plugins/zap/.har/stages/dast.sh',
     'src/templates/plugins/zizmor/.har/stages/actions-security.sh',
     'src/templates/plugins/nuclei/.har/stages/nuclei-scan.sh',
+    'src/templates/plugins/bandit/.har/stages/python-sast.sh',
     'src/templates/plugins/cypress/.har/stages/cypress-e2e.sh',
     'src/templates/plugins/qodo/.har/stages/local-review.sh',
     'src/templates/plugins/codeql/.har/stages/code-scan.sh',
