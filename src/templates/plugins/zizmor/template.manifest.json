@@ -1,0 +1,54 @@
+{
+  "id": "zizmor",
+  "verificationStages": [
+    "actions-security"
+  ],
+  "stages": [
+    {
+      "id": "actions-security",
+      "kind": "test",
+      "description": "zizmor GitHub Actions security audit (every workflow and composite action in the work dir, offline by default)",
+      "script": "stages/actions-security.sh",
+      "requiresAgentId": true,
+      "artifacts": [
+        {
+          "path": ".har/artifacts/actions-security",
+          "kind": "directory",
+          "description": "zizmor JSON findings report and log"
+        },
+        {
+          "path": ".har/artifacts/actions-security/report.json",
+          "kind": "report"
+        }
+      ],
+      "tier": "quick"
+    }
+  ],
+  "files": [
+    {
+      "src": ".har/stages/actions-security.sh",
+      "dest": ".har/stages/actions-security.sh",
+      "executable": true
+    },
+    {
+      "src": ".har/stages/ZIZMOR.md",
+      "dest": ".har/stages/ZIZMOR.md"
+    }
+  ],
+  "nextSteps": [
+    "Install zizmor: keep Docker running and the stage uses the ghcr.io/zizmorcore/zizmor image, or brew install zizmor, or pipx install zizmor",
+    "har env launch 1",
+    "./.har/stages/actions-security.sh 1",
+    "Open .har/artifacts/actions-security/report.json for findings",
+    "If the repo runs zizmor in CI, copy its version, inputs, persona, config and threshold into .har/harness.env, ask the person before turning on online mode, and report what can't be copied; otherwise keep the defaults. Read .har/stages/ZIZMOR.md for the adaptation guide"
+  ],
+  "docsPath": ".har/stages/ZIZMOR.md",
+  "detect": {
+    "paths": [
+      "zizmor.yml",
+      "zizmor.yaml",
+      ".github/zizmor.yml",
+      ".github/zizmor.yaml"
+    ]
+  }
+}
