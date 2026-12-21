@@ -1,7 +1,7 @@
 # HAR Stages — authoring guide
 
 Stages are the harness's single vocabulary for runnable checks and lifecycle
-actions. Everything — shipped plugins (`playwright`, `cypress`, `rocketsim`, `gitleaks`, `hadolint`, `shellcheck`, `trivy`, `osv-scanner`, `semgrep`, `codeql`, `sonarcloud`, `wiz`, `zap`, `zizmor`, `nuclei`, `bandit`, `checkov`, `grype`, `trufflehog`, `ticket-review`, `coderabbit`), your
+actions. Everything — shipped plugins (`playwright`, `cypress`, `rocketsim`, `gitleaks`, `hadolint`, `shellcheck`, `trivy`, `osv-scanner`, `semgrep`, `codeql`, `sonarcloud`, `wiz`, `snyk`, `zap`, `zizmor`, `nuclei`, `bandit`, `checkov`, `grype`, `trufflehog`, `ticket-review`, `coderabbit`), your
 project's test/lint commands, bespoke validation scripts — registers in
 `.har/stages.json` with the same schema, and agents interact with stages only
 through that registry (CLI `har env verify`, MCP `har_run_stage` /
@@ -136,6 +136,7 @@ or `har env add-plugin semgrep` (SAST, any stack),
 or `har env add-plugin codeql` (CodeQL code scanning, any stack CodeQL supports),
 or `har env add-plugin sonarcloud` (SonarQube Cloud quality gate, any stack),
 or `har env add-plugin wiz` (Wiz CLI scan against the team's Wiz policies, any stack),
+or `har env add-plugin snyk` (Snyk Open Source, Code and IaC scans, any stack),
 or `har env add-plugin zap` (OWASP ZAP passive scan of the running app),
 or `har env add-plugin zizmor` (GitHub Actions workflow security, any stack),
 or `har env add-plugin nuclei` (Nuclei template scan of the running app),

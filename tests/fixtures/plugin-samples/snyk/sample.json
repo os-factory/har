@@ -1,0 +1,423 @@
+{
+  "cases": [
+    {
+      "name": "clean repo passes",
+      "kind": "pass",
+      "env": {
+        "HARNESS_SNYK_BIN": "bin/snyk",
+        "SNYK_TOKEN": "sample-token"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"outcome\": \"passed\"",
+          "\"snyk_version\": \"1\\.1310\\.0\"",
+          "\"products\": \\[\\s*\"open-source\"\\s*\\]",
+          "\"open-source\": 0"
+        ]
+      }
+    },
+    {
+      "name": "a vulnerable dependency committed fails",
+      "kind": "fail",
+      "setup": "node -e \"const fs=require('fs'),f='package.json',p=JSON.parse(fs.readFileSync(f,'utf8'));p.dependencies['fake-vuln-high']='1.0.0';fs.writeFileSync(f,JSON.stringify(p,null,2))\" && git add -A && git -c user.email=dev@example.com -c user.name=Fixture -c commit.gpgsign=false commit --no-verify -qm change",
+      "cleanup": "git reset -q --hard HEAD~1",
+      "env": {
+        "HARNESS_SNYK_BIN": "bin/snyk",
+        "SNYK_TOKEN": "sample-token"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"failed\"",
+          "\"failed_products\": \\[\\s*\"open-source\"",
+          "\"high\": 1",
+          "\"open-source\": 1"
+        ]
+      }
+    },
+    {
+      "name": "an uncommitted dependency change is scanned",
+      "kind": "fail",
+      "setup": "node -e \"const fs=require('fs'),f='package.json',p=JSON.parse(fs.readFileSync(f,'utf8'));p.dependencies['fake-vuln-high']='1.0.0';fs.writeFileSync(f,JSON.stringify(p,null,2))\"",
+      "cleanup": "git checkout -q -- package.json",
+      "env": {
+        "HARNESS_SNYK_BIN": "bin/snyk",
+        "SNYK_TOKEN": "sample-token"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"failed\""
+        ]
+      }
+    },
+    {
+      "name": "a severity threshold above the finding passes",
+      "kind": "pass",
+      "setup": "node -e \"const fs=require('fs'),f='package.json',p=JSON.parse(fs.readFileSync(f,'utf8'));p.dependencies['fake-vuln-high']='1.0.0';fs.writeFileSync(f,JSON.stringify(p,null,2))\"",
+      "cleanup": "git checkout -q -- package.json",
+      "env": {
+        "HARNESS_SNYK_BIN": "bin/snyk",
+        "SNYK_TOKEN": "sample-token",
+        "HARNESS_SNYK_SEVERITY_THRESHOLD": "critical"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"outcome\": \"passed\"",
+          "\"severity_threshold\": \"critical\""
+        ]
+      }
+    },
+    {
+      "name": "fail-on upgradable passes a finding with no upgrade",
+      "kind": "pass",
+      "setup": "node -e \"const fs=require('fs'),f='package.json',p=JSON.parse(fs.readFileSync(f,'utf8'));p.dependencies['fake-vuln-low']='1.0.0';fs.writeFileSync(f,JSON.stringify(p,null,2))\"",
+      "cleanup": "git checkout -q -- package.json",
+      "env": {
+        "HARNESS_SNYK_BIN": "bin/snyk",
+        "SNYK_TOKEN": "sample-token",
+        "HARNESS_SNYK_FAIL_ON": "upgradable"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"fail_on\": \"upgradable\"",
+          "\"low\": 1"
+        ]
+      }
+    },
+    {
+      "name": "an id ignored in the .snyk policy file passes",
+      "kind": "pass",
+      "setup": "node -e \"const fs=require('fs'),f='package.json',p=JSON.parse(fs.readFileSync(f,'utf8'));p.dependencies['fake-vuln-high']='1.0.0';fs.writeFileSync(f,JSON.stringify(p,null,2))\" && printf 'ignore:\\n  SNYK-JS-FAKEVULNHIGH-1:\\n    - \"*\":\\n        reason: sample\\n' >> .snyk",
+      "cleanup": "git checkout -q -- package.json .snyk",
+      "env": {
+        "HARNESS_SNYK_BIN": "bin/snyk",
+        "SNYK_TOKEN": "sample-token"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"outcome\": \"passed\""
+        ]
+      }
+    },
+    {
+      "name": "HARNESS_SNYK_POLICY_PATH points Snyk at another policy file",
+      "kind": "pass",
+      "setup": "node -e \"const fs=require('fs'),f='package.json',p=JSON.parse(fs.readFileSync(f,'utf8'));p.dependencies['fake-vuln-high']='1.0.0';fs.writeFileSync(f,JSON.stringify(p,null,2))\" && mkdir -p policy && printf 'ignore:\\n  SNYK-JS-FAKEVULNHIGH-1: []\\n' > policy/.snyk",
+      "cleanup": "git checkout -q -- package.json && rm -rf policy",
+      "env": {
+        "HARNESS_SNYK_BIN": "bin/snyk",
+        "SNYK_TOKEN": "sample-token",
+        "HARNESS_SNYK_POLICY_PATH": "policy/.snyk"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"outcome\": \"passed\""
+        ]
+      }
+    },
+    {
+      "name": "all projects finds a nested project's vulnerability",
+      "kind": "fail",
+      "setup": "mkdir -p packages/api && printf '{\"name\":\"api\",\"version\":\"1.0.0\",\"dependencies\":{\"fake-vuln-high\":\"1.0.0\"}}\\n' > packages/api/package.json",
+      "cleanup": "rm -rf packages",
+      "env": {
+        "HARNESS_SNYK_BIN": "bin/snyk",
+        "SNYK_TOKEN": "sample-token",
+        "HARNESS_SNYK_ALL_PROJECTS": "1"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"all_projects\": true",
+          "\"outcome\": \"failed\""
+        ]
+      }
+    },
+    {
+      "name": "an excluded folder stays out of all projects",
+      "kind": "pass",
+      "setup": "mkdir -p packages/api && printf '{\"name\":\"api\",\"version\":\"1.0.0\",\"dependencies\":{\"fake-vuln-high\":\"1.0.0\"}}\\n' > packages/api/package.json",
+      "cleanup": "rm -rf packages",
+      "env": {
+        "HARNESS_SNYK_BIN": "bin/snyk",
+        "SNYK_TOKEN": "sample-token",
+        "HARNESS_SNYK_ALL_PROJECTS": "1",
+        "HARNESS_SNYK_EXCLUDE": "packages"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"outcome\": \"passed\""
+        ]
+      }
+    },
+    {
+      "name": "Snyk Code finds an issue and fails",
+      "kind": "fail",
+      "setup": "printf 'const x = \"FAKE_SNYK_CODE_ISSUE\";\\n' > src/bad.js",
+      "cleanup": "rm -f src/bad.js",
+      "env": {
+        "HARNESS_SNYK_BIN": "bin/snyk",
+        "SNYK_TOKEN": "sample-token",
+        "HARNESS_SNYK_PRODUCTS": "open-source,code"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"failed_products\": \\[\\s*\"code\"",
+          "\"code\": 1"
+        ]
+      }
+    },
+    {
+      "name": "Snyk IaC finds a misconfiguration and fails",
+      "kind": "fail",
+      "setup": "printf '# FAKE_SNYK_IAC_ISSUE\\nresource \"aws_s3_bucket\" \"b\" {}\\n' > main.tf",
+      "cleanup": "rm -f main.tf",
+      "env": {
+        "HARNESS_SNYK_BIN": "bin/snyk",
+        "SNYK_TOKEN": "sample-token",
+        "HARNESS_SNYK_PRODUCTS": "iac"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"failed\"",
+          "\"medium\": 1"
+        ]
+      }
+    },
+    {
+      "name": "Snyk IaC with no IaC files is an error",
+      "kind": "fail",
+      "env": {
+        "HARNESS_SNYK_BIN": "bin/snyk",
+        "SNYK_TOKEN": "sample-token",
+        "HARNESS_SNYK_PRODUCTS": "iac"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "Snyk iac found nothing it can scan \\(exit 3\\)",
+          "\"outcome\": \"error\""
+        ]
+      }
+    },
+    {
+      "name": "report only keeps the result and passes",
+      "kind": "pass",
+      "setup": "node -e \"const fs=require('fs'),f='package.json',p=JSON.parse(fs.readFileSync(f,'utf8'));p.dependencies['fake-vuln-high']='1.0.0';fs.writeFileSync(f,JSON.stringify(p,null,2))\"",
+      "cleanup": "git checkout -q -- package.json",
+      "env": {
+        "HARNESS_SNYK_BIN": "bin/snyk",
+        "SNYK_TOKEN": "sample-token",
+        "HARNESS_SNYK_REPORT_ONLY": "1"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"outcome\": \"failed\"",
+          "HARNESS_SNYK_REPORT_ONLY=1"
+        ]
+      }
+    },
+    {
+      "name": "no Snyk login is an error naming SNYK_TOKEN",
+      "kind": "fail",
+      "env": {
+        "HARNESS_SNYK_BIN": "bin/snyk",
+        "SNYK_TOKEN": ""
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "Snyk login failed\\. Export SNYK_TOKEN",
+          "\"outcome\": \"error\""
+        ]
+      }
+    },
+    {
+      "name": "a token Snyk rejects is an error",
+      "kind": "fail",
+      "env": {
+        "HARNESS_SNYK_BIN": "bin/snyk",
+        "SNYK_TOKEN": "wrong"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "Snyk login failed"
+        ]
+      }
+    },
+    {
+      "name": "an org Snyk does not know is an error",
+      "kind": "fail",
+      "env": {
+        "HARNESS_SNYK_BIN": "bin/snyk",
+        "SNYK_TOKEN": "sample-token",
+        "HARNESS_SNYK_ORG": "unknown-org"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "snyk open-source exited 2",
+          "\"org\": \"unknown-org\""
+        ]
+      }
+    },
+    {
+      "name": "Snyk Code turned off in the org is an error with Snyk's reason",
+      "kind": "fail",
+      "env": {
+        "HARNESS_SNYK_BIN": "bin/snyk",
+        "SNYK_TOKEN": "sample-token",
+        "HARNESS_SNYK_PRODUCTS": "code",
+        "HARNESS_SNYK_ORG": "no-code-org"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "snyk code exited 2: Snyk Code is not enabled \\(SNYK-CODE-0005\\)",
+          "\"outcome\": \"error\""
+        ]
+      }
+    },
+    {
+      "name": "an unknown product is refused",
+      "kind": "fail",
+      "env": {
+        "HARNESS_SNYK_BIN": "bin/snyk",
+        "SNYK_TOKEN": "sample-token",
+        "HARNESS_SNYK_PRODUCTS": "open-source,container"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "HARNESS_SNYK_PRODUCTS must be one of: open-source code iac \\(got 'container'\\)"
+        ]
+      }
+    },
+    {
+      "name": "a threshold that is not a level is refused",
+      "kind": "fail",
+      "env": {
+        "HARNESS_SNYK_BIN": "bin/snyk",
+        "SNYK_TOKEN": "sample-token",
+        "HARNESS_SNYK_SEVERITY_THRESHOLD": "severe"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "HARNESS_SNYK_SEVERITY_THRESHOLD must be one of"
+        ]
+      }
+    },
+    {
+      "name": "a critical threshold for Snyk Code is refused",
+      "kind": "fail",
+      "env": {
+        "HARNESS_SNYK_BIN": "bin/snyk",
+        "SNYK_TOKEN": "sample-token",
+        "HARNESS_SNYK_PRODUCTS": "code",
+        "HARNESS_SNYK_SEVERITY_THRESHOLD": "critical"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "HARNESS_SNYK_CODE_SEVERITY_THRESHOLD must be one of: low medium high"
+        ]
+      }
+    },
+    {
+      "name": "exclude without all projects is refused",
+      "kind": "fail",
+      "env": {
+        "HARNESS_SNYK_BIN": "bin/snyk",
+        "SNYK_TOKEN": "sample-token",
+        "HARNESS_SNYK_EXCLUDE": "packages"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "HARNESS_SNYK_EXCLUDE only works with HARNESS_SNYK_ALL_PROJECTS=1"
+        ]
+      }
+    },
+    {
+      "name": "a version that is not a release is refused",
+      "kind": "fail",
+      "env": {
+        "HARNESS_SNYK_BIN": "bin/snyk",
+        "SNYK_TOKEN": "sample-token",
+        "HARNESS_SNYK_VERSION": "latest"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "HARNESS_SNYK_VERSION must be a Snyk CLI release"
+        ]
+      }
+    },
+    {
+      "name": "HARNESS_SNYK_BIN at another version is refused",
+      "kind": "fail",
+      "env": {
+        "HARNESS_SNYK_BIN": "bin/snyk",
+        "SNYK_TOKEN": "sample-token",
+        "HARNESS_SNYK_VERSION": "1.1300.0"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "HARNESS_SNYK_BIN is Snyk CLI 1\\.1310\\.0, not 1\\.1300\\.0"
+        ]
+      }
+    },
+    {
+      "name": "no snyk and the download failing",
+      "kind": "tool-missing",
+      "run": "direct",
+      "setup": "printf '#!/bin/sh\\nexit 22\\n' > \"$SHIM/curl\" && chmod +x \"$SHIM/curl\"",
+      "env": {
+        "SNYK_TOKEN": "sample-token",
+        "HARNESS_SNYK_VERSION": "1.1299.0"
+      },
+      "expect": {
+        "exit": 1,
+        "match": [
+          "Could not read https://downloads\\.snyk\\.io/cli/v1\\.1299\\.0/"
+        ]
+      }
+    }
+  ]
+}

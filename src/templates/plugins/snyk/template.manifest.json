@@ -1,0 +1,52 @@
+{
+  "id": "snyk",
+  "verificationStages": [
+    "snyk-scan"
+  ],
+  "stages": [
+    {
+      "id": "snyk-scan",
+      "kind": "test",
+      "description": "Snyk CLI scan of the work dir (Open Source, Code, IaC), failing on issues at or above the repo's threshold",
+      "script": "stages/snyk-scan.sh",
+      "requiresAgentId": true,
+      "reuse": false,
+      "artifacts": [
+        {
+          "path": ".har/artifacts/snyk-scan",
+          "kind": "directory",
+          "description": "Snyk JSON results per product and the snyk log"
+        },
+        {
+          "path": ".har/artifacts/snyk-scan/snyk.log",
+          "kind": "log"
+        }
+      ],
+      "tier": "full"
+    }
+  ],
+  "files": [
+    {
+      "src": ".har/stages/snyk-scan.sh",
+      "dest": ".har/stages/snyk-scan.sh",
+      "executable": true
+    },
+    {
+      "src": ".har/stages/SNYK.md",
+      "dest": ".har/stages/SNYK.md"
+    }
+  ],
+  "nextSteps": [
+    "Ask the person how this machine logs in to Snyk: a token exported as SNYK_TOKEN in the shell that runs har (never in .har/harness.env), or their own login with a one-time `snyk auth`",
+    "If the repo runs Snyk in CI, copy its Snyk CLI version, products, severity thresholds, fail-on, org, all-projects, exclusions and policy file into .har/harness.env and report what can't be copied. This takes priority over making the stage pass. Read .har/stages/SNYK.md for the adaptation guide",
+    "har env launch 1",
+    "./.har/stages/snyk-scan.sh 1",
+    "Open .har/artifacts/snyk-scan/ for each product's JSON result and the snyk log"
+  ],
+  "docsPath": ".har/stages/SNYK.md",
+  "detect": {
+    "paths": [
+      ".snyk"
+    ]
+  }
+}
