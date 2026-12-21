@@ -1,3 +1,17 @@
+## [2.25.0](https://github.com/os-factory/har/compare/v2.24.0...v2.25.0) (2026-12-21)
+
+### Features
+
+* add Bandit plugin ([#755](https://github.com/os-factory/har/issues/755)) ([49395ad](https://github.com/os-factory/har/commit/49395ada5e8abae9b575bba31a3241c65583a7b8))
+* add Checkov plugin ([#756](https://github.com/os-factory/har/issues/756)) ([da216b3](https://github.com/os-factory/har/commit/da216b3ee5239d46a3789a45c88e810a0e9ec1c6))
+* add CodeQL plugin ([#754](https://github.com/os-factory/har/issues/754)) ([30e0d57](https://github.com/os-factory/har/commit/30e0d57f19d5f3e9aa33e7e7bed8fd6063094a70))
+* add Grype plugin ([#757](https://github.com/os-factory/har/issues/757)) ([445cc3b](https://github.com/os-factory/har/commit/445cc3b34bb42bd816dfbb0c26cb0e10162da3b9))
+* add Nuclei plugin ([#752](https://github.com/os-factory/har/issues/752)) ([76c0fd5](https://github.com/os-factory/har/commit/76c0fd58229f863b69de883f21f442aa105fc0f2))
+* add OSV-Scanner plugin ([#753](https://github.com/os-factory/har/issues/753)) ([6513f9a](https://github.com/os-factory/har/commit/6513f9aa68f43620657af348f47179a391479736))
+* add ShellCheck plugin ([#750](https://github.com/os-factory/har/issues/750)) ([8a38a29](https://github.com/os-factory/har/commit/8a38a29694663f2dc2fd05ef03259c53d85612e7))
+* add TruffleHog plugin ([#758](https://github.com/os-factory/har/issues/758)) ([868dfa0](https://github.com/os-factory/har/commit/868dfa0ea65d38653557c8181879b9c29abb8e94))
+* add zizmor plugin ([#751](https://github.com/os-factory/har/issues/751)) ([a036bd3](https://github.com/os-factory/har/commit/a036bd3612946a512b300231f92bac6bb92179d9))
+
 ## [2.24.0](https://github.com/os-factory/har/compare/v2.23.0...v2.24.0) (2026-12-21)
 
 ### Features
