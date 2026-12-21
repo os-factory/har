@@ -30,7 +30,6 @@ export type PluginId = string;
 export const PLUGIN_IDS = [
   'playwright',
   'rocketsim',
-  'kerno',
   'gitleaks',
   'trivy',
   'semgrep',

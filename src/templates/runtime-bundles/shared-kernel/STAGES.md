@@ -1,7 +1,7 @@
 # HAR Stages — authoring guide
 
 Stages are the harness's single vocabulary for runnable checks and lifecycle
-actions. Everything — shipped plugins (`playwright`, `cypress`, `rocketsim`, `kerno`, `gitleaks`, `hadolint`, `shellcheck`, `trivy`, `osv-scanner`, `semgrep`, `codeql`, `sonarcloud`, `zap`, `zizmor`, `nuclei`, `bandit`, `checkov`, `grype`, `trufflehog`, `ticket-review`, `coderabbit`), your
+actions. Everything — shipped plugins (`playwright`, `cypress`, `rocketsim`, `gitleaks`, `hadolint`, `shellcheck`, `trivy`, `osv-scanner`, `semgrep`, `codeql`, `sonarcloud`, `zap`, `zizmor`, `nuclei`, `bandit`, `checkov`, `grype`, `trufflehog`, `ticket-review`, `coderabbit`), your
 project's test/lint commands, bespoke validation scripts — registers in
 `.har/stages.json` with the same schema, and agents interact with stages only
 through that registry (CLI `har env verify`, MCP `har_run_stage` /
@@ -126,8 +126,8 @@ committed.
 ## Shipped plugins
 
 `har env add-plugin --list` shows available plugins; `har env add-plugin
-playwright` (web), `har env add-plugin rocketsim` (iOS), or `har env
-add-plugin kerno` (backend), `har env add-plugin gitleaks` (secrets scanning, any
+playwright` (web), `har env add-plugin rocketsim` (iOS),
+`har env add-plugin gitleaks` (secrets scanning, any
 stack), or `har env add-plugin hadolint` (Dockerfile lint, any stack),
 or `har env add-plugin shellcheck` (shell script lint, any stack),
 or `har env add-plugin trivy` (dependency + IaC security scan, any stack),
