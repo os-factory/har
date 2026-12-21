@@ -161,6 +161,15 @@ export const HarnessEnvSchema = z.object({
   HARNESS_CHECKOV_REPORT_ONLY: z.string().optional(),
   HARNESS_CHECKOV_MEMORY_MB: z.string().optional(),
   HARNESS_CHECKOV_ALLOW_UNSCANNED: z.string().optional(),
+  // Grype plugin
+  HARNESS_GRYPE_BIN: z.string().optional(),
+  HARNESS_GRYPE_CACHE_DIR: z.string().optional(),
+  HARNESS_GRYPE_SEVERITY: z.string().optional(),
+  HARNESS_GRYPE_VERSION: z.string().optional(),
+  HARNESS_GRYPE_PATH: z.string().optional(),
+  HARNESS_GRYPE_ARGS: z.string().optional(),
+  HARNESS_GRYPE_REPORT_ONLY: z.string().optional(),
+  HARNESS_GRYPE_MEMORY_MB: z.string().optional(),
   // SonarQube Cloud plugin (SONAR_TOKEN stays in the environment, never here)
   HARNESS_SONAR_ORGANIZATION: z.string().optional(),
   HARNESS_SONAR_PROJECT_KEY: z.string().optional(),

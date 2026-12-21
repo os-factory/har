@@ -1,0 +1,327 @@
+{
+  "profile": "default",
+  "cases": [
+    {
+      "kind": "pass",
+      "name": "pinned clean dependencies pass and the database date is recorded",
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"stageId\": \"grype-scan\"",
+          "\"matches_count\": 0",
+          "\"built\": \"20\\d\\d-",
+          "\"age_hours\": \\d+"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "critical vulnerability in a new lockfile fails",
+      "setup": "mkdir -p services/worker && printf 'pyyaml==5.3.1\\n' > services/worker/requirements.txt",
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "GHSA-8q59-q68h-6hv4",
+          "CVE-2020-14343",
+          "\"location\": \"services/worker/requirements.txt\"",
+          "\"failing_count\": 1"
+        ]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "medium findings are reported but pass at the default threshold",
+      "setup": "printf 'requests==2.31.0\\n' >> requirements.txt",
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "GHSA-9wx4-h78v-vm56",
+          "\"failing_count\": 0",
+          "\"Medium\": [1-9]"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "HARNESS_GRYPE_SEVERITY=medium fails on the same findings",
+      "setup": "printf 'requests==2.31.0\\n' >> requirements.txt",
+      "env": {
+        "HARNESS_GRYPE_SEVERITY": "medium"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "GHSA-9wx4-h78v-vm56",
+          "\"severity\": \"medium\"",
+          "\"failing_count\": [1-9]"
+        ]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "finding accepted by an ignore rule in .grype.yaml passes",
+      "setup": "printf 'pyyaml==5.3.1\\n' >> requirements.txt && printf 'ignore:\\n  - vulnerability: GHSA-8q59-q68h-6hv4\\n    reason: only loads trusted config files\\n' >> .grype.yaml",
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"matches_count\": 0",
+          "\"ignored_count\": 1",
+          "\"reason\": \"only loads trusted config files\""
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "unknown threshold is refused",
+      "env": {
+        "HARNESS_GRYPE_SEVERITY": "severe"
+      },
+      "expect": {
+        "exit": 1,
+        "match": [
+          "must be negligible, low, medium, high or critical"
+        ]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "nothing to scan passes",
+      "setup": "git rm -q requirements.txt",
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"matches_count\": 0",
+          "\"failing_count\": 0"
+        ]
+      }
+    },
+    {
+      "kind": "tool-missing",
+      "name": "no grype and Docker down",
+      "run": "direct",
+      "env": {
+        "HARNESS_GRYPE_BIN": "/nonexistent/grype"
+      },
+      "setup": "printf '#!/bin/sh\\nexit 1\\n' > \"$SHIM/docker\" && chmod +x \"$SHIM/docker\"",
+      "expect": {
+        "exit": 1,
+        "match": [
+          "Docker is not running",
+          "brew install grype"
+        ]
+      }
+    },
+    {
+      "name": "exclude list in .grype.yaml is kept next to the stage's own",
+      "kind": "pass",
+      "setup": "mkdir -p vendored && printf 'pyyaml==5.3.1\\n' > vendored/requirements.txt && printf \"exclude:\\n  - './vendored'\\n\" >> .grype.yaml",
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"matches_count\": 0"
+        ]
+      }
+    },
+    {
+      "name": "exclude list written inline in .grype.yml is kept",
+      "kind": "pass",
+      "setup": "mkdir -p vendored && printf 'pyyaml==5.3.1\\n' > vendored/requirements.txt && git rm -q .grype.yaml && printf \"exclude: ['./vendored']\\n\" > .grype.yml",
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"matches_count\": 0"
+        ]
+      }
+    },
+    {
+      "name": "exclude list in a -c config from HARNESS_GRYPE_ARGS is kept",
+      "kind": "pass",
+      "setup": "mkdir -p vendored && printf 'pyyaml==5.3.1\\n' > vendored/requirements.txt && mkdir -p ci && printf \"exclude:\\n  - ./vendored  # generated\\n\" > ci/grype.yaml",
+      "env": {
+        "HARNESS_GRYPE_ARGS": "-c ci/grype.yaml"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"matches_count\": 0",
+          "\"args\": \"-c ci/grype.yaml\""
+        ]
+      }
+    },
+    {
+      "name": "HARNESS_GRYPE_PATH scans only that folder",
+      "kind": "pass",
+      "setup": "mkdir -p services/worker && printf 'pyyaml==5.3.1\\n' > services/worker/requirements.txt && mkdir -p services/api && printf 'requests==2.32.4\\n' > services/api/requirements.txt",
+      "env": {
+        "HARNESS_GRYPE_PATH": "services/api"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"path\": \"services/api\"",
+          "\"failing_count\": 0"
+        ]
+      }
+    },
+    {
+      "name": "HARNESS_GRYPE_PATH finds what is in that folder",
+      "kind": "fail",
+      "setup": "mkdir -p services/worker && printf 'pyyaml==5.3.1\\n' > services/worker/requirements.txt",
+      "env": {
+        "HARNESS_GRYPE_PATH": "services"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "GHSA-8q59-q68h-6hv4",
+          "worker/requirements.txt"
+        ]
+      }
+    },
+    {
+      "name": "HARNESS_GRYPE_ARGS --exclude skips a folder",
+      "kind": "pass",
+      "setup": "mkdir -p services/worker && printf 'pyyaml==5.3.1\\n' > services/worker/requirements.txt",
+      "env": {
+        "HARNESS_GRYPE_ARGS": "--exclude ./services"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"matches_count\": 0"
+        ]
+      }
+    },
+    {
+      "name": "HARNESS_GRYPE_REPORT_ONLY passes with the findings counted",
+      "kind": "pass",
+      "setup": "mkdir -p services/worker && printf 'pyyaml==5.3.1\\n' > services/worker/requirements.txt",
+      "env": {
+        "HARNESS_GRYPE_REPORT_ONLY": "1"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "finding\\(s\\) at or above high do not fail the stage \\(HARNESS_GRYPE_REPORT_ONLY=1\\)",
+          "GHSA-8q59-q68h-6hv4"
+        ]
+      }
+    },
+    {
+      "name": "go.mod read without the Go toolchain is noted",
+      "kind": "pass",
+      "setup": "printf 'module example.com/app\\n\\ngo 1.22\\n' > go.mod && git add go.mod",
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "go.mod read without the Go toolchain"
+        ]
+      }
+    },
+    {
+      "name": "HARNESS_GRYPE_ARGS threshold option is refused",
+      "kind": "fail",
+      "env": {
+        "HARNESS_GRYPE_ARGS": "--fail-on high"
+      },
+      "expect": {
+        "exit": 1,
+        "match": [
+          "HARNESS_GRYPE_ARGS cannot set --fail-on"
+        ]
+      }
+    },
+    {
+      "name": "HARNESS_GRYPE_ARGS image source is refused",
+      "kind": "fail",
+      "env": {
+        "HARNESS_GRYPE_ARGS": "registry:alpine:3.19"
+      },
+      "expect": {
+        "exit": 1,
+        "match": [
+          "cannot choose what to scan"
+        ]
+      }
+    },
+    {
+      "name": "HARNESS_GRYPE_PATH outside the repo is refused",
+      "kind": "fail",
+      "env": {
+        "HARNESS_GRYPE_PATH": "../other"
+      },
+      "expect": {
+        "exit": 1,
+        "match": [
+          "HARNESS_GRYPE_PATH must be a folder inside the repo"
+        ]
+      }
+    },
+    {
+      "name": "HARNESS_GRYPE_PATH that does not exist is refused",
+      "kind": "fail",
+      "env": {
+        "HARNESS_GRYPE_PATH": "no-such-folder"
+      },
+      "expect": {
+        "exit": 1,
+        "match": [
+          "HARNESS_GRYPE_PATH=no-such-folder is not a folder"
+        ]
+      }
+    },
+    {
+      "name": "HARNESS_GRYPE_VERSION that is not a release is refused",
+      "kind": "fail",
+      "env": {
+        "HARNESS_GRYPE_VERSION": "latest"
+      },
+      "expect": {
+        "exit": 1,
+        "match": [
+          "HARNESS_GRYPE_VERSION must be a release number"
+        ]
+      }
+    },
+    {
+      "name": "HARNESS_GRYPE_MEMORY_MB that is not megabytes is refused",
+      "kind": "fail",
+      "env": {
+        "HARNESS_GRYPE_MEMORY_MB": "4g"
+      },
+      "expect": {
+        "exit": 1,
+        "match": [
+          "HARNESS_GRYPE_MEMORY_MB must be a number of megabytes"
+        ]
+      }
+    },
+    {
+      "name": "installed grype at another version with Docker down",
+      "kind": "tool-missing",
+      "run": "direct",
+      "setup": "printf '#!/bin/sh\\necho \"grype 0.99.0\"\\n' > \"$SHIM/grype\" && chmod +x \"$SHIM/grype\" && printf '#!/bin/sh\\nexit 1\\n' > \"$SHIM/docker\" && chmod +x \"$SHIM/docker\"",
+      "expect": {
+        "exit": 1,
+        "match": [
+          "installed grype is 0.99.0, not 0.122.1",
+          "grype 0.122.1 not found on PATH and Docker is not running"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,2 @@
+# Grype settings for this repo (see .har/stages/GRYPE.md).
+# Accept a known finding with an ignore rule and a reason.
