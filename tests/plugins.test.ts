@@ -124,35 +124,6 @@ describe('plugins', () => {
     expect(verify?.description).not.toContain('browser-e2e');
   });
 
-  it('applies kerno plugin to a scaffolded harness', () => {
-    const repoPath = makeTempRepo('har-kerno');
-    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'default' });
-
-    const result = applyPlugin(repoPath, 'kerno');
-
-    expect(result.pluginId).toBe('kerno');
-    expect(result.stageId).toBe('backend-validation');
-    expect(result.docsPath).toBe('.har/stages/KERNO.md');
-    expect(result.nextSteps.length).toBeGreaterThan(0);
-
-    const stageScript = path.join(repoPath, '.har', 'stages', 'backend-validation.sh');
-    expect(fs.existsSync(stageScript)).toBe(true);
-    // Stage script is copied with the executable bit set.
-    expect((fs.statSync(stageScript).mode & 0o111) !== 0).toBe(true);
-    expect(fs.existsSync(path.join(repoPath, '.har', 'stages', 'KERNO.md'))).toBe(true);
-    expect(fs.existsSync(path.join(repoPath, 'tests', 'kerno', 'README.md'))).toBe(true);
-
-    const registry = readStageRegistry(repoPath);
-    expect(registry.stages.find((s) => s.id === 'backend-validation')).toMatchObject({
-      id: 'backend-validation',
-      kind: 'test',
-      script: 'stages/backend-validation.sh',
-    });
-    expect(verifyGate(repoPath).map((entry) => entry.split('@')[0])).toContain('backend-validation');
-
-    expect(findPhantomVerificationStageIds(registry)).toEqual([]);
-  });
-
   it('applies gitleaks plugin to a scaffolded harness', () => {
     const repoPath = makeTempRepo('har-gitleaks');
     scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'cli' });
@@ -748,7 +719,7 @@ describe('plugins', () => {
   it('every shipped plugin manifest passes schema validation', () => {
     const ids = listPluginIds();
     expect(ids).toEqual(
-      expect.arrayContaining(['playwright', 'rocketsim', 'kerno', 'gitleaks', 'trivy', 'osv-scanner', 'semgrep', 'sonarcloud', 'cypress', 'ticket-review', 'hadolint', 'shellcheck', 'codeql', 'zap', 'coderabbit', 'zizmor', 'nuclei', 'bandit', 'checkov', 'grype', 'trufflehog']),
+      expect.arrayContaining(['playwright', 'rocketsim', 'gitleaks', 'trivy', 'osv-scanner', 'semgrep', 'sonarcloud', 'cypress', 'ticket-review', 'hadolint', 'shellcheck', 'codeql', 'zap', 'coderabbit', 'zizmor', 'nuclei', 'bandit', 'checkov', 'grype', 'trufflehog']),
     );
 
     for (const id of ids) {

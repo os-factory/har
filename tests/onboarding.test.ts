@@ -50,7 +50,6 @@ describe('onboarding welcome', () => {
     const ids = choices.map((c) => c.id);
     expect(ids).toContain('playwright');
     expect(ids).toContain('rocketsim');
-    expect(ids).toContain('kerno');
     expect(ids).toContain('gitleaks');
     expect(ids).toContain('hadolint');
     expect(ids).toContain('shellcheck');

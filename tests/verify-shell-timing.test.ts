@@ -6,7 +6,6 @@ describe('stage scripts use portable timing', () => {
   const verifyPaths = [
     'src/templates/plugins/playwright/.har/stages/browser-e2e.sh',
     'src/templates/plugins/rocketsim/.har/stages/rocketsim-flows.sh',
-    'src/templates/plugins/kerno/.har/stages/backend-validation.sh',
     'src/templates/plugins/gitleaks/.har/stages/secrets-scan.sh',
     'src/templates/plugins/hadolint/.har/stages/dockerfile-lint.sh',
     'src/templates/plugins/trivy/.har/stages/vuln-scan.sh',
@@ -34,7 +33,6 @@ describe('stage scripts use portable timing', () => {
 
   it.each([
     'src/templates/plugins/rocketsim/.har/stages/rocketsim-flows.sh',
-    'src/templates/plugins/kerno/.har/stages/backend-validation.sh',
   ])('%s avoids mapfile (absent in macOS bash 3.2)', (relPath) => {
     const script = fs.readFileSync(path.join(__dirname, '..', relPath), 'utf8');
     expect(script).not.toMatch(/^\s*mapfile/m);
@@ -49,7 +47,6 @@ describe('plugin template stage scripts follow the 1.0 stage surface', () => {
   const stagePaths = [
     'src/templates/plugins/playwright/.har/stages/browser-e2e.sh',
     'src/templates/plugins/rocketsim/.har/stages/rocketsim-flows.sh',
-    'src/templates/plugins/kerno/.har/stages/backend-validation.sh',
     'src/templates/plugins/gitleaks/.har/stages/secrets-scan.sh',
     'src/templates/plugins/hadolint/.har/stages/dockerfile-lint.sh',
     'src/templates/plugins/shellcheck/.har/stages/shell-lint.sh',
