@@ -99,6 +99,12 @@ function parseNameStatus(output: string): ChangedFile[] {
   return files;
 }
 
+/** Files that differ between two trees, from `from` to `to`; undefined when git can't compare them. */
+export function diffTrees(checkoutDir: string, from: string, to: string): ChangedFile[] | undefined {
+  const output = tryGit(checkoutDir, `diff-tree -r --no-renames --name-status --ignore-submodules=all ${from} ${to}`);
+  return output === undefined ? undefined : parseNameStatus(output);
+}
+
 /**
  * Hash the full working tree (tracked changes, untracked files, deletions)
  * without touching the real index: a temp GIT_INDEX_FILE primed from HEAD,

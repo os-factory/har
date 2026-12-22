@@ -68,6 +68,22 @@ describe('checkCommitGate', () => {
     expect(result.messages.join('\n')).toContain('har env verify');
   });
 
+  it('names the files that differ from the last passing full verify (BE-4058)', () => {
+    const dir = initRepo();
+    const worktree = addAgentWorktree(dir);
+    fs.writeFileSync(path.join(worktree, 'a.txt'), 'changed\n');
+    // The slot's install wrote a lockfile; verify hashed the working tree with it.
+    fs.writeFileSync(path.join(worktree, 'package-lock.json'), '{}\n');
+    recordValidation({ checkoutDir: worktree, harnessRoot: worktree, status: 'pass', full: true });
+    sh(worktree, 'git add a.txt');
+
+    const text = checkCommitGate(worktree).messages.join('\n');
+    expect(text).toContain('commit blocked');
+    expect(text).toMatch(/The last passing full verify \(tree [0-9a-f]{8}\) differs from this commit in:/);
+    expect(text).toContain('package-lock.json (verified, not in this commit)');
+    expect(text).not.toContain('a.txt');
+  });
+
   it('warns (exit 0) in the main checkout under default worktrees scope', () => {
     const dir = initRepo();
     fs.writeFileSync(path.join(dir, 'a.txt'), 'changed\n');
