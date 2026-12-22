@@ -1,3 +1,9 @@
+## [2.30.0](https://github.com/os-factory/har/compare/v2.29.0...v2.30.0) (2026-12-22)
+
+### Features
+
+* **plugins:** plugins declare their own settings and docs page, so adding one edits no shared file ([#785](https://github.com/os-factory/har/issues/785)) ([d1cd223](https://github.com/os-factory/har/commit/d1cd223f28bc254f30a5045be0b055b828035d7d)), closes [#779](https://github.com/os-factory/har/issues/779) [#782](https://github.com/os-factory/har/issues/782) [#770](https://github.com/os-factory/har/issues/770) [os-factory/har-plugin#1](https://github.com/os-factory/har-plugin/issues/1) [#786](https://github.com/os-factory/har/issues/786) [#783](https://github.com/os-factory/har/issues/783) [#784](https://github.com/os-factory/har/issues/784)
+
 ## [2.29.0](https://github.com/os-factory/har/compare/v2.28.0...v2.29.0) (2026-12-22)
 
 ### Features
