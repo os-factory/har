@@ -1,0 +1,324 @@
+{
+ "profile": "default",
+ "cases": [
+  {
+   "kind": "pass",
+   "name": "clean Rails app passes, version read from Gemfile.lock",
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"findings_count\": 0",
+     "\"version_from\": \"Gemfile.lock\"",
+     "\"rails\": \"8\\.1\\.0\""
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "new SQL injection fails and is named",
+   "setup": "printf 'class UsersController < ApplicationController\\n  def show\\n    @user = User.where(\"id = #{params[:id]}\").first\\n  end\\nend\\n' > app/controllers/users_controller.rb",
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "SQL Injection",
+     "\"confidence\": \"high\"",
+     "\"file\": \"app/controllers/users_controller\\.rb\"",
+     "\"line\": 3",
+     "security warnings found"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a medium-confidence command injection fails at the default level",
+   "setup": "printf 'class UsersController < ApplicationController\\n  def show\\n    system(\"ls #{some_dir}\")\\n  end\\nend\\n' > app/controllers/users_controller.rb",
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "Command Injection",
+     "\"confidence\": \"medium\""
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "warning accepted in config/brakeman.ignore passes",
+   "setup": "printf 'class UsersController < ApplicationController\\n  def show\\n    @user = User.where(\"id = #{params[:id]}\").first\\n  end\\nend\\n' > app/controllers/users_controller.rb && printf '{\"ignored_warnings\":[{\"fingerprint\":\"dd53270c30280f970d235858cc6baa6e5b0a4ed5a4541836d1f27ebb529bb64f\",\"note\":\"reviewed\"}],\"brakeman_version\":\"8.1.1\"}\\n' > config/brakeman.ignore",
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"findings_count\": 0",
+     "\"ignored_count\": 1"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "--ensure-ignore-notes fails on an ignore entry with no note, as in CI",
+   "setup": "printf 'class UsersController < ApplicationController\\n  def show\\n    @user = User.where(\"id = #{params[:id]}\").first\\n  end\\nend\\n' > app/controllers/users_controller.rb && printf '{\"ignored_warnings\":[{\"fingerprint\":\"dd53270c30280f970d235858cc6baa6e5b0a4ed5a4541836d1f27ebb529bb64f\",\"note\":\"\"}],\"brakeman_version\":\"8.1.1\"}\\n' > config/brakeman.ignore",
+   "env": {
+    "HARNESS_BRAKEMAN_ARGS": "--ensure-ignore-notes"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "ignore entries without a note"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "--ensure-no-obsolete-ignore-entries fails on an entry that matches nothing",
+   "setup": "printf '{\"ignored_warnings\":[{\"fingerprint\":\"dd53270c30280f970d235858cc6baa6e5b0a4ed5a4541836d1f27ebb529bb64f\",\"note\":\"old\"}],\"brakeman_version\":\"8.1.1\"}\\n' > config/brakeman.ignore",
+   "env": {
+    "HARNESS_BRAKEMAN_ARGS": "--ensure-no-obsolete-ignore-entries"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "obsolete ignore entries",
+     "\"obsolete_ignores\": 1"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "--no-exit-on-warn reports the warning without failing, as a non-blocking CI does",
+   "setup": "printf 'class UsersController < ApplicationController\\n  def show\\n    @user = User.where(\"id = #{params[:id]}\").first\\n  end\\nend\\n' > app/controllers/users_controller.rb",
+   "env": {
+    "HARNESS_BRAKEMAN_ARGS": "--no-exit-on-warn"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"findings_count\": 1",
+     "SQL Injection"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "HARNESS_BRAKEMAN_REPORT_ONLY=1 passes with a note (continue-on-error in CI)",
+   "setup": "printf 'class UsersController < ApplicationController\\n  def show\\n    @user = User.where(\"id = #{params[:id]}\").first\\n  end\\nend\\n' > app/controllers/users_controller.rb",
+   "env": {
+    "HARNESS_BRAKEMAN_REPORT_ONLY": "1"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "report only",
+     "\"findings_count\": 1"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "-w3 (high confidence only) passes a medium-confidence warning",
+   "setup": "printf 'class UsersController < ApplicationController\\n  def show\\n    system(\"ls #{some_dir}\")\\n  end\\nend\\n' > app/controllers/users_controller.rb",
+   "env": {
+    "HARNESS_BRAKEMAN_ARGS": "-w3"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"findings_count\": 0"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "min_confidence in config/brakeman.yml applies, as in CI",
+   "setup": "printf 'class UsersController < ApplicationController\\n  def show\\n    system(\"ls #{some_dir}\")\\n  end\\nend\\n' > app/controllers/users_controller.rb && printf -- '---\\n:min_confidence: 0\\n' > config/brakeman.yml",
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"findings_count\": 0"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a file Brakeman can't parse fails the stage and is named",
+   "setup": "printf 'class BrokenController < ApplicationController\\n  def x(\\nend\\n' > app/controllers/broken_controller.rb",
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "could not parse some files",
+     "broken_controller\\.rb"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "an app in a subfolder (HARNESS_BRAKEMAN_PATHS) is scanned and its files named from the repo root",
+   "setup": "mkdir -p shop && git mv app config Gemfile.lock shop/ && printf 'class UsersController < ApplicationController\\n  def show\\n    @user = User.where(\"id = #{params[:id]}\").first\\n  end\\nend\\n' > shop/app/controllers/users_controller.rb",
+   "env": {
+    "HARNESS_BRAKEMAN_PATHS": "shop"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "\"file\": \"shop/app/controllers/users_controller\\.rb\"",
+     "\"apps\": \\[\\s*\"shop\""
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a folder with no Rails app is an error that says how to fix it",
+   "setup": "mkdir -p tools && printf 'puts 1\\n' > tools/run.rb",
+   "env": {
+    "HARNESS_BRAKEMAN_PATHS": "tools"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "no Rails application found",
+     "HARNESS_BRAKEMAN_PATHS"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "an unknown check name is a tool error",
+   "env": {
+    "HARNESS_BRAKEMAN_ARGS": "-t NoSuchCheck"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "unknown check name"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "the repo's bin/brakeman at the locked version is used",
+   "setup": "mkdir -p bin && cp standin/brakeman bin/brakeman",
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"runner\": \"native\"",
+     "\"findings_count\": 0"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "a bin/brakeman at another version is not used",
+   "setup": "mkdir -p bin && cp standin/brakeman bin/brakeman",
+   "env": {
+    "STANDIN_VERSION": "7.0.0"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"runner\": \"docker\"",
+     "Brakeman 7\\.0\\.0, not 8\\.1\\.1"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "a bin/brakeman that fails to start is named in the log and Docker is used",
+   "setup": "mkdir -p bin && cp standin/brakeman bin/brakeman",
+   "env": {
+    "STANDIN_FAIL": "1"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "bin/brakeman --version failed: Could not find gem",
+     "\"runner\": \"docker\""
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "HARNESS_BRAKEMAN_VERSION=7.1.0 runs that release",
+   "env": {
+    "HARNESS_BRAKEMAN_VERSION": "7.1.0"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"version\": \"7\\.1\\.0\"",
+     "\"version_from\": \"HARNESS_BRAKEMAN_VERSION\""
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "HARNESS_BRAKEMAN_VERSION=latest is refused",
+   "env": {
+    "HARNESS_BRAKEMAN_VERSION": "latest"
+   },
+   "expect": {
+    "exit": 1,
+    "match": [
+     "HARNESS_BRAKEMAN_VERSION must be a release number"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "an output option in HARNESS_BRAKEMAN_ARGS is refused",
+   "env": {
+    "HARNESS_BRAKEMAN_ARGS": "-o tmp/report.html"
+   },
+   "expect": {
+    "exit": 1,
+    "match": [
+     "HARNESS_BRAKEMAN_ARGS cannot set -o"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "HARNESS_BRAKEMAN_MEMORY_MB=2g is refused",
+   "env": {
+    "HARNESS_BRAKEMAN_MEMORY_MB": "2g"
+   },
+   "expect": {
+    "exit": 1,
+    "match": [
+     "HARNESS_BRAKEMAN_MEMORY_MB must be a number of megabytes"
+    ]
+   }
+  },
+  {
+   "kind": "tool-missing",
+   "name": "no brakeman and Docker down",
+   "run": "direct",
+   "env": {
+    "HARNESS_BRAKEMAN_BIN": "/nonexistent/brakeman"
+   },
+   "setup": "printf '#!/bin/sh\\nexit 1\\n' > \"$SHIM/docker\" && chmod +x \"$SHIM/docker\"",
+   "expect": {
+    "exit": 1,
+    "match": [
+     "Docker is not running",
+     "gem install brakeman -v 8\\.1\\.1"
+    ]
+   }
+  }
+ ]
+}

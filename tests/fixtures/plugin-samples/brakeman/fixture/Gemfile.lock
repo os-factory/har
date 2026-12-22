@@ -1,0 +1,17 @@
+GEM
+  remote: https://rubygems.org/
+  specs:
+    brakeman (8.1.1)
+      racc
+    racc (1.8.1)
+    rails (8.1.0)
+
+PLATFORMS
+  ruby
+
+DEPENDENCIES
+  brakeman
+  rails (~> 8.1.0)
+
+BUNDLED WITH
+   2.6.9

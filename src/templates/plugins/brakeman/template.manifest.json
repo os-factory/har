@@ -1,0 +1,54 @@
+{
+  "id": "brakeman",
+  "verificationStages": [
+    "rails-sast"
+  ],
+  "stages": [
+    {
+      "id": "rails-sast",
+      "kind": "test",
+      "description": "Brakeman Rails security scan (the Rails apps in HARNESS_BRAKEMAN_PATHS)",
+      "script": "stages/rails-sast.sh",
+      "requiresAgentId": true,
+      "artifacts": [
+        {
+          "path": ".har/artifacts/rails-sast",
+          "kind": "directory",
+          "description": "Brakeman JSON findings report and log"
+        },
+        {
+          "path": ".har/artifacts/rails-sast/report.json",
+          "kind": "report"
+        }
+      ],
+      "tier": "full"
+    }
+  ],
+  "files": [
+    {
+      "src": ".har/stages/rails-sast.sh",
+      "dest": ".har/stages/rails-sast.sh",
+      "executable": true
+    },
+    {
+      "src": ".har/stages/BRAKEMAN.md",
+      "dest": ".har/stages/BRAKEMAN.md"
+    }
+  ],
+  "nextSteps": [
+    "Brakeman: the stage uses the repo's bin/brakeman (bundle install) at the version Gemfile.lock pins, or keeps Docker running and installs that Brakeman once into ~/.cache/har/brakeman",
+    "har env launch 1",
+    "./.har/stages/rails-sast.sh 1",
+    "Open .har/artifacts/rails-sast/report.json for findings",
+    "Accept reviewed findings in config/brakeman.ignore (brakeman -I), as in CI. Read .har/stages/BRAKEMAN.md for the adaptation guide",
+    "If the repo already runs Brakeman in CI, copy that setup into .har/harness.env as described in Running it like the repo's CI in .har/stages/BRAKEMAN.md, and report any weak CI setup to the person"
+  ],
+  "docsPath": ".har/stages/BRAKEMAN.md",
+  "detect": {
+    "paths": [
+      "bin/brakeman",
+      "config/brakeman.ignore",
+      "config/brakeman.yml"
+    ]
+  }
+}
