@@ -25,6 +25,7 @@ import {
   resolveProfileBundleDir,
 } from './profiles';
 import { validateHarnessEnvSource } from './schema';
+import { pluginEnvSettings } from './plugin-settings';
 import { syncAgentSlotsToHarnessEnv } from './stages';
 import { retireLifecycleShims } from './lifecycle-shims';
 import { substituteTemplateTokens } from './template-tokens';
@@ -103,7 +104,7 @@ export function scaffoldHarnessBoilerplate(
     // The generated file must honor the 1.0 contract: pure KEY=value config
     // that validates against HarnessEnvSchema. A failure here is template
     // drift in the package itself, not a user error.
-    const validation = validateHarnessEnvSource(content);
+    const validation = validateHarnessEnvSource(content, pluginEnvSettings(repoPath));
     if (!validation.ok) {
       const details = validation.issues
         .filter((i) => i.severity === 'error')

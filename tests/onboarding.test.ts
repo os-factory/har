@@ -17,6 +17,7 @@ import {
   parseAgentSlotsFlag,
 } from '../src/cli/commands/onboard';
 import { telemetryLevelChoices } from '../src/cli/telemetry-prompts';
+import { bundledPluginManifests } from './helpers/bundled-plugins';
 import { DOCKER_INSTALL_URL, type DockerStatus } from '../src/core/docker-status';
 import {
   isTelemetryEnabled,
@@ -48,37 +49,8 @@ describe('onboarding welcome', () => {
   it('lists shipped plugins with descriptions', () => {
     const choices = listPluginChoices();
     const ids = choices.map((c) => c.id);
-    expect(ids).toContain('playwright');
-    expect(ids).toContain('rocketsim');
-    expect(ids).toContain('gitleaks');
-    expect(ids).toContain('hadolint');
-    expect(ids).toContain('shellcheck');
-    expect(ids).toContain('codeql');
-    expect(ids).toContain('trivy');
-    expect(ids).toContain('osv-scanner');
-    expect(ids).toContain('semgrep');
-    expect(ids).toContain('sonarcloud');
-    expect(ids).toContain('wiz');
-    expect(ids).toContain('snyk');
-    expect(ids).toContain('gosec');
-    expect(ids).toContain('knip');
-    expect(ids).toContain('cloudsmith');
-    expect(ids).toContain('zap');
-    expect(ids).toContain('zizmor');
-    expect(ids).toContain('nuclei');
-    expect(ids).toContain('bandit');
-    expect(ids).toContain('brakeman');
-    expect(ids).toContain('opengrep');
-    expect(ids).toContain('checkov');
-    expect(ids).toContain('grype');
-    expect(ids).toContain('trufflehog');
-    expect(ids).toContain('actionlint');
-    expect(ids).toContain('axe');
-    expect(ids).toContain('lighthouse');
-    expect(ids).toContain('cypress');
-    expect(ids).toContain('ticket-review');
-    expect(ids).toContain('qodo');
-    expect(ids).toContain('coderabbit');
+    // Every bundled plugin on disk is offered (#780: no hand-kept list).
+    expect(ids).toEqual(bundledPluginManifests().map((m) => m.id));
     expect(choices.every((c) => c.label.includes(c.id))).toBe(true);
   });
 });

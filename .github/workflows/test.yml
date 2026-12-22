@@ -103,10 +103,12 @@ jobs:
   plugin-ready:
     # Verification pipeline plugin-ready: every bundled plugin this PR changes passes its four
     # stations (static, install, behaviour in a real slot, verify). Docker is needed
-    # for plugins whose stage runs a container.
+    # for plugins whose stage runs a container. Then the same gate on the plugin
+    # template (os-factory/har-plugin), the way an outside plugin installs: a CLI change
+    # that breaks plugins made from it fails here, not in their repos.
     name: Plugin ready
     needs: changes
-    if: needs.changes.outputs.plugins == 'true'
+    if: needs.changes.outputs.plugins == 'true' || needs.changes.outputs.cli == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -125,6 +127,10 @@ jobs:
           git config --global user.email "har-ci@users.noreply.github.com"
       - name: Changed plugins
         run: scripts/plugin-ready.sh --changed origin/${{ github.base_ref }}
+      - name: Plugin template (os-factory/har-plugin)
+        run: |
+          git clone --depth 1 https://github.com/os-factory/har-plugin "$RUNNER_TEMP/har-plugin"
+          scripts/plugin-ready.sh --path "$RUNNER_TEMP/har-plugin"
       - name: Upload plugin-ready logs
         if: failure()
         uses: actions/upload-artifact@v7

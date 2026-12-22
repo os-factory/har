@@ -5,6 +5,7 @@ import {
   parsePortLanes,
   validateHarnessEnvSource,
 } from '../packages/schemas/src/harness-env';
+import { bundledPluginEnvSettings } from '../src/harness/plugin-settings';
 
 const TEMPLATES = [
   'src/templates/har-boilerplate/harness.env',
@@ -81,6 +82,7 @@ describe('harness.env pure-config contract (#230)', () => {
         'export HARNESS_QODO_BIN=bin/qodo',
         'export HARNESS_QODO_CONTEXT=.qodo/session-context.json',
       ].join('\n'),
+      bundledPluginEnvSettings(),
     );
     expect(result.issues).toEqual([]);
     expect(result.ok).toBe(true);
@@ -89,9 +91,29 @@ describe('harness.env pure-config contract (#230)', () => {
   it('rejects a Qodo effort the stage would refuse', () => {
     const result = validateHarnessEnvSource(
       'export HARNESS_PROJECT_NAME=x\nexport HARNESS_QODO_EFFORT=thorough\n',
+      bundledPluginEnvSettings(),
     );
     expect(result.ok).toBe(false);
     expect(result.issues.find((i) => i.key === 'HARNESS_QODO_EFFORT')?.message).toContain('thorough');
+  });
+
+  it('accepts plugin keys only from the settings it is given (#780)', () => {
+    const text = 'export HARNESS_PROJECT_NAME=x\nexport HARNESS_ACME_LEVEL=high\n';
+    expect(validateHarnessEnvSource(text).ok).toBe(false);
+    expect(validateHarnessEnvSource(text, ['HARNESS_ACME_LEVEL']).ok).toBe(true);
+    const fixed = validateHarnessEnvSource(text, [{ key: 'HARNESS_ACME_LEVEL', values: ['low', 'medium'] }]);
+    expect(fixed.ok).toBe(false);
+    expect(fixed.issues.find((i) => i.key === 'HARNESS_ACME_LEVEL')?.message).toContain('`low`, `medium`');
+  });
+
+  it('suggests a plugin key for a misspelled one', () => {
+    const result = validateHarnessEnvSource(
+      'export HARNESS_PROJECT_NAME=x\nexport HARNESS_SHELLCHECK_SEVERTY=error\n',
+      bundledPluginEnvSettings(),
+    );
+    expect(result.issues.find((i) => i.key === 'HARNESS_SHELLCHECK_SEVERTY')?.message).toContain(
+      'HARNESS_SHELLCHECK_SEVERITY',
+    );
   });
 
   it('tolerates legacy port triplets as warnings', () => {

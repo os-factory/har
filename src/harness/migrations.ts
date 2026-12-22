@@ -2,8 +2,10 @@ import * as fs from 'fs';
 import * as path from 'path';
 import {
   HARNESS_ENV_KNOWN_KEYS,
+  harnessEnvSettingKey,
   LEGACY_PORT_TRIPLET_PATTERN,
 } from './schema';
+import { bundledPluginEnvSettings } from './plugin-settings';
 import {
   computeFileChecksum,
   computeHarnessChecksums,
@@ -237,6 +239,7 @@ export function isPre10Harness(repoPath: string): boolean {
  * - any other shell code dropped
  */
 export function migrateHarnessEnvContent(original: string): HarnessEnvMigration {
+  const pluginKeys = new Set(bundledPluginEnvSettings().map(harnessEnvSettingKey));
   const lines = original.split('\n');
   const out: string[] = [];
   const removedFunctions: string[] = [];
@@ -325,7 +328,7 @@ export function migrateHarnessEnvContent(original: string): HarnessEnvMigration 
       droppedTriplets.push(key);
       continue;
     }
-    if ((HARNESS_ENV_KNOWN_KEYS as string[]).includes(key) || !key.startsWith('HARNESS_')) {
+    if ((HARNESS_ENV_KNOWN_KEYS as string[]).includes(key) || pluginKeys.has(key) || !key.startsWith('HARNESS_')) {
       out.push(line);
       continue;
     }

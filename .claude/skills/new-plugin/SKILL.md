@@ -1,6 +1,6 @@
 ---
 name: new-plugin
-description: Factory line for adding a new HAR verification plugin (like playwright or rocketsim) for any framework — research the framework docs, build the template under src/templates/plugins/, register it everywhere, validate on a real repository, and open a PR. Use when asked to add/create a plugin, plugin template, or framework integration (e.g. "add a Cypress plugin", "support Maestro", "new plugin for vitest browser mode").
+description: Factory line for adding a new HAR verification plugin (like playwright or rocketsim) for any framework — research the framework docs, build the template under src/templates/plugins/ with its docs page and samples, validate on a real repository, and open a PR. Use when asked to add/create a plugin, plugin template, or framework integration (e.g. "add a Cypress plugin", "support Maestro", "new plugin for vitest browser mode").
 ---
 
 # New HAR plugin factory line
@@ -125,22 +125,24 @@ conventions (unit-tested, and checked by the plugin-ready line):
 - If npm-based: `package.fragment.json` with `scripts` + pinned `devDependencies`.
 - Optional `.github/workflows/<id>.yml` from the official CI recipe.
 
-## Phase 4 — Register everywhere (checklist)
+## Phase 4 — Add the plugin's own files (checklist)
+
+A plugin adds only files of its own (#780): two plugins written at the same time
+never conflict, so never edit a shared list to register one. Tests, docs drift,
+onboarding and `harness.env` validation all read the manifests.
 
 | Where | What |
 |---|---|
-| `src/templates/plugins/<id>/` | Bundle with valid `template.manifest.json` — **discovered automatically** after `npm run build` (no `PLUGIN_IDS` edit) |
-| `tests/plugins.test.ts` | Add an `applies <id> plugin to a scaffolded harness` case (mirror the rocketsim one: files exist, executable bit, stage registered, verificationStages, `.har/plugins.json` ledger) |
-| `tests/plugin-contract.test.ts` | Nothing to add: it picks up the new plugin from disk. It must pass (no publishing or handoff wording in `nextSteps`/`sessionNotes`/stage scripts) |
-| `tests/onboarding.test.ts` | Extend the `ids` expectation to contain `<id>` |
-| `tests/plugin-detect.test.ts` | Add `<id>` when the manifest has `detect` |
-| `tests/verify-shell-timing.test.ts` | Add the stage script path to `verifyPaths` (and a `mapfile` check if it does list processing) |
-| `docs/src/content/docs/docs/guides/plugins.md` | New section: install command, what it adds, adaptation notes |
-| `docs/src/content/docs/docs/guides/stages.md` | Add to the integrations list and the `add-plugin` examples |
-| `docs/src/content/docs/docs/reference/cli.md` | Extend `--plugins` / `add-plugin` examples |
-| `src/harness/adaptation-prompt.ts` | Mention the plugin if it's the natural fit for a profile (like rocketsim ↔ ios) |
-| `src/templates/runtime-bundles/shared-kernel/STAGES.md` | Mention in the plugins list and the `add-plugin` examples |
+| `src/templates/plugins/<id>/` | Bundle with valid `template.manifest.json`, **discovered automatically** after `npm run build` |
+| `template.manifest.json` → `settings` | Every `HARNESS_*` key the plugin reads, e.g. `"HARNESS_<ID>_SEVERITY"`, or `{ "key": "HARNESS_<ID>_MODE", "values": ["a", "b"] }` for fixed values. `har env launch` accepts them from here; never edit `packages/schemas/src/harness-env.ts` for a plugin |
+| `docs/src/content/docs/docs/guides/plugins/<id>.md` | The plugin's page (frontmatter `title` + `description`): install command, what it adds, settings, adaptation notes. It joins the sidebar on its own |
 | `tests/fixtures/plugin-samples/<id>/` | Samples for the plugin-ready line (Phase 5) |
+| `tests/<id>-plugin.test.ts` | Only for behaviour no other plugin has (see `tests/nuclei-plugin.test.ts`). `tests/plugin-bundles.test.ts` already applies every bundle and checks its files, stages, tiers, ledger entry and `settings` |
+| `src/harness/adaptation-prompt.ts` | Optional: mention the plugin if it's the natural fit for a profile (like rocketsim ↔ ios) |
+
+Then run the suites that cover every bundle: `npx jest tests/plugin-bundles.test.ts
+tests/plugin-contract.test.ts tests/verify-shell-timing.test.ts` and
+`node docs/check-drift.mjs`.
 
 ## Phase 5 — Validate with the plugin-ready line, then on a real repository
 

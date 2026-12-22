@@ -43,6 +43,23 @@
     "Open .har/artifacts/go-sast/report.json for findings"
   ],
   "docsPath": ".har/stages/GOSEC.md",
+  "settings": [
+    "HARNESS_GOSEC_VERSION",
+    "HARNESS_GOSEC_BIN",
+    "HARNESS_GOSEC_PACKAGES",
+    "HARNESS_GOSEC_SEVERITY",
+    "HARNESS_GOSEC_CONFIDENCE",
+    "HARNESS_GOSEC_INCLUDE",
+    "HARNESS_GOSEC_EXCLUDE",
+    "HARNESS_GOSEC_EXCLUDE_DIR",
+    "HARNESS_GOSEC_EXCLUDE_GENERATED",
+    "HARNESS_GOSEC_TESTS",
+    "HARNESS_GOSEC_NOSEC",
+    "HARNESS_GOSEC_CONFIG",
+    "HARNESS_GOSEC_GOOS",
+    "HARNESS_GOSEC_ARGS",
+    "HARNESS_GOSEC_REPORT_ONLY"
+  ],
   "detect": {
     "paths": [
       ".gosec.json"

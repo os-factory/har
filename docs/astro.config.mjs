@@ -37,9 +37,11 @@ const redirects = Object.fromEntries(
 // The docs landing was consolidated into the Introduction; send /docs there.
 redirects['/docs'] = '/docs/getting-started/introduction/';
 redirects['/enterprise'] = 'https://harhq.com/';
-// The plugin pages are off the site for now; send old links to the plugin docs.
-for (const slug of ['', 'playwright', 'cypress', 'rocketsim', 'kerno', 'gitleaks', 'trivy', 'semgrep']) {
-	redirects[`/plugins/${slug}`.replace(/\/$/, '')] = '/docs/guides/plugins/';
+// Old /plugins links: a bundled plugin goes to its own page, anything else to the overview.
+redirects['/plugins'] = '/docs/guides/plugins/';
+redirects['/plugins/kerno'] = '/docs/guides/plugins/';
+for (const slug of ['playwright', 'cypress', 'rocketsim', 'gitleaks', 'trivy', 'semgrep']) {
+	redirects[`/plugins/${slug}`] = `/docs/guides/plugins/${slug}/`;
 }
 redirects['/docs/project/road-to-1-0'] = '/blog/har-1-0-0/';
 redirects['/docs/project/road-to-1-0/'] = '/blog/har-1-0-0/';
@@ -104,7 +106,15 @@ export default defineConfig({
 						{ label: 'Customization contract', slug: 'docs/guides/customization' },
 						{ label: 'Profiles & configuration', slug: 'docs/guides/profiles' },
 						{ label: 'Stages & artifacts', slug: 'docs/guides/stages' },
-						{ label: 'Plugins', slug: 'docs/guides/plugins' },
+						{
+							label: 'Plugins',
+							collapsed: true,
+							items: [
+								{ label: 'Overview', slug: 'docs/guides/plugins' },
+								// One page per bundled plugin: a new plugin adds its page, not a line here.
+								{ autogenerate: { directory: 'docs/guides/plugins' } },
+							],
+						},
 						{ label: 'Local plugins', slug: 'docs/guides/local-plugins' },
 						{ label: 'Agent integrations', slug: 'docs/guides/agent-integrations' },
 						{ label: 'Docker Sandboxes', slug: 'docs/guides/docker-sandboxes' },

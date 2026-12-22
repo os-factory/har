@@ -46,6 +46,18 @@
     "Open .har/artifacts/workflow-lint/actionlint.json for the problems actionlint found"
   ],
   "docsPath": ".har/stages/ACTIONLINT.md",
+  "settings": [
+    "HARNESS_ACTIONLINT_VERSION",
+    "HARNESS_ACTIONLINT_BIN",
+    "HARNESS_ACTIONLINT_CONFIG",
+    "HARNESS_ACTIONLINT_IGNORE",
+    "HARNESS_ACTIONLINT_FILES",
+    "HARNESS_ACTIONLINT_SHELLCHECK",
+    "HARNESS_ACTIONLINT_SHELLCHECK_OPTS",
+    "HARNESS_ACTIONLINT_PYFLAKES",
+    "HARNESS_ACTIONLINT_REQUIRE",
+    "HARNESS_ACTIONLINT_REPORT_ONLY"
+  ],
   "detect": {
     "paths": [
       ".github/actionlint.yaml",

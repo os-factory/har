@@ -49,5 +49,16 @@
     "Open .har/artifacts/nuclei-scan/report.jsonl for findings",
     "Choose templates and accept known findings in .nuclei/config.yaml, set HARNESS_NUCLEI_SEVERITY in .har/harness.env. Read .har/stages/NUCLEI.md for the adaptation guide"
   ],
-  "docsPath": ".har/stages/NUCLEI.md"
+  "docsPath": ".har/stages/NUCLEI.md",
+  "settings": [
+    "HARNESS_NUCLEI_VERSION",
+    "HARNESS_NUCLEI_TEMPLATES_VERSION",
+    "HARNESS_NUCLEI_SEVERITY",
+    "HARNESS_NUCLEI_TARGET",
+    "HARNESS_NUCLEI_CONFIG",
+    "HARNESS_NUCLEI_ARGS",
+    "HARNESS_NUCLEI_ONLINE",
+    "HARNESS_NUCLEI_REPORT_ONLY",
+    "HARNESS_NUCLEI_MEMORY_MB"
+  ]
 }

@@ -1,9 +1,12 @@
 # plugin-ready factory line
 
-Decides whether a bundled plugin (`src/templates/plugins/<id>/`) is ready to ship.
+Decides whether a plugin is ready to ship: a bundled one (`src/templates/plugins/<id>/`)
+or one outside HAR, from a path, npm or git (see [Plugins outside HAR](#plugins-outside-har)).
 It installs the plugin into throwaway repos the way a user would and runs it in real
-slots. It is a line, so it never joins `verificationStages`; CI runs it for every
-plugin a pull request changes (`Plugin ready` job in `.github/workflows/test.yml`).
+slots. It is a line, so it never joins `verificationStages`. CI runs it for every
+plugin a pull request changes, and on the plugin template
+[os-factory/har-plugin](https://github.com/os-factory/har-plugin) for every CLI change
+(`Plugin ready` job in `.github/workflows/test.yml`).
 
 ## Run it
 
@@ -12,6 +15,7 @@ npm run build
 scripts/plugin-ready.sh <plugin-id>              # all four stations
 STATION=S2 scripts/plugin-ready.sh <plugin-id>   # stations S1 to S2 only (the gate is cumulative)
 scripts/plugin-ready.sh --changed origin/main    # what CI runs
+scripts/plugin-ready.sh --path ../my-plugin      # a plugin outside HAR
 ```
 
 Logs, fixture repos and per-case output land in `.har/artifacts/plugin-ready/<plugin>/`.
@@ -21,7 +25,7 @@ Plugins whose stage runs a container need Docker.
 
 | Station | Stage | What must hold |
 |---|---|---|
-| S1 Static | `plugin-static` | Bundle files exist and scripts are executable; scripts parse and avoid bash 4 features (macOS ships bash 3.2); no em dashes in user-facing text; every `HARNESS_*` setting the plugin mentions passes the `harness.env` check that gates `har env launch`; registered in the tests (`plugins`, `onboarding`, `plugin-detect`, `verify-shell-timing`) and docs (plugins guide, stages guide, CLI reference, `STAGES.md`); `dist` built from the current source; the plugin test suites and docs drift check pass; the sample has pass, fail and tool-missing cases |
+| S1 Static | `plugin-static` | Bundle files exist and scripts are executable; scripts parse and avoid bash 4 features (macOS ships bash 3.2); no em dashes in user-facing text; every `HARNESS_*` setting the plugin mentions passes the `harness.env` check that gates `har env launch` (declare it in the manifest's `settings`); has its docs page (`guides/plugins/<id>.md`); the tests and docs read the manifests, so a plugin edits no shared file (#780); `dist` built from the current source; the plugin test suites and docs drift check pass; the sample has pass, fail and tool-missing cases |
 | S2 Install | `plugin-install` | `har onboard` detects and installs it (when the manifest has `detect`); `har env init` + `add-plugin` install every file with the right mode; each stage is registered and on the verify line at its tier; a second install is refused |
 | S3 Behaviour | `plugin-behaviour` | Every sample case in a real slot through `har env run-stage`: exit code, status and the reason in the output |
 | S4 Verify | `plugin-verify` | `har env verify` runs the stage, passes on the first pass case and fails on the first fail case (the profile's other stages are made no-ops in this fixture) |
@@ -62,5 +66,21 @@ A case:
 - S1 rejects unknown keys and wrong types in `sample.json`, and the other stations refuse to run on such a sample.
 
 Before opening the PR, also break the stage on purpose (for example report `pass` where it should fail) and check that S3 fails, then run the plugin once on a real project.
+
+## Plugins outside HAR
+
+`scripts/plugin-ready.sh --path <dir>` runs the same four stations on a plugin folder
+(`template.manifest.json` at its root). Its samples live in `<dir>/samples/`, in the
+format above. A plugin made from os-factory/har-plugin has them, and its CI runs this
+gate against HAR `main`. What changes:
+
+- S1 checks only the files the manifest installs, and skips what only makes sense in
+  this repo: the docs page, HAR's test suites and `dist`.
+- S2 installs from the path, and runs `har env doctor` on the fixture: every
+  `HARNESS_*` key the plugin mentions is accepted (declared in its `settings`), and
+  doctor reports no error in its files (for example a script that still sources
+  `.har/agent-slot.sh`). `har onboard` detection is skipped: onboarding only detects
+  bundled plugins.
+- S3 and S4 are the same.
 
 Plugins that shipped before this line are listed in `NO_SAMPLES_YET` in `scripts/plugin-ready.sh`; remove an id when its samples land.

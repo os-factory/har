@@ -49,6 +49,30 @@
     "Read .har/stages/QODO.md to set the comparison base, effort and which severities fail the stage"
   ],
   "docsPath": ".har/stages/QODO.md",
+  "settings": [
+    {
+      "key": "HARNESS_QODO_SKIP",
+      "values": [
+        "1",
+        "0",
+        "true",
+        "false"
+      ]
+    },
+    "HARNESS_QODO_FAIL_ON",
+    {
+      "key": "HARNESS_QODO_EFFORT",
+      "values": [
+        "auto",
+        "fast",
+        "deep"
+      ]
+    },
+    "HARNESS_QODO_BASE",
+    "HARNESS_QODO_PATHS",
+    "HARNESS_QODO_BIN",
+    "HARNESS_QODO_CONTEXT"
+  ],
   "sessionNotes": [
     "local-review: full verify sends the slot diff to Qodo and writes findings to .har/artifacts/local-review/review.json. If the stage says you are not signed in, run qodo login and verify again.",
     "Optional context for the review goes in .qodo/session-context.json in the work dir (decisions, notes, recent_work). See .har/stages/QODO.md."

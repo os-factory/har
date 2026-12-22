@@ -60,6 +60,15 @@
     "Read .har/stages/SONARCLOUD.md for branch analysis, SonarQube Server and CI (SONAR_TOKEN secret)"
   ],
   "docsPath": ".har/stages/SONARCLOUD.md",
+  "settings": [
+    "HARNESS_SONAR_ORGANIZATION",
+    "HARNESS_SONAR_PROJECT_KEY",
+    "HARNESS_SONAR_HOST_URL",
+    "HARNESS_SONAR_REGION",
+    "HARNESS_SONAR_BRANCH",
+    "HARNESS_SONAR_QG_TIMEOUT",
+    "HARNESS_SONAR_SCANNER"
+  ],
   "detect": {
     "paths": [
       "sonar-project.properties"

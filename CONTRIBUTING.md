@@ -366,13 +366,23 @@ Add or modify subcommands in the matching file under `src/cli/commands/` (`env.t
 
 ### Plugins
 
-1. Add a bundle under `src/templates/plugins/<name>/` with `template.manifest.json`
-2. Rebuild (`npm run build`) — plugins are **discovered from disk** (no `PLUGIN_IDS` edit)
-3. Test with `har env add-plugin <name>` on a fixture
+A bundled plugin only adds files of its own, so plugin PRs do not conflict (#780):
+
+1. The bundle: `src/templates/plugins/<id>/` with `template.manifest.json`. List every
+   `HARNESS_*` key it reads in the manifest's `settings`.
+2. Samples: `tests/fixtures/plugin-samples/<id>/` (a fixture repo and pass, fail and
+   tool-missing cases).
+3. Its docs page: `docs/src/content/docs/docs/guides/plugins/<id>.md`.
+4. Rebuild (`npm run build`) and run `scripts/plugin-ready.sh <id>`. Plugins are
+   **discovered from disk**: tests, docs and `harness.env` validation read the manifests,
+   so no shared list needs an edit.
+
+The `new-plugin` skill (`.claude/skills/new-plugin/`) walks an agent through it.
 
 For **external / community plugins**, start from the
 [os-factory/har-plugin](https://github.com/os-factory/har-plugin) template repository
-(`har env add-plugin github:os-factory/har-plugin`).
+(`har env add-plugin github:os-factory/har-plugin`), and check it with
+`scripts/plugin-ready.sh --path <dir>` from a HAR checkout.
 
 Optional: install from a path, npm package, or git URL:
 `har env add-plugin ./my-plugin`, `har env add-plugin @org/har-cypress`, `har env add-plugin github:org/repo`.

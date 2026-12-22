@@ -45,6 +45,22 @@
     "Accept known findings in .github/codeql/codeql-config.yml and set HARNESS_CODEQL_SEVERITY in .har/harness.env. Read .har/stages/CODEQL.md for the adaptation guide"
   ],
   "docsPath": ".har/stages/CODEQL.md",
+  "settings": [
+    "HARNESS_CODEQL_BIN",
+    "HARNESS_CODEQL_DOWNLOAD",
+    "HARNESS_CODEQL_CACHE",
+    "HARNESS_CODEQL_LANGUAGES",
+    "HARNESS_CODEQL_BUILD_MODE",
+    "HARNESS_CODEQL_BUILD_COMMAND",
+    "HARNESS_CODEQL_CONFIG",
+    "HARNESS_CODEQL_SEVERITY",
+    "HARNESS_CODEQL_ACCEPT",
+    "HARNESS_CODEQL_VERSION",
+    "HARNESS_CODEQL_MEMORY_MB",
+    "HARNESS_CODEQL_THREADS",
+    "HARNESS_CODEQL_BASE",
+    "HARNESS_CODEQL_REPORT_ONLY"
+  ],
   "detect": {
     "paths": [
       ".github/codeql/codeql-config.yml",
