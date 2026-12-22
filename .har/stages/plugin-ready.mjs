@@ -158,10 +158,19 @@ function makeFixture(name, { onboard = false, prepare } = {}) {
   return { dir, ok: true, log: logText };
 }
 
+// A failed command's detail: its first error line, then its last lines. The tail
+// alone is often a stack trace without the message.
+function failDetail(text, n = 400) {
+  const first = text.split('\n').find((l) => /error|✗|fail/i.test(l));
+  const tail = text.slice(-n);
+  return first && !tail.includes(first) ? `${first.slice(0, 200)}\n…\n${tail}` : tail;
+}
+
 // Launch SLOT in a fixture, run fn(workDir), always tear the slot down.
 function withSlot(fixture, fn) {
   const launch = har(['env', 'launch', SLOT], fixture);
-  if (!check(`slot ${SLOT} launches`, launch.code === 0, (launch.out + launch.err).slice(-400))) return;
+  fs.writeFileSync(path.join(ART, 'launch.log'), launch.out + launch.err);
+  if (!check(`slot ${SLOT} launches`, launch.code === 0, failDetail(launch.out + launch.err))) return;
   try {
     const status = har(['env', 'status', '--json'], fixture);
     const workDir = parseJson(status.out)?.slots?.find((s) => String(s.agentId) === SLOT)?.workDir;
