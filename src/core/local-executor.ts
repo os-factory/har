@@ -214,7 +214,7 @@ function buildExecutionPlan(
   stage: HarnessStage,
   options: StageRunOptions,
 ): BoundedExecutionPlan {
-  const harnessEnv = readHarnessEnv(resolveRepoPath(repoPath));
+  const harnessEnv = readHarnessEnv(stageDefinitionRoot(repoPath, { agentId: options.agentId, kind: stage.kind }));
   return {
     ...buildUnboundedPlan(repoPath, stage, options, harnessEnv),
     timeoutMs: resolveStageTimeoutMs(stage, harnessEnv),
@@ -451,7 +451,8 @@ async function runPackageRuntimeStage(
     try {
       plan = buildVerifyPlan(repoPath, options.agentId, options.args ?? [], {
         ...process.env,
-        ...readHarnessEnv(resolveHarnessRoot(repoPath)),
+        // The slot's own harness.env, as committed with its stages (BE-4057).
+        ...readHarnessEnv(stageDefinitionRoot(repoPath, { agentId: options.agentId, kind: stage.kind })),
         ...(stage.env ?? {}),
         ...(options.stageLogDir ? { HAR_STAGE_LOG_DIR: options.stageLogDir } : {}),
       });
