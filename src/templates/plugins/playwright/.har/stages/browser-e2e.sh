@@ -25,7 +25,7 @@ API_PORT="${API_PORT:-$(( HARNESS_API_BASE_PORT + AGENT_ID * 10 ))}"
 export BASE_URL="${BASE_URL:-http://localhost:${FE_PORT}}"
 export API_URL="${API_URL:-http://localhost:${API_PORT}}"
 
-ARTIFACT_DIR="$REPO_ROOT/.har/artifacts/browser-e2e"
+ARTIFACT_DIR="${WORK_DIR:-$REPO_ROOT}/.har/artifacts/browser-e2e"
 mkdir -p "$ARTIFACT_DIR"
 
 log "Running Playwright against $BASE_URL (API: $API_URL)"

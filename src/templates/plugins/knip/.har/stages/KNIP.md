@@ -60,7 +60,7 @@ HAR's own files under `.har/` (such as the PM2 template `.har/ecosystem.agent.te
 
 ## Artifacts
 
-Written to the **main repo root**, under `.har/artifacts/unused-code/`:
+Written to the slot's work dir, under `.har/artifacts/unused-code/`:
 
 | Path | Content |
 |---|---|

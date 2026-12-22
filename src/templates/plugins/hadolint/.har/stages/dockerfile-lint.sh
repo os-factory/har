@@ -38,8 +38,8 @@ else
   exit 1
 fi
 
-# ── Artifact directory (main repo root, not the worktree) ─────────────────────
-ARTIFACT_DIR="$REPO_ROOT/.har/artifacts/dockerfile-lint"
+# ── Artifact directory (the slot's work dir, one per slot) ──────────────────────────
+ARTIFACT_DIR="${WORK_DIR:-$REPO_ROOT}/.har/artifacts/dockerfile-lint"
 mkdir -p "$ARTIFACT_DIR"
 REPORT_PATH="$ARTIFACT_DIR/report.json"
 LINT_LOG="$ARTIFACT_DIR/hadolint.log"

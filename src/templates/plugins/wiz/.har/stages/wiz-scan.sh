@@ -35,7 +35,7 @@ TIMEOUT="${HARNESS_WIZ_TIMEOUT:-30m}"
 WIZ_BIN="${HARNESS_WIZ_BIN:-}"
 CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/har/wizcli/$WIZ_VERSION"
 
-ARTIFACT_DIR="$REPO_ROOT/.har/artifacts/wiz-scan"
+ARTIFACT_DIR="${WORK_DIR:-$REPO_ROOT}/.har/artifacts/wiz-scan"
 mkdir -p "$ARTIFACT_DIR"
 SCAN_LOG="$ARTIFACT_DIR/wizcli.log"
 RESULT_JSON="$ARTIFACT_DIR/result.json"

@@ -56,7 +56,7 @@ a dependency that is not downloaded, or code CI generates before running gosec
 
 ## Artifacts
 
-Written to the **main repo root**, under `.har/artifacts/go-sast/`:
+Written to the slot's work dir, under `.har/artifacts/go-sast/`:
 
 | Path | Content |
 |---|---|

@@ -60,7 +60,7 @@ Pass or fail comes from Brakeman's own exit code, so CI options such as
 
 ## Artifacts
 
-Written to the **main repo root**, not the worktree:
+Written to the slot's work dir, so each slot keeps its own:
 
 | Path | Content |
 |---|---|

@@ -93,7 +93,7 @@ wrong path usually means the page list needs fixing.
 
 ## Artifacts
 
-Written to the **main repo root**:
+Written to the slot's work dir:
 
 | Path | Content |
 |---|---|

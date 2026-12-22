@@ -30,7 +30,7 @@ sonar-scanner \
 With no `sonar-scanner` on PATH the stage runs `npx @sonar/scan` instead, which
 downloads the scanner engine and a Java runtime on first use (cached in `~/.sonar`).
 
-Artifacts land under `.har/artifacts/code-quality/` in the **main repo root**:
+Artifacts land under `.har/artifacts/code-quality/` in the slot's work dir:
 
 | File | Contents |
 |------|----------|
