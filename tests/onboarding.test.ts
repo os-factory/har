@@ -68,6 +68,7 @@ describe('onboarding welcome', () => {
     expect(ids).toContain('nuclei');
     expect(ids).toContain('bandit');
     expect(ids).toContain('brakeman');
+    expect(ids).toContain('opengrep');
     expect(ids).toContain('checkov');
     expect(ids).toContain('grype');
     expect(ids).toContain('trufflehog');

@@ -1,0 +1,8 @@
+#!/bin/sh
+# Stand-in for the opengrep binary: --version prints STANDIN_VERSION (default
+# 2.2.0); scan writes an empty JSON report and exits 0.
+if [ "$1" = "--version" ]; then echo "${STANDIN_VERSION:-2.2.0}"; exit 0; fi
+for a in "$@"; do
+  case "$a" in --json-output=*) printf '{"results":[],"errors":[],"paths":{"scanned":["app/main.py"]}}\n' > "${a#--json-output=}" ;; esac
+done
+exit 0

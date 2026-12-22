@@ -72,6 +72,7 @@ describe('plugin template stage scripts follow the 1.0 stage surface', () => {
     'src/templates/plugins/nuclei/.har/stages/nuclei-scan.sh',
     'src/templates/plugins/bandit/.har/stages/python-sast.sh',
     'src/templates/plugins/brakeman/.har/stages/rails-sast.sh',
+    'src/templates/plugins/opengrep/.har/stages/opengrep-scan.sh',
     'src/templates/plugins/checkov/.har/stages/iac-scan.sh',
     'src/templates/plugins/grype/.har/stages/grype-scan.sh',
     'src/templates/plugins/trufflehog/.har/stages/secrets-trufflehog.sh',

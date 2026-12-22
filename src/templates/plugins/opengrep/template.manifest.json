@@ -1,0 +1,54 @@
+{
+  "id": "opengrep",
+  "verificationStages": [
+    "opengrep-scan"
+  ],
+  "stages": [
+    {
+      "id": "opengrep-scan",
+      "kind": "test",
+      "description": "OpenGrep code scan with the repo's rules (HARNESS_OPENGREP_CONFIG)",
+      "script": "stages/opengrep-scan.sh",
+      "requiresAgentId": true,
+      "artifacts": [
+        {
+          "path": ".har/artifacts/opengrep-scan",
+          "kind": "directory",
+          "description": "OpenGrep JSON findings report and logs"
+        },
+        {
+          "path": ".har/artifacts/opengrep-scan/report.json",
+          "kind": "report"
+        }
+      ],
+      "tier": "full"
+    }
+  ],
+  "files": [
+    {
+      "src": ".har/stages/opengrep-scan.sh",
+      "dest": ".har/stages/opengrep-scan.sh",
+      "executable": true
+    },
+    {
+      "src": ".har/stages/OPENGREP.md",
+      "dest": ".har/stages/OPENGREP.md"
+    }
+  ],
+  "nextSteps": [
+    "OpenGrep: set HARNESS_OPENGREP_CONFIG in .har/harness.env to the --config values the repo's CI passes. The stage downloads the OpenGrep release HARNESS_OPENGREP_VERSION names once into ~/.cache/har/opengrep and checks its SHA-256",
+    "har env launch 1",
+    "./.har/stages/opengrep-scan.sh 1",
+    "Open .har/artifacts/opengrep-scan/report.json for findings",
+    "Silence a reviewed finding in the code with a nosemgrep comment, as in CI. Read .har/stages/OPENGREP.md for the adaptation guide",
+    "If the repo already runs OpenGrep in CI, copy that setup into .har/harness.env as described in Running it like the repo's CI in .har/stages/OPENGREP.md, and report any weak CI setup to the person"
+  ],
+  "docsPath": ".har/stages/OPENGREP.md",
+  "detect": {
+    "paths": [
+      ".opengrep",
+      ".opengrep.yml",
+      ".opengrep.yaml"
+    ]
+  }
+}

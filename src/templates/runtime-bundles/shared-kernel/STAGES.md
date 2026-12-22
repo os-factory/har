@@ -1,7 +1,7 @@
 # HAR Stages — authoring guide
 
 Stages are the harness's single vocabulary for runnable checks and lifecycle
-actions. Everything — shipped plugins (`playwright`, `cypress`, `rocketsim`, `gitleaks`, `hadolint`, `shellcheck`, `trivy`, `osv-scanner`, `semgrep`, `codeql`, `sonarcloud`, `wiz`, `snyk`, `gosec`, `knip`, `cloudsmith`, `zap`, `zizmor`, `nuclei`, `bandit`, `brakeman`, `checkov`, `grype`, `trufflehog`, `actionlint`, `axe`, `lighthouse`, `ticket-review`, `coderabbit`), your
+actions. Everything — shipped plugins (`playwright`, `cypress`, `rocketsim`, `gitleaks`, `hadolint`, `shellcheck`, `trivy`, `osv-scanner`, `semgrep`, `codeql`, `sonarcloud`, `wiz`, `snyk`, `gosec`, `knip`, `cloudsmith`, `zap`, `zizmor`, `nuclei`, `bandit`, `brakeman`, `opengrep`, `checkov`, `grype`, `trufflehog`, `actionlint`, `axe`, `lighthouse`, `ticket-review`, `coderabbit`), your
 project's test/lint commands, bespoke validation scripts — registers in
 `.har/stages.json` with the same schema, and agents interact with stages only
 through that registry (CLI `har env verify`, MCP `har_run_stage` /
@@ -145,6 +145,7 @@ or `har env add-plugin zizmor` (GitHub Actions workflow security, any stack),
 or `har env add-plugin nuclei` (Nuclei template scan of the running app),
 or `har env add-plugin bandit` (Python security lint),
 or `har env add-plugin brakeman` (Rails security scan),
+or `har env add-plugin opengrep` (code scan with the repo's OpenGrep rules, any stack),
 or `har env add-plugin checkov` (infrastructure-as-code misconfiguration scan, any stack),
 or `har env add-plugin grype` (dependency vulnerability scan, any stack),
 or `har env add-plugin trufflehog` (secrets scanning with optional live verification, any stack),
