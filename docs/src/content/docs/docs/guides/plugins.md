@@ -255,7 +255,8 @@ HAR is open source. Anyone can ship a verification plugin without changing HAR c
 publishable format in `.har/plugins/<id>/`; move it to its own repo or package
 when ready.
 
-**Or start from the official boilerplate** (GitHub template + npm package layout):
+**Or start from the template repository** (the same format, plus an npm package layout,
+samples and CI):
 
 - Repository: [os-factory/har-plugin](https://github.com/os-factory/har-plugin) (*Use this template*)
 - Agent guide (fit + examples): [AGENTS.md](https://github.com/os-factory/har-plugin/blob/main/AGENTS.md)
@@ -265,7 +266,9 @@ when ready.
 **1. Author a bundle** — a directory with:
 
 - `template.manifest.json` (required) — `id`, `stages` (or legacy `stage` + `stageId`),
-  `verificationStages`, `files`, `nextSteps`, `docsPath`; optional `detect` so
+  each with a `tier` (`quick` or `full`), `verificationStages`, `files`, `nextSteps`,
+  `docsPath`; `settings` for every `HARNESS_*` key the plugin reads
+  ([see above](#writing-a-plugin)); optional `detect` so
   onboarding adds it where the tool is already used ([see above](#detected-at-onboarding));
   optional `sessionNotes`: short instructions HAR shows the agent at every `har env launch`
   (CLI output and the MCP launch result), for workflow the agent must follow
@@ -273,9 +276,18 @@ when ready.
 - Stage script(s) under `.har/stages/`
 - Optional: `package.fragment.json`, CI workflow, smoke fixtures, adaptation guide
 
-Rename the example `id` / stage, implement the script, run `npm run check-manifest`.
-You can also copy an existing bundled plugin under HAR’s `src/templates/plugins/`
-(e.g. Playwright or Gitleaks). Manifests prefer `stages: [...]` for one or more stages.
+In the template, rename the example `id` / stage, implement the script and run
+`npm run check-manifest`. You can also copy an existing bundled plugin under HAR’s
+`src/templates/plugins/` (e.g. Gitleaks or Bandit). Manifests prefer `stages: [...]`
+for one or more stages.
+
+**Settings of a plugin outside HAR.** `har env launch` accepts a plugin's `settings`
+from the manifests it can read: bundled plugins, local plugins in `.har/plugins/<id>/`,
+and the copy `add-plugin` records in `.har/plugins.json` for a path, npm or git
+install. When a new version of such a plugin adds a setting, reinstall it with
+`har env add-plugin <spec> --force`. A plugin that declares `settings` needs a HAR
+release with them ([#780](https://github.com/os-factory/har/issues/780)): an older HAR installs it but rejects its keys in
+`harness.env`.
 
 **2. Distribute**
 
