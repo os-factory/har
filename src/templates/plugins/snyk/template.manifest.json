@@ -44,6 +44,19 @@
     "Open .har/artifacts/snyk-scan/ for each product's JSON result and the snyk log"
   ],
   "docsPath": ".har/stages/SNYK.md",
+  "settings": [
+    "HARNESS_SNYK_VERSION",
+    "HARNESS_SNYK_PRODUCTS",
+    "HARNESS_SNYK_SEVERITY_THRESHOLD",
+    "HARNESS_SNYK_CODE_SEVERITY_THRESHOLD",
+    "HARNESS_SNYK_FAIL_ON",
+    "HARNESS_SNYK_ORG",
+    "HARNESS_SNYK_ALL_PROJECTS",
+    "HARNESS_SNYK_EXCLUDE",
+    "HARNESS_SNYK_POLICY_PATH",
+    "HARNESS_SNYK_REPORT_ONLY",
+    "HARNESS_SNYK_BIN"
+  ],
   "detect": {
     "paths": [
       ".snyk"

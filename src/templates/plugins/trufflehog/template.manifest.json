@@ -42,5 +42,15 @@
     "Open .har/artifacts/secrets-trufflehog/report.json for findings (secret values are never written)",
     "If the repo runs TruffleHog in CI, copy its version, extra_args and pull-request scope into .har/harness.env, ask the person before turning verification on, and report what can't be copied; otherwise keep the defaults. Accept known findings with a trufflehog:ignore comment or .trufflehog-exclude-paths. Read .har/stages/TRUFFLEHOG.md for the adaptation guide"
   ],
-  "docsPath": ".har/stages/TRUFFLEHOG.md"
+  "docsPath": ".har/stages/TRUFFLEHOG.md",
+  "settings": [
+    "HARNESS_TRUFFLEHOG_BIN",
+    "HARNESS_TRUFFLEHOG_VERIFY",
+    "HARNESS_TRUFFLEHOG_RESULTS",
+    "HARNESS_TRUFFLEHOG_EXCLUDE",
+    "HARNESS_TRUFFLEHOG_VERSION",
+    "HARNESS_TRUFFLEHOG_SINCE",
+    "HARNESS_TRUFFLEHOG_ARGS",
+    "HARNESS_TRUFFLEHOG_MEMORY_MB"
+  ]
 }

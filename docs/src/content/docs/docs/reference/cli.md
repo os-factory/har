@@ -43,7 +43,7 @@ har onboard [--repo .] [--yes] [--skip-guide] [--skip-init]
             [--profile default|cli|ios]
             [--telemetry full|outline|usage|off] [--kerno-trajectory|--no-kerno-trajectory]
             [--control|--no-control] [--kerno <portal-url>/<orgId>]
-            [--plugins playwright,cypress,rocketsim,gitleaks,hadolint,shellcheck,trivy,osv-scanner,semgrep,codeql,sonarcloud,wiz,snyk,gosec,knip,cloudsmith,zap,zizmor,nuclei,bandit,brakeman,opengrep,checkov,grype,trufflehog,actionlint,axe,lighthouse,ticket-review,qodo,coderabbit|--no-plugins]
+            [--plugins <id>,<id>...|--no-plugins]
             [--agent-slots <n>]
             [--error-reporting on|off]
             [--force]
@@ -286,37 +286,7 @@ last wrote it, so a drift check leaves no diff.
 
 ```bash
 har env add-plugin --list
-har env add-plugin playwright [--force] [--with-ci]
-har env add-plugin cypress [--force] [--with-ci]
-har env add-plugin rocketsim [--force]
-har env add-plugin gitleaks [--force] [--with-ci]
-har env add-plugin hadolint [--force] [--with-ci]
-har env add-plugin shellcheck [--force]
-har env add-plugin trivy [--force] [--with-ci]
-har env add-plugin osv-scanner [--force]
-har env add-plugin semgrep [--force] [--with-ci]
-har env add-plugin codeql [--force]
-har env add-plugin sonarcloud [--force] [--with-ci]
-har env add-plugin wiz [--force]
-har env add-plugin snyk [--force]
-har env add-plugin gosec [--force]
-har env add-plugin knip [--force]
-har env add-plugin cloudsmith [--force]
-har env add-plugin zap [--force]
-har env add-plugin zizmor [--force]
-har env add-plugin nuclei [--force]
-har env add-plugin bandit [--force]
-har env add-plugin brakeman [--force]
-har env add-plugin opengrep [--force]
-har env add-plugin checkov [--force]
-har env add-plugin grype [--force]
-har env add-plugin trufflehog [--force]
-har env add-plugin actionlint [--force]
-har env add-plugin axe [--force]
-har env add-plugin lighthouse [--force]
-har env add-plugin ticket-review [--force]
-har env add-plugin qodo [--force]
-har env add-plugin coderabbit [--force]
+har env add-plugin <id> [--force] [--with-ci]
 har env add-plugin ./my-plugin [--force]
 har env add-plugin @org/har-cypress [--force]
 har env add-plugin github:org/har-plugin [--force]
@@ -326,7 +296,9 @@ har plugin list
 ```
 
 `add-plugin` installs a framework bundle that registers one or more stages
-(bundled id, local plugin id, path, npm package, or git URL). Installs are
+(bundled id, local plugin id, path, npm package, or git URL). `--list` prints the
+bundled ids; each has a page under [Plugins](/docs/guides/plugins/). `--with-ci`
+also copies the CI workflow, for the plugins that ship one. Installs are
 recorded in `.har/plugins.json` with their source kind. Bundled plugins are
 discovered from disk — no core enum edit is required to ship a new id.
 `har plugin create` scaffolds a project-owned plugin at `.har/plugins/<id>/`

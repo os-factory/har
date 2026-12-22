@@ -44,6 +44,17 @@
     "If the repo already runs OpenGrep in CI, copy that setup into .har/harness.env as described in Running it like the repo's CI in .har/stages/OPENGREP.md, and report any weak CI setup to the person"
   ],
   "docsPath": ".har/stages/OPENGREP.md",
+  "settings": [
+    "HARNESS_OPENGREP_VERSION",
+    "HARNESS_OPENGREP_SHA256",
+    "HARNESS_OPENGREP_BIN",
+    "HARNESS_OPENGREP_CONFIG",
+    "HARNESS_OPENGREP_RULES_REPO",
+    "HARNESS_OPENGREP_RULES_PATH",
+    "HARNESS_OPENGREP_PATHS",
+    "HARNESS_OPENGREP_ARGS",
+    "HARNESS_OPENGREP_REPORT_ONLY"
+  ],
   "detect": {
     "paths": [
       ".opengrep",

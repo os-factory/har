@@ -16,7 +16,7 @@ import {
 } from './plugin-resolve';
 import { readPluginLedger, upsertPluginLedgerEntry } from './plugin-ledger';
 import { buildPluginAdaptationPrompt, writePluginAdaptationPrompt } from './plugin-prompt';
-import { HarnessStageRegistry, HarnessStageSchema, LINE_BUNDLE_KIND } from './schema';
+import { HarnessEnvSettingSchema, HarnessStageRegistry, HarnessStageSchema, LINE_BUNDLE_KIND } from './schema';
 import { stampManifestWriter } from './manifest';
 import { getStageRegistryPath, readStageRegistry, writeStageRegistry, readCommittedStageRegistry } from './stages';
 
@@ -113,6 +113,12 @@ export const PluginManifestSchema = z
     merge: z.record(z.string(), z.string()).optional(),
     nextSteps: z.array(z.string().min(1)).min(1),
     docsPath: z.string().min(1),
+    /**
+     * The harness.env keys the plugin reads (#780), e.g. `HARNESS_SHELLCHECK_SEVERITY`,
+     * or `{ "key": ..., "values": [...] }` for a key with fixed values. harness.env
+     * accepts them; HarnessEnvSchema lists only HAR's own keys.
+     */
+    settings: z.array(HarnessEnvSettingSchema).optional(),
     /** Tool-in-use markers: onboarding adds the plugin when any matches (#661). */
     detect: PluginDetectSchema.optional(),
     /**
@@ -454,6 +460,7 @@ function applyPluginFromDir(
     version: meta.version,
     stageIds,
     ...(manifest.sessionNotes?.length ? { sessionNotes: manifest.sessionNotes } : {}),
+    ...(manifest.settings?.length ? { settings: manifest.settings } : {}),
     installedAt: new Date().toISOString(),
     ...(existingTool ? { existingTool: true } : {}),
   });

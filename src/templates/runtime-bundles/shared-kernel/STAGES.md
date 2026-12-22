@@ -1,7 +1,7 @@
 # HAR Stages — authoring guide
 
 Stages are the harness's single vocabulary for runnable checks and lifecycle
-actions. Everything — shipped plugins (`playwright`, `cypress`, `rocketsim`, `gitleaks`, `hadolint`, `shellcheck`, `trivy`, `osv-scanner`, `semgrep`, `codeql`, `sonarcloud`, `wiz`, `snyk`, `gosec`, `knip`, `cloudsmith`, `zap`, `zizmor`, `nuclei`, `bandit`, `brakeman`, `opengrep`, `checkov`, `grype`, `trufflehog`, `actionlint`, `axe`, `lighthouse`, `ticket-review`, `coderabbit`), your
+actions. Everything — shipped plugins, your
 project's test/lint commands, bespoke validation scripts — registers in
 `.har/stages.json` with the same schema, and agents interact with stages only
 through that registry (CLI `har env verify`, MCP `har_run_stage` /
@@ -125,38 +125,9 @@ committed.
 
 ## Shipped plugins
 
-`har env add-plugin --list` shows available plugins; `har env add-plugin
-playwright` (web), `har env add-plugin rocketsim` (iOS),
-`har env add-plugin gitleaks` (secrets scanning, any
-stack), or `har env add-plugin hadolint` (Dockerfile lint, any stack),
-or `har env add-plugin shellcheck` (shell script lint, any stack),
-or `har env add-plugin trivy` (dependency + IaC security scan, any stack),
-or `har env add-plugin osv-scanner` (dependency vulnerability scan against OSV, any stack),
-or `har env add-plugin semgrep` (SAST, any stack),
-or `har env add-plugin codeql` (CodeQL code scanning, any stack CodeQL supports),
-or `har env add-plugin sonarcloud` (SonarQube Cloud quality gate, any stack),
-or `har env add-plugin wiz` (Wiz CLI scan against the team's Wiz policies, any stack),
-or `har env add-plugin snyk` (Snyk Open Source, Code and IaC scans, any stack),
-or `har env add-plugin gosec` (Go security scan),
-or `har env add-plugin knip` (Knip unused files, exports and dependencies, JavaScript and TypeScript),
-or `har env add-plugin cloudsmith` (npm packages against the team's Cloudsmith policies),
-or `har env add-plugin zap` (OWASP ZAP passive scan of the running app),
-or `har env add-plugin zizmor` (GitHub Actions workflow security, any stack),
-or `har env add-plugin nuclei` (Nuclei template scan of the running app),
-or `har env add-plugin bandit` (Python security lint),
-or `har env add-plugin brakeman` (Rails security scan),
-or `har env add-plugin opengrep` (code scan with the repo's OpenGrep rules, any stack),
-or `har env add-plugin checkov` (infrastructure-as-code misconfiguration scan, any stack),
-or `har env add-plugin grype` (dependency vulnerability scan, any stack),
-or `har env add-plugin trufflehog` (secrets scanning with optional live verification, any stack),
-or `har env add-plugin actionlint` (GitHub Actions workflow check, any stack),
-or `har env add-plugin axe` (axe-core accessibility scan of the running app),
-or `har env add-plugin lighthouse` (Lighthouse CI audit of the running app with the repo's lighthouserc),
-or `har env add-plugin cypress` (browser e2e),
-or `har env add-plugin ticket-review` (checks the change against its ticket's acceptance criteria, any stack),
-or `har env add-plugin qodo` (Qodo local review of the slot diff, any stack)
-or `har env add-plugin coderabbit` (CodeRabbit CLI review of the slot's diff, any stack)
-installs one. A
+`har env add-plugin --list` shows the plugins this HAR ships, with what each
+checks; `har env add-plugin <id>` installs one (for example `playwright` for web
+e2e, `gitleaks` for secrets scanning). A
 plugin is just packaging: it copies files, merges `package.json` fragments,
 and registers stages through the exact same registry as everything else.
 Project-owned plugins live in `.har/plugins/<id>/` (`har plugin create <id>`)

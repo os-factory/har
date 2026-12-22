@@ -6,6 +6,7 @@ import { scaffoldHarnessBoilerplate } from '../src/harness/generator';
 import {
   applyPlugin,
   listPluginIds,
+  PLUGIN_IDS,
   primaryStageId,
   readPluginManifest,
   syncBundledPluginStageReuse,
@@ -18,6 +19,7 @@ import {
   harnessUsesSimulator,
 } from '../src/harness/capabilities';
 import { readStageRegistry } from '../src/harness/stages';
+import { readValidatedHarnessEnv } from '../src/harness/env';
 import { readManifest } from '../src/harness/manifest';
 import { getHarPackageVersion } from '../src/core/package-version';
 
@@ -236,495 +238,6 @@ describe('plugins', () => {
     expect(registry.verificationStages).toBeUndefined();
     expect(verifyGate(repoPath)).toContain('code-quality@full');
 
-    expect(findPhantomVerificationStageIds(registry)).toEqual([]);
-  });
-
-  it('applies hadolint plugin to a scaffolded harness', () => {
-    const repoPath = makeTempRepo('har-hadolint');
-    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'default' });
-
-    const result = applyPlugin(repoPath, 'hadolint', { skipCi: true });
-
-    expect(result.pluginId).toBe('hadolint');
-    expect(result.stageId).toBe('dockerfile-lint');
-    expect(result.docsPath).toBe('.har/stages/HADOLINT.md');
-    expect(fs.existsSync(path.join(repoPath, '.har', 'stages', 'HADOLINT.md'))).toBe(true);
-    expect(fs.existsSync(path.join(repoPath, '.hadolint.yaml'))).toBe(true);
-    expect(fs.existsSync(path.join(repoPath, '.github', 'workflows', 'hadolint.yml'))).toBe(false);
-    const stat = fs.statSync(path.join(repoPath, '.har', 'stages', 'dockerfile-lint.sh'));
-    expect(stat.mode & 0o111).not.toBe(0);
-
-    const registry = readStageRegistry(repoPath);
-    expect(registry.stages.find((s) => s.id === 'dockerfile-lint')).toMatchObject({
-      id: 'dockerfile-lint',
-      kind: 'test',
-      script: 'stages/dockerfile-lint.sh',
-    });
-    expect(verifyGate(repoPath)).toContain('dockerfile-lint@quick');
-    expect(findPhantomVerificationStageIds(registry)).toEqual([]);
-  });
-
-  it('applies shellcheck plugin to a scaffolded harness', () => {
-    const repoPath = makeTempRepo('har-shellcheck');
-    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'default' });
-
-    const result = applyPlugin(repoPath, 'shellcheck', { skipCi: true });
-
-    expect(result.pluginId).toBe('shellcheck');
-    expect(result.stageId).toBe('shell-lint');
-    expect(result.docsPath).toBe('.har/stages/SHELLCHECK.md');
-    expect(fs.existsSync(path.join(repoPath, '.har', 'stages', 'SHELLCHECK.md'))).toBe(true);
-    const stat = fs.statSync(path.join(repoPath, '.har', 'stages', 'shell-lint.sh'));
-    expect(stat.mode & 0o111).not.toBe(0);
-
-    const registry = readStageRegistry(repoPath);
-    expect(registry.stages.find((s) => s.id === 'shell-lint')).toMatchObject({
-      id: 'shell-lint',
-      kind: 'test',
-      script: 'stages/shell-lint.sh',
-    });
-    expect(verifyGate(repoPath)).toContain('shell-lint@quick');
-    expect(findPhantomVerificationStageIds(registry)).toEqual([]);
-  });
-
-  it('applies zizmor plugin to a scaffolded harness', () => {
-    const repoPath = makeTempRepo('har-zizmor');
-    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'default' });
-
-    const result = applyPlugin(repoPath, 'zizmor', { skipCi: true });
-
-    expect(result.pluginId).toBe('zizmor');
-    expect(result.stageId).toBe('actions-security');
-    expect(result.docsPath).toBe('.har/stages/ZIZMOR.md');
-    expect(fs.existsSync(path.join(repoPath, '.har', 'stages', 'ZIZMOR.md'))).toBe(true);
-    const stat = fs.statSync(path.join(repoPath, '.har', 'stages', 'actions-security.sh'));
-    expect(stat.mode & 0o111).not.toBe(0);
-
-    const registry = readStageRegistry(repoPath);
-    expect(registry.stages.find((s) => s.id === 'actions-security')).toMatchObject({
-      id: 'actions-security',
-      kind: 'test',
-      script: 'stages/actions-security.sh',
-    });
-    expect(verifyGate(repoPath)).toContain('actions-security@quick');
-    expect(findPhantomVerificationStageIds(registry)).toEqual([]);
-  });
-
-  it('applies nuclei plugin to a scaffolded harness', () => {
-    const repoPath = makeTempRepo('har-nuclei');
-    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'default' });
-
-    const result = applyPlugin(repoPath, 'nuclei', { skipCi: true });
-
-    expect(result.pluginId).toBe('nuclei');
-    expect(result.stageId).toBe('nuclei-scan');
-    expect(result.docsPath).toBe('.har/stages/NUCLEI.md');
-    expect(fs.existsSync(path.join(repoPath, '.har', 'stages', 'NUCLEI.md'))).toBe(true);
-    expect(fs.existsSync(path.join(repoPath, '.nuclei', 'config.yaml'))).toBe(true);
-    const stat = fs.statSync(path.join(repoPath, '.har', 'stages', 'nuclei-scan.sh'));
-    expect(stat.mode & 0o111).not.toBe(0);
-
-    const registry = readStageRegistry(repoPath);
-    expect(registry.stages.find((s) => s.id === 'nuclei-scan')).toMatchObject({
-      id: 'nuclei-scan',
-      kind: 'test',
-      script: 'stages/nuclei-scan.sh',
-    });
-    expect(verifyGate(repoPath)).toContain('nuclei-scan@full');
-    expect(findPhantomVerificationStageIds(registry)).toEqual([]);
-  });
-
-  it('applies osv-scanner plugin to a scaffolded harness', () => {
-    const repoPath = makeTempRepo('har-osv-scanner');
-    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'default' });
-
-    const result = applyPlugin(repoPath, 'osv-scanner', { skipCi: true });
-
-    expect(result.pluginId).toBe('osv-scanner');
-    expect(result.stageId).toBe('dependency-scan');
-    expect(result.docsPath).toBe('.har/stages/OSV-SCANNER.md');
-    expect(fs.existsSync(path.join(repoPath, '.har', 'stages', 'OSV-SCANNER.md'))).toBe(true);
-    const stat = fs.statSync(path.join(repoPath, '.har', 'stages', 'dependency-scan.sh'));
-    expect(stat.mode & 0o111).not.toBe(0);
-
-    const registry = readStageRegistry(repoPath);
-    expect(registry.stages.find((s) => s.id === 'dependency-scan')).toMatchObject({
-      id: 'dependency-scan',
-      kind: 'test',
-      script: 'stages/dependency-scan.sh',
-    });
-    expect(verifyGate(repoPath)).toContain('dependency-scan@quick');
-    expect(findPhantomVerificationStageIds(registry)).toEqual([]);
-  });
-
-  it('applies codeql plugin to a scaffolded harness', () => {
-    const repoPath = makeTempRepo('har-codeql');
-    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'default' });
-
-    const result = applyPlugin(repoPath, 'codeql', { skipCi: true });
-
-    expect(result.pluginId).toBe('codeql');
-    expect(result.stageId).toBe('code-scan');
-    expect(result.docsPath).toBe('.har/stages/CODEQL.md');
-    expect(fs.existsSync(path.join(repoPath, '.har', 'stages', 'CODEQL.md'))).toBe(true);
-    const stat = fs.statSync(path.join(repoPath, '.har', 'stages', 'code-scan.sh'));
-    expect(stat.mode & 0o111).not.toBe(0);
-
-    const registry = readStageRegistry(repoPath);
-    expect(registry.stages.find((s) => s.id === 'code-scan')).toMatchObject({
-      id: 'code-scan',
-      kind: 'test',
-      script: 'stages/code-scan.sh',
-    });
-    expect(verifyGate(repoPath)).toContain('code-scan@full');
-    expect(findPhantomVerificationStageIds(registry)).toEqual([]);
-  });
-
-  it('applies axe plugin to a scaffolded harness', () => {
-    const repoPath = makeTempRepo('har-axe');
-    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'default' });
-
-    const result = applyPlugin(repoPath, 'axe', { skipCi: true });
-
-    expect(result.pluginId).toBe('axe');
-    expect(result.stageId).toBe('a11y');
-    expect(result.docsPath).toBe('.har/stages/AXE.md');
-    expect(fs.existsSync(path.join(repoPath, '.har', 'stages', 'AXE.md'))).toBe(true);
-    expect(fs.existsSync(path.join(repoPath, '.har', 'stages', 'a11y-scan.cjs'))).toBe(true);
-    const stat = fs.statSync(path.join(repoPath, '.har', 'stages', 'a11y.sh'));
-    expect(stat.mode & 0o111).not.toBe(0);
-
-    const registry = readStageRegistry(repoPath);
-    expect(registry.stages.find((s) => s.id === 'a11y')).toMatchObject({
-      id: 'a11y',
-      kind: 'test',
-      script: 'stages/a11y.sh',
-    });
-    expect(verifyGate(repoPath)).toContain('a11y@full');
-    expect(findPhantomVerificationStageIds(registry)).toEqual([]);
-    expect(JSON.parse(fs.readFileSync(path.join(repoPath, '.har', 'plugins.json'), 'utf8')).plugins.map((p: { id: string }) => p.id)).toContain('axe');
-  });
-
-  it('applies zap plugin to a scaffolded harness', () => {
-    const repoPath = makeTempRepo('har-zap');
-    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'default' });
-
-    const result = applyPlugin(repoPath, 'zap', { skipCi: true });
-
-    expect(result.pluginId).toBe('zap');
-    expect(result.stageId).toBe('dast');
-    expect(result.docsPath).toBe('.har/stages/ZAP.md');
-    expect(fs.existsSync(path.join(repoPath, '.har', 'stages', 'ZAP.md'))).toBe(true);
-    expect(fs.existsSync(path.join(repoPath, '.zap', 'rules.tsv'))).toBe(true);
-    const stat = fs.statSync(path.join(repoPath, '.har', 'stages', 'dast.sh'));
-    expect(stat.mode & 0o111).not.toBe(0);
-
-    const registry = readStageRegistry(repoPath);
-    expect(registry.stages.find((s) => s.id === 'dast')).toMatchObject({
-      id: 'dast',
-      kind: 'test',
-      script: 'stages/dast.sh',
-    });
-    expect(verifyGate(repoPath)).toContain('dast@full');
-    expect(findPhantomVerificationStageIds(registry)).toEqual([]);
-  });
-
-  it('applies bandit plugin to a scaffolded harness', () => {
-    const repoPath = makeTempRepo('har-bandit');
-    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'default' });
-
-    const result = applyPlugin(repoPath, 'bandit', { skipCi: true });
-
-    expect(result.pluginId).toBe('bandit');
-    expect(result.stageId).toBe('python-sast');
-    expect(result.docsPath).toBe('.har/stages/BANDIT.md');
-    expect(fs.existsSync(path.join(repoPath, '.har', 'stages', 'BANDIT.md'))).toBe(true);
-    const stat = fs.statSync(path.join(repoPath, '.har', 'stages', 'python-sast.sh'));
-    expect(stat.mode & 0o111).not.toBe(0);
-
-    const registry = readStageRegistry(repoPath);
-    expect(registry.stages.find((s) => s.id === 'python-sast')).toMatchObject({
-      id: 'python-sast',
-      kind: 'test',
-      script: 'stages/python-sast.sh',
-    });
-    expect(verifyGate(repoPath)).toContain('python-sast@quick');
-    expect(findPhantomVerificationStageIds(registry)).toEqual([]);
-  });
-
-  it('applies brakeman plugin to a scaffolded harness', () => {
-    const repoPath = makeTempRepo('har-brakeman');
-    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'default' });
-
-    const result = applyPlugin(repoPath, 'brakeman', { skipCi: true });
-
-    expect(result.pluginId).toBe('brakeman');
-    expect(result.stageId).toBe('rails-sast');
-    expect(result.docsPath).toBe('.har/stages/BRAKEMAN.md');
-    expect(fs.existsSync(path.join(repoPath, '.har', 'stages', 'BRAKEMAN.md'))).toBe(true);
-    const stat = fs.statSync(path.join(repoPath, '.har', 'stages', 'rails-sast.sh'));
-    expect(stat.mode & 0o111).not.toBe(0);
-
-    const registry = readStageRegistry(repoPath);
-    expect(registry.stages.find((s) => s.id === 'rails-sast')).toMatchObject({
-      id: 'rails-sast',
-      kind: 'test',
-      script: 'stages/rails-sast.sh',
-    });
-    expect(verifyGate(repoPath)).toContain('rails-sast@full');
-    expect(findPhantomVerificationStageIds(registry)).toEqual([]);
-  });
-
-  it('applies opengrep plugin to a scaffolded harness', () => {
-    const repoPath = makeTempRepo('har-opengrep');
-    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'default' });
-
-    const result = applyPlugin(repoPath, 'opengrep', { skipCi: true });
-
-    expect(result.pluginId).toBe('opengrep');
-    expect(result.stageId).toBe('opengrep-scan');
-    expect(result.docsPath).toBe('.har/stages/OPENGREP.md');
-    expect(fs.existsSync(path.join(repoPath, '.har', 'stages', 'OPENGREP.md'))).toBe(true);
-    const stat = fs.statSync(path.join(repoPath, '.har', 'stages', 'opengrep-scan.sh'));
-    expect(stat.mode & 0o111).not.toBe(0);
-
-    const registry = readStageRegistry(repoPath);
-    expect(registry.stages.find((s) => s.id === 'opengrep-scan')).toMatchObject({
-      id: 'opengrep-scan',
-      kind: 'test',
-      script: 'stages/opengrep-scan.sh',
-    });
-    expect(verifyGate(repoPath)).toContain('opengrep-scan@full');
-    expect(findPhantomVerificationStageIds(registry)).toEqual([]);
-  });
-
-  it('applies checkov plugin to a scaffolded harness', () => {
-    const repoPath = makeTempRepo('har-checkov');
-    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'default' });
-
-    const result = applyPlugin(repoPath, 'checkov', { skipCi: true });
-
-    expect(result.pluginId).toBe('checkov');
-    expect(result.stageId).toBe('iac-scan');
-    expect(result.docsPath).toBe('.har/stages/CHECKOV.md');
-    expect(fs.existsSync(path.join(repoPath, '.har', 'stages', 'CHECKOV.md'))).toBe(true);
-    const stat = fs.statSync(path.join(repoPath, '.har', 'stages', 'iac-scan.sh'));
-    expect(stat.mode & 0o111).not.toBe(0);
-
-    const registry = readStageRegistry(repoPath);
-    expect(registry.stages.find((s) => s.id === 'iac-scan')).toMatchObject({
-      id: 'iac-scan',
-      kind: 'test',
-      script: 'stages/iac-scan.sh',
-    });
-    expect(verifyGate(repoPath)).toContain('iac-scan@quick');
-    expect(findPhantomVerificationStageIds(registry)).toEqual([]);
-  });
-
-  it('applies grype plugin to a scaffolded harness', () => {
-    const repoPath = makeTempRepo('har-grype');
-    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'default' });
-
-    const result = applyPlugin(repoPath, 'grype', { skipCi: true });
-
-    expect(result.pluginId).toBe('grype');
-    expect(result.stageId).toBe('grype-scan');
-    expect(result.docsPath).toBe('.har/stages/GRYPE.md');
-    expect(fs.existsSync(path.join(repoPath, '.har', 'stages', 'GRYPE.md'))).toBe(true);
-    const stat = fs.statSync(path.join(repoPath, '.har', 'stages', 'grype-scan.sh'));
-    expect(stat.mode & 0o111).not.toBe(0);
-
-    const registry = readStageRegistry(repoPath);
-    expect(registry.stages.find((s) => s.id === 'grype-scan')).toMatchObject({
-      id: 'grype-scan',
-      kind: 'test',
-      script: 'stages/grype-scan.sh',
-    });
-    expect(verifyGate(repoPath)).toContain('grype-scan@quick');
-    expect(findPhantomVerificationStageIds(registry)).toEqual([]);
-  });
-
-  it('applies trufflehog plugin to a scaffolded harness', () => {
-    const repoPath = makeTempRepo('har-trufflehog');
-    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'default' });
-
-    const result = applyPlugin(repoPath, 'trufflehog', { skipCi: true });
-
-    expect(result.pluginId).toBe('trufflehog');
-    expect(result.stageId).toBe('secrets-trufflehog');
-    expect(result.docsPath).toBe('.har/stages/TRUFFLEHOG.md');
-    expect(fs.existsSync(path.join(repoPath, '.har', 'stages', 'TRUFFLEHOG.md'))).toBe(true);
-    const stat = fs.statSync(path.join(repoPath, '.har', 'stages', 'secrets-trufflehog.sh'));
-    expect(stat.mode & 0o111).not.toBe(0);
-
-    const registry = readStageRegistry(repoPath);
-    expect(registry.stages.find((s) => s.id === 'secrets-trufflehog')).toMatchObject({
-      id: 'secrets-trufflehog',
-      kind: 'test',
-      script: 'stages/secrets-trufflehog.sh',
-    });
-    expect(verifyGate(repoPath)).toContain('secrets-trufflehog@quick');
-    expect(findPhantomVerificationStageIds(registry)).toEqual([]);
-  });
-
-  it('applies wiz plugin to a scaffolded harness', () => {
-    const repoPath = makeTempRepo('har-wiz');
-    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'cli' });
-
-    const result = applyPlugin(repoPath, 'wiz', { skipCi: true });
-
-    expect(result.pluginId).toBe('wiz');
-    expect(result.stageId).toBe('wiz-scan');
-    expect(result.docsPath).toBe('.har/stages/WIZ.md');
-    expect(fs.existsSync(path.join(repoPath, '.har', 'stages', 'WIZ.md'))).toBe(true);
-    const stat = fs.statSync(path.join(repoPath, '.har', 'stages', 'wiz-scan.sh'));
-    expect(stat.mode & 0o111).not.toBe(0);
-
-    const registry = readStageRegistry(repoPath);
-    expect(registry.stages.find((s) => s.id === 'wiz-scan')).toMatchObject({
-      id: 'wiz-scan',
-      kind: 'test',
-      script: 'stages/wiz-scan.sh',
-    });
-    expect(verifyGate(repoPath)).toContain('wiz-scan@full');
-    expect(findPhantomVerificationStageIds(registry)).toEqual([]);
-  });
-
-  it('applies snyk plugin to a scaffolded harness', () => {
-    const repoPath = makeTempRepo('har-snyk');
-    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'cli' });
-
-    const result = applyPlugin(repoPath, 'snyk', { skipCi: true });
-
-    expect(result.pluginId).toBe('snyk');
-    expect(result.stageId).toBe('snyk-scan');
-    expect(result.docsPath).toBe('.har/stages/SNYK.md');
-    expect(fs.existsSync(path.join(repoPath, '.har', 'stages', 'SNYK.md'))).toBe(true);
-    const stat = fs.statSync(path.join(repoPath, '.har', 'stages', 'snyk-scan.sh'));
-    expect(stat.mode & 0o111).not.toBe(0);
-
-    const registry = readStageRegistry(repoPath);
-    expect(registry.stages.find((s) => s.id === 'snyk-scan')).toMatchObject({
-      id: 'snyk-scan',
-      kind: 'test',
-      script: 'stages/snyk-scan.sh',
-    });
-    expect(verifyGate(repoPath)).toContain('snyk-scan@full');
-    expect(findPhantomVerificationStageIds(registry)).toEqual([]);
-  });
-
-  it('applies gosec plugin to a scaffolded harness', () => {
-    const repoPath = makeTempRepo('har-gosec');
-    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'cli' });
-
-    const result = applyPlugin(repoPath, 'gosec', { skipCi: true });
-
-    expect(result.pluginId).toBe('gosec');
-    expect(result.stageId).toBe('go-sast');
-    expect(result.docsPath).toBe('.har/stages/GOSEC.md');
-    expect(fs.existsSync(path.join(repoPath, '.har', 'stages', 'GOSEC.md'))).toBe(true);
-    const stat = fs.statSync(path.join(repoPath, '.har', 'stages', 'go-sast.sh'));
-    expect(stat.mode & 0o111).not.toBe(0);
-
-    const registry = readStageRegistry(repoPath);
-    expect(registry.stages.find((s) => s.id === 'go-sast')).toMatchObject({
-      id: 'go-sast',
-      kind: 'test',
-      script: 'stages/go-sast.sh',
-    });
-    expect(verifyGate(repoPath)).toContain('go-sast@full');
-    expect(findPhantomVerificationStageIds(registry)).toEqual([]);
-  });
-
-  it('applies actionlint plugin to a scaffolded harness', () => {
-    const repoPath = makeTempRepo('har-actionlint');
-    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'cli' });
-
-    const result = applyPlugin(repoPath, 'actionlint', { skipCi: true });
-
-    expect(result.pluginId).toBe('actionlint');
-    expect(result.stageId).toBe('workflow-lint');
-    expect(result.docsPath).toBe('.har/stages/ACTIONLINT.md');
-    expect(fs.existsSync(path.join(repoPath, '.har', 'stages', 'ACTIONLINT.md'))).toBe(true);
-    const stat = fs.statSync(path.join(repoPath, '.har', 'stages', 'workflow-lint.sh'));
-    expect(stat.mode & 0o111).not.toBe(0);
-
-    const registry = readStageRegistry(repoPath);
-    expect(registry.stages.find((s) => s.id === 'workflow-lint')).toMatchObject({
-      id: 'workflow-lint',
-      kind: 'test',
-      script: 'stages/workflow-lint.sh',
-    });
-    expect(verifyGate(repoPath)).toContain('workflow-lint@quick');
-    expect(findPhantomVerificationStageIds(registry)).toEqual([]);
-  });
-
-  it('applies lighthouse plugin to a scaffolded harness', () => {
-    const repoPath = makeTempRepo('har-lighthouse');
-    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'default' });
-
-    const result = applyPlugin(repoPath, 'lighthouse', { skipCi: true });
-
-    expect(result.pluginId).toBe('lighthouse');
-    expect(result.stageId).toBe('web-audit');
-    expect(result.docsPath).toBe('.har/stages/LIGHTHOUSE.md');
-    expect(fs.existsSync(path.join(repoPath, '.har', 'stages', 'LIGHTHOUSE.md'))).toBe(true);
-    const stat = fs.statSync(path.join(repoPath, '.har', 'stages', 'web-audit.sh'));
-    expect(stat.mode & 0o111).not.toBe(0);
-
-    const registry = readStageRegistry(repoPath);
-    expect(registry.stages.find((s) => s.id === 'web-audit')).toMatchObject({
-      id: 'web-audit',
-      kind: 'test',
-      script: 'stages/web-audit.sh',
-    });
-    expect(verifyGate(repoPath)).toContain('web-audit@full');
-    expect(findPhantomVerificationStageIds(registry)).toEqual([]);
-  });
-
-  it('applies knip plugin to a scaffolded harness', () => {
-    const repoPath = makeTempRepo('har-knip');
-    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'cli' });
-
-    const result = applyPlugin(repoPath, 'knip', { skipCi: true });
-
-    expect(result.pluginId).toBe('knip');
-    expect(result.stageId).toBe('unused-code');
-    expect(result.docsPath).toBe('.har/stages/KNIP.md');
-    expect(fs.existsSync(path.join(repoPath, '.har', 'stages', 'KNIP.md'))).toBe(true);
-    const stat = fs.statSync(path.join(repoPath, '.har', 'stages', 'unused-code.sh'));
-    expect(stat.mode & 0o111).not.toBe(0);
-
-    const registry = readStageRegistry(repoPath);
-    expect(registry.stages.find((s) => s.id === 'unused-code')).toMatchObject({
-      id: 'unused-code',
-      kind: 'test',
-      script: 'stages/unused-code.sh',
-    });
-    expect(verifyGate(repoPath)).toContain('unused-code@full');
-    expect(findPhantomVerificationStageIds(registry)).toEqual([]);
-  });
-
-  it('applies cloudsmith plugin to a scaffolded harness', () => {
-    const repoPath = makeTempRepo('har-cloudsmith');
-    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'cli' });
-
-    const result = applyPlugin(repoPath, 'cloudsmith', { skipCi: true });
-
-    expect(result.pluginId).toBe('cloudsmith');
-    expect(result.stageId).toBe('package-policy');
-    expect(result.docsPath).toBe('.har/stages/CLOUDSMITH.md');
-    expect(fs.existsSync(path.join(repoPath, '.har', 'stages', 'CLOUDSMITH.md'))).toBe(true);
-    const stat = fs.statSync(path.join(repoPath, '.har', 'stages', 'package-policy.sh'));
-    expect(stat.mode & 0o111).not.toBe(0);
-
-    const registry = readStageRegistry(repoPath);
-    expect(registry.stages.find((s) => s.id === 'package-policy')).toMatchObject({
-      id: 'package-policy',
-      kind: 'test',
-      script: 'stages/package-policy.sh',
-    });
-    expect(verifyGate(repoPath)).toContain('package-policy@full');
     expect(findPhantomVerificationStageIds(registry)).toEqual([]);
   });
 
@@ -950,9 +463,8 @@ describe('plugins', () => {
 
   it('every shipped plugin manifest passes schema validation', () => {
     const ids = listPluginIds();
-    expect(ids).toEqual(
-      expect.arrayContaining(['playwright', 'rocketsim', 'gitleaks', 'trivy', 'osv-scanner', 'semgrep', 'sonarcloud', 'cypress', 'ticket-review', 'hadolint', 'shellcheck', 'codeql', 'wiz', 'snyk', 'gosec', 'knip', 'cloudsmith', 'zap', 'coderabbit', 'zizmor', 'nuclei', 'bandit', 'checkov', 'grype', 'trufflehog', 'brakeman', 'opengrep', 'actionlint', 'axe', 'lighthouse']),
-    );
+    // The first plugins shipped; tests/plugin-bundles.test.ts covers every plugin on disk (#780).
+    expect(ids).toEqual(expect.arrayContaining([...PLUGIN_IDS]));
 
     for (const id of ids) {
       const manifest = readPluginManifest(id);
@@ -1017,6 +529,7 @@ describe('plugins', () => {
           ],
           nextSteps: ['./.har/stages/check-a.sh 1'],
           docsPath: '.har/stages/DUAL.md',
+          settings: ['HARNESS_DUAL_PATHS', { key: 'HARNESS_DUAL_MODE', values: ['fast', 'deep'] }],
         },
         null,
         2,
@@ -1050,6 +563,17 @@ describe('plugins', () => {
 
     const ledger = readPluginLedger(repoPath);
     expect(ledger?.plugins.some((p) => p.id === 'dual-check' && p.source === 'path')).toBe(true);
+
+    // The plugin's settings are recorded at install, so harness.env accepts them
+    // after the source folder is gone (#780).
+    fs.rmSync(pluginDir, { recursive: true, force: true });
+    const envPath = path.join(repoPath, '.har', 'harness.env');
+    fs.appendFileSync(envPath, 'export HARNESS_DUAL_PATHS="src lib"\nexport HARNESS_DUAL_MODE=deep\n');
+    expect(readValidatedHarnessEnv(repoPath)?.issues.filter((i) => i.severity === 'error')).toEqual([]);
+    fs.appendFileSync(envPath, 'export HARNESS_DUAL_MODE=thorough\n');
+    expect(readValidatedHarnessEnv(repoPath)?.issues.find((i) => i.key === 'HARNESS_DUAL_MODE')?.message).toContain(
+      'thorough',
+    );
   });
 
   it('composes profiles from ordered runtime bundles', () => {

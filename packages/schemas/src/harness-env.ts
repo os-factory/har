@@ -85,234 +85,11 @@ export const HarnessEnvSchema = z.object({
   HARNESS_DB_SEED_CMD: z.string().optional(),
   HARNESS_DB_MINIMAL_BOOTSTRAP_CMD: z.string().optional(),
   HARNESS_READINESS_CMD: z.string().optional(),
-
-  // Security-stage knobs (semgrep/trivy plugins)
-  HARNESS_SEMGREP_CONFIG: z.string().optional(),
-  HARNESS_TRIVY_SCANNERS: z.string().optional(),
-  HARNESS_TRIVY_SEVERITY: z.string().optional(),
-  // ShellCheck plugin
-  HARNESS_SHELLCHECK_BIN: z.string().optional(),
-  HARNESS_SHELLCHECK_SEVERITY: z.string().optional(),
-  HARNESS_SHELLCHECK_VERSION: z.string().optional(),
-  HARNESS_SHELLCHECK_PATHS: z.string().optional(),
-  HARNESS_SHELLCHECK_ARGS: z.string().optional(),
-  HARNESS_SHELLCHECK_MEMORY_MB: z.string().optional(),
-  // zizmor plugin
-  HARNESS_ZIZMOR_BIN: z.string().optional(),
-  HARNESS_ZIZMOR_SEVERITY: z.string().optional(),
-  HARNESS_ZIZMOR_VERSION: z.string().optional(),
-  HARNESS_ZIZMOR_PATHS: z.string().optional(),
-  HARNESS_ZIZMOR_ARGS: z.string().optional(),
-  HARNESS_ZIZMOR_ONLINE: z.string().optional(),
-  HARNESS_ZIZMOR_MEMORY_MB: z.string().optional(),
-  // Nuclei plugin
-  HARNESS_NUCLEI_VERSION: z.string().optional(),
-  HARNESS_NUCLEI_TEMPLATES_VERSION: z.string().optional(),
-  HARNESS_NUCLEI_SEVERITY: z.string().optional(),
-  HARNESS_NUCLEI_TARGET: z.string().optional(),
-  HARNESS_NUCLEI_CONFIG: z.string().optional(),
-  HARNESS_NUCLEI_ARGS: z.string().optional(),
-  HARNESS_NUCLEI_ONLINE: z.string().optional(),
-  HARNESS_NUCLEI_REPORT_ONLY: z.string().optional(),
-  HARNESS_NUCLEI_MEMORY_MB: z.string().optional(),
-  // OSV-Scanner plugin
-  HARNESS_OSV_BIN: z.string().optional(),
-  HARNESS_OSV_OFFLINE: z.string().optional(),
-  HARNESS_OSV_SEVERITY: z.string().optional(),
-  HARNESS_OSV_VERSION: z.string().optional(),
-  HARNESS_OSV_ARGS: z.string().optional(),
-  HARNESS_OSV_BASE: z.string().optional(),
-  HARNESS_OSV_REPORT_ONLY: z.string().optional(),
-  HARNESS_OSV_MEMORY_MB: z.string().optional(),
-  // CodeQL plugin
-  HARNESS_CODEQL_BIN: z.string().optional(),
-  HARNESS_CODEQL_DOWNLOAD: z.string().optional(),
-  HARNESS_CODEQL_CACHE: z.string().optional(),
-  HARNESS_CODEQL_LANGUAGES: z.string().optional(),
-  HARNESS_CODEQL_BUILD_MODE: z.string().optional(),
-  HARNESS_CODEQL_BUILD_COMMAND: z.string().optional(),
-  HARNESS_CODEQL_CONFIG: z.string().optional(),
-  HARNESS_CODEQL_SEVERITY: z.string().optional(),
-  HARNESS_CODEQL_ACCEPT: z.string().optional(),
-  HARNESS_CODEQL_VERSION: z.string().optional(),
-  HARNESS_CODEQL_MEMORY_MB: z.string().optional(),
-  HARNESS_CODEQL_THREADS: z.string().optional(),
-  HARNESS_CODEQL_BASE: z.string().optional(),
-  HARNESS_CODEQL_REPORT_ONLY: z.string().optional(),
-  // Bandit plugin
-  HARNESS_BANDIT_BIN: z.string().optional(),
-  HARNESS_BANDIT_SEVERITY: z.string().optional(),
-  HARNESS_BANDIT_CONFIDENCE: z.string().optional(),
-  HARNESS_BANDIT_VERSION: z.string().optional(),
-  HARNESS_BANDIT_PYTHON: z.string().optional(),
-  HARNESS_BANDIT_PATHS: z.string().optional(),
-  HARNESS_BANDIT_ARGS: z.string().optional(),
-  HARNESS_BANDIT_CONFIG: z.string().optional(),
-  HARNESS_BANDIT_REPORT_ONLY: z.string().optional(),
-  HARNESS_BANDIT_MEMORY_MB: z.string().optional(),
-  // Brakeman plugin
-  HARNESS_BRAKEMAN_BIN: z.string().optional(),
-  HARNESS_BRAKEMAN_VERSION: z.string().optional(),
-  HARNESS_BRAKEMAN_RUBY: z.string().optional(),
-  HARNESS_BRAKEMAN_PATHS: z.string().optional(),
-  HARNESS_BRAKEMAN_ARGS: z.string().optional(),
-  HARNESS_BRAKEMAN_REPORT_ONLY: z.string().optional(),
-  HARNESS_BRAKEMAN_MEMORY_MB: z.string().optional(),
-  // OpenGrep plugin
-  HARNESS_OPENGREP_VERSION: z.string().optional(),
-  HARNESS_OPENGREP_SHA256: z.string().optional(),
-  HARNESS_OPENGREP_BIN: z.string().optional(),
-  HARNESS_OPENGREP_CONFIG: z.string().optional(),
-  HARNESS_OPENGREP_RULES_REPO: z.string().optional(),
-  HARNESS_OPENGREP_RULES_PATH: z.string().optional(),
-  HARNESS_OPENGREP_PATHS: z.string().optional(),
-  HARNESS_OPENGREP_ARGS: z.string().optional(),
-  HARNESS_OPENGREP_REPORT_ONLY: z.string().optional(),
-  // Checkov plugin
-  HARNESS_CHECKOV_BIN: z.string().optional(),
-  HARNESS_CHECKOV_VERSION: z.string().optional(),
-  HARNESS_CHECKOV_CONFIG: z.string().optional(),
-  HARNESS_CHECKOV_DIRECTORY: z.string().optional(),
-  HARNESS_CHECKOV_FRAMEWORKS: z.string().optional(),
-  HARNESS_CHECKOV_ARGS: z.string().optional(),
-  HARNESS_CHECKOV_ONLINE: z.string().optional(),
-  HARNESS_CHECKOV_REPORT_ONLY: z.string().optional(),
-  HARNESS_CHECKOV_MEMORY_MB: z.string().optional(),
-  HARNESS_CHECKOV_ALLOW_UNSCANNED: z.string().optional(),
-  // Grype plugin
-  HARNESS_GRYPE_BIN: z.string().optional(),
-  HARNESS_GRYPE_CACHE_DIR: z.string().optional(),
-  HARNESS_GRYPE_SEVERITY: z.string().optional(),
-  HARNESS_GRYPE_VERSION: z.string().optional(),
-  HARNESS_GRYPE_PATH: z.string().optional(),
-  HARNESS_GRYPE_ARGS: z.string().optional(),
-  HARNESS_GRYPE_REPORT_ONLY: z.string().optional(),
-  HARNESS_GRYPE_MEMORY_MB: z.string().optional(),
-  // TruffleHog plugin
-  HARNESS_TRUFFLEHOG_BIN: z.string().optional(),
-  HARNESS_TRUFFLEHOG_VERIFY: z.string().optional(),
-  HARNESS_TRUFFLEHOG_RESULTS: z.string().optional(),
-  HARNESS_TRUFFLEHOG_EXCLUDE: z.string().optional(),
-  HARNESS_TRUFFLEHOG_VERSION: z.string().optional(),
-  HARNESS_TRUFFLEHOG_SINCE: z.string().optional(),
-  HARNESS_TRUFFLEHOG_ARGS: z.string().optional(),
-  HARNESS_TRUFFLEHOG_MEMORY_MB: z.string().optional(),
-  // actionlint plugin
-  HARNESS_ACTIONLINT_VERSION: z.string().optional(),
-  HARNESS_ACTIONLINT_BIN: z.string().optional(),
-  HARNESS_ACTIONLINT_CONFIG: z.string().optional(),
-  HARNESS_ACTIONLINT_IGNORE: z.string().optional(),
-  HARNESS_ACTIONLINT_FILES: z.string().optional(),
-  HARNESS_ACTIONLINT_SHELLCHECK: z.string().optional(),
-  HARNESS_ACTIONLINT_SHELLCHECK_OPTS: z.string().optional(),
-  HARNESS_ACTIONLINT_PYFLAKES: z.string().optional(),
-  HARNESS_ACTIONLINT_REQUIRE: z.string().optional(),
-  HARNESS_ACTIONLINT_REPORT_ONLY: z.string().optional(),
-  // SonarQube Cloud plugin (SONAR_TOKEN stays in the environment, never here)
-  HARNESS_SONAR_ORGANIZATION: z.string().optional(),
-  HARNESS_SONAR_PROJECT_KEY: z.string().optional(),
-  HARNESS_SONAR_HOST_URL: z.string().optional(),
-  HARNESS_SONAR_REGION: z.string().optional(),
-  HARNESS_SONAR_BRANCH: z.string().optional(),
-  HARNESS_SONAR_QG_TIMEOUT: z.string().optional(),
-  HARNESS_SONAR_SCANNER: z.string().optional(),
   HARNESS_SCRUB_DIRS: z.string().optional(),
-  // Qodo local review plugin (the stage skips only on 1 or true)
-  HARNESS_QODO_SKIP: z.enum(['1', '0', 'true', 'false']).optional(),
-  HARNESS_QODO_FAIL_ON: z.string().optional(),
-  HARNESS_QODO_EFFORT: z.enum(['auto', 'fast', 'deep']).optional(),
-  HARNESS_QODO_BASE: z.string().optional(),
-  HARNESS_QODO_PATHS: z.string().optional(),
-  HARNESS_QODO_BIN: z.string().optional(),
-  HARNESS_QODO_CONTEXT: z.string().optional(),
-  // CodeRabbit plugin (CODERABBIT_API_KEY stays in the environment, never here)
-  HARNESS_CODERABBIT_GATE: z.string().optional(),
-  HARNESS_CODERABBIT_TIMEOUT_MS: z.string().optional(),
-  HARNESS_CODERABBIT_BIN: z.string().optional(),
-  HARNESS_CODERABBIT_REGION: z.string().optional(),
-  // Wiz plugin (WIZ_CLIENT_ID and WIZ_CLIENT_SECRET stay in the environment, never here)
-  HARNESS_WIZ_VERSION: z.string().optional(),
-  HARNESS_WIZ_POLICIES: z.string().optional(),
-  HARNESS_WIZ_DISABLED_SCANNERS: z.string().optional(),
-  HARNESS_WIZ_TYPES: z.string().optional(),
-  HARNESS_WIZ_PROJECTS: z.string().optional(),
-  HARNESS_WIZ_PUBLISH: z.string().optional(),
-  HARNESS_WIZ_REPORT_ONLY: z.string().optional(),
-  HARNESS_WIZ_DEVICE_CODE: z.string().optional(),
-  HARNESS_WIZ_TIMEOUT: z.string().optional(),
-  HARNESS_WIZ_BIN: z.string().optional(),
-  // Snyk plugin (SNYK_TOKEN stays in the environment, never here)
-  HARNESS_SNYK_VERSION: z.string().optional(),
-  HARNESS_SNYK_PRODUCTS: z.string().optional(),
-  HARNESS_SNYK_SEVERITY_THRESHOLD: z.string().optional(),
-  HARNESS_SNYK_CODE_SEVERITY_THRESHOLD: z.string().optional(),
-  HARNESS_SNYK_FAIL_ON: z.string().optional(),
-  HARNESS_SNYK_ORG: z.string().optional(),
-  HARNESS_SNYK_ALL_PROJECTS: z.string().optional(),
-  HARNESS_SNYK_EXCLUDE: z.string().optional(),
-  HARNESS_SNYK_POLICY_PATH: z.string().optional(),
-  HARNESS_SNYK_REPORT_ONLY: z.string().optional(),
-  HARNESS_SNYK_BIN: z.string().optional(),
-  // gosec plugin
-  HARNESS_GOSEC_VERSION: z.string().optional(),
-  HARNESS_GOSEC_BIN: z.string().optional(),
-  HARNESS_GOSEC_PACKAGES: z.string().optional(),
-  HARNESS_GOSEC_SEVERITY: z.string().optional(),
-  HARNESS_GOSEC_CONFIDENCE: z.string().optional(),
-  HARNESS_GOSEC_INCLUDE: z.string().optional(),
-  HARNESS_GOSEC_EXCLUDE: z.string().optional(),
-  HARNESS_GOSEC_EXCLUDE_DIR: z.string().optional(),
-  HARNESS_GOSEC_EXCLUDE_GENERATED: z.string().optional(),
-  HARNESS_GOSEC_TESTS: z.string().optional(),
-  HARNESS_GOSEC_NOSEC: z.string().optional(),
-  HARNESS_GOSEC_CONFIG: z.string().optional(),
-  HARNESS_GOSEC_GOOS: z.string().optional(),
-  HARNESS_GOSEC_ARGS: z.string().optional(),
-  HARNESS_GOSEC_REPORT_ONLY: z.string().optional(),
-  // axe plugin (accessibility scan of the slot's running app)
-  HARNESS_AXE_VERSION: z.string().optional(),
-  HARNESS_AXE_URLS: z.string().optional(),
-  HARNESS_AXE_SITEMAP: z.string().optional(),
-  HARNESS_AXE_SITEMAP_EXCLUDE: z.string().optional(),
-  HARNESS_AXE_TAGS: z.string().optional(),
-  HARNESS_AXE_RULES: z.string().optional(),
-  HARNESS_AXE_DISABLE: z.string().optional(),
-  HARNESS_AXE_INCLUDE: z.string().optional(),
-  HARNESS_AXE_EXCLUDE: z.string().optional(),
-  HARNESS_AXE_IMPACT: z.string().optional(),
-  HARNESS_AXE_NEEDS_REVIEW: z.string().optional(),
-  HARNESS_AXE_LOAD_DELAY: z.string().optional(),
-  HARNESS_AXE_TIMEOUT: z.string().optional(),
-  HARNESS_AXE_BROWSER: z.string().optional(),
-  HARNESS_AXE_REPORT_ONLY: z.string().optional(),
-  HARNESS_AXE_TARGET: z.string().optional(),
-  HARNESS_AXE_MODULES: z.string().optional(),
-  // Lighthouse CI plugin
-  HARNESS_LHCI_VERSION: z.string().optional(),
-  HARNESS_LHCI_CONFIG: z.string().optional(),
-  HARNESS_LHCI_DIR: z.string().optional(),
-  HARNESS_LHCI_URLS: z.string().optional(),
-  HARNESS_LHCI_STATIC_DIST_DIR: z.string().optional(),
-  HARNESS_LHCI_RUNS: z.string().optional(),
-  HARNESS_LHCI_PRESET: z.string().optional(),
-  HARNESS_LHCI_BUDGETS: z.string().optional(),
-  HARNESS_LHCI_UPLOAD: z.string().optional(),
-  HARNESS_LHCI_REPORT_ONLY: z.string().optional(),
-  HARNESS_LHCI_CHROME_PATH: z.string().optional(),
-  HARNESS_LHCI_CHROME_FLAGS: z.string().optional(),
-  HARNESS_LHCI_BASE_URL: z.string().optional(),
-  HARNESS_LHCI_BIN: z.string().optional(),
-  // Knip plugin
-  HARNESS_KNIP_ARGS: z.string().optional(),
-  HARNESS_KNIP_DIR: z.string().optional(),
-  HARNESS_KNIP_VERSION: z.string().optional(),
-  HARNESS_KNIP_REPORT_ONLY: z.string().optional(),
-  // Cloudsmith plugin (CLOUDSMITH_API_KEY stays in the environment, never here)
-  HARNESS_CLOUDSMITH_REPO: z.string().optional(),
-  HARNESS_CLOUDSMITH_REGISTRY_URL: z.string().optional(),
-  HARNESS_CLOUDSMITH_API_URL: z.string().optional(),
-  HARNESS_CLOUDSMITH_PROJECT_DIR: z.string().optional(),
-  HARNESS_CLOUDSMITH_SCAN_WAIT: z.string().optional(),
+
+  // Plugin settings (HARNESS_SHELLCHECK_*, HARNESS_QODO_*, ...) are not listed here:
+  // each plugin declares its own in its manifest's `settings`, and callers pass them
+  // to validateHarnessEnv (#780). Adding a plugin does not change this file.
 
   // Xcode / iOS Simulator
   HARNESS_XCODE_WORKSPACE: z.string().optional(),
@@ -335,6 +112,24 @@ export const HarnessEnvSchema = z.object({
 export type HarnessEnvConfig = z.infer<typeof HarnessEnvSchema>;
 
 export const HARNESS_ENV_KNOWN_KEYS = Object.keys(HarnessEnvSchema.shape) as readonly string[];
+
+/**
+ * A harness.env key a plugin declares in its manifest's `settings` (#780): a
+ * bare key, or a key with the only values it accepts. Plugins own these, so a
+ * new plugin never edits HarnessEnvSchema.
+ */
+export const HarnessEnvSettingSchema = z.union([
+  z.string().regex(/^HARNESS_[A-Z0-9_]+$/, 'a setting must be a HARNESS_* key'),
+  z.object({
+    key: z.string().regex(/^HARNESS_[A-Z0-9_]+$/, 'a setting must be a HARNESS_* key'),
+    values: z.array(z.string()).min(1),
+  }),
+]);
+export type HarnessEnvSetting = z.infer<typeof HarnessEnvSettingSchema>;
+
+export function harnessEnvSettingKey(setting: HarnessEnvSetting): string {
+  return typeof setting === 'string' ? setting : setting.key;
+}
 
 /** Pre-1.0 per-service port triplets, still accepted (deprecated) as a lane fallback. */
 export const LEGACY_PORT_TRIPLET_PATTERN =
@@ -488,11 +283,11 @@ export function parsePortLanes(raw: string): {
   return { lanes, issues };
 }
 
-function suggestKey(unknown: string): string | undefined {
+function suggestKey(unknown: string, extraKeys: readonly string[] = []): string | undefined {
   const target = unknown.toUpperCase();
   let best: string | undefined;
   let bestScore = 0;
-  for (const known of HARNESS_ENV_KNOWN_KEYS) {
+  for (const known of [...HARNESS_ENV_KNOWN_KEYS, ...extraKeys]) {
     let score = 0;
     const max = Math.min(target.length, known.length);
     while (score < max && target[score] === known[score]) score++;
@@ -518,14 +313,31 @@ export interface HarnessEnvValidation {
  * Validate raw harness.env values against the schema. Unknown HARNESS_* keys
  * and malformed values produce actionable errors; legacy port triplets and
  * non-HARNESS custom exports are tolerated with warnings.
+ *
+ * `settings` are the plugin keys to accept on top of the schema's own (#780):
+ * HAR passes every bundled, local and installed plugin's manifest `settings`.
  */
-export function validateHarnessEnv(values: Record<string, string>): HarnessEnvValidation {
+export function validateHarnessEnv(
+  values: Record<string, string>,
+  settings: readonly HarnessEnvSetting[] = [],
+): HarnessEnvValidation {
   const issues: HarnessEnvIssue[] = [];
   const known: Record<string, string> = {};
+  const pluginSettings = new Map<string, HarnessEnvSetting>();
+  for (const setting of settings) pluginSettings.set(harnessEnvSettingKey(setting), setting);
 
   for (const [key, value] of Object.entries(values)) {
     if ((HARNESS_ENV_KNOWN_KEYS as string[]).includes(key)) {
       known[key] = value;
+    } else if (pluginSettings.has(key)) {
+      const setting = pluginSettings.get(key);
+      if (setting && typeof setting !== 'string' && !setting.values.includes(value)) {
+        issues.push({
+          severity: 'error',
+          key,
+          message: `${key}: must be one of ${setting.values.map((v) => `\`${v}\``).join(', ')} (got \`${value}\`)`,
+        });
+      }
     } else if (LEGACY_PORT_TRIPLET_PATTERN.test(key)) {
       issues.push({
         severity: 'warning',
@@ -533,7 +345,7 @@ export function validateHarnessEnv(values: Record<string, string>): HarnessEnvVa
         message: `${key} is a pre-1.0 port triplet — declare the lane in HARNESS_INFRA_PORT_LANES instead (e.g. db=15432:15432-15499)`,
       });
     } else if (key.startsWith('HARNESS_')) {
-      const suggestion = suggestKey(key);
+      const suggestion = suggestKey(key, [...pluginSettings.keys()]);
       issues.push({
         severity: 'error',
         key,
@@ -617,9 +429,12 @@ export function validateHarnessEnv(values: Record<string, string>): HarnessEnvVa
 }
 
 /** Parse + validate harness.env text in one call (the doctor entry point). */
-export function validateHarnessEnvSource(text: string): HarnessEnvValidation {
+export function validateHarnessEnvSource(
+  text: string,
+  settings: readonly HarnessEnvSetting[] = [],
+): HarnessEnvValidation {
   const parsed = parseHarnessEnvSource(text);
-  const validation = validateHarnessEnv(parsed.values);
+  const validation = validateHarnessEnv(parsed.values, settings);
   return {
     ...validation,
     issues: [...parsed.issues, ...validation.issues],

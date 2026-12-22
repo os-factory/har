@@ -6,6 +6,7 @@ import {
   parseHarnessEnvSource,
   validateHarnessEnvSource,
 } from './schema';
+import { pluginEnvSettings } from './plugin-settings';
 
 export function readHarnessEnv(repoPath: string): Record<string, string> {
   const envPath = path.join(getHarnessDir(repoPath), 'harness.env');
@@ -21,7 +22,7 @@ export function readHarnessEnv(repoPath: string): Record<string, string> {
 export function readValidatedHarnessEnv(repoPath: string): HarnessEnvValidation | null {
   const envPath = path.join(getHarnessDir(repoPath), 'harness.env');
   if (!fs.existsSync(envPath)) return null;
-  return validateHarnessEnvSource(fs.readFileSync(envPath, 'utf8'));
+  return validateHarnessEnvSource(fs.readFileSync(envPath, 'utf8'), pluginEnvSettings(repoPath));
 }
 
 export function parseHarnessEnvInt(

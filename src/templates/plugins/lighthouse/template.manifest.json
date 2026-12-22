@@ -51,6 +51,22 @@
     "Open .har/artifacts/web-audit/reports/ for the Lighthouse reports and assertion-results.json for what failed"
   ],
   "docsPath": ".har/stages/LIGHTHOUSE.md",
+  "settings": [
+    "HARNESS_LHCI_VERSION",
+    "HARNESS_LHCI_CONFIG",
+    "HARNESS_LHCI_DIR",
+    "HARNESS_LHCI_URLS",
+    "HARNESS_LHCI_STATIC_DIST_DIR",
+    "HARNESS_LHCI_RUNS",
+    "HARNESS_LHCI_PRESET",
+    "HARNESS_LHCI_BUDGETS",
+    "HARNESS_LHCI_UPLOAD",
+    "HARNESS_LHCI_REPORT_ONLY",
+    "HARNESS_LHCI_CHROME_PATH",
+    "HARNESS_LHCI_CHROME_FLAGS",
+    "HARNESS_LHCI_BASE_URL",
+    "HARNESS_LHCI_BIN"
+  ],
   "detect": {
     "paths": [
       "lighthouserc.js",

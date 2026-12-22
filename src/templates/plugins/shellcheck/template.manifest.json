@@ -43,6 +43,14 @@
     "If the repo runs ShellCheck in CI, copy its version, files, options and severity into .har/harness.env and report what can't be copied; otherwise keep the defaults. Read .har/stages/SHELLCHECK.md for the adaptation guide"
   ],
   "docsPath": ".har/stages/SHELLCHECK.md",
+  "settings": [
+    "HARNESS_SHELLCHECK_BIN",
+    "HARNESS_SHELLCHECK_SEVERITY",
+    "HARNESS_SHELLCHECK_VERSION",
+    "HARNESS_SHELLCHECK_PATHS",
+    "HARNESS_SHELLCHECK_ARGS",
+    "HARNESS_SHELLCHECK_MEMORY_MB"
+  ],
   "detect": {
     "paths": [
       ".shellcheckrc",

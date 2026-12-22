@@ -45,6 +45,18 @@
     "Open .har/artifacts/wiz-scan/result.json for the verdict, failed policies and findings"
   ],
   "docsPath": ".har/stages/WIZ.md",
+  "settings": [
+    "HARNESS_WIZ_VERSION",
+    "HARNESS_WIZ_POLICIES",
+    "HARNESS_WIZ_DISABLED_SCANNERS",
+    "HARNESS_WIZ_TYPES",
+    "HARNESS_WIZ_PROJECTS",
+    "HARNESS_WIZ_PUBLISH",
+    "HARNESS_WIZ_REPORT_ONLY",
+    "HARNESS_WIZ_DEVICE_CODE",
+    "HARNESS_WIZ_TIMEOUT",
+    "HARNESS_WIZ_BIN"
+  ],
   "detect": {
     "paths": [
       ".wiz"

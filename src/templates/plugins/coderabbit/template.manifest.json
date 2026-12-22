@@ -50,5 +50,11 @@
     "Optional, in .har/harness.env: HARNESS_CODERABBIT_GATE=critical|major|minor|trivial|info (default major)",
     "Read .har/stages/CODERABBIT.md for declined findings, review cost and what CodeRabbit receives"
   ],
-  "docsPath": ".har/stages/CODERABBIT.md"
+  "docsPath": ".har/stages/CODERABBIT.md",
+  "settings": [
+    "HARNESS_CODERABBIT_GATE",
+    "HARNESS_CODERABBIT_TIMEOUT_MS",
+    "HARNESS_CODERABBIT_BIN",
+    "HARNESS_CODERABBIT_REGION"
+  ]
 }

@@ -43,6 +43,12 @@
     "Open .har/artifacts/unused-code/report.json for the issues and knip.log for Knip's own report"
   ],
   "docsPath": ".har/stages/KNIP.md",
+  "settings": [
+    "HARNESS_KNIP_ARGS",
+    "HARNESS_KNIP_DIR",
+    "HARNESS_KNIP_VERSION",
+    "HARNESS_KNIP_REPORT_ONLY"
+  ],
   "detect": {
     "paths": [
       "knip.json",

@@ -71,6 +71,9 @@
     "./.har/stages/cypress-e2e.sh 1"
   ],
   "docsPath": ".har/stages/CYPRESS.md",
+  "settings": [
+    "HARNESS_CYPRESS_BROWSER"
+  ],
   "detect": {
     "paths": [
       "cypress.config.ts",

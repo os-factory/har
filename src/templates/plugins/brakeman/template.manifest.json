@@ -44,6 +44,15 @@
     "If the repo already runs Brakeman in CI, copy that setup into .har/harness.env as described in Running it like the repo's CI in .har/stages/BRAKEMAN.md, and report any weak CI setup to the person"
   ],
   "docsPath": ".har/stages/BRAKEMAN.md",
+  "settings": [
+    "HARNESS_BRAKEMAN_BIN",
+    "HARNESS_BRAKEMAN_VERSION",
+    "HARNESS_BRAKEMAN_RUBY",
+    "HARNESS_BRAKEMAN_PATHS",
+    "HARNESS_BRAKEMAN_ARGS",
+    "HARNESS_BRAKEMAN_REPORT_ONLY",
+    "HARNESS_BRAKEMAN_MEMORY_MB"
+  ],
   "detect": {
     "paths": [
       "bin/brakeman",

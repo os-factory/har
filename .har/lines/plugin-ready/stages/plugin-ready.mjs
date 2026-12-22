@@ -209,28 +209,28 @@ const stations = {
     }
     const dashed = files.filter((f) => /\.(md|json|ya?ml)$/.test(f) && fs.readFileSync(f, 'utf8').includes('—'));
     check('no em dashes in user-facing files', !dashed.length, dashed.map((f) => path.relative(BUNDLE, f)).join(', '));
-    // Every HARNESS_* setting the plugin mentions must pass the harness.env check that gates har env launch.
+    // Every HARNESS_* setting the plugin mentions must pass the harness.env check that gates har env launch:
+    // a HAR key, or one a bundled plugin declares in its manifest's settings (#780).
     // Names a stage script assigns itself (HARNESS_DIR=...) are local variables, not settings.
     const texts = files.map((f) => fs.readFileSync(f, 'utf8'));
     const assigned = new Set(texts.flatMap((t, i) => files[i].endsWith('.sh')
       ? [...t.matchAll(/^\s*(HARNESS_[A-Z0-9_]+)=/gm)].map((m) => m[1]) : []));
     const settings = [...new Set(texts.flatMap((t) => t.match(/\bHARNESS_[A-Z0-9_]*[A-Z0-9]\b/g) || []))].filter((k) => !assigned.has(k));
     const probe = run('npx', ['tsx', '-e', `import { validateHarnessEnv } from './packages/schemas/src/harness-env.ts';
-      const { issues } = validateHarnessEnv(Object.fromEntries(${JSON.stringify(settings)}.map((k) => [k, ''])));
+      import { bundledPluginEnvSettings } from './src/harness/plugin-settings.ts';
+      const declared = bundledPluginEnvSettings().map((s) => (typeof s === 'string' ? s : s.key));
+      const values = Object.fromEntries(${JSON.stringify(settings)}.map((k) => [k, '']));
+      const { issues } = validateHarnessEnv(values, declared);
       console.log(JSON.stringify(issues.filter((i) => i.message.startsWith('Unknown key')).map((i) => i.key)));`], { cwd: HAR_SRC });
     const unknown = parseJson(probe.out.trim());
     check('har env launch accepts every HARNESS_* setting it documents', Array.isArray(unknown) && !unknown.length,
-      !Array.isArray(unknown) ? (probe.err || probe.out).slice(-300) : unknown.length ? `missing from packages/schemas/src/harness-env.ts: ${unknown.join(', ')}` : '');
+      !Array.isArray(unknown) ? (probe.err || probe.out).slice(-300) : unknown.length ? `missing from the settings in ${PLUGIN}'s template.manifest.json: ${unknown.join(', ')}` : '');
 
     const read = (rel) => (fs.existsSync(path.join(HAR_SRC, rel)) ? fs.readFileSync(path.join(HAR_SRC, rel), 'utf8') : '');
-    check('apply test in tests/plugins.test.ts', new RegExp(`applies ${PLUGIN} plugin`).test(read('tests/plugins.test.ts')));
-    check('listed in tests/onboarding.test.ts', read('tests/onboarding.test.ts').includes(`'${PLUGIN}'`));
-    if (manifest.detect) check('listed in tests/plugin-detect.test.ts', read('tests/plugin-detect.test.ts').includes(`'${PLUGIN}'`));
-    for (const s of stages) check(`${s.script} in tests/verify-shell-timing.test.ts`, read('tests/verify-shell-timing.test.ts').includes(`${PLUGIN}/.har/${s.script}`));
-    for (const doc of ['docs/src/content/docs/docs/guides/plugins.md', 'docs/src/content/docs/docs/guides/stages.md',
-      'docs/src/content/docs/docs/reference/cli.md', 'src/templates/runtime-bundles/shared-kernel/STAGES.md']) {
-      check(`documented in ${path.basename(path.dirname(doc))}/${path.basename(doc)}`, read(doc).includes(`add-plugin ${PLUGIN}`));
-    }
+    // The tests cover every plugin on disk and the docs give each its own page, so a plugin edits
+    // no shared test, schema or docs file (#780).
+    const page = `docs/src/content/docs/docs/guides/plugins/${PLUGIN}.md`;
+    check(`has its docs page ${page}`, read(page).includes(`add-plugin ${PLUGIN}`));
     const built = path.join(HAR_SRC, 'dist/templates/plugins', PLUGIN);
     const stale = fs.existsSync(built) ? files.filter((f) => {
       const b = path.join(built, path.relative(BUNDLE, f));
@@ -238,7 +238,7 @@ const stations = {
     }) : files;
     check('dist is built from the current source', !stale.length, stale.length ? 'run npm run build in HAR_SRC' : '');
 
-    const jest = run('npx', ['jest', 'tests/plugins.test.ts', 'tests/plugin-contract.test.ts', 'tests/plugin-detect.test.ts',
+    const jest = run('npx', ['jest', 'tests/plugin-bundles.test.ts', 'tests/plugins.test.ts', 'tests/plugin-contract.test.ts', 'tests/plugin-detect.test.ts',
       'tests/onboarding.test.ts', 'tests/verify-shell-timing.test.ts'], { cwd: HAR_SRC });
     fs.writeFileSync(path.join(ART, 'jest.log'), jest.out + jest.err);
     check('HAR plugin test suites pass', jest.code === 0, (jest.err.match(/Tests:.*$/m) || [''])[0]);
