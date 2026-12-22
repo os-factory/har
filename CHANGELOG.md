@@ -1,3 +1,9 @@
+## [2.28.0](https://github.com/os-factory/har/compare/v2.27.0...v2.28.0) (2026-12-22)
+
+### Features
+
+* **plugins:** add the Brakeman plugin, a Rails security scan stage ([#783](https://github.com/os-factory/har/issues/783)) ([285f4e1](https://github.com/os-factory/har/commit/285f4e17131ccf720fcea46f8ca52efbfb0580c4))
+
 ## [2.27.0](https://github.com/os-factory/har/compare/v2.26.0...v2.27.0) (2026-12-21)
 
 ### Features
