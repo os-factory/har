@@ -475,6 +475,29 @@ describe('plugins', () => {
     expect(findPhantomVerificationStageIds(registry)).toEqual([]);
   });
 
+  it('applies opengrep plugin to a scaffolded harness', () => {
+    const repoPath = makeTempRepo('har-opengrep');
+    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'default' });
+
+    const result = applyPlugin(repoPath, 'opengrep', { skipCi: true });
+
+    expect(result.pluginId).toBe('opengrep');
+    expect(result.stageId).toBe('opengrep-scan');
+    expect(result.docsPath).toBe('.har/stages/OPENGREP.md');
+    expect(fs.existsSync(path.join(repoPath, '.har', 'stages', 'OPENGREP.md'))).toBe(true);
+    const stat = fs.statSync(path.join(repoPath, '.har', 'stages', 'opengrep-scan.sh'));
+    expect(stat.mode & 0o111).not.toBe(0);
+
+    const registry = readStageRegistry(repoPath);
+    expect(registry.stages.find((s) => s.id === 'opengrep-scan')).toMatchObject({
+      id: 'opengrep-scan',
+      kind: 'test',
+      script: 'stages/opengrep-scan.sh',
+    });
+    expect(verifyGate(repoPath)).toContain('opengrep-scan@full');
+    expect(findPhantomVerificationStageIds(registry)).toEqual([]);
+  });
+
   it('applies checkov plugin to a scaffolded harness', () => {
     const repoPath = makeTempRepo('har-checkov');
     scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'default' });
@@ -928,7 +951,7 @@ describe('plugins', () => {
   it('every shipped plugin manifest passes schema validation', () => {
     const ids = listPluginIds();
     expect(ids).toEqual(
-      expect.arrayContaining(['playwright', 'rocketsim', 'gitleaks', 'trivy', 'osv-scanner', 'semgrep', 'sonarcloud', 'cypress', 'ticket-review', 'hadolint', 'shellcheck', 'codeql', 'wiz', 'snyk', 'gosec', 'knip', 'cloudsmith', 'zap', 'coderabbit', 'zizmor', 'nuclei', 'bandit', 'checkov', 'grype', 'trufflehog', 'brakeman', 'actionlint', 'axe', 'lighthouse']),
+      expect.arrayContaining(['playwright', 'rocketsim', 'gitleaks', 'trivy', 'osv-scanner', 'semgrep', 'sonarcloud', 'cypress', 'ticket-review', 'hadolint', 'shellcheck', 'codeql', 'wiz', 'snyk', 'gosec', 'knip', 'cloudsmith', 'zap', 'coderabbit', 'zizmor', 'nuclei', 'bandit', 'checkov', 'grype', 'trufflehog', 'brakeman', 'opengrep', 'actionlint', 'axe', 'lighthouse']),
     );
 
     for (const id of ids) {

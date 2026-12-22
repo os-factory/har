@@ -158,6 +158,16 @@ export const HarnessEnvSchema = z.object({
   HARNESS_BRAKEMAN_ARGS: z.string().optional(),
   HARNESS_BRAKEMAN_REPORT_ONLY: z.string().optional(),
   HARNESS_BRAKEMAN_MEMORY_MB: z.string().optional(),
+  // OpenGrep plugin
+  HARNESS_OPENGREP_VERSION: z.string().optional(),
+  HARNESS_OPENGREP_SHA256: z.string().optional(),
+  HARNESS_OPENGREP_BIN: z.string().optional(),
+  HARNESS_OPENGREP_CONFIG: z.string().optional(),
+  HARNESS_OPENGREP_RULES_REPO: z.string().optional(),
+  HARNESS_OPENGREP_RULES_PATH: z.string().optional(),
+  HARNESS_OPENGREP_PATHS: z.string().optional(),
+  HARNESS_OPENGREP_ARGS: z.string().optional(),
+  HARNESS_OPENGREP_REPORT_ONLY: z.string().optional(),
   // Checkov plugin
   HARNESS_CHECKOV_BIN: z.string().optional(),
   HARNESS_CHECKOV_VERSION: z.string().optional(),
