@@ -1,3 +1,9 @@
+## [2.29.0](https://github.com/os-factory/har/compare/v2.28.0...v2.29.0) (2026-12-22)
+
+### Features
+
+* **plugins:** add the OpenGrep plugin, a code scan with the repo's own rules ([#784](https://github.com/os-factory/har/issues/784)) ([2e112c4](https://github.com/os-factory/har/commit/2e112c4748bb4a4de068f25eb23ef61aa5568a0a))
+
 ## [2.28.0](https://github.com/os-factory/har/compare/v2.27.0...v2.28.0) (2026-12-22)
 
 ### Features
