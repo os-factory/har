@@ -321,6 +321,7 @@ async function handlePrePush(argv: { remote: string; url?: string }): Promise<vo
   }
   try {
     const outcome = await publishProofsOnPush({ cwd: process.cwd(), remote: argv.remote, stdin });
+    if (outcome.unproven) process.stderr.write(`${outcome.unproven}\n`);
     if (outcome.warning) process.stderr.write(`${outcome.warning}\n`);
     else if (outcome.action === 'published' && outcome.result) process.stderr.write(`har: ${outcome.result.message}\n`);
   } catch {
