@@ -153,6 +153,14 @@ function makeFixture(name, { onboard = false, prepare } = {}) {
     if (r.code !== 0) { fs.writeFileSync(path.join(ART, `${name}.log`), logText); return { dir, ok: false, log: logText }; }
   }
   fs.writeFileSync(path.join(ART, `${name}.log`), logText);
+  // The fixture slot (5 by default) can be above what the profile allows: the cli
+  // profile stops at 3. The fixture is throwaway, so raise its limit.
+  const stagesFile = path.join(dir, '.har/stages.json');
+  const stages = parseJsonFile(stagesFile);
+  if (stages?.agentSlots && Number(stages.agentSlots.max) < Number(SLOT)) {
+    stages.agentSlots.max = Number(SLOT);
+    fs.writeFileSync(stagesFile, `${JSON.stringify(stages, null, 2)}\n`);
+  }
   if (prepare) prepare(dir);
   sh('git add -A && git commit -qm har', dir);
   return { dir, ok: true, log: logText };
