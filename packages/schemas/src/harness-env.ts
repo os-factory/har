@@ -150,6 +150,14 @@ export const HarnessEnvSchema = z.object({
   HARNESS_BANDIT_CONFIG: z.string().optional(),
   HARNESS_BANDIT_REPORT_ONLY: z.string().optional(),
   HARNESS_BANDIT_MEMORY_MB: z.string().optional(),
+  // Brakeman plugin
+  HARNESS_BRAKEMAN_BIN: z.string().optional(),
+  HARNESS_BRAKEMAN_VERSION: z.string().optional(),
+  HARNESS_BRAKEMAN_RUBY: z.string().optional(),
+  HARNESS_BRAKEMAN_PATHS: z.string().optional(),
+  HARNESS_BRAKEMAN_ARGS: z.string().optional(),
+  HARNESS_BRAKEMAN_REPORT_ONLY: z.string().optional(),
+  HARNESS_BRAKEMAN_MEMORY_MB: z.string().optional(),
   // Checkov plugin
   HARNESS_CHECKOV_BIN: z.string().optional(),
   HARNESS_CHECKOV_VERSION: z.string().optional(),

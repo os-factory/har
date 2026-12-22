@@ -156,7 +156,7 @@ Control uses the same list to render the expected pipeline.
 
 ## Install plugins
 
-Framework integrations (Playwright, Cypress, RocketSim, Gitleaks, Hadolint, ShellCheck, Trivy, OSV-Scanner, Semgrep, CodeQL, SonarQube Cloud, Wiz, Snyk, gosec, Knip, Cloudsmith, OWASP ZAP, zizmor, Nuclei, Bandit, Checkov, Grype, TruffleHog, actionlint, axe, Lighthouse CI, ticket review, Qodo, CodeRabbit, …)
+Framework integrations (Playwright, Cypress, RocketSim, Gitleaks, Hadolint, ShellCheck, Trivy, OSV-Scanner, Semgrep, CodeQL, SonarQube Cloud, Wiz, Snyk, gosec, Knip, Cloudsmith, OWASP ZAP, zizmor, Nuclei, Bandit, Brakeman, Checkov, Grype, TruffleHog, actionlint, axe, Lighthouse CI, ticket review, Qodo, CodeRabbit, …)
 ship as **plugins**. They install files and register stages — agents still only
 talk to the stage registry.
 
@@ -182,6 +182,7 @@ har env add-plugin zap
 har env add-plugin zizmor
 har env add-plugin nuclei
 har env add-plugin bandit
+har env add-plugin brakeman
 har env add-plugin checkov
 har env add-plugin grype
 har env add-plugin trufflehog
