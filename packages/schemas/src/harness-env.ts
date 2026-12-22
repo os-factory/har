@@ -90,6 +90,8 @@ export const HarnessEnvSchema = z.object({
   HARNESS_SEMGREP_CONFIG: z.string().optional(),
   HARNESS_TRIVY_SCANNERS: z.string().optional(),
   HARNESS_TRIVY_SEVERITY: z.string().optional(),
+  // Cypress plugin: browser for `cypress run` (chrome, chromium, firefox, electron)
+  HARNESS_CYPRESS_BROWSER: z.string().optional(),
   // ShellCheck plugin
   HARNESS_SHELLCHECK_BIN: z.string().optional(),
   HARNESS_SHELLCHECK_SEVERITY: z.string().optional(),
