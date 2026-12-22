@@ -3,10 +3,17 @@ import * as path from 'path';
 import * as os from 'os';
 import { readHarnessEnv } from '../harness/env';
 import { getHarnessDir, resolveHarnessRoot } from '../harness/manifest';
-import { readSlotRegistry, removeSlotRegistry } from '../core/slot-registry';
+import { listSlotRegistryEntries, readSlotRegistry, removeSlotRegistry } from '../core/slot-registry';
 import { resolveSlotWorktreePath } from '../core/slot-worktree';
 import { defaultExec, ExecFn, LogFn } from './exec';
-import { dropAgentDatabase, infraEnabled, infraPortDefault, removeMinioBucket, HttpRequestFn } from './infra';
+import {
+  composeProject,
+  dropAgentDatabase,
+  infraEnabled,
+  infraPortDefault,
+  removeMinioBucket,
+  HttpRequestFn,
+} from './infra';
 import { deleteAgentProcesses } from './process';
 import { defaultGit, GitRunner, removeSessionWorktree } from './worktree';
 import { detectProcessManager } from './launch';
@@ -153,6 +160,15 @@ export async function teardownSession(options: TeardownSessionOptions): Promise<
   }
 
   removeSlotRegistry(repoRoot, agentId);
+
+  // The repo's shared service containers serve its slots only: stop them with
+  // the last one. Their volumes stay, so the next launch keeps its data.
+  const services = (env.HARNESS_INFRA_SERVICES ?? '').split(/\s+/).filter(Boolean);
+  if (pm === 'pm2' && services.length > 0 && listSlotRegistryEntries(repoRoot).length === 0) {
+    const project = composeProject(env);
+    const down = exec('docker', ['compose', '-p', project, 'down']);
+    out(down.code === 0 ? `✓ Stopped shared services: ${project} (last slot)` : `WARN: could not stop shared services: ${project}`);
+  }
 
   // ── post-teardown hook (#238) — everything is gone; failure policy is config ─
   const postHook = runLifecycleHook('post-teardown', {
