@@ -161,10 +161,10 @@ function cleanupCase(c, workDir, fixture) {
   sh('git reset -q --hard && git clean -qfd', workDir);
 }
 
-// Case env values and expect.match may name ${SLOT} and the slot's own env (${API_PORT},
+// Case env values and expect.match may name ${SLOT}, ${WORK_DIR} (the slot work dir) and the slot's own env (${API_PORT},
 // ${FE_PORT}, ...), so a case does not hard-code one slot's ports.
 function slotVars(workDir) {
-  const vars = { SLOT };
+  const vars = { SLOT, WORK_DIR: workDir };
   const file = path.join(workDir, `.env.agent.${SLOT}`);
   if (!fs.existsSync(file)) return vars;
   for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
