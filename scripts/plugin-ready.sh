@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Run the plugin-ready verification pipeline (.har/lines/plugin-ready) for bundled plugins.
+# Run the plugin-ready verification pipeline (.har/lines/plugin-ready).
 #
-#   scripts/plugin-ready.sh <plugin-id>...        those plugins
+#   scripts/plugin-ready.sh <plugin-id>...        those bundled plugins
+#   scripts/plugin-ready.sh --path <dir>...       plugins outside HAR (a folder with
+#                                                 template.manifest.json and samples/)
 #   scripts/plugin-ready.sh --changed <base-ref>  plugins changed since <base-ref>; all
 #                                                 plugins with samples when the line changed
 #   STATION=S2 scripts/plugin-ready.sh <id>       run stations S1 to S2 only
@@ -15,6 +17,18 @@ SAMPLES="tests/fixtures/plugin-samples"
 # Plugins that shipped before this line and have no samples yet. Remove an id when
 # its samples land; every other plugin must have them.
 NO_SAMPLES_YET=" cypress gitleaks kerno playwright rocketsim semgrep sonarcloud ticket-review trivy "
+
+if [ "${1:-}" = "--path" ]; then
+  shift
+  [ "$#" -gt 0 ] || { echo "Usage: scripts/plugin-ready.sh --path <dir>..." >&2; exit 2; }
+  STATUS=0
+  for dir in "$@"; do
+    dir="$(cd "$dir" && pwd)" || { STATUS=1; continue; }
+    echo "==> plugin-ready: $dir"
+    PLUGIN_PATH="$dir" HAR_SRC="$ROOT" node "$ROOT/dist/index.js" pipeline gate ${STATION:+"$STATION"} --pipeline plugin-ready --repo "$ROOT" --rerun || STATUS=1
+  done
+  exit $STATUS
+fi
 
 if [ "${1:-}" = "--changed" ]; then
   BASE="${2:?Usage: scripts/plugin-ready.sh --changed <base-ref>}"
