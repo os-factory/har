@@ -215,7 +215,9 @@ cases, with at least one that passes, one that fails and one where the tool is
 missing. The `plugin-ready` verification pipeline installs the plugin into throwaway repos
 and runs every case in a real slot, then checks that `har env verify` passes and
 fails with it. Run it with `scripts/plugin-ready.sh <id>`; CI runs it for every
-plugin a pull request changes. Details are in `.har/lines/plugin-ready/README.md`.
+plugin a pull request changes, and on the
+[plugin template](https://github.com/os-factory/har-plugin) for every CLI change, so a
+change that breaks outside plugins fails in HAR's CI first. Details are in `.har/lines/plugin-ready/README.md`.
 
 ## Your own checks
 
@@ -277,7 +279,10 @@ samples and CI):
 - Optional: `package.fragment.json`, CI workflow, smoke fixtures, adaptation guide
 
 In the template, rename the example `id` / stage, implement the script and run
-`npm run check-manifest`. You can also copy an existing bundled plugin under HAR’s
+`npm run check-manifest`. Then run the gate every bundled plugin passes, from a HAR
+checkout: `scripts/plugin-ready.sh --path /path/to/your-plugin` installs it into
+throwaway repos built from its `samples/` and runs every case in a real slot. The
+template's CI does this on every push. You can also copy an existing bundled plugin under HAR’s
 `src/templates/plugins/` (e.g. Gitleaks or Bandit). Manifests prefer `stages: [...]`
 for one or more stages.
 

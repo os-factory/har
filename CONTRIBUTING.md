@@ -381,7 +381,8 @@ The `new-plugin` skill (`.claude/skills/new-plugin/`) walks an agent through it.
 
 For **external / community plugins**, start from the
 [os-factory/har-plugin](https://github.com/os-factory/har-plugin) template repository
-(`har env add-plugin github:os-factory/har-plugin`).
+(`har env add-plugin github:os-factory/har-plugin`), and check it with
+`scripts/plugin-ready.sh --path <dir>` from a HAR checkout.
 
 Optional: install from a path, npm package, or git URL:
 `har env add-plugin ./my-plugin`, `har env add-plugin @org/har-cypress`, `har env add-plugin github:org/repo`.
