@@ -124,6 +124,10 @@ const sandboxed = {
   HAR_CONTROL_REGISTRY_PATH: path.join(HAR_STATE, 'repos.json'),
   HAR_CONTROL_SYNC_SELECTION_PATH: path.join(HAR_STATE, 'sync-selection.json'),
   HAR_CONTROL_SYNC_NOTICE_PATH: path.join(HAR_STATE, 'sync-notice.json'),
+  HAR_SESSIONS_DIR: path.join(HAR_STATE, 'sessions'),
+  HAR_FACTORY_PROOF_HOME: path.join(HAR_STATE, 'factory-proof'),
+  HAR_INGEST_QUEUE_DIR: path.join(HAR_STATE, 'queue'),
+  HAR_TELEMETRY_SPOOL_DIR: path.join(HAR_STATE, 'spool'),
 };
 const cleanEnv = (extra = {}) => {
   const env = { ...process.env };
@@ -134,7 +138,10 @@ const run = (cmd, args, opts = {}) => {
   const r = spawnSync(cmd, args, { encoding: 'utf8', maxBuffer: 64 << 20, timeout: 15 * 60_000, ...opts, env: cleanEnv(opts.env) });
   return { code: r.status ?? 1, out: r.stdout || '', err: (r.stderr || '') + (r.error ? String(r.error) : '') };
 };
-const har = (args, cwd, env) => run('node', [path.join(HAR_SRC, 'dist/index.js'), ...args], { cwd, env });
+// A slot change in a fixture would otherwise sync it to the developer's Mission Control,
+// and may recreate that shared container. Only for har: HAR's own tests need it unset.
+const har = (args, cwd, env) => run('node', [path.join(HAR_SRC, 'dist/index.js'), ...args],
+  { cwd, env: { HAR_CONTROL_DISABLED: 'true', ...env } });
 const sh = (script, cwd, env) => run('bash', ['-c', script], { cwd, env });
 // HAR's --json commands and stage scripts print one JSON document on stdout: anything
 // else there is itself a failure, so do not dig a document out of surrounding text.
