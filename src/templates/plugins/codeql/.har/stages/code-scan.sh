@@ -217,10 +217,23 @@ else
     --language="$(printf '%s' "$LANGS" | tr ' ' ',')" --source-root="$WORK_DIR")
   [ -n "${HARNESS_CODEQL_BUILD_MODE:-}" ] && CREATE_ARGS+=(--build-mode="$HARNESS_CODEQL_BUILD_MODE")
   [ -n "${HARNESS_CODEQL_BUILD_COMMAND:-}" ] && CREATE_ARGS+=(--command="$HARNESS_CODEQL_BUILD_COMMAND")
-  [ -n "$CONFIG" ] && CREATE_ARGS+=(--codescanning-config="$CONFIG")
+  # HAR's slot file (ecosystem.agent.<n>.config.cjs) isn't the repo's code. A
+  # config's paths-ignore replaces LGTM_INDEX_FILTERS, so add it there too.
+  SLOT_FILE='ecosystem.agent.*.config.cjs'
+  SCAN_CONFIG="$CONFIG"
+  if [ -n "$CONFIG" ] && grep -q '^paths-ignore:' "$CONFIG"; then
+    SCAN_CONFIG="$DB_DIR/codeql-config.yml"
+    CONFIG="$CONFIG" SCAN_CONFIG="$SCAN_CONFIG" SLOT_FILE="$SLOT_FILE" node -e '
+      const fs = require("fs"); const e = process.env; const pat = "\x27" + e.SLOT_FILE + "\x27";
+      const s = fs.readFileSync(e.CONFIG, "utf8");
+      let out = s.replace(/^paths-ignore:[ \t]*\[([ \t]*\])?/m, (m, empty) => m.replace("[", "[" + pat + (empty ? "" : ", ")));
+      if (out === s) out = s.replace(/^(paths-ignore:[ \t]*(#.*)?\n)((?:[ \t]*(?:#.*)?\n)*)([ \t]*)-/m, (m, key, c, blank, ind) => key + blank + ind + "- " + pat + "\n" + ind + "-");
+      fs.writeFileSync(e.SCAN_CONFIG, out);'
+  fi
+  [ -n "$SCAN_CONFIG" ] && CREATE_ARGS+=(--codescanning-config="$SCAN_CONFIG")
 
   log "codeql $CODEQL_VERSION on $LANGS in $WORK_DIR${CONFIG_SHOWN:+ with $CONFIG_SHOWN}, failing at $SEVERITY${BASE_SHA:+ in code changed since $BASE (${BASE_SHA:0:12})}, $THREADS thread(s), ${MEMORY_MB} MB"
-  if ! (cd "$WORK_DIR" && "$CODEQL" "${CREATE_ARGS[@]}") >>"$SCAN_LOG" 2>&1; then
+  if ! (cd "$WORK_DIR" && LGTM_INDEX_FILTERS="exclude:$SLOT_FILE" "$CODEQL" "${CREATE_ARGS[@]}") >>"$SCAN_LOG" 2>&1; then
     STATUS_ERR="codeql database create failed (a compiled language needs a working build), see .har/artifacts/code-scan/codeql.log"
   else
     # No queries named: CodeQL runs the config file's queries and query-filters

@@ -48,7 +48,10 @@ languages from their extensions: JavaScript/TypeScript, Python, Ruby, Go,
 Java/Kotlin, C#, C/C++, Swift, Rust, and GitHub Actions workflows. Set
 `HARNESS_CODEQL_LANGUAGES` (comma separated, for example
 `javascript-typescript,python`) to choose them yourself. A repo with no files in a
-CodeQL language passes without running CodeQL.
+CodeQL language passes without running CodeQL. HAR's slot file
+`ecosystem.agent.<n>.config.cjs` is left out of the scan. When the config file
+has its own `paths-ignore`, the stage adds the slot file to it in a copy and
+leaves the repo's file unchanged.
 
 Building the database takes from about 20 seconds for a small JavaScript project
 to many minutes for a large codebase, so the stage runs on `har env verify --full`.
@@ -161,7 +164,7 @@ into `.har/harness.env`:
 | Build steps between `init` and `analyze` | `HARNESS_CODEQL_BUILD_COMMAND` |
 | `config-file:` | `HARNESS_CODEQL_CONFIG=.github/codeql/codeql-config.yml` |
 | An inline `config:` block, or a `queries:` input | Write the config CI ends up with to `.har/codeql-config.yml` and set `HARNESS_CODEQL_CONFIG=.har/codeql-config.yml`. A `queries:` input replaces the config file's `queries:` unless it starts with `+`, which adds to them. |
-| The CodeQL version (the `tools:` input, else the `cliVersion` in `src/defaults.json` of the `codeql-action` release in `uses:`) | `HARNESS_CODEQL_VERSION=2.27.3` |
+| The CodeQL version: the `tools:` input, else the `Using CodeQL CLI version` line in the latest CI log of the `init` step. The action can run a newer CodeQL than the `cliVersion` in its own `src/defaults.json`, so use that file only when there is no log | `HARNESS_CODEQL_VERSION=2.27.7` |
 | The `Require code scanning results` rule for CodeQL in the repo's rulesets ("Security alerts" and "Alerts") | `HARNESS_CODEQL_SEVERITY` (High or higher and Errors are `high`, the default). When both are None, or there is no such rule and the team ignores the check, `HARNESS_CODEQL_REPORT_ONLY=1` |
 | `ram:` and `threads:` | `HARNESS_CODEQL_MEMORY_MB` and `HARNESS_CODEQL_THREADS`, when the defaults here run out |
 
