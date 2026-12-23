@@ -120,6 +120,33 @@ describe('collectNodeRequirements', () => {
     expect(ignored).toEqual([]);
   });
 
+  it('reads devEngines.runtime, as one runtime or a list (BE-4053)', () => {
+    const root = tmp('har-node-req-');
+    fs.writeFileSync(
+      path.join(root, 'package.json'),
+      JSON.stringify({
+        workspaces: ['packages/*'],
+        devEngines: { runtime: { name: 'node', version: '>=26', onFail: 'error' } },
+      }),
+    );
+    fs.mkdirSync(path.join(root, 'packages', 'lib'), { recursive: true });
+    fs.writeFileSync(
+      path.join(root, 'packages', 'lib', 'package.json'),
+      JSON.stringify({
+        devEngines: { runtime: [{ name: 'bun', version: '>=1' }, { name: 'node', version: '^26.1' }, { name: 'node', version: 'latest-ish' }] },
+      }),
+    );
+
+    const { requirements, ignored } = collectNodeRequirements(root);
+    expect(requirements).toEqual([
+      { source: 'package.json', field: 'devEngines.runtime', range: '>=26' },
+      { source: path.join('packages', 'lib', 'package.json'), field: 'devEngines.runtime', range: '^26.1' },
+    ]);
+    expect(ignored).toEqual([
+      { source: `${path.join('packages', 'lib', 'package.json')} devEngines.runtime`, value: 'latest-ish', reason: 'not a range HAR understands' },
+    ]);
+  });
+
   it('reports unparseable version files as ignored', () => {
     const root = tmp('har-node-req-');
     fs.writeFileSync(path.join(root, '.node-version'), 'lts/*\n');
