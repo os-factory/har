@@ -1,3 +1,9 @@
+## [2.30.1](https://github.com/os-factory/har/compare/v2.30.0...v2.30.1) (2026-12-23)
+
+### Bug Fixes
+
+* **plugin-ready:** expand ${WORK_DIR} in sample case env ([#792](https://github.com/os-factory/har/issues/792)) ([5a7d57a](https://github.com/os-factory/har/commit/5a7d57ad714b70259d98786ccb4d5dbbc1ce696c))
+
 ## [2.30.0](https://github.com/os-factory/har/compare/v2.29.0...v2.30.0) (2026-12-22)
 
 ### Features
