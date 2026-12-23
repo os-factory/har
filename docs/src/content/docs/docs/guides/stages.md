@@ -156,46 +156,16 @@ Control uses the same list to render the expected pipeline.
 
 ## Install plugins
 
-Framework integrations (Playwright, Cypress, RocketSim, Gitleaks, Hadolint, ShellCheck, Trivy, OSV-Scanner, Semgrep, CodeQL, SonarQube Cloud, Wiz, Snyk, gosec, Knip, Cloudsmith, OWASP ZAP, zizmor, Nuclei, Bandit, Brakeman, OpenGrep, Checkov, Grype, TruffleHog, actionlint, axe, Lighthouse CI, ticket review, Qodo, CodeRabbit, …)
+Framework integrations (Playwright, Cypress, Gitleaks, Semgrep, Trivy and many more)
 ship as **plugins**. They install files and register stages — agents still only
 talk to the stage registry.
 
 ```bash
-har env add-plugin --list
-har env add-plugin playwright
-har env add-plugin cypress
-har env add-plugin rocketsim
-har env add-plugin gitleaks
-har env add-plugin hadolint
-har env add-plugin shellcheck
-har env add-plugin trivy
-har env add-plugin osv-scanner
-har env add-plugin semgrep
-har env add-plugin codeql
-har env add-plugin sonarcloud
-har env add-plugin wiz
-har env add-plugin snyk
-har env add-plugin gosec
-har env add-plugin knip
-har env add-plugin cloudsmith
-har env add-plugin zap
-har env add-plugin zizmor
-har env add-plugin nuclei
-har env add-plugin bandit
-har env add-plugin brakeman
-har env add-plugin opengrep
-har env add-plugin checkov
-har env add-plugin grype
-har env add-plugin trufflehog
-har env add-plugin actionlint
-har env add-plugin axe
-har env add-plugin lighthouse
-har env add-plugin ticket-review
-har env add-plugin qodo
-har env add-plugin coderabbit
+har env add-plugin --list        # the plugins this HAR ships
+har env add-plugin <id>          # install one, e.g. playwright
 ```
 
-See [Plugins](/docs/guides/plugins/) for details.
+Each bundled plugin has its own page under [Plugins](/docs/guides/plugins/).
 
 ## Custom stages
 

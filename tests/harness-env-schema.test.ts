@@ -3,8 +3,10 @@ import * as path from 'path';
 import {
   parseHarnessEnvSource,
   parsePortLanes,
+  validateHarnessEnv,
   validateHarnessEnvSource,
 } from '../packages/schemas/src/harness-env';
+import { bundledPluginEnvSettings } from '../src/harness/plugin-settings';
 
 const TEMPLATES = [
   'src/templates/har-boilerplate/harness.env',
@@ -81,17 +83,66 @@ describe('harness.env pure-config contract (#230)', () => {
         'export HARNESS_QODO_BIN=bin/qodo',
         'export HARNESS_QODO_CONTEXT=.qodo/session-context.json',
       ].join('\n'),
+      bundledPluginEnvSettings(),
     );
     expect(result.issues).toEqual([]);
     expect(result.ok).toBe(true);
   });
 
+  it('accepts every HARNESS_* setting a bundled plugin documents or reads', () => {
+    // Names a stage script assigns itself (HARNESS_DIR=...) are local variables, not settings.
+    const root = path.join(__dirname, '../src/templates/plugins');
+    const walk = (dir: string): string[] =>
+      fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+        e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)],
+      );
+    const plugins = fs.readdirSync(root).filter((p) => fs.existsSync(path.join(root, p, 'template.manifest.json')));
+    const unknown = plugins.flatMap((plugin) => {
+      const files = walk(path.join(root, plugin));
+      const texts = files.map((f) => fs.readFileSync(f, 'utf8'));
+      const assigned = new Set(
+        texts.flatMap((t, i) =>
+          files[i].endsWith('.sh') ? [...t.matchAll(/^\s*(HARNESS_[A-Z0-9_]+)=/gm)].map((m) => m[1]) : [],
+        ),
+      );
+      const settings = [...new Set(texts.flatMap((t) => t.match(/\bHARNESS_[A-Z0-9_]*[A-Z0-9]\b/g) ?? []))].filter(
+        (k) => !assigned.has(k),
+      );
+      const { issues } = validateHarnessEnv(
+        Object.fromEntries(settings.map((k) => [k, ''])),
+        bundledPluginEnvSettings(),
+      );
+      return issues.filter((i) => i.message.startsWith('Unknown key')).map((i) => `${plugin}: ${i.key}`);
+    });
+    expect(unknown).toEqual([]);
+  });
+
   it('rejects a Qodo effort the stage would refuse', () => {
     const result = validateHarnessEnvSource(
       'export HARNESS_PROJECT_NAME=x\nexport HARNESS_QODO_EFFORT=thorough\n',
+      bundledPluginEnvSettings(),
     );
     expect(result.ok).toBe(false);
     expect(result.issues.find((i) => i.key === 'HARNESS_QODO_EFFORT')?.message).toContain('thorough');
+  });
+
+  it('accepts plugin keys only from the settings it is given (#780)', () => {
+    const text = 'export HARNESS_PROJECT_NAME=x\nexport HARNESS_ACME_LEVEL=high\n';
+    expect(validateHarnessEnvSource(text).ok).toBe(false);
+    expect(validateHarnessEnvSource(text, ['HARNESS_ACME_LEVEL']).ok).toBe(true);
+    const fixed = validateHarnessEnvSource(text, [{ key: 'HARNESS_ACME_LEVEL', values: ['low', 'medium'] }]);
+    expect(fixed.ok).toBe(false);
+    expect(fixed.issues.find((i) => i.key === 'HARNESS_ACME_LEVEL')?.message).toContain('`low`, `medium`');
+  });
+
+  it('suggests a plugin key for a misspelled one', () => {
+    const result = validateHarnessEnvSource(
+      'export HARNESS_PROJECT_NAME=x\nexport HARNESS_SHELLCHECK_SEVERTY=error\n',
+      bundledPluginEnvSettings(),
+    );
+    expect(result.issues.find((i) => i.key === 'HARNESS_SHELLCHECK_SEVERTY')?.message).toContain(
+      'HARNESS_SHELLCHECK_SEVERITY',
+    );
   });
 
   it('tolerates legacy port triplets as warnings', () => {

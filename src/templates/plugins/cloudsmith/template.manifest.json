@@ -44,6 +44,13 @@
     "Open .har/artifacts/package-policy/report.json for each package's Cloudsmith result"
   ],
   "docsPath": ".har/stages/CLOUDSMITH.md",
+  "settings": [
+    "HARNESS_CLOUDSMITH_REPO",
+    "HARNESS_CLOUDSMITH_REGISTRY_URL",
+    "HARNESS_CLOUDSMITH_API_URL",
+    "HARNESS_CLOUDSMITH_PROJECT_DIR",
+    "HARNESS_CLOUDSMITH_SCAN_WAIT"
+  ],
   "detect": {
     "contents": [
       {

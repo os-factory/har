@@ -44,6 +44,16 @@
     "If the repo already runs OSV-Scanner in CI, copy its version, scan arguments and branch comparison into .har/harness.env (HARNESS_OSV_*), as .har/stages/OSV-SCANNER.md describes. This takes priority over making the stage pass"
   ],
   "docsPath": ".har/stages/OSV-SCANNER.md",
+  "settings": [
+    "HARNESS_OSV_BIN",
+    "HARNESS_OSV_OFFLINE",
+    "HARNESS_OSV_SEVERITY",
+    "HARNESS_OSV_VERSION",
+    "HARNESS_OSV_ARGS",
+    "HARNESS_OSV_BASE",
+    "HARNESS_OSV_REPORT_ONLY",
+    "HARNESS_OSV_MEMORY_MB"
+  ],
   "detect": {
     "paths": [
       "osv-scanner.toml"

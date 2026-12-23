@@ -44,6 +44,18 @@
     "If the repo already runs Checkov in CI, copy its version, config, folders, frameworks and options into .har/harness.env (HARNESS_CHECKOV_*), as .har/stages/CHECKOV.md describes. This takes priority over making the stage pass"
   ],
   "docsPath": ".har/stages/CHECKOV.md",
+  "settings": [
+    "HARNESS_CHECKOV_BIN",
+    "HARNESS_CHECKOV_VERSION",
+    "HARNESS_CHECKOV_CONFIG",
+    "HARNESS_CHECKOV_DIRECTORY",
+    "HARNESS_CHECKOV_FRAMEWORKS",
+    "HARNESS_CHECKOV_ARGS",
+    "HARNESS_CHECKOV_ONLINE",
+    "HARNESS_CHECKOV_REPORT_ONLY",
+    "HARNESS_CHECKOV_MEMORY_MB",
+    "HARNESS_CHECKOV_ALLOW_UNSCANNED"
+  ],
   "detect": {
     "paths": [
       ".checkov.yaml",

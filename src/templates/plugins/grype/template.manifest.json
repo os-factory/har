@@ -44,6 +44,17 @@
     "If the repo already runs Grype in CI, copy its version, threshold, folder and options into .har/harness.env (HARNESS_GRYPE_*), as .har/stages/GRYPE.md describes. This takes priority over making the stage pass"
   ],
   "docsPath": ".har/stages/GRYPE.md",
+  "settings": [
+    "HARNESS_GRYPE_BIN",
+    "HARNESS_GRYPE_CACHE_DIR",
+    "HARNESS_GRYPE_SEVERITY",
+    "HARNESS_GRYPE_VERSION",
+    "HARNESS_GRYPE_PATH",
+    "HARNESS_GRYPE_ARGS",
+    "HARNESS_GRYPE_REPORT_ONLY",
+    "HARNESS_GRYPE_MEMORY_MB",
+    "HARNESS_GRYPE_GO_MOD_ONLY"
+  ],
   "detect": {
     "paths": [
       ".grype.yaml",

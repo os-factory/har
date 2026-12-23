@@ -31,7 +31,9 @@ respected) that end in `.sh`, `.bash`, `.ksh`, `.dash`, `.bats` or `.shlib`, bas
 and sh startup files (`.bashrc`, `.bash_profile`, `.profile` and the like), plus
 files without an extension whose first line is a `sh`, `bash`, `dash`, `ksh` or
 `bats` shebang (scripts in `bin/`, for example). ShellCheck does not support zsh or fish,
-so those scripts are skipped, and so is HAR's own `.har/` folder. A repo with no shell scripts passes with
+so those scripts are skipped, and so is HAR's own `.har/` folder. Symlinks are
+skipped too, as in the `ludeeus/action-shellcheck` action; the file a symlink
+points to is checked when it is selected. A repo with no shell scripts passes with
 `files_checked: 0`.
 
 Each file is checked in its own ShellCheck run, four at a time. On nvm (about
@@ -44,13 +46,13 @@ Each ShellCheck run may use at most 1 GB of memory, so the stage never uses more
 than 4 GB. Docker enforces the limit; with `shellcheck` on PATH the stage stops
 the process. `HARNESS_SHELLCHECK_MEMORY_MB` raises the limit per file; the stage
 then runs fewer files at once (one at a time above 2048), so it never uses more
-than 4 GB or that limit, whichever is higher. ShellCheck's extended analysis can need 6 to 8 GB on one very large
-script (`acme.sh` in acme.sh, `nvm.sh` in nvm). A file that goes over the limit
+than 4 GB or that limit, whichever is higher. ShellCheck's extended analysis can need up to 10 GB in Docker on one very
+large script (`acme.sh` in acme.sh, `nvm.sh` in nvm). A file that goes over the limit
 is not checked: the stage reports `status: "error"`, lists it under
 `over_memory_limit` and names it in `error`.
 
-To check such a file, raise `HARNESS_SHELLCHECK_MEMORY_MB` (nvm's `nvm.sh` needs
-about 8 GB, so `9216`), or add this at the top, after the shebang:
+To check such a file, raise `HARNESS_SHELLCHECK_MEMORY_MB` (`10240` covers both of those
+files; `nvm.sh` is still stopped at `9216` in Docker), or add this at the top, after the shebang:
 
 ```bash
 # shellcheck extended-analysis=false
@@ -70,7 +72,7 @@ the stage pass. Read the workflow (or pre-commit config) and set:
 | In CI | In `.har/harness.env` |
 |---|---|
 | ShellCheck version (a pinned action input, `apt-get install` on the runner's Ubuntu release, a Docker tag) | `HARNESS_SHELLCHECK_VERSION=0.11.0`. For "latest" or "stable", the current release. |
-| Files: named files, a glob, `ignore_paths`/`ignore_names` | `HARNESS_SHELLCHECK_PATHS`, space-separated git pathspecs: `nvm.sh install.sh`, `:(glob)*/*.sh`, `:(exclude)*.bats` |
+| Files: named files, a glob, `ignore_paths`/`ignore_names` | `HARNESS_SHELLCHECK_PATHS`, space-separated git pathspecs: `nvm.sh install.sh`, `:(glob)*/*.sh`, `:(exclude)*.bats`. A file named outright is checked whatever its extension. To add files to the usual selection, start with `.`: `. init/app.openrc` |
 | Options: `-s bash`, `-e SC2181`, `-o all`, `-x` | `HARNESS_SHELLCHECK_ARGS="-s bash -e SC2181"` |
 | `-S`/`severity`; none means `style` | `HARNESS_SHELLCHECK_SEVERITY` |
 

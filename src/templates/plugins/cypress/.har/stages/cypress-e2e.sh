@@ -47,7 +47,7 @@ export BASE_URL="${BASE_URL:-http://localhost:${FE_PORT}}"
 export API_URL="${API_URL:-http://localhost:${API_PORT}}"
 export CYPRESS_BASE_URL="${CYPRESS_BASE_URL:-$BASE_URL}"
 export CYPRESS_API_URL="${CYPRESS_API_URL:-$API_URL}"
-HEALTH_PATH="${HARNESS_HEALTH_CHECK_PATH:-${HARNESS_HEALTH_PATH:-/health}}"
+HEALTH_PATH="${HARNESS_HEALTH_CHECK_PATH:-/health}"
 export CYPRESS_HEALTH_PATH="${CYPRESS_HEALTH_PATH:-$HEALTH_PATH}"
 
 # Artifacts land next to this harness (main checkout), not inside a worktree

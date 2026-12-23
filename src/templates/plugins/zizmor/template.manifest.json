@@ -43,6 +43,15 @@
     "If the repo runs zizmor in CI, copy its version, inputs, persona, config and threshold into .har/harness.env, ask the person before turning on online mode, and report what can't be copied; otherwise keep the defaults. Read .har/stages/ZIZMOR.md for the adaptation guide"
   ],
   "docsPath": ".har/stages/ZIZMOR.md",
+  "settings": [
+    "HARNESS_ZIZMOR_BIN",
+    "HARNESS_ZIZMOR_SEVERITY",
+    "HARNESS_ZIZMOR_VERSION",
+    "HARNESS_ZIZMOR_PATHS",
+    "HARNESS_ZIZMOR_ARGS",
+    "HARNESS_ZIZMOR_ONLINE",
+    "HARNESS_ZIZMOR_MEMORY_MB"
+  ],
   "detect": {
     "paths": [
       "zizmor.yml",

@@ -30,6 +30,22 @@ Installation is recorded in `.har/plugins.json` with `"source": "local"`, so
 plugin. Agents never interact with the plugin itself — only with the stages it
 registers.
 
+## Settings
+
+The `harness.env` keys the stage reads go in the manifest's `settings`, and
+`har env launch` accepts them from there:
+
+```json
+"settings": [
+  "HARNESS_DB_INTEGRITY_URL",
+  { "key": "HARNESS_DB_INTEGRITY_MODE", "values": ["strict", "report"] }
+]
+```
+
+A key with `values` rejects anything else; an undeclared `HARNESS_*` key is an
+error. HAR reads a local plugin's manifest from `.har/plugins/<id>/` each time, so
+a setting you add takes effect without reinstalling.
+
 ## Local first, publish later
 
 The scaffold is the exact publishable format. When a local plugin proves

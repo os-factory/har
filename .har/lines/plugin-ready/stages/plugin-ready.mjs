@@ -5,18 +5,25 @@
 //   behaviour every sample case in a real slot through `har env run-stage`
 //   verify    `har env verify` passes on the clean sample and fails on the bad one
 //
-// Inputs (env): PLUGIN=<id>; HAR_SRC=<HAR checkout, built> (default: this repo);
+// Inputs (env): PLUGIN=<id> for a bundled plugin, or PLUGIN_PATH=<dir> for a plugin
+//   outside HAR (path, npm or git, such as one made from os-factory/har-plugin);
+//   HAR_SRC=<HAR checkout, built> (default: this repo);
 //   PLUGIN_READY_SLOT=<slot> for the fixture slots (default 5: slot 1 is the one most
 //   likely held by another repo on a dev machine, and HAR guards slots across repos)
-// Samples: tests/fixtures/plugin-samples/<id>/sample.json and .../fixture/
-// Run with scripts/plugin-ready.sh <id>.
+// Samples: tests/fixtures/plugin-samples/<id>/sample.json and .../fixture/, or
+//   <dir>/samples/sample.json and <dir>/samples/fixture/ for PLUGIN_PATH.
+// Run with scripts/plugin-ready.sh <id> or scripts/plugin-ready.sh --path <dir>.
 // Prints one JSON result to stdout, progress to stderr; exit 0 only when every check passes.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
 const station = process.argv[2];
-const PLUGIN = process.env.PLUGIN;
+// A plugin outside HAR skips the checks that only make sense in the HAR repo (its docs
+// page, HAR's test suites, dist), and its settings are checked by har env doctor on the
+// installed fixture instead of against HAR's sources.
+const PLUGIN_PATH = process.env.PLUGIN_PATH ? path.resolve(process.env.PLUGIN_PATH) : null;
+let PLUGIN = process.env.PLUGIN;
 const ROOT = path.resolve(process.env.HAR_HARNESS_DIR || path.join(import.meta.dirname, '..'), '..');
 const HAR_SRC = path.resolve((process.env.HAR_SRC || ROOT).replace(/^~(?=\/)/, process.env.HOME));
 const SLOT = String(process.env.PLUGIN_READY_SLOT || 5);
@@ -36,9 +43,19 @@ const finish = (error) => {
   process.exit(status === 'pass' ? 0 : 1);
 };
 
-if (!PLUGIN) finish('Set PLUGIN=<plugin id>, or run scripts/plugin-ready.sh <plugin id>');
-const BUNDLE = path.join(HAR_SRC, 'src/templates/plugins', PLUGIN);
-const SAMPLES = path.join(HAR_SRC, 'tests/fixtures/plugin-samples', PLUGIN);
+function parseJsonFile(file) { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } }
+if (PLUGIN_PATH) {
+  const file = path.join(PLUGIN_PATH, 'template.manifest.json');
+  if (!fs.existsSync(file)) finish(`No template.manifest.json in ${PLUGIN_PATH}`);
+  PLUGIN = parseJsonFile(file)?.id;
+  if (!PLUGIN) finish(`${file} has no id`);
+}
+if (!PLUGIN) finish('Set PLUGIN=<plugin id> or PLUGIN_PATH=<dir>, or run scripts/plugin-ready.sh <plugin id>|--path <dir>');
+const BUNDLE = PLUGIN_PATH || path.join(HAR_SRC, 'src/templates/plugins', PLUGIN);
+const SAMPLES = PLUGIN_PATH ? path.join(PLUGIN_PATH, 'samples') : path.join(HAR_SRC, 'tests/fixtures/plugin-samples', PLUGIN);
+const SAMPLE_JSON = PLUGIN_PATH ? path.join(SAMPLES, 'sample.json') : `tests/fixtures/plugin-samples/${PLUGIN}/sample.json`;
+// What add-plugin installs: the bundled id, or the plugin's folder.
+const INSTALL_SPEC = PLUGIN_PATH || PLUGIN;
 const ART = path.join(ROOT, '.har/artifacts/plugin-ready', PLUGIN, station);
 if (!fs.existsSync(path.join(BUNDLE, 'template.manifest.json'))) finish(`No plugin bundle at ${BUNDLE}`);
 if (!fs.existsSync(path.join(HAR_SRC, 'dist/index.js'))) finish(`HAR is not built in ${HAR_SRC}: run npm run build`);
@@ -87,12 +104,12 @@ function sampleProblems(s) {
   return p;
 }
 const badSample = sampleProblems(sample);
-if (badSample.length && station !== 'static') finish(`tests/fixtures/plugin-samples/${PLUGIN}/sample.json: ${badSample.join('; ')}`);
+if (badSample.length && station !== 'static') finish(`${SAMPLE_JSON}: ${badSample.join('; ')}`);
 
 // Commands run in a fixture repo must not see this repo's own stage env.
 const cleanEnv = (extra = {}) => {
   const env = { ...process.env };
-  for (const k of ['WORK_DIR', 'ENV_FILE', 'AGENT_ID', 'HAR_HARNESS_DIR', 'PLUGIN']) delete env[k];
+  for (const k of ['WORK_DIR', 'ENV_FILE', 'AGENT_ID', 'HAR_HARNESS_DIR', 'PLUGIN', 'PLUGIN_PATH']) delete env[k];
   return { ...env, ...extra };
 };
 const run = (cmd, args, opts = {}) => {
@@ -107,6 +124,15 @@ const parseJson = (text) => { try { return JSON.parse(text); } catch { return nu
 const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
   e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]);
 
+// The HARNESS_* names the files mention, less those a stage script assigns itself
+// (HARNESS_DIR=...): those are local variables, not settings.
+function mentionedSettings(files) {
+  const texts = files.map((f) => fs.readFileSync(f, 'utf8'));
+  const assigned = new Set(texts.flatMap((t, i) => files[i].endsWith('.sh')
+    ? [...t.matchAll(/^\s*(HARNESS_[A-Z0-9_]+)=/gm)].map((m) => m[1]) : []));
+  return [...new Set(texts.flatMap((t) => t.match(/\bHARNESS_[A-Z0-9_]*[A-Z0-9]\b/g) || []))].filter((k) => !assigned.has(k));
+}
+
 // A fresh git repo from the sample fixture, harnessed with init + add-plugin, or with onboard.
 function makeFixture(name, { onboard = false, prepare } = {}) {
   const dir = path.join(ART, name);
@@ -119,7 +145,7 @@ function makeFixture(name, { onboard = false, prepare } = {}) {
   const steps = onboard
     ? [['onboard', '--yes', '--skip-guide', '--profile', profile, '--telemetry', 'off', '--no-control',
         '--no-kerno-trajectory', '--no-agents', '--commit-gate', 'off', '--proofs', 'off', '--error-reporting', 'off', '--no-cursor-rule']]
-    : [['env', 'init', '--profile', profile, '--yes', '--no-cursor-rule'], ['env', 'add-plugin', PLUGIN]];
+    : [['env', 'init', '--profile', profile, '--yes', '--no-cursor-rule'], ['env', 'add-plugin', INSTALL_SPEC]];
   let logText = '';
   for (const args of steps) {
     const r = har(args, dir);
@@ -127,15 +153,32 @@ function makeFixture(name, { onboard = false, prepare } = {}) {
     if (r.code !== 0) { fs.writeFileSync(path.join(ART, `${name}.log`), logText); return { dir, ok: false, log: logText }; }
   }
   fs.writeFileSync(path.join(ART, `${name}.log`), logText);
+  // The fixture slot (5 by default) can be above what the profile allows: the cli
+  // profile stops at 3. The fixture is throwaway, so raise its limit.
+  const stagesFile = path.join(dir, '.har/stages.json');
+  const stages = parseJsonFile(stagesFile);
+  if (stages?.agentSlots && Number(stages.agentSlots.max) < Number(SLOT)) {
+    stages.agentSlots.max = Number(SLOT);
+    fs.writeFileSync(stagesFile, `${JSON.stringify(stages, null, 2)}\n`);
+  }
   if (prepare) prepare(dir);
   sh('git add -A && git commit -qm har', dir);
   return { dir, ok: true, log: logText };
 }
 
+// A failed command's detail: its first error line, then its last lines. The tail
+// alone is often a stack trace without the message.
+function failDetail(text, n = 400) {
+  const first = text.split('\n').find((l) => /error|✗|fail/i.test(l));
+  const tail = text.slice(-n);
+  return first && !tail.includes(first) ? `${first.slice(0, 200)}\n…\n${tail}` : tail;
+}
+
 // Launch SLOT in a fixture, run fn(workDir), always tear the slot down.
 function withSlot(fixture, fn) {
   const launch = har(['env', 'launch', SLOT], fixture);
-  if (!check(`slot ${SLOT} launches`, launch.code === 0, (launch.out + launch.err).slice(-400))) return;
+  fs.writeFileSync(path.join(ART, 'launch.log'), launch.out + launch.err);
+  if (!check(`slot ${SLOT} launches`, launch.code === 0, failDetail(launch.out + launch.err))) return;
   try {
     const status = har(['env', 'status', '--json'], fixture);
     const workDir = parseJson(status.out)?.slots?.find((s) => String(s.agentId) === SLOT)?.workDir;
@@ -161,10 +204,10 @@ function cleanupCase(c, workDir, fixture) {
   sh('git reset -q --hard && git clean -qfd', workDir);
 }
 
-// Case env values and expect.match may name ${SLOT} and the slot's own env (${API_PORT},
+// Case env values and expect.match may name ${SLOT}, ${WORK_DIR} (the slot work dir) and the slot's own env (${API_PORT},
 // ${FE_PORT}, ...), so a case does not hard-code one slot's ports.
 function slotVars(workDir) {
-  const vars = { SLOT };
+  const vars = { SLOT, WORK_DIR: workDir };
   const file = path.join(workDir, `.env.agent.${SLOT}`);
   if (!fs.existsSync(file)) return vars;
   for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
@@ -190,7 +233,11 @@ function runStage(c, stageId, workDir, fixture) {
 
 const stations = {
   static() {
-    const files = walk(BUNDLE);
+    // A plugin's own repo also holds its README, samples, CI and package files: check what it installs.
+    const files = PLUGIN_PATH
+      ? [...new Set(['template.manifest.json', ...[...(manifest.files || []), ...(manifest.optionalFiles || [])].map((f) => f.src)])]
+        .map((rel) => path.join(BUNDLE, rel)).filter((f) => fs.existsSync(f))
+      : walk(BUNDLE);
     for (const f of [...(manifest.files || []), ...(manifest.optionalFiles || [])]) {
       check(`bundle has ${f.src}`, fs.existsSync(path.join(BUNDLE, f.src)));
       if (f.executable) check(`${f.src} is executable`, (fs.statSync(path.join(BUNDLE, f.src)).mode & 0o111) !== 0);
@@ -209,49 +256,49 @@ const stations = {
     }
     const dashed = files.filter((f) => /\.(md|json|ya?ml)$/.test(f) && fs.readFileSync(f, 'utf8').includes('—'));
     check('no em dashes in user-facing files', !dashed.length, dashed.map((f) => path.relative(BUNDLE, f)).join(', '));
-    // Every HARNESS_* setting the plugin mentions must pass the harness.env check that gates har env launch.
-    // Names a stage script assigns itself (HARNESS_DIR=...) are local variables, not settings.
-    const texts = files.map((f) => fs.readFileSync(f, 'utf8'));
-    const assigned = new Set(texts.flatMap((t, i) => files[i].endsWith('.sh')
-      ? [...t.matchAll(/^\s*(HARNESS_[A-Z0-9_]+)=/gm)].map((m) => m[1]) : []));
-    const settings = [...new Set(texts.flatMap((t) => t.match(/\bHARNESS_[A-Z0-9_]*[A-Z0-9]\b/g) || []))].filter((k) => !assigned.has(k));
-    const probe = run('npx', ['tsx', '-e', `import { validateHarnessEnv } from './packages/schemas/src/harness-env.ts';
-      const { issues } = validateHarnessEnv(Object.fromEntries(${JSON.stringify(settings)}.map((k) => [k, ''])));
-      console.log(JSON.stringify(issues.filter((i) => i.message.startsWith('Unknown key')).map((i) => i.key)));`], { cwd: HAR_SRC });
-    const unknown = parseJson(probe.out.trim());
-    check('har env launch accepts every HARNESS_* setting it documents', Array.isArray(unknown) && !unknown.length,
-      !Array.isArray(unknown) ? (probe.err || probe.out).slice(-300) : unknown.length ? `missing from packages/schemas/src/harness-env.ts: ${unknown.join(', ')}` : '');
+    // Every HARNESS_* setting the plugin mentions must pass the harness.env check that gates har env launch:
+    // a HAR key, or one a bundled plugin declares in its manifest's settings (#780).
+    if (!PLUGIN_PATH) {
+      const settings = mentionedSettings(files);
+      const probe = run('npx', ['tsx', '-e', `import { validateHarnessEnv } from './packages/schemas/src/harness-env.ts';
+        import { bundledPluginEnvSettings } from './src/harness/plugin-settings.ts';
+        const declared = bundledPluginEnvSettings().map((s) => (typeof s === 'string' ? s : s.key));
+        const values = Object.fromEntries(${JSON.stringify(settings)}.map((k) => [k, '']));
+        const { issues } = validateHarnessEnv(values, declared);
+        console.log(JSON.stringify(issues.filter((i) => i.message.startsWith('Unknown key')).map((i) => i.key)));`], { cwd: HAR_SRC });
+      const unknown = parseJson(probe.out.trim());
+      check('har env launch accepts every HARNESS_* setting it documents', Array.isArray(unknown) && !unknown.length,
+        !Array.isArray(unknown) ? (probe.err || probe.out).slice(-300) : unknown.length ? `missing from the settings in ${PLUGIN}'s template.manifest.json: ${unknown.join(', ')}` : '');
 
-    const read = (rel) => (fs.existsSync(path.join(HAR_SRC, rel)) ? fs.readFileSync(path.join(HAR_SRC, rel), 'utf8') : '');
-    check('apply test in tests/plugins.test.ts', new RegExp(`applies ${PLUGIN} plugin`).test(read('tests/plugins.test.ts')));
-    check('listed in tests/onboarding.test.ts', read('tests/onboarding.test.ts').includes(`'${PLUGIN}'`));
-    if (manifest.detect) check('listed in tests/plugin-detect.test.ts', read('tests/plugin-detect.test.ts').includes(`'${PLUGIN}'`));
-    for (const s of stages) check(`${s.script} in tests/verify-shell-timing.test.ts`, read('tests/verify-shell-timing.test.ts').includes(`${PLUGIN}/.har/${s.script}`));
-    for (const doc of ['docs/src/content/docs/docs/guides/plugins.md', 'docs/src/content/docs/docs/guides/stages.md',
-      'docs/src/content/docs/docs/reference/cli.md', 'src/templates/runtime-bundles/shared-kernel/STAGES.md']) {
-      check(`documented in ${path.basename(path.dirname(doc))}/${path.basename(doc)}`, read(doc).includes(`add-plugin ${PLUGIN}`));
+      const read = (rel) => (fs.existsSync(path.join(HAR_SRC, rel)) ? fs.readFileSync(path.join(HAR_SRC, rel), 'utf8') : '');
+      // The tests cover every plugin on disk and the docs give each its own page, so a plugin edits
+      // no shared test, schema or docs file (#780).
+      const page = `docs/src/content/docs/docs/guides/plugins/${PLUGIN}.md`;
+      check(`has its docs page ${page}`, read(page).includes(`add-plugin ${PLUGIN}`));
+      const built = path.join(HAR_SRC, 'dist/templates/plugins', PLUGIN);
+      const stale = fs.existsSync(built) ? files.filter((f) => {
+        const b = path.join(built, path.relative(BUNDLE, f));
+        return !fs.existsSync(b) || !fs.readFileSync(b).equals(fs.readFileSync(f));
+      }) : files;
+      check('dist is built from the current source', !stale.length, stale.length ? 'run npm run build in HAR_SRC' : '');
+
+      const jest = run('npx', ['jest', 'tests/plugin-bundles.test.ts', 'tests/plugins.test.ts', 'tests/plugin-contract.test.ts', 'tests/plugin-detect.test.ts',
+        'tests/onboarding.test.ts', 'tests/verify-shell-timing.test.ts'], { cwd: HAR_SRC });
+      fs.writeFileSync(path.join(ART, 'jest.log'), jest.out + jest.err);
+      check('HAR plugin test suites pass', jest.code === 0, (jest.err.match(/Tests:.*$/m) || [''])[0]);
+      const drift = run('node', ['check-drift.mjs'], { cwd: path.join(HAR_SRC, 'docs') });
+      check('docs drift check passes', drift.code === 0, (drift.out + drift.err).trim().split('\n').pop());
     }
-    const built = path.join(HAR_SRC, 'dist/templates/plugins', PLUGIN);
-    const stale = fs.existsSync(built) ? files.filter((f) => {
-      const b = path.join(built, path.relative(BUNDLE, f));
-      return !fs.existsSync(b) || !fs.readFileSync(b).equals(fs.readFileSync(f));
-    }) : files;
-    check('dist is built from the current source', !stale.length, stale.length ? 'run npm run build in HAR_SRC' : '');
-
-    const jest = run('npx', ['jest', 'tests/plugins.test.ts', 'tests/plugin-contract.test.ts', 'tests/plugin-detect.test.ts',
-      'tests/onboarding.test.ts', 'tests/verify-shell-timing.test.ts'], { cwd: HAR_SRC });
-    fs.writeFileSync(path.join(ART, 'jest.log'), jest.out + jest.err);
-    check('HAR plugin test suites pass', jest.code === 0, (jest.err.match(/Tests:.*$/m) || [''])[0]);
-    const drift = run('node', ['check-drift.mjs'], { cwd: path.join(HAR_SRC, 'docs') });
-    check('docs drift check passes', drift.code === 0, (drift.out + drift.err).trim().split('\n').pop());
 
     check('sample.json is well-formed', !badSample.length, badSample.join('; '));
     const kinds = new Set((sample?.cases || []).map((c) => c.kind));
-    for (const kind of ['pass', 'fail', 'tool-missing']) check(`sample has a ${kind} case`, kinds.has(kind), `tests/fixtures/plugin-samples/${PLUGIN}/sample.json`);
+    for (const kind of ['pass', 'fail', 'tool-missing']) check(`sample has a ${kind} case`, kinds.has(kind), SAMPLE_JSON);
+    if (PLUGIN_PATH) log('outside HAR: HAR docs, test suite and dist checks skipped; settings are checked at install (har env doctor)');
   },
 
   install() {
-    if (manifest.detect) {
+    // har onboard only detects bundled plugins.
+    if (manifest.detect && !PLUGIN_PATH) {
       const fx = makeFixture('onboard', { onboard: true });
       const ledger = fx.ok && JSON.parse(fs.readFileSync(path.join(fx.dir, '.har/plugins.json'), 'utf8'));
       check('har onboard detects and installs the plugin', fx.ok && ledger.plugins.some((p) => p.id === PLUGIN), fx.ok ? '' : fx.log.slice(-400));
@@ -271,7 +318,28 @@ const stations = {
       check(`stage ${s.id} on the verify line at ${s.tier}`, verifyLine.gate.stages.some((g) => g.id === s.id && g.tier === s.tier),
         JSON.stringify(verifyLine.gate.stages.map((g) => `${g.id}@${g.tier}`)));
     }
-    const again = har(['env', 'add-plugin', PLUGIN], fx.dir);
+    if (PLUGIN_PATH) {
+      // har env doctor, which gates har env launch, on the installed plugin: every HARNESS_* setting
+      // it mentions, written to the fixture's harness.env, is known, and its files raise no error
+      // (for example a stage script still sourcing the retired agent-slot.sh).
+      const installed = [...(manifest.files || []), ...(manifest.optionalFiles || [])].map((f) => f.dest);
+      const settings = mentionedSettings(installed.map((d) => path.join(fx.dir, d)).filter((f) => fs.existsSync(f)));
+      const envFile = path.join(fx.dir, '.har/harness.env');
+      const original = fs.readFileSync(envFile, 'utf8');
+      fs.appendFileSync(envFile, `\n${settings.map((k) => `${k}=x`).join('\n')}\n`);
+      const doctor = har(['env', 'doctor', '--json'], fx.dir);
+      fs.writeFileSync(envFile, original);
+      const findings = parseJson(doctor.out)?.findings;
+      fs.writeFileSync(path.join(ART, 'doctor.json'), doctor.out);
+      if (check('har env doctor --json prints its result', Array.isArray(findings), (doctor.out + doctor.err).slice(-300))) {
+        const unknown = settings.filter((k) => findings.some((f) => f.message?.startsWith(`Unknown key ${k} `)));
+        check('har env launch accepts every HARNESS_* setting it documents', !unknown.length,
+          `add to the settings in template.manifest.json: ${unknown.join(', ')}`);
+        const own = findings.filter((f) => f.severity === 'error' && f.file && installed.includes(`.har/${f.file}`));
+        check('har env doctor finds no error in the plugin\'s files', !own.length, own.map((f) => f.message).join('; '));
+      }
+    }
+    const again = har(['env', 'add-plugin', INSTALL_SPEC], fx.dir);
     check('re-install without --force is refused', again.code !== 0);
   },
 

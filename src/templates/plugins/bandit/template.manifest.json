@@ -44,6 +44,18 @@
     "If the repo already runs Bandit in CI or pre-commit, copy that setup into .har/harness.env as described in Running it like the repo's CI in .har/stages/BANDIT.md, and report any weak CI setup to the person"
   ],
   "docsPath": ".har/stages/BANDIT.md",
+  "settings": [
+    "HARNESS_BANDIT_BIN",
+    "HARNESS_BANDIT_SEVERITY",
+    "HARNESS_BANDIT_CONFIDENCE",
+    "HARNESS_BANDIT_VERSION",
+    "HARNESS_BANDIT_PYTHON",
+    "HARNESS_BANDIT_PATHS",
+    "HARNESS_BANDIT_ARGS",
+    "HARNESS_BANDIT_CONFIG",
+    "HARNESS_BANDIT_REPORT_ONLY",
+    "HARNESS_BANDIT_MEMORY_MB"
+  ],
   "detect": {
     "paths": [
       ".bandit",

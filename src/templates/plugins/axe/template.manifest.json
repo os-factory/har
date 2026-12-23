@@ -47,6 +47,25 @@
     "Open .har/artifacts/a11y/pages/ for axe's JSON result per page"
   ],
   "docsPath": ".har/stages/AXE.md",
+  "settings": [
+    "HARNESS_AXE_VERSION",
+    "HARNESS_AXE_URLS",
+    "HARNESS_AXE_SITEMAP",
+    "HARNESS_AXE_SITEMAP_EXCLUDE",
+    "HARNESS_AXE_TAGS",
+    "HARNESS_AXE_RULES",
+    "HARNESS_AXE_DISABLE",
+    "HARNESS_AXE_INCLUDE",
+    "HARNESS_AXE_EXCLUDE",
+    "HARNESS_AXE_IMPACT",
+    "HARNESS_AXE_NEEDS_REVIEW",
+    "HARNESS_AXE_LOAD_DELAY",
+    "HARNESS_AXE_TIMEOUT",
+    "HARNESS_AXE_BROWSER",
+    "HARNESS_AXE_REPORT_ONLY",
+    "HARNESS_AXE_TARGET",
+    "HARNESS_AXE_MODULES"
+  ],
   "detect": {
     "packageDependencies": [
       "@axe-core/cli"
