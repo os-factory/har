@@ -214,7 +214,7 @@ function buildExecutionPlan(
   stage: HarnessStage,
   options: StageRunOptions,
 ): BoundedExecutionPlan {
-  const harnessEnv = readHarnessEnv(stageDefinitionRoot(repoPath, { agentId: options.agentId, kind: stage.kind }));
+  const harnessEnv = readStageHarnessEnv(repoPath, { agentId: options.agentId, kind: stage.kind });
   return {
     ...buildUnboundedPlan(repoPath, stage, options, harnessEnv),
     timeoutMs: resolveStageTimeoutMs(stage, harnessEnv),
@@ -451,8 +451,7 @@ async function runPackageRuntimeStage(
     try {
       plan = buildVerifyPlan(repoPath, options.agentId, options.args ?? [], {
         ...process.env,
-        // The slot's own harness.env, as committed with its stages (BE-4057).
-        ...readHarnessEnv(stageDefinitionRoot(repoPath, { agentId: options.agentId, kind: stage.kind })),
+        ...readStageHarnessEnv(repoPath, { agentId: options.agentId, kind: stage.kind }),
         ...(stage.env ?? {}),
         ...(options.stageLogDir ? { HAR_STAGE_LOG_DIR: options.stageLogDir } : {}),
       });
@@ -523,6 +522,20 @@ export function stageDefinitionRoot(
 ): string {
   if (options.kind && SLOT_LIFECYCLE_KINDS.has(options.kind)) return path.resolve(repoPath);
   return resolveStageDefinitionRoot(repoPath, options.agentId);
+}
+
+/**
+ * The harness.env a stage runs with: the one next to the stages.json it comes
+ * from, so a slot's stages and verify use the settings of the tree under test
+ * (BE-4057). A slot whose tree has no harness.env uses the main checkout's.
+ */
+function readStageHarnessEnv(
+  repoPath: string,
+  options: { agentId?: number; kind?: HarnessStage['kind'] },
+): Record<string, string> {
+  const definitionRoot = stageDefinitionRoot(repoPath, options);
+  const hasOwn = fs.existsSync(path.join(getHarnessDir(definitionRoot), 'harness.env'));
+  return readHarnessEnv(hasOwn ? definitionRoot : resolveHarnessRoot(repoPath));
 }
 
 export class LocalScriptExecutor implements StageExecutor {

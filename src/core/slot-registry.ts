@@ -67,9 +67,12 @@ export function resolveSlotRegistryContext(
  * (`fallback`): the harness is not committed yet, so the work dir has no
  * `.har/` and the main checkout's copy is the only one (#598).
  *
- * State never comes from here: the slot registry, run records, validations,
- * harness.env and the shared infrastructure stay in the main checkout
- * ({@link resolveSlotRegistryContext}).
+ * The stages also run with this root's harness.env (BE-4057). What manages the
+ * slot itself reads the main checkout's harness.env: launch, teardown, setup,
+ * the shared infrastructure, the worktree default and the proof mode.
+ *
+ * State never comes from here: the slot registry, run records and validations
+ * stay in the main checkout ({@link resolveSlotRegistryContext}).
  */
 export function resolveSlotDefinitionRoot(workDir: string | undefined, fallback: string): string {
   if (workDir && fs.existsSync(getStageRegistryPath(workDir))) return path.resolve(workDir);

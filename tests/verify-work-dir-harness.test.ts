@@ -211,6 +211,21 @@ describe("verify runs the work dir's harness definition (#611)", () => {
     );
   });
 
+  it("uses the main checkout's harness.env when the slot's tree has none", async () => {
+    const { main, slot } = makeSlot();
+    process.env.HAR_FACTORY_PROOF_BIN = FAKE_BIN;
+    fs.rmSync(path.join(slot, '.har', 'harness.env'), { force: true });
+    fs.appendFileSync(path.join(main, '.har', 'harness.env'), 'HARNESS_HEALTH_CHECK_PATH=/main\n');
+    writeScript(slot, 'probe', 'echo "health=$HARNESS_HEALTH_CHECK_PATH"');
+
+    const result = await runVerification({ repoPath: main, agentId: 1, full: true, capture: true });
+
+    const validation = result.validation!;
+    expect(fs.readFileSync(path.join(slot, '.har', 'artifacts', validation.validationId, 'probe.log'), 'utf8')).toBe(
+      'health=/main\n',
+    );
+  });
+
   it("keeps the main checkout's definition when the slot has no .har/ (harness not committed)", async () => {
     const { main, slot } = makeSlot({ committedHarness: false });
     expect(fs.existsSync(path.join(slot, '.har'))).toBe(false);
