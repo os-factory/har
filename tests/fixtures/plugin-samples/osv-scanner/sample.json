@@ -326,7 +326,7 @@
       }
     },
     {
-      "name": "HARNESS_OSV_ARGS without --allow-no-lockfiles makes no lockfile an error, as in CI",
+      "name": "HARNESS_OSV_ARGS without --allow-no-lockfiles makes no lockfile an error, as with the plain command",
       "kind": "fail",
       "setup": "git rm -q package-lock.json",
       "env": {
@@ -339,6 +339,24 @@
         "status": "error",
         "match": [
           "could not check every package"
+        ]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "no lockfile with the action's args and --allow-no-lockfiles passes, as the action does",
+      "setup": "git rm -q package-lock.json",
+      "env": {
+        "HARNESS_OSV_OFFLINE": "1",
+        "OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY": "osv-db",
+        "HARNESS_OSV_ARGS": "-r ./ --allow-no-lockfiles"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"lockfiles\": 0",
+          "\"findings_count\": 0"
         ]
       }
     },

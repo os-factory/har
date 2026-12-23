@@ -55,8 +55,9 @@ folders, lockfiles (`--lockfile=web/package-lock.json`), `--config`,
 (`osv-scanner scan source --help`). It is split on spaces, so write
 `--lockfile=path` with `=`. Paths stay inside the repo. The options for the
 output and offline mode are refused there, since the stage sets those itself.
-Without `--allow-no-lockfiles`, a scan that finds no lockfile is an error, as in
-CI.
+Without `--allow-no-lockfiles`, a scan that finds no lockfile is an error, as
+with the plain `osv-scanner` command. The `google/osv-scanner-action` action and
+its reusable workflows turn that error into a warning and pass.
 
 **Only what the branch adds.** Set `HARNESS_OSV_BASE` to the branch pull
 requests merge into (`origin/main`). The stage then also scans the tracked files
@@ -93,10 +94,14 @@ or a tool error (`status: "error"` and an `error` message in the JSON).
   every finding fails), `medium` (CVSS 4.0 and up), `high` (7.0 and up) or
   `critical` (9.0 and up). Findings below it stay in the report. A finding OSV
   has no score for always fails, since its severity is unknown.
-- **Uncalled and unimportant.** As in OSV-Scanner, a vulnerability that call
-  analysis (`--call-analysis`) shows is never called, or that is marked
-  unimportant, does not fail the stage unless `HARNESS_OSV_ARGS` has
-  `--all-vulns`. License violations (`--licenses`) and deprecated packages
+- **Uncalled and unimportant.** As with the plain `osv-scanner` command, a
+  vulnerability that call analysis (`--call-analysis`) shows is never called, or
+  that is marked unimportant, does not fail the stage unless `HARNESS_OSV_ARGS`
+  has `--all-vulns`. The action's reporter (`google/osv-scanner-action` and its
+  reusable workflows) also passes uncalled ones, but fails on unimportant ones.
+  Only Debian and Ubuntu packages carry that mark, from an OS package list, never
+  a language lockfile. When the repo's scan includes such packages and CI uses
+  the action, tell the person HAR can pass where CI fails. License violations (`--licenses`) and deprecated packages
   (`--x-flag-deprecated-packages`) fail it.
 - **Report only.** `HARNESS_OSV_REPORT_ONLY=1` passes the stage with the findings
   in the report and a `note` that counts them, for a CI that never fails on
@@ -152,6 +157,7 @@ general instruction to make the stage pass. Copy the CI setup into
 | `osv-scanner-reusable-pr.yml` on pull requests (fails only on new vulnerabilities) | `HARNESS_OSV_BASE=origin/main` (the branch pull requests merge into) |
 | `osv-scanner-reusable.yml`, the action, or `osv-scanner` run directly | no `HARNESS_OSV_BASE` (every finding counts) |
 | The workflow's `scan-args:` or the command's arguments (`-r ./`, `--lockfile=...`, `--config=...`, `--x-exclude=...`, `--no-resolve`) | `HARNESS_OSV_ARGS="-r --x-exclude=docs ./"` |
+| The action or its reusable workflows, without `--allow-no-lockfiles=false` | Add `--allow-no-lockfiles` to `HARNESS_OSV_ARGS`, since the action passes a scan that finds no lockfile |
 | The release CI runs (the tag or the `# v2.8.0` comment after the commit in `uses:`, or the installed version) | `HARNESS_OSV_VERSION=2.8.0` |
 | `fail-on-vuln: false`, `continue-on-error`, `\|\| true` | `HARNESS_OSV_REPORT_ONLY=1` |
 | `--offline-vulnerabilities` with a downloaded database | `HARNESS_OSV_OFFLINE=1` and the database (see [Offline mode](#offline-mode)) |
