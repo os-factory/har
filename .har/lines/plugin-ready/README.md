@@ -64,7 +64,7 @@ A case:
 - `kind`: `pass`, `fail` or `tool-missing`. Each plugin needs at least one of each.
 - `setup` / `cleanup`: shell run in the slot work dir. `$W` is the work dir, `$F` the fixture repo, `$SHIM` an empty folder put first on PATH for `direct` runs. The work dir is reset (`git reset --hard`, `git clean -fd`) before and after each case; undo changes to ignored files (like `node_modules`) in `cleanup`.
 - `run: "direct"`: call the stage script with a bare PATH, for tool-missing cases that HAR's runner would otherwise rescue with its own PATH.
-- `env` values and `expect.match` may use `${SLOT}` and the slot's env (`${API_PORT}`, `${FE_PORT}`, ...), read from its `.env.agent.<slot>`. Never hard-code one slot's ports or number.
+- `env` values and `expect.match` may use `${SLOT}`, `${WORK_DIR}` (the slot work dir, also `$W` in `setup`) and the slot's env (`${API_PORT}`, `${FE_PORT}`, ...), read from its `.env.agent.<slot>`. Never hard-code one slot's ports or number.
 - `expect.match`: regexes that must all match stdout plus stderr. Required, with at least one: assert the reason, not only the exit code.
 - S1 rejects unknown keys and wrong types in `sample.json`, and the other stations refuse to run on such a sample.
 
