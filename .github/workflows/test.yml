@@ -100,21 +100,37 @@ jobs:
       - name: Usage integrity line
         run: node dist/index.js pipeline gate S1 --pipeline usage-integrity --agent 1
 
-  plugin-ready:
+  plugin-ready-plan:
     # Verification pipeline plugin-ready: every bundled plugin this PR changes passes its four
-    # stations (static, install, behaviour in a real slot, verify). Docker is needed
-    # for plugins whose stage runs a container. Then the same gate on the plugin
-    # template (os-factory/har-plugin), the way an outside plugin installs: a CLI change
-    # that breaks plugins made from it fails here, not in their repos.
-    name: Plugin ready
+    # stations (static, install, behaviour in a real slot, verify). This job only lists
+    # those plugins; each one runs in its own job below, in parallel, since one plugin
+    # takes a few minutes and a change to the pipeline itself checks all of them.
+    name: Plugin ready (plan)
     needs: changes
     if: needs.changes.outputs.plugins == 'true' || needs.changes.outputs.cli == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 5
+    outputs:
+      plugins: ${{ steps.list.outputs.plugins }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      - id: list
+        run: echo "plugins=$(scripts/plugin-ready.sh --list --changed origin/${{ github.base_ref }})" >> "$GITHUB_OUTPUT"
+
+  plugin-ready-plugin:
+    name: Plugin ready (${{ matrix.plugin }})
+    needs: plugin-ready-plan
+    if: needs.plugin-ready-plan.outputs.plugins != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        plugin: ${{ fromJSON(needs.plugin-ready-plan.outputs.plugins) }}
+    steps:
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
@@ -125,19 +141,64 @@ jobs:
         run: |
           git config --global user.name "har-ci"
           git config --global user.email "har-ci@users.noreply.github.com"
-      - name: Changed plugins
-        run: scripts/plugin-ready.sh --changed origin/${{ github.base_ref }}
-      - name: Plugin template (os-factory/har-plugin)
+      # Docker is needed for plugins whose stage runs a container.
+      - run: scripts/plugin-ready.sh ${{ matrix.plugin }}
+      - name: Upload plugin-ready logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: plugin-ready-${{ matrix.plugin }}
+          path: .har/artifacts/plugin-ready/
+          include-hidden-files: true
+
+  plugin-ready-template:
+    # The same gate on the plugin template (os-factory/har-plugin), the way an outside
+    # plugin installs: a CLI change that breaks plugins made from it fails here, not
+    # in their repos.
+    name: Plugin ready (template)
+    needs: changes
+    if: needs.changes.outputs.plugins == 'true' || needs.changes.outputs.cli == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - run: npm ci
+      - run: npm run build
+      - name: Git identity for the fixture repos
         run: |
+          git config --global user.name "har-ci"
+          git config --global user.email "har-ci@users.noreply.github.com"
+      - run: |
           git clone --depth 1 https://github.com/os-factory/har-plugin "$RUNNER_TEMP/har-plugin"
           scripts/plugin-ready.sh --path "$RUNNER_TEMP/har-plugin"
       - name: Upload plugin-ready logs
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: plugin-ready
+          name: plugin-ready-template
           path: .har/artifacts/plugin-ready/
           include-hidden-files: true
+
+  plugin-ready:
+    # One result for the whole pipeline, under the name the single job used to have.
+    name: Plugin ready
+    needs: [plugin-ready-plan, plugin-ready-plugin, plugin-ready-template]
+    if: always() && needs.plugin-ready-plan.result != 'skipped'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every plugin job passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "plan, plugins, template: $RESULTS"
+          for r in $RESULTS; do
+            case "$r" in success|skipped) ;; *) exit 1 ;; esac
+          done
 
   control:
     name: Mission Control

@@ -6,7 +6,9 @@ It installs the plugin into throwaway repos the way a user would and runs it in 
 slots. It is a line, so it never joins `verificationStages`. CI runs it for every
 plugin a pull request changes, and on the plugin template
 [os-factory/har-plugin](https://github.com/os-factory/har-plugin) for every CLI change
-(`Plugin ready` job in `.github/workflows/test.yml`).
+(`.github/workflows/test.yml`). Each plugin runs in its own job, in parallel, and
+the `Plugin ready` job sums them up: one plugin takes a few minutes, and a change to
+this pipeline checks every plugin with samples.
 
 ## Run it
 
@@ -14,7 +16,8 @@ plugin a pull request changes, and on the plugin template
 npm run build
 scripts/plugin-ready.sh <plugin-id>              # all four stations
 STATION=S2 scripts/plugin-ready.sh <plugin-id>   # stations S1 to S2 only (the gate is cumulative)
-scripts/plugin-ready.sh --changed origin/main    # what CI runs
+scripts/plugin-ready.sh --changed origin/main    # what CI runs, one plugin after another
+scripts/plugin-ready.sh --list --changed origin/main  # only list them, as JSON (the CI matrix)
 scripts/plugin-ready.sh --path ../my-plugin      # a plugin outside HAR
 ```
 
