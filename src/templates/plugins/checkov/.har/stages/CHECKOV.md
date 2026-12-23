@@ -88,7 +88,10 @@ files passes with a `note` saying there was nothing to report.
 Anything Checkov did not scan fails the stage as an error, listed in
 `not_scanned` with the reason. That covers a file it could not parse (Checkov
 itself only lists those and exits 0), a Helm chart or kustomization it skipped,
-and a Terraform module it failed to download (Checkov only warns in its log). When
+and a Terraform module it did not load: offline, every module whose `source` is
+not a local path (`./` or `../`), listed under the `.tf` file that calls it
+(Checkov logs nothing about those); online, a module it failed to download
+(Checkov only warns in its log). When
 the config sets `quiet: true`, which drops that list from Checkov's report, the
 stage runs Checkov with a copy of the config that has quiet off.
 

@@ -49,7 +49,8 @@ a secret added and removed again on the branch is still found. The same
 exclusions apply. If the ref has no commit in common with HEAD (not fetched, or
 a shallow clone), the stage fails and says so. TruffleHog 3.95.2 can't scan
 commits in a git worktree (HAR's usual slot); 3.95.9 and later can. The stage
-fails with that hint when it happens.
+fails with that hint when it happens. To keep an older version anyway, run
+`har worktree off` so slots run in the checkout itself, and tell the person.
 
 A file TruffleHog can't read (permission denied, for example) fails the stage
 with `status: "error"` naming the file (`--fail-on-scan-errors`).
@@ -139,7 +140,9 @@ instruction to make the stage pass. Copy the CI setup into `.har/harness.env`:
 | In CI | Setting |
 |---|---|
 | The action on pull requests (`base`/`head`, or its defaults) | `HARNESS_TRUFFLEHOG_SINCE=origin/main` (the branch pull requests target) |
-| `version:` input, or a pinned action tag such as `@v3.95.2` (`@main` or no version means the newest release) | `HARNESS_TRUFFLEHOG_VERSION=3.95.2` |
+| `base:` set to a branch name such as `main` | `HARNESS_TRUFFLEHOG_SINCE=origin/main`. In a pull request checkout CI can't resolve the bare name, logs `unable to resolve ref`, and scans nothing. Tell the person |
+| `version:` input set to a release such as `3.100.2` | `HARNESS_TRUFFLEHOG_VERSION=3.100.2` |
+| No `version:` input, or `version: latest` | The `trufflehog_version` in the `finished scanning` line of the latest CI log, else the newest TruffleHog release. The action runs the newest release at each run, whatever its own tag (`@v3.95.2`, `@main` or a commit) |
 | `extra_args:` such as `--exclude-detectors=Lob` or `--include-detectors=...` | `HARNESS_TRUFFLEHOG_ARGS="--exclude-detectors=Lob"` |
 | `--results=verified,unknown` or `--only-verified` in `extra_args` | `HARNESS_TRUFFLEHOG_RESULTS=verified,unknown` (or `verified`), only with verification on |
 | Verification: on in the action unless `extra_args` has `--no-verification` | `HARNESS_TRUFFLEHOG_VERIFY=1`, only after asking |

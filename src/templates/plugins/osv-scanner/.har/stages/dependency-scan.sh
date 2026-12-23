@@ -28,7 +28,7 @@ SEVERITY="${HARNESS_OSV_SEVERITY:-low}"
 OFFLINE="${HARNESS_OSV_OFFLINE:-0}"
 REPORT_ONLY="${HARNESS_OSV_REPORT_ONLY:-0}"
 BASE="${HARNESS_OSV_BASE:-}"
-MEMORY_MB="${HARNESS_OSV_MEMORY_MB:-1024}"
+MEMORY_MB="${HARNESS_OSV_MEMORY_MB:-4096}"
 OSV_BIN="${HARNESS_OSV_BIN:-osv-scanner}"
 DB_DIR="${OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY:-$HOME/.cache/osv-scanner}"
 read -ra USER_ARGS <<<"${HARNESS_OSV_ARGS:-}"
@@ -135,8 +135,9 @@ fi
 
 # ── Scan ──────────────────────────────────────────────────────────────────────
 # osv-scanner.toml files are read per directory, as the tool documents.
-# --all-packages lists clean lockfiles too, so the summary can count them.
-ARGS=(scan source --format json --all-packages)
+# No --all-packages, as in CI: with it, osv-scanner runs Go call analysis on
+# every go.mod, and a Go module that doesn't build then fails the whole scan.
+ARGS=(scan source --format json)
 [ "$OFFLINE" = "1" ] && ARGS+=(--offline)
 ARGS+=("${SCAN_ARGS[@]}")
 
@@ -217,11 +218,14 @@ function load(reportPath, logPath, code, root) {
   else if (!report || (Number(code) !== 0 && Number(code) !== 1) || /^Error /m.test(logText)) error = 'osv-scanner exited ' + code + ' and could not check every package';
   const findings = [];
   const problems = [];
-  let packages = 0;
+  // The report lists only vulnerable packages, so count what was scanned from
+  // osv-scanner's "Scanned <file> file and found N package(s)" lines.
+  const scanned = [...logText.matchAll(/^Scanned (.+) file and found (\d+) packages?/gm)];
+  const lockfiles = scanned.length;
+  const packages = scanned.reduce((n, m) => n + Number(m[2]), 0);
   for (const r of results) {
     const lockfile = rel(r.source && r.source.path);
     for (const p of r.packages || []) {
-      packages++;
       const pkg = p.package || {};
       const key = [lockfile, (r.source && r.source.type) || '', pkg.name, pkg.os_package_name || '', pkg.version, pkg.ecosystem, pkg.purl || '', pkg.commit || ''].join('\u0000');
       const vulns = new Map((p.vulnerabilities || []).map((v) => [v.id, v]));
@@ -251,7 +255,7 @@ function load(reportPath, logPath, code, root) {
       if (pkg.deprecated) problems.push({ kind: 'deprecated', package: pkg.name, version: pkg.version, lockfile, _key: key, _ids: ['deprecated'] });
     }
   }
-  return { results, packages, findings, problems, error };
+  return { lockfiles, packages, findings, problems, error };
 }
 
 const head = load(env.REPORT_PATH, env.SCAN_LOG, env.OSV_EXIT, env.WORK_DIR);
@@ -301,7 +305,7 @@ const out = {
   args: env.USER_ARGS || undefined,
   base: env.BASE ? { ref: env.BASE, commit: env.BASE_SHA, findings_count: base ? base.findings.length : 0 } : undefined,
   report_only: env.REPORT_ONLY === '1' || undefined,
-  lockfiles: head.results.length,
+  lockfiles: head.lockfiles,
   packages: head.packages,
   findings_count: head.findings.length,
   new_count: env.BASE ? head.findings.filter(isNew).length : undefined,

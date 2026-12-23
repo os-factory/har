@@ -98,14 +98,20 @@ WORK_DIR="${WORK_DIR:?No slot work dir for agent ${AGENT_ID}. Run har env launch
 # *.sh, *.bash, *.ksh, *.dash, *.bats, *.shlib, bash and sh startup files
 # (.bashrc, .profile, ...), plus extensionless files whose shebang names sh,
 # bash, dash, ksh or bats (zsh and fish are not supported by ShellCheck).
-# HAR's own .har/ folder is skipped. HARNESS_SHELLCHECK_PATHS narrows the
-# search to the files those git pathspecs match.
+# HAR's own .har/ folder is skipped, and so are symlinks (as in the ludeeus
+# action): the file they point to is checked when it is selected.
+# HARNESS_SHELLCHECK_PATHS narrows the search to the files those git pathspecs
+# match, and a file it names outright is checked whatever its extension.
 SHEBANG='^#![[:space:]]*/[^[:space:]]*/(env[[:space:]]+(-S[[:space:]]+)?)?(sh|bash|dash|ksh|bats)([[:space:]]|$)'
 FILES=()
 while IFS= read -r -d '' file; do
   path="$WORK_DIR/$file"
   [ -f "$path" ] || continue
   case "$file" in .har/*) continue ;; esac
+  named=""
+  for spec in ${PATHSPECS[@]+"${PATHSPECS[@]}"}; do [ "${spec#./}" = "$file" ] && named=1; done
+  if [ -n "$named" ]; then FILES+=("$file"); continue; fi
+  [ -L "$path" ] && continue
   case "${file##*/}" in
     *.sh|*.bash|*.ksh|*.dash|*.bats|*.shlib) FILES+=("$file") ;;
     .bashrc|bashrc|.bash_aliases|.bash_completion|.bash_login|.bash_logout|.bash_profile|bash_profile|.profile|profile|suid_profile) FILES+=("$file") ;;
@@ -240,10 +246,11 @@ const lintOne = (file) => new Promise((resolve) => {
     by_level: byLevel,
     findings: failing.concat(findings.filter((f) => !failing.includes(f))).slice(0, 50),
     error: [
-      overLimit.length && 'shellcheck needed more than ' + LIMIT_MB + ' MB of memory on ' + overLimit.length
-        + ' file(s) (first: ' + overLimit[0] + ') and was stopped. Raise HARNESS_SHELLCHECK_MEMORY_MB, or add'
-        + ' "# shellcheck extended-analysis=false" at the top of that file (it skips the checks that need'
-        + ' the deeper analysis there), see .har/stages/SHELLCHECK.md',
+      overLimit.length && 'shellcheck needed more than ' + LIMIT_MB + ' MB of memory on ' + overLimit.join(', ')
+        + ' and was stopped. To check ' + (overLimit.length > 1 ? 'them' : 'it') + ' within the limit, add'
+        + ' "# shellcheck extended-analysis=false" at the top of ' + (overLimit.length > 1 ? 'those files' : 'that file')
+        + ' (it skips the deeper checks there). To keep those checks, raise HARNESS_SHELLCHECK_MEMORY_MB instead.'
+        + ' See .har/stages/SHELLCHECK.md',
       failedFiles.length && 'shellcheck could not check ' + failedFiles.length + ' file(s) (first: ' + failedFiles[0] + '), see .har/artifacts/shell-lint/shellcheck.log',
     ].filter(Boolean).join('; ') || undefined,
     artifacts: [{ path: '.har/artifacts/shell-lint', kind: 'directory' }],
