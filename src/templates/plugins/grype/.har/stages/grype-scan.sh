@@ -26,6 +26,7 @@ GRYPE_BIN="${HARNESS_GRYPE_BIN:-grype}"
 SCAN_PATH="${HARNESS_GRYPE_PATH:-.}"
 REPORT_ONLY="${HARNESS_GRYPE_REPORT_ONLY:-0}"
 MEMORY_MB="${HARNESS_GRYPE_MEMORY_MB:-2048}"
+GO_MOD_ONLY="${HARNESS_GRYPE_GO_MOD_ONLY:-0}"
 read -ra EXTRA_ARGS <<<"${HARNESS_GRYPE_ARGS:-}"
 # The vulnerability database (about 1 GB on disk) is shared by every slot and repo.
 CACHE_DIR="${HARNESS_GRYPE_CACHE_DIR:-$HOME/.cache/har/grype}"
@@ -44,6 +45,7 @@ case "$SEVERITY" in
     ;;
 esac
 case "$REPORT_ONLY" in 0|1) ;; *) die "HARNESS_GRYPE_REPORT_ONLY must be 0 or 1 (got '$REPORT_ONLY')." ;; esac
+case "$GO_MOD_ONLY" in 0|1) ;; *) die "HARNESS_GRYPE_GO_MOD_ONLY must be 0 or 1 (got '$GO_MOD_ONLY')." ;; esac
 [[ "$GRYPE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] \
   || die "HARNESS_GRYPE_VERSION must be a release number such as 0.122.1 (got '$GRYPE_VERSION')."
 { [[ "$MEMORY_MB" =~ ^[0-9]+$ ]] && [ "$MEMORY_MB" -ge 256 ]; } \
@@ -176,7 +178,7 @@ END=$(now_ms)
 # report that is not grype JSON means the tool failed.
 REPORT_PATH="$REPORT_PATH" SCAN_EXIT="$SCAN_EXIT" TOTAL_MS="$(( END - START ))" AGENT_ID="$AGENT_ID" \
 RUNNER="$RUNNER" SEVERITY="$SEVERITY" VERSION="$GRYPE_VERSION" SCAN_PATH="$SCAN_PATH" REPORT_ONLY="$REPORT_ONLY" \
-MEMORY_MB="$MEMORY_MB" USER_ARGS="${HARNESS_GRYPE_ARGS:-}" NO_GO="$NO_GO" node - <<'JS' && STAGE_EXIT=0 || STAGE_EXIT=$?
+MEMORY_MB="$MEMORY_MB" USER_ARGS="${HARNESS_GRYPE_ARGS:-}" NO_GO="$NO_GO" GO_MOD_ONLY="$GO_MOD_ONLY" node - <<'JS' && STAGE_EXIT=0 || STAGE_EXIT=$?
 const fs = require('fs');
 const env = process.env;
 const RANK = { unknown: 0, negligible: 1, low: 2, medium: 3, high: 4, critical: 5 };
@@ -214,7 +216,12 @@ if (status === 'fail' && env.REPORT_ONLY === '1') {
   status = 'pass';
   notes.push(failing.length + ' finding(s) at or above ' + env.SEVERITY + ' do not fail the stage (HARNESS_GRYPE_REPORT_ONLY=1)');
 }
-if (env.NO_GO) notes.push('go.mod read without the Go toolchain: Go modules the code uses that go.mod does not list are not checked, while a CI runner with Go checks them (see .har/stages/GRYPE.md)');
+// Without the Go toolchain Grype reads go.mod alone, so a Go repo can pass here
+// and fail on a CI runner that has Go. That is an error unless the person
+// accepted it with HARNESS_GRYPE_GO_MOD_ONLY=1.
+const goGap = env.NO_GO && env.GO_MOD_ONLY !== '1' && !toolError;
+if (goGap) status = 'error';
+if (env.NO_GO && env.GO_MOD_ONLY === '1') notes.push('go.mod read without the Go toolchain (HARNESS_GRYPE_GO_MOD_ONLY=1): Go modules the code uses that go.mod does not list are not checked');
 const note = notes.length ? notes.join('; ') : undefined;
 const out = {
   status,
@@ -228,6 +235,7 @@ const out = {
   path: env.SCAN_PATH,
   args: env.USER_ARGS || undefined,
   report_only: env.REPORT_ONLY === '1' || undefined,
+  go_modules: env.NO_GO ? 'go.mod only' : undefined,
   db: report ? { built: db.built, age_hours: Number.isNaN(built) ? undefined : Math.round((Date.now() - built) / 36e5), schema: db.schemaVersion } : undefined,
   matches_count: findings.length,
   failing_count: failing.length,
@@ -236,7 +244,12 @@ const out = {
   findings: findings.slice(0, 50),
   ignored: ignored.length ? ignored.slice(0, 50) : undefined,
   note,
-  error: !toolError ? undefined : code === 137
+  error: goGap
+    ? 'Go modules not fully checked: grype ran without the Go toolchain (' + (env.RUNNER === 'docker' ? 'the Docker image has none' : 'go is not on PATH')
+      + '), so it read go.mod alone and skipped Go modules the code uses that go.mod does not list. A CI runner with Go checks them.'
+      + ' For the full scan, install Go and grype ' + env.VERSION + ' (brew install go grype) so the stage runs grype on this machine.'
+      + ' To accept the go.mod-only scan, set HARNESS_GRYPE_GO_MOD_ONLY=1 in .har/harness.env (see .har/stages/GRYPE.md)'
+    : !toolError ? undefined : code === 137
     ? 'grype ran out of memory at HARNESS_GRYPE_MEMORY_MB=' + env.MEMORY_MB + '. Raise it in .har/harness.env'
     : 'grype exited ' + code + ' without a report, see .har/artifacts/grype-scan/grype.log',
   artifacts: [{ path: '.har/artifacts/grype-scan', kind: 'directory' }],

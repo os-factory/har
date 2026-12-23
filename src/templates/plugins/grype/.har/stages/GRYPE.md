@@ -69,8 +69,12 @@ machine.
   modules the code imports that `go.mod` does not list (it runs the Go tools,
   which can download modules). GitHub's Ubuntu runners have Go installed. The
   Docker image has no Go, so it reads `go.mod` alone and can find fewer Go
-  findings than such a CI. The summary's `note` says so. To match that CI,
-  install `grype` at the CI's version on a machine with Go.
+  findings than such a CI. When a repo with a `go.mod` is scanned that way, the
+  stage stops with an error, because it could pass where CI fails. To match that
+  CI, install Go and `grype` at the CI's version (`brew install go grype`) so
+  the stage runs grype on this machine. To accept the `go.mod`-only scan, set
+  `HARNESS_GRYPE_GO_MOD_ONLY=1` after telling the person; the summary's
+  `go_modules` then reads `go.mod only` and its `note` says what is not checked.
 
 ## Artifacts
 
