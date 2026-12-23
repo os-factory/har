@@ -221,14 +221,46 @@
       }
     },
     {
-      "name": "go.mod read without the Go toolchain is noted",
+      "name": "a Go repo scanned without the Go toolchain is an error",
+      "kind": "fail",
+      "setup": "printf 'module example.com/app\\n\\ngo 1.22\\n' > go.mod && git add go.mod",
+      "expect": {
+        "exit": 1,
+        "status": "error",
+        "match": [
+          "Go modules not fully checked",
+          "the Docker image has none|go is not on PATH",
+          "HARNESS_GRYPE_GO_MOD_ONLY=1",
+          "\"go_modules\": \"go.mod only\""
+        ]
+      }
+    },
+    {
+      "name": "HARNESS_GRYPE_GO_MOD_ONLY=1 accepts the go.mod-only scan",
       "kind": "pass",
       "setup": "printf 'module example.com/app\\n\\ngo 1.22\\n' > go.mod && git add go.mod",
+      "env": {
+        "HARNESS_GRYPE_GO_MOD_ONLY": "1"
+      },
       "expect": {
         "exit": 0,
         "status": "pass",
         "match": [
-          "go.mod read without the Go toolchain"
+          "go.mod read without the Go toolchain \\(HARNESS_GRYPE_GO_MOD_ONLY=1\\)",
+          "\"go_modules\": \"go.mod only\""
+        ]
+      }
+    },
+    {
+      "name": "HARNESS_GRYPE_GO_MOD_ONLY other than 0 or 1 is refused",
+      "kind": "fail",
+      "env": {
+        "HARNESS_GRYPE_GO_MOD_ONLY": "yes"
+      },
+      "expect": {
+        "exit": 1,
+        "match": [
+          "HARNESS_GRYPE_GO_MOD_ONLY must be 0 or 1"
         ]
       }
     },
