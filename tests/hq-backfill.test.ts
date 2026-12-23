@@ -98,7 +98,7 @@ describe('choosing a repository for Kerno sends what it ran before (#594)', () =
   const queuedTypes = (): string[] => queuedRecords().map((record) => record.type);
 
   /** A full verify of the repository made `ageMs` ago, with one stage artifact written to the checkout. */
-  function pastVerify(ageMs = 60_000, options: { commitSha?: string; attemptId?: string } = {}): ValidationRecord {
+  function pastVerify(ageMs = 60_000, options: { commitSha?: string; attemptId?: string; status?: 'pass' | 'fail' } = {}): ValidationRecord {
     const at = new Date(Date.now() - ageMs).toISOString();
     const bytes = Buffer.from('stage log\n');
     const sha256 = crypto.createHash('sha256').update(bytes).digest('hex');
@@ -111,7 +111,7 @@ describe('choosing a repository for Kerno sends what it ran before (#594)', () =
       branch: 'main',
       workDir: repoPath,
       harnessRoot: repoPath,
-      status: 'pass',
+      status: options.status ?? 'pass',
       full: true,
       changedFiles: [],
       createdAt: at,
@@ -236,6 +236,12 @@ describe('choosing a repository for Kerno sends what it ran before (#594)', () =
     pastVerify(60_000, { commitSha: 'c'.repeat(40) });
     choose('usage');
     expect(queuedRecords().find((record) => record.type === 'CommitBinding')).toMatchObject({ commitSha: 'c'.repeat(40) });
+  });
+
+  it('a commit whose tree was verified again and failed is not bound to the failed run (#605)', () => {
+    pastVerify(60_000, { commitSha: 'c'.repeat(40), status: 'fail' });
+    choose('usage');
+    expect(queuedRecords().find((record) => record.type === 'CommitBinding')).toBeUndefined();
   });
 
   it('runs older than the backfill window are left out', () => {
