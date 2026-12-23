@@ -76,6 +76,24 @@ if [ -n "$BASE" ]; then
     echo "Error: no common commit between HEAD and HARNESS_CODEQL_BASE='$BASE'." >&2; exit 1; }
 fi
 
+# HARNESS_CODEQL_CONFIG: a path in the work dir, or under .har/ (read from the
+# main checkout, since .har/ is not committed), or absolute. When it is not set,
+# .github/codeql/codeql-config.yml (or .yaml) is used if the work dir has one.
+CONFIG="${HARNESS_CODEQL_CONFIG:-.github/codeql/codeql-config.yml}"
+case "$CONFIG" in
+  /*) ;;
+  .har/*) CONFIG="$REPO_ROOT/$CONFIG" ;;
+  *) CONFIG="$WORK_DIR/$CONFIG" ;;
+esac
+if [ -n "${HARNESS_CODEQL_CONFIG:-}" ]; then
+  [ -f "$CONFIG" ] || { echo "Error: HARNESS_CODEQL_CONFIG='$HARNESS_CODEQL_CONFIG' is not a file ($CONFIG)." >&2; exit 1; }
+else
+  [ -f "$CONFIG" ] || CONFIG="${CONFIG%.yml}.yaml"
+  [ -f "$CONFIG" ] || CONFIG=""
+fi
+CONFIG_SHOWN="${CONFIG#"$WORK_DIR/"}"
+CONFIG_SHOWN="${CONFIG_SHOWN#"$REPO_ROOT/"}"
+
 ARTIFACT_DIR="$REPO_ROOT/.har/artifacts/code-scan"
 mkdir -p "$ARTIFACT_DIR"
 SCAN_LOG="$ARTIFACT_DIR/codeql.log"
@@ -195,16 +213,13 @@ else
   # ── Build the database and analyze ──────────────────────────────────────────
   DB_DIR="$(mktemp -d "${TMPDIR:-/tmp}/har-codeql.XXXXXX")"
   trap 'rm -rf "$DB_DIR"' EXIT
-  CONFIG="${HARNESS_CODEQL_CONFIG:-.github/codeql/codeql-config.yml}"
-  case "$CONFIG" in /*) ;; *) CONFIG="$WORK_DIR/$CONFIG" ;; esac
-  [ -n "${HARNESS_CODEQL_CONFIG:-}" ] || [ -f "$CONFIG" ] || CONFIG="${CONFIG%.yml}.yaml"
   CREATE_ARGS=(database create "$DB_DIR/db" --db-cluster --overwrite --threads="$THREADS" --ram="$MEMORY_MB"
     --language="$(printf '%s' "$LANGS" | tr ' ' ',')" --source-root="$WORK_DIR")
   [ -n "${HARNESS_CODEQL_BUILD_MODE:-}" ] && CREATE_ARGS+=(--build-mode="$HARNESS_CODEQL_BUILD_MODE")
   [ -n "${HARNESS_CODEQL_BUILD_COMMAND:-}" ] && CREATE_ARGS+=(--command="$HARNESS_CODEQL_BUILD_COMMAND")
-  [ -f "$CONFIG" ] && CREATE_ARGS+=(--codescanning-config="$CONFIG")
+  [ -n "$CONFIG" ] && CREATE_ARGS+=(--codescanning-config="$CONFIG")
 
-  log "codeql $CODEQL_VERSION on $LANGS in $WORK_DIR, failing at $SEVERITY${BASE_SHA:+ in code changed since $BASE (${BASE_SHA:0:12})}, $THREADS thread(s), ${MEMORY_MB} MB"
+  log "codeql $CODEQL_VERSION on $LANGS in $WORK_DIR${CONFIG_SHOWN:+ with $CONFIG_SHOWN}, failing at $SEVERITY${BASE_SHA:+ in code changed since $BASE (${BASE_SHA:0:12})}, $THREADS thread(s), ${MEMORY_MB} MB"
   if ! (cd "$WORK_DIR" && "$CODEQL" "${CREATE_ARGS[@]}") >>"$SCAN_LOG" 2>&1; then
     STATUS_ERR="codeql database create failed (a compiled language needs a working build), see .har/artifacts/code-scan/codeql.log"
   else
@@ -251,7 +266,7 @@ fi
 # HARNESS_CODEQL_ACCEPT lists accepted findings, "rule-id:path" or "rule-id",
 # separated by spaces or commas: they stay in the report and never fail.
 ARTIFACT_DIR="$ARTIFACT_DIR" AGENT_ID="$AGENT_ID" SEVERITY="$SEVERITY" ACCEPT="${HARNESS_CODEQL_ACCEPT:-}" LANGS="$LANGS" \
-STATUS_ERR="$STATUS_ERR" START_MS="$START_MS" CODEQL="$CODEQL" VERSION="$CODEQL_VERSION" BASE="$BASE" BASE_SHA="$BASE_SHA" \
+CONFIG_SHOWN="$CONFIG_SHOWN" STATUS_ERR="$STATUS_ERR" START_MS="$START_MS" CODEQL="$CODEQL" VERSION="$CODEQL_VERSION" BASE="$BASE" BASE_SHA="$BASE_SHA" \
 REPORT_ONLY="$REPORT_ONLY" CHANGED_FILE="$CHANGED_FILE" node - <<'JS' && STAGE_EXIT=0 || STAGE_EXIT=$?
 const fs = require('fs');
 const path = require('path');
@@ -316,6 +331,7 @@ const out = {
   base: env.BASE_SHA ? { ref: env.BASE, commit: env.BASE_SHA } : undefined,
   report_only: reportOnly || undefined,
   languages: env.LANGS ? env.LANGS.split(' ') : [],
+  config: env.CONFIG_SHOWN || undefined,
   severity: env.SEVERITY,
   findings_count: findings.length,
   failing_count: failing.length,
