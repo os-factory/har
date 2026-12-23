@@ -100,6 +100,24 @@ describe('plugin contract: plugins only produce evidence', () => {
     },
   );
 
+  // BE-4048: a folder in the main checkout is shared by every slot, so two slots
+  // running the stage at once read and upload each other's reports.
+  it.each(plugins.map((p) => [p.manifest.id, p] as const))(
+    "%s: stage reports go to the slot's work dir",
+    (_id, plugin) => {
+      const found = (plugin.manifest.files ?? [])
+        .filter((file) => file.dest.startsWith('.har/stages/') && SCRIPT_EXT.test(file.dest))
+        .flatMap((file) =>
+          fs
+            .readFileSync(path.join(plugin.dir, file.src), 'utf8')
+            .split('\n')
+            .filter((line) => /^\s*ARTIFACT_DIR="[^"]*\.har\/artifacts/.test(line) && !/^\s*ARTIFACT_DIR="\$\{?WORK_DIR\b/.test(line))
+            .map((line) => `${file.src}: ${line.trim()}`),
+        );
+      expect(found).toEqual([]);
+    },
+  );
+
   it('the stage skeleton for new plugins follows the same rules', () => {
     const skeleton = fs.readFileSync(path.join(PLUGINS_DIR, 'custom-stage-skeleton.sh'), 'utf8');
     expect(skeleton.split('\n').flatMap((line) => violations(line, STAGE_SCRIPT_FORBIDDEN))).toEqual([]);

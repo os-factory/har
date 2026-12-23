@@ -218,8 +218,8 @@ fi
 ENV_FILE="${ENV_FILE:?No slot env for agent ${AGENT_ID}. Run har env launch ${AGENT_ID} first}"
 WORK_DIR="${WORK_DIR:?No slot work dir for agent ${AGENT_ID}. Run har env launch ${AGENT_ID} first}"
 
-# ── Artifact directory (main repo root, not the worktree) ─────────────────────
-ARTIFACT_DIR="$REPO_ROOT/.har/artifacts/nuclei-scan"
+# ── Artifact directory (the slot's work dir, one per slot) ──────────────────────────
+ARTIFACT_DIR="${WORK_DIR:-$REPO_ROOT}/.har/artifacts/nuclei-scan"
 rm -rf "$ARTIFACT_DIR" || result error "Could not clear .har/artifacts/nuclei-scan (files owned by another user?). Remove it and re-run"
 mkdir -p "$ARTIFACT_DIR"
 SCAN_LOG="$ARTIFACT_DIR/nuclei.log"

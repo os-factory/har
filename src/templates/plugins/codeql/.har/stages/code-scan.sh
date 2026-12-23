@@ -76,7 +76,7 @@ if [ -n "$BASE" ]; then
     echo "Error: no common commit between HEAD and HARNESS_CODEQL_BASE='$BASE'." >&2; exit 1; }
 fi
 
-ARTIFACT_DIR="$REPO_ROOT/.har/artifacts/code-scan"
+ARTIFACT_DIR="${WORK_DIR:-$REPO_ROOT}/.har/artifacts/code-scan"
 mkdir -p "$ARTIFACT_DIR"
 SCAN_LOG="$ARTIFACT_DIR/codeql.log"
 rm -f "$ARTIFACT_DIR"/*.sarif "$SCAN_LOG"

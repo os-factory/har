@@ -110,7 +110,7 @@ out of it. Shape Qodo accepts:
 
 ## Artifacts
 
-Written to the main repo root, not only the worktree:
+Written to the slot's work dir:
 
 | Path | Content |
 |---|---|

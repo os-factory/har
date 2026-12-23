@@ -52,7 +52,7 @@ export CYPRESS_HEALTH_PATH="${CYPRESS_HEALTH_PATH:-$HEALTH_PATH}"
 
 # Artifacts land next to this harness (main checkout), not inside a worktree
 # whose .env.agent file may rewrite REPO_ROOT.
-ARTIFACT_DIR="$(cd "$HARNESS_DIR/.." && pwd)/.har/artifacts/cypress-e2e"
+ARTIFACT_DIR="${WORK_DIR:-$(cd "$HARNESS_DIR/.." && pwd)}/.har/artifacts/cypress-e2e"
 mkdir -p "$ARTIFACT_DIR"
 export HARNESS_CYPRESS_ARTIFACT_DIR="$ARTIFACT_DIR"
 

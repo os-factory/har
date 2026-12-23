@@ -41,14 +41,11 @@ if ! command -v semgrep >/dev/null 2>&1; then
 fi
 
 # ── Resolve agent env ─────────────────────────────────────────────────────────
-# Artifacts land in the main repo root (where .har/ lives), not the worktree.
-MAIN_REPO_ROOT="$REPO_ROOT"
-
 ENV_FILE="${ENV_FILE:?No slot env for agent ${AGENT_ID} — run har env launch ${AGENT_ID} first}"
 WORK_DIR="${WORK_DIR:?No slot work dir for agent ${AGENT_ID} — run har env launch ${AGENT_ID} first}"
 
-# ── Artifact directory (main repo root, not the worktree) ─────────────────────
-ARTIFACT_DIR="$MAIN_REPO_ROOT/.har/artifacts/sast"
+# ── Artifact directory (the slot's work dir, one per slot) ──────────────────────────
+ARTIFACT_DIR="$WORK_DIR/.har/artifacts/sast"
 mkdir -p "$ARTIFACT_DIR"
 
 SEMGREP_CONFIG="${HARNESS_SEMGREP_CONFIG:-auto}"

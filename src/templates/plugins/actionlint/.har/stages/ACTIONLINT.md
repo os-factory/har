@@ -70,7 +70,7 @@ nothing to check either.
 
 ## Artifacts
 
-Written to the **main repo root**:
+Written to the slot's work dir:
 
 | Path | Content |
 |---|---|

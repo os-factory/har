@@ -32,7 +32,7 @@ read -ra EXTRA_ARGS <<<"$KNIP_ARGS"
 CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/har/knip/$KNIP_VERSION"
 case "$CACHE_DIR" in /*) ;; *) CACHE_DIR="$PWD/$CACHE_DIR" ;; esac
 
-ARTIFACT_DIR="$REPO_ROOT/.har/artifacts/unused-code"
+ARTIFACT_DIR="${WORK_DIR:-$REPO_ROOT}/.har/artifacts/unused-code"
 mkdir -p "$ARTIFACT_DIR"
 REPORT="$ARTIFACT_DIR/report.json"
 LOG="$ARTIFACT_DIR/knip.log"
