@@ -1,6 +1,6 @@
 {
   "name": "@har/control",
-  "version": "2.30.9",
+  "version": "2.31.0",
   "private": true,
   "scripts": {
     "postinstall": "npm install --prefix ../packages/schemas --omit=dev --silent",

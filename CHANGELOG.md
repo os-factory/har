@@ -1,3 +1,17 @@
+## [2.31.0](https://github.com/os-factory/har/compare/v2.30.9...v2.31.0) (2026-12-23)
+
+### Features
+
+* **hooks:** name pushed commits that have no proof ([#808](https://github.com/os-factory/har/issues/808)) ([6daa52c](https://github.com/os-factory/har/commit/6daa52cee52a084309c739b21540621b5596a121))
+* **hooks:** name the files that differ from the last passing verify ([#800](https://github.com/os-factory/har/issues/800)) ([2d582f6](https://github.com/os-factory/har/commit/2d582f6bef37474a807b676fcfabfaab4c715016)), closes [#777](https://github.com/os-factory/har/issues/777)
+
+### Bug Fixes
+
+* **harness:** keep record folders out of git without editing .har/.gitignore ([#794](https://github.com/os-factory/har/issues/794)) ([adc8bbc](https://github.com/os-factory/har/commit/adc8bbc24b08dfc99b8ba68efbd8c5779ee382cc))
+* **stages:** run stage commands in a non-login shell ([#804](https://github.com/os-factory/har/issues/804)) ([1787ab0](https://github.com/os-factory/har/commit/1787ab00e5538f62198047da93f8d628451c45d6))
+* **toolchain:** pick Node from package.json devEngines.runtime ([#799](https://github.com/os-factory/har/issues/799)) ([f90a446](https://github.com/os-factory/har/commit/f90a446dd91df6250e4271359da26d5f9e79e1ac))
+* **verify:** run slot stages with the slot's own harness.env ([#803](https://github.com/os-factory/har/issues/803)) ([0b80bfc](https://github.com/os-factory/har/commit/0b80bfc135900aab3e4c668a2e30e79adce1ce11)), closes [#611](https://github.com/os-factory/har/issues/611)
+
 ## [2.30.9](https://github.com/os-factory/har/compare/v2.30.8...v2.30.9) (2026-12-23)
 
 ### Bug Fixes
