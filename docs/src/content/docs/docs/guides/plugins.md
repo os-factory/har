@@ -135,7 +135,8 @@ plugin manifest (config, stage scripts, scaffold specs, merged `package.json` ke
 ## Writing a plugin
 
 A plugin produces evidence, and nothing else. Its stages check the change and
-write what they found under `.har/artifacts/<stage>/`. What happens to that
+write what they found under `.har/artifacts/<stage>/` in the slot's work dir. HAR
+[saves a copy per run](/docs/reference/cli/) in the main checkout. What happens to that
 evidence, in a PR, a ticket or a chat, is up to each team. HAR will put
 evidence on PRs itself, once, for every plugin.
 

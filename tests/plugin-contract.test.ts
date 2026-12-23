@@ -123,6 +123,14 @@ describe('plugin contract: plugins only produce evidence', () => {
     expect(skeleton.split('\n').flatMap((line) => violations(line, STAGE_SCRIPT_FORBIDDEN))).toEqual([]);
   });
 
+  it.each([
+    path.join(PLUGINS_DIR, 'custom-stage-skeleton.sh'),
+    path.join(PLUGINS_DIR, '..', 'lines', 'example-line', 'stages', 'example-gate.sh'),
+  ])("%s writes its reports to the slot's work dir", (file) => {
+    const dirs = fs.readFileSync(file, 'utf8').split('\n').filter((line) => /^\s*ARTIFACTS?_DIR=/.test(line));
+    expect(dirs).toEqual([expect.stringMatching(/^ARTIFACTS_DIR="\$WORK_DIR\/\.har\/artifacts\//)]);
+  });
+
   it('catches the wording that slipped through before', () => {
     const note = 'When you open the PR, paste .har/artifacts/ticket-review/report.md into the description.';
     expect(violations(note, AGENT_TEXT_FORBIDDEN).length).toBeGreaterThan(0);

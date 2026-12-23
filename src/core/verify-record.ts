@@ -1,5 +1,6 @@
 import { buildFactoryRunStageResults, produceValidationProof, type FactoryProofOutcome } from './proof';
 import { finalizeStageEvidence, type prepareStageLogStaging, type StageEvidence } from './stage-evidence';
+import { saveVerifyArtifacts } from './saved-artifacts';
 import { recordValidation, updateValidationFactoryRun } from './validations';
 import { bindValidationToAttempt, findWorkUnit } from './work-units';
 import { verifySessionRefs } from './session-context';
@@ -130,6 +131,13 @@ function recordFactoryRun(input: RecordVerifyOutcomeInput & { validation: Valida
     } catch {
       evidence = undefined;
     }
+    // Teardown deletes the slot's work dir: keep this run's files in the main checkout.
+    saveVerifyArtifacts({
+      harnessRoot: input.harnessRoot,
+      artifactsRoot: input.staging.artifactsRoot,
+      factoryRunId: input.validation.validationId,
+      evidence,
+    });
   }
   try {
     const finishedAt = input.run?.finishedAt ?? new Date().toISOString();

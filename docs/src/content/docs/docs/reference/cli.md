@@ -428,6 +428,13 @@ the agent sessions that worked on the attempt up to the verify (plus those of
 earlier runs of the same tree) and, with `--pipeline` and `--station` (MCP `pipeline`,
 `station`), the verification pipeline station it ran at.
 
+Each slot writes in its own work dir, so slots never overwrite each other's
+reports. After each verify HAR also saves the run's logs and reports in the main
+checkout, under `.har/artifacts/<factory-run-id>/`. Teardown saves there, under a
+new id, whatever the slot still holds that no verify saved (a report from
+`run-stage` or a pipeline gate). `har env artifacts` in the main checkout lists
+them. The newest 50 saves are kept, and git ignores the folder.
+
 `har env launch` records which agent session launched the slot in
 `~/.har/sessions/<agent-tool>/<session-id>.json` (attempt, work unit, slot,
 repository URL and branch; never paths). `teardown` and `complete` close the
