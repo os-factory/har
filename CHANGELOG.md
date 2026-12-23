@@ -1,3 +1,9 @@
+## [2.30.9](https://github.com/os-factory/har/compare/v2.30.8...v2.30.9) (2026-12-23)
+
+### Bug Fixes
+
+* **nuclei:** guide drops the shipped templates list when CI picks none ([#839](https://github.com/os-factory/har/issues/839)) ([b4f6c53](https://github.com/os-factory/har/commit/b4f6c53e361274d30ce8c95affce57dcce6aed9b)), closes [#838](https://github.com/os-factory/har/issues/838)
+
 ## [2.30.8](https://github.com/os-factory/har/compare/v2.30.7...v2.30.8) (2026-12-23)
 
 ### Bug Fixes
