@@ -44,13 +44,13 @@ Each ShellCheck run may use at most 1 GB of memory, so the stage never uses more
 than 4 GB. Docker enforces the limit; with `shellcheck` on PATH the stage stops
 the process. `HARNESS_SHELLCHECK_MEMORY_MB` raises the limit per file; the stage
 then runs fewer files at once (one at a time above 2048), so it never uses more
-than 4 GB or that limit, whichever is higher. ShellCheck's extended analysis can need 6 to 8 GB on one very large
-script (`acme.sh` in acme.sh, `nvm.sh` in nvm). A file that goes over the limit
+than 4 GB or that limit, whichever is higher. ShellCheck's extended analysis can need up to 10 GB in Docker on one very
+large script (`acme.sh` in acme.sh, `nvm.sh` in nvm). A file that goes over the limit
 is not checked: the stage reports `status: "error"`, lists it under
 `over_memory_limit` and names it in `error`.
 
-To check such a file, raise `HARNESS_SHELLCHECK_MEMORY_MB` (nvm's `nvm.sh` needs
-about 8 GB, so `9216`), or add this at the top, after the shebang:
+To check such a file, raise `HARNESS_SHELLCHECK_MEMORY_MB` (`10240` covers both of those
+files; `nvm.sh` is still stopped at `9216` in Docker), or add this at the top, after the shebang:
 
 ```bash
 # shellcheck extended-analysis=false

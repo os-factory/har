@@ -17,6 +17,7 @@
     {"kind": "pass", "name": "HARNESS_SHELLCHECK_VERSION runs that ShellCheck release", "env": {"HARNESS_SHELLCHECK_VERSION": "0.11.0"}, "expect": {"exit": 0, "status": "pass", "match": ["\"version\": \"0.11.0\""]}},
     {"kind": "fail", "name": "HARNESS_SHELLCHECK_VERSION must be a release number", "env": {"HARNESS_SHELLCHECK_VERSION": "latest"}, "expect": {"exit": 1, "match": ["must be a release number"]}},
     {"kind": "fail", "name": "HARNESS_SHELLCHECK_MEMORY_MB must be a number", "env": {"HARNESS_SHELLCHECK_MEMORY_MB": "1g"}, "expect": {"exit": 1, "match": ["must be a number of megabytes"]}},
+    {"kind": "fail", "name": "a file over the memory limit is named and the stage errors", "setup": "awk 'BEGIN{print \"#!/bin/bash\"; for(i=0;i<3000;i++) printf \"f%d() {\\n  local v=\\\"$1\\\"\\n  if [ -n \\\"$v\\\" ]; then x%d=$v; f%d \\\"$x%d\\\"; fi\\n}\\n\", i, i, (i+1)%3000, i}' > scripts/big.sh", "env": {"HARNESS_SHELLCHECK_MEMORY_MB": "256"}, "expect": {"exit": 1, "status": "error", "match": ["\"over_memory_limit\"", "needed more than 256 MB of memory on scripts/big.sh and was stopped", "extended-analysis=false.{1,4} at the top of that file"]}},
     {"kind": "fail", "name": "bash startup files are checked", "setup": "printf 'cd /tmp\\n' > .bashrc", "cleanup": "rm -f .bashrc", "expect": {"exit": 1, "status": "fail", "match": ["SC2164", "\"file\": \".bashrc\""]}},
     { "kind": "pass", "name": "info finding is reported but passes at the default threshold",
       "setup": "printf '#!/bin/bash\\necho $1\\n' > scripts/echo.sh",
