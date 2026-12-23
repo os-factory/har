@@ -88,8 +88,12 @@ spaces. Template paths stay inside the repo or the pinned release. The stage
 refuses any other flag, since it sets the target, the output and the network
 options itself.
 
-Without a config file and without template selection in
-`HARNESS_NUCLEI_ARGS`, the stage runs the same two folders.
+The config file's `templates:` list still applies when `HARNESS_NUCLEI_ARGS`
+is set, so flags such as `-s` or `-pt` pick from the folders it lists. With no
+`templates:` list and no `-t`, `-w`, `-tags` or `-id`, Nuclei runs every
+template of the release that the other flags allow. Without a config file and
+without template selection in `HARNESS_NUCLEI_ARGS`, the stage runs the same
+two folders.
 
 Nuclei's own exclusions of the release (`.nuclei-ignore`: `dos`, `fuzz`,
 `bruteforce` and templates with weak matchers) apply. Templates that need
@@ -169,8 +173,10 @@ selection and the rules, and leave the target to the stage. Copy the rest into
 | `config-path:` | `HARNESS_NUCLEI_CONFIG=.github/nuclei.yaml` |
 | An inline `config:` block | Write it to `.nuclei/config.yaml` |
 | `args:` or the command's flags, without `-u`, `-l` and output flags | `HARNESS_NUCLEI_ARGS="-tags exposure -s high,critical"` |
+| Flags that pick no templates (no `-t`, `-w`, `-tags` or `-id`), so CI runs every template of the release that passes them | Also delete the `templates:` list from `.nuclei/config.yaml` |
 | The templates release (CI downloads the latest one on each run) | `HARNESS_NUCLEI_TEMPLATES_VERSION`, kept pinned. Move it when you choose to |
 | Results only printed or uploaded as an artifact (Nuclei exits 0 on findings, so the job never fails on them) | `HARNESS_NUCLEI_REPORT_ONLY=1` |
+| Nuclei with `continue-on-error: true`, then a later step that fails the job on the report's findings | `HARNESS_NUCLEI_SEVERITY` at the lowest severity that step fails on |
 | Results uploaded to GitHub code scanning (`-se`, then `upload-sarif`) | `HARNESS_NUCLEI_SEVERITY` at the level the team blocks on (GitHub's check fails at high by default) |
 
 Nuclei in CI calls ProjectDiscovery's interactsh servers for templates that
