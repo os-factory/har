@@ -1,3 +1,9 @@
+## [2.30.6](https://github.com/os-factory/har/compare/v2.30.5...v2.30.6) (2026-12-23)
+
+### Bug Fixes
+
+* **grype:** stop when a Go repo is scanned without the Go toolchain ([#825](https://github.com/os-factory/har/issues/825)) ([0bdba68](https://github.com/os-factory/har/commit/0bdba68efaa1f0442441db0a8803aff257b3d2c1)), closes [#824](https://github.com/os-factory/har/issues/824)
+
 ## [2.30.5](https://github.com/os-factory/har/compare/v2.30.4...v2.30.5) (2026-12-23)
 
 ### Bug Fixes
