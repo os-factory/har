@@ -21,8 +21,8 @@ Either of these:
 - **Docker running.** Otherwise the stage runs the official
   `ghcr.io/google/osv-scanner` image at the version set, with the work dir
   mounted read-only, limited to `HARNESS_OSV_MEMORY_MB` megabytes of memory
-  (default 1024) and 2 CPUs. Running out of memory fails the stage and names
-  the setting.
+  (default 4096, enough for Go call analysis on a large repo) and 2 CPUs.
+  Running out of memory fails the stage and names the setting.
 
 The version is `HARNESS_OSV_VERSION` (default `2.8.0`, the release this stage is
 tested with). The stage uses an installed `osv-scanner` only at that version.
@@ -73,7 +73,7 @@ Written to the **main repo root**, not the worktree:
 
 | Path | Content |
 |---|---|
-| `.har/artifacts/dependency-scan/report.json` | OSV-Scanner JSON output, every package included (`--all-packages`) |
+| `.har/artifacts/dependency-scan/report.json` | OSV-Scanner JSON output: the packages with vulnerabilities or other problems, as in CI (no `--all-packages`, which makes osv-scanner run Go call analysis even on clean code). The summary's `lockfiles` and `packages` come from the log |
 | `.har/artifacts/dependency-scan/osv-scanner.log` | OSV-Scanner stderr: files scanned, accepted vulnerabilities, tool errors |
 | `.har/artifacts/dependency-scan/base-report.json`, `base-osv-scanner.log` | The same for the `HARNESS_OSV_BASE` scan |
 

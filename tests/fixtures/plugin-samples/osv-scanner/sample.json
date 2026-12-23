@@ -154,6 +154,23 @@
     },
     {
       "kind": "pass",
+      "name": "a Go module the image's toolchain cannot build passes when nothing is vulnerable",
+      "setup": "mkdir -p gomod && printf 'module example.com/app\\n\\ngo 1.99\\n\\nrequire github.com/google/uuid v1.6.0\\n' > gomod/go.mod",
+      "env": {
+        "HARNESS_OSV_ARGS": "--lockfile=./gomod/go.mod"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"lockfiles\": 1",
+          "\"packages\": 2",
+          "\"findings_count\": 0"
+        ]
+      }
+    },
+    {
+      "kind": "pass",
       "name": "no lockfile passes with nothing scanned",
       "setup": "git rm -q package-lock.json",
       "expect": {
