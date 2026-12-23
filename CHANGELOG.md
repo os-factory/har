@@ -1,3 +1,9 @@
+## [2.30.3](https://github.com/os-factory/har/compare/v2.30.2...v2.30.3) (2026-12-23)
+
+### Bug Fixes
+
+* **shellcheck:** clearer over-memory error, and a limit in the guide that works ([#819](https://github.com/os-factory/har/issues/819)) ([d919bcd](https://github.com/os-factory/har/commit/d919bcd13cf64e228c0795a37ebd230474a94f92)), closes [#818](https://github.com/os-factory/har/issues/818)
+
 ## [2.30.2](https://github.com/os-factory/har/compare/v2.30.1...v2.30.2) (2026-12-23)
 
 ### Bug Fixes
