@@ -84,6 +84,25 @@ describe('checkCommitGate', () => {
     expect(text).not.toContain('a.txt');
   });
 
+  it("never compares the main checkout with another slot's verify", () => {
+    const dir = initRepo();
+    const worktree = addAgentWorktree(dir);
+    fs.writeFileSync(path.join(worktree, 'slot-only.txt'), 'slot\n');
+    // Written in the slot and mirrored to the main checkout.
+    recordValidation({ checkoutDir: worktree, harnessRoot: dir, status: 'pass', full: true });
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'changed\n');
+    sh(dir, 'git add a.txt');
+
+    const unrelated = checkCommitGate(dir).messages.join('\n');
+    expect(unrelated).not.toContain('slot-only.txt');
+    expect(unrelated).not.toContain('The last passing full verify');
+
+    recordValidation({ checkoutDir: dir, harnessRoot: dir, status: 'pass', full: true });
+    fs.writeFileSync(path.join(dir, 'late.txt'), 'x\n');
+    sh(dir, 'git add late.txt');
+    expect(checkCommitGate(dir).messages.join('\n')).toContain('late.txt (not in the verified tree)');
+  });
+
   it('warns (exit 0) in the main checkout under default worktrees scope', () => {
     const dir = initRepo();
     fs.writeFileSync(path.join(dir, 'a.txt'), 'changed\n');

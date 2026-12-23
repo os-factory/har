@@ -932,7 +932,10 @@ function evaluateCommitGate(cwd: string): GateCheckResult {
  * slot's install changed (a lockfile) or one left unstaged is named (BE-4058).
  */
 function describeDifferenceFromLastVerify(checkout: string, stagedTree: string): string[] {
-  const last = listValidations(checkout).find((r) => r.status === 'pass' && r.full);
+  // The main checkout also holds a copy of every slot's records: compare with
+  // this checkout's own verify, never another slot's tree.
+  const own = path.resolve(checkout);
+  const last = listValidations(checkout).find((r) => r.status === 'pass' && r.full && path.resolve(r.workDir) === own);
   if (!last) return [];
   const files = diffTrees(checkout, last.treeHash, stagedTree);
   if (!files || files.length === 0) return [];
@@ -944,7 +947,7 @@ function describeDifferenceFromLastVerify(checkout: string, stagedTree: string):
     `  The last passing full verify (tree ${last.treeHash.slice(0, 8)}) differs from this commit in:`,
     ...shown,
     ...(files.length > 10 ? [`    … and ${files.length - 10} more`] : []),
-    '  Stage those changes (or discard them and verify again) so the trees match.',
+    '  Stage what you left out. If a file changed after that verify, verify again.',
   ];
 }
 
