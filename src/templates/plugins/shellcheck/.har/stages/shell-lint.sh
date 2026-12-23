@@ -241,7 +241,7 @@ const lintOne = (file) => new Promise((resolve) => {
     findings: failing.concat(findings.filter((f) => !failing.includes(f))).slice(0, 50),
     error: [
       overLimit.length && 'shellcheck needed more than ' + LIMIT_MB + ' MB of memory on ' + overLimit.length
-        + ' file(s) (first: ' + overLimit[0] + ') and was stopped. Raise HARNESS_SHELLCHECK_MEMORY_MB, or add'
+        + ' file(s) (first: ' + overLimit[0] + ') and was stopped. Raise HARNESS_SHELLCHECK_MEMORY_MB (10240 covers the largest scripts tested, nvm.sh and acme.sh), or add'
         + ' "# shellcheck extended-analysis=false" at the top of that file (it skips the checks that need'
         + ' the deeper analysis there), see .har/stages/SHELLCHECK.md',
       failedFiles.length && 'shellcheck could not check ' + failedFiles.length + ' file(s) (first: ' + failedFiles[0] + '), see .har/artifacts/shell-lint/shellcheck.log',
