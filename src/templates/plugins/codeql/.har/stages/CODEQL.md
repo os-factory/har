@@ -126,8 +126,11 @@ number of findings that did not fail it. Exit code
   report and passes, for a repo whose CI shows CodeQL results without blocking
   on them.
 - **CodeQL config file.** The stage reads `.github/codeql/codeql-config.yml` in
-  the work dir (or `.yaml`, or the file `HARNESS_CODEQL_CONFIG` names), the same file GitHub
-  code scanning uses:
+  the work dir (or `.yaml`), the same file GitHub code scanning uses, or the
+  file `HARNESS_CODEQL_CONFIG` names. That setting takes a path in the work dir,
+  a path under `.har/` (read from the main checkout, since `.har/` is not
+  committed), or an absolute path. A named file that does not exist stops the
+  stage with an error, and the report's `config` says which file was used:
 
   ```yaml
   queries:
@@ -157,7 +160,7 @@ into `.har/harness.env`:
 | `build-mode:` | `HARNESS_CODEQL_BUILD_MODE` |
 | Build steps between `init` and `analyze` | `HARNESS_CODEQL_BUILD_COMMAND` |
 | `config-file:` | `HARNESS_CODEQL_CONFIG=.github/codeql/codeql-config.yml` |
-| An inline `config:` block, or a `queries:` input | Write the config CI ends up with to a file, such as `.har/codeql-config.yml`, and point `HARNESS_CODEQL_CONFIG` at it. A `queries:` input replaces the config file's `queries:` unless it starts with `+`, which adds to them. |
+| An inline `config:` block, or a `queries:` input | Write the config CI ends up with to `.har/codeql-config.yml` and set `HARNESS_CODEQL_CONFIG=.har/codeql-config.yml`. A `queries:` input replaces the config file's `queries:` unless it starts with `+`, which adds to them. |
 | The CodeQL version (the `tools:` input, else the `cliVersion` in `src/defaults.json` of the `codeql-action` release in `uses:`) | `HARNESS_CODEQL_VERSION=2.27.3` |
 | The `Require code scanning results` rule for CodeQL in the repo's rulesets ("Security alerts" and "Alerts") | `HARNESS_CODEQL_SEVERITY` (High or higher and Errors are `high`, the default). When both are None, or there is no such rule and the team ignores the check, `HARNESS_CODEQL_REPORT_ONLY=1` |
 | `ram:` and `threads:` | `HARNESS_CODEQL_MEMORY_MB` and `HARNESS_CODEQL_THREADS`, when the defaults here run out |
