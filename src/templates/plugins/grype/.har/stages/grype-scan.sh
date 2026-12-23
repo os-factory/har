@@ -28,7 +28,7 @@ REPORT_ONLY="${HARNESS_GRYPE_REPORT_ONLY:-0}"
 MEMORY_MB="${HARNESS_GRYPE_MEMORY_MB:-2048}"
 GO_MOD_ONLY="${HARNESS_GRYPE_GO_MOD_ONLY:-0}"
 read -ra EXTRA_ARGS <<<"${HARNESS_GRYPE_ARGS:-}"
-# The vulnerability database (about 1 GB on disk) is shared by every slot and repo.
+# The vulnerability database (about 4 GB on disk) is shared by every slot and repo.
 CACHE_DIR="${HARNESS_GRYPE_CACHE_DIR:-$HOME/.cache/har/grype}"
 
 now_ms() { node -e 'process.stdout.write(String(Date.now()))' 2>/dev/null || echo 0; }

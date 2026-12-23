@@ -21,8 +21,9 @@ Either of these:
   megabytes of memory (default 2048) and 2 CPUs. Running out of memory fails the
   stage and names the setting.
 
-The version is `HARNESS_GRYPE_VERSION` (default `0.122.1`, the release the
-latest `anchore/scan-action` installs). The stage uses an installed `grype` only
+The version is `HARNESS_GRYPE_VERSION` (default `0.122.1`, the release
+`anchore/scan-action` v7.4.3 installs; the floating `@v7` tag still points at
+v7.4.0, which installs `0.110.0`). The stage uses an installed `grype` only
 at that version. Otherwise it runs the image at the version set, and fails fast
 with install hints when Docker is not running.
 
@@ -144,14 +145,20 @@ pass. Copy the CI setup into `.har/harness.env`:
 | `only-fixed: true`, `by-cve: true`, `add-cpes-if-none: true`, `vex:`, `config:` (or the same Grype options) | `HARNESS_GRYPE_ARGS="--only-fixed --by-cve"` |
 | `fail-build: false`, `continue-on-error`, `\|\| true`, or `grype` without `--fail-on` (it always exits 0) | `HARNESS_GRYPE_REPORT_ONLY=1` |
 | The scan runs right after checkout, before any install or build step | `HARNESS_GRYPE_ARGS="--exclude ./node_modules"` for each folder the slot installs or builds and CI's scan never sees |
+| The scan runs after an install or build step (`npm ci`, `go build`, goreleaser) | `HARNESS_GRYPE_PATH` set to what CI scans. Tell the person HAR's result can differ, since the slot may not have the files that step makes |
+| `syft dir:.` (or `anchore/sbom-action` on the repo) and then `grype sbom:` on that file | `HARNESS_GRYPE_PATH` set to the folder syft scans, and the Grype version and options as above. Grype reads the folder with the syft release it bundles (`github.com/anchore/syft` in Grype's `go.mod` at that release; Grype 0.110.0 bundles syft 1.42.3). When CI's syft is a different release, tell the person the package list can differ |
 
 A tag such as `anchore/scan-action@v7` points at one release of the action,
 which installs one Grype release; read the version in a recent CI log when in
 doubt. Container image scans (`image:` in the action, `grype <image>`) stay in
-CI, since this stage scans the repo's files.
+CI, since this stage scans the repo's files. So do SBOM scans of a build output
+or an image (syft run on `dist/`, a binary or an image) and SBOMs made by other
+tools.
 
-Grype only downloads its vulnerability database. The repo's files and package
-list stay on the machine, so setup needs no question about the network.
+Grype downloads its vulnerability database. With Go on PATH, the Go tools can
+also download the modules the code imports from the Go module proxy (377 MB on
+cloudfoundry/cli). The repo's files and package list stay on the machine, so
+setup needs no question about the network.
 
 Report to the person, without changing it, any CI setup that looks weak, such
 as a step that can't fail, a high threshold on a repo with many medium
