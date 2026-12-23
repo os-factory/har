@@ -1,3 +1,9 @@
+## [2.30.2](https://github.com/os-factory/har/compare/v2.30.1...v2.30.2) (2026-12-23)
+
+### Bug Fixes
+
+* **plugins:** read the documented health-check setting in Cypress and Playwright ([#790](https://github.com/os-factory/har/issues/790)) ([2021581](https://github.com/os-factory/har/commit/202158139d0bb15e6f2ad4d8b8e37cfa162a8df4)), closes [#785](https://github.com/os-factory/har/issues/785)
+
 ## [2.30.1](https://github.com/os-factory/har/compare/v2.30.0...v2.30.1) (2026-12-23)
 
 ### Bug Fixes
