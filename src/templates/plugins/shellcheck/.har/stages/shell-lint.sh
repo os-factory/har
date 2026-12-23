@@ -98,14 +98,20 @@ WORK_DIR="${WORK_DIR:?No slot work dir for agent ${AGENT_ID}. Run har env launch
 # *.sh, *.bash, *.ksh, *.dash, *.bats, *.shlib, bash and sh startup files
 # (.bashrc, .profile, ...), plus extensionless files whose shebang names sh,
 # bash, dash, ksh or bats (zsh and fish are not supported by ShellCheck).
-# HAR's own .har/ folder is skipped. HARNESS_SHELLCHECK_PATHS narrows the
-# search to the files those git pathspecs match.
+# HAR's own .har/ folder is skipped, and so are symlinks (as in the ludeeus
+# action): the file they point to is checked when it is selected.
+# HARNESS_SHELLCHECK_PATHS narrows the search to the files those git pathspecs
+# match, and a file it names outright is checked whatever its extension.
 SHEBANG='^#![[:space:]]*/[^[:space:]]*/(env[[:space:]]+(-S[[:space:]]+)?)?(sh|bash|dash|ksh|bats)([[:space:]]|$)'
 FILES=()
 while IFS= read -r -d '' file; do
   path="$WORK_DIR/$file"
   [ -f "$path" ] || continue
   case "$file" in .har/*) continue ;; esac
+  named=""
+  for spec in ${PATHSPECS[@]+"${PATHSPECS[@]}"}; do [ "${spec#./}" = "$file" ] && named=1; done
+  if [ -n "$named" ]; then FILES+=("$file"); continue; fi
+  [ -L "$path" ] && continue
   case "${file##*/}" in
     *.sh|*.bash|*.ksh|*.dash|*.bats|*.shlib) FILES+=("$file") ;;
     .bashrc|bashrc|.bash_aliases|.bash_completion|.bash_login|.bash_logout|.bash_profile|bash_profile|.profile|profile|suid_profile) FILES+=("$file") ;;
