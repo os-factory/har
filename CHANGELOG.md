@@ -1,3 +1,9 @@
+## [2.30.7](https://github.com/os-factory/har/compare/v2.30.6...v2.30.7) (2026-12-23)
+
+### Bug Fixes
+
+* **osv-scanner:** drop --all-packages and raise the memory default to 4096 ([#827](https://github.com/os-factory/har/issues/827)) ([3d64779](https://github.com/os-factory/har/commit/3d64779f2993b5ee5c21eb1cfca941bb532ced71)), closes [#826](https://github.com/os-factory/har/issues/826)
+
 ## [2.30.6](https://github.com/os-factory/har/compare/v2.30.5...v2.30.6) (2026-12-23)
 
 ### Bug Fixes
