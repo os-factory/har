@@ -1,3 +1,9 @@
+## [2.30.5](https://github.com/os-factory/har/compare/v2.30.4...v2.30.5) (2026-12-23)
+
+### Bug Fixes
+
+* **checkov:** report external Terraform modules that an offline scan skips ([#823](https://github.com/os-factory/har/issues/823)) ([efefcb7](https://github.com/os-factory/har/commit/efefcb72b44970d182f02cb38549b860d565f723)), closes [#822](https://github.com/os-factory/har/issues/822)
+
 ## [2.30.4](https://github.com/os-factory/har/compare/v2.30.3...v2.30.4) (2026-12-23)
 
 ### Bug Fixes
