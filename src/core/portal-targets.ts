@@ -462,6 +462,16 @@ export function updatePortalTargetTokens(
   return next;
 }
 
+/** Renewed this long before it expires, so a send never starts with a key about to lapse. */
+const RENEW_BEFORE_EXPIRY_MS = 5 * 60_000;
+
+/** A browser login whose key has expired (or is about to) and that holds a refresh token to renew it. */
+export function portalLoginNeedsRenewal(record: PortalTargetRecord, now = Date.now()): boolean {
+  if (!record.refreshToken || !record.expiresAt) return false;
+  const expires = Date.parse(record.expiresAt);
+  return Number.isFinite(expires) && expires - RENEW_BEFORE_EXPIRY_MS <= now;
+}
+
 /**
  * Remove the login `identityKey` names, or every login when it is undefined.
  * The other logins are untouched. Returns the logins removed.
