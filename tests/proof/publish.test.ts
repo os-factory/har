@@ -357,6 +357,38 @@ describe('publishProofsOnPush', () => {
   });
 });
 
+describe('publishProofsOnPush: pushed commits with no proof (BE-4052)', () => {
+  const updatesFor = (dir: string) => `refs/heads/main ${git(dir, ['rev-parse', 'HEAD'])} refs/heads/main ${'0'.repeat(40)}\n`;
+
+  it('names them, whether or not the proofs are pushed, and says nothing with proofs off', async () => {
+    for (const options of [{ proofs: 'notes', push: 'on' as const }, { proofs: 'notes' }]) {
+      fs.rmSync(path.join(tmp, 'work'), { recursive: true, force: true });
+      const remote = bareRemote(`remote-${options.push ?? 'local'}.git`);
+      const dir = checkout({ ...options, remoteUrl: remote.dir });
+      git(dir, ['push', '-q', 'origin', 'main']);
+      git(dir, ['fetch', '-q', 'origin']);
+      git(dir, ['commit', '-q', '--allow-empty', '-m', 'add the parser']);
+      const unprovenSha = git(dir, ['rev-parse', '--short', 'HEAD']);
+      verifiedCommit(dir);
+
+      const outcome = await publishProofsOnPush({ cwd: dir, remote: 'origin', stdin: updatesFor(dir) });
+
+      expect(outcome.unproven).toBe(
+        [
+          'har: 1 pushed commit has no proof (no passing full verify of its tree):',
+          `  ${unprovenSha} add the parser`,
+          '  The push goes on. A full verify of the same tree adds the proof: har env verify <id> --full',
+        ].join('\n'),
+      );
+    }
+
+    fs.rmSync(path.join(tmp, 'work'), { recursive: true, force: true });
+    const off = checkout({ proofs: 'off' });
+    git(off, ['commit', '-q', '--allow-empty', '-m', 'unproven']);
+    expect((await publishProofsOnPush({ cwd: off, remote: 'origin', stdin: updatesFor(off) })).unproven).toBeUndefined();
+  });
+});
+
 describe('Kerno: queued proofs of the pushed commits are sent before the push goes on', () => {
   const HQ = 'http://hq.test/ingest';
   let dir: string;
