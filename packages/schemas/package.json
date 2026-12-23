@@ -1,6 +1,6 @@
 {
   "name": "@har/schemas",
-  "version": "2.30.7",
+  "version": "2.30.8",
   "private": true,
   "main": "src/index.ts",
   "types": "src/index.ts",

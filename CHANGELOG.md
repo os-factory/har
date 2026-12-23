@@ -1,3 +1,10 @@
+## [2.30.8](https://github.com/os-factory/har/compare/v2.30.7...v2.30.8) (2026-12-23)
+
+### Bug Fixes
+
+* **codeql:** leave HAR's slot file out of the scan, and take the version from CI's log ([#831](https://github.com/os-factory/har/issues/831)) ([c908f10](https://github.com/os-factory/har/commit/c908f10efbf227ae085705c1f49bd984fbd06087)), closes [#830](https://github.com/os-factory/har/issues/830)
+* **shellcheck:** check named files whatever their extension, and skip symlinks ([#835](https://github.com/os-factory/har/issues/835)) ([072c675](https://github.com/os-factory/har/commit/072c67575b7de2ee442d190e246d037a6837b46c)), closes [#834](https://github.com/os-factory/har/issues/834)
+
 ## [2.30.7](https://github.com/os-factory/har/compare/v2.30.6...v2.30.7) (2026-12-23)
 
 ### Bug Fixes
