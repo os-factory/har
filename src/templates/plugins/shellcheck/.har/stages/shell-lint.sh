@@ -240,10 +240,11 @@ const lintOne = (file) => new Promise((resolve) => {
     by_level: byLevel,
     findings: failing.concat(findings.filter((f) => !failing.includes(f))).slice(0, 50),
     error: [
-      overLimit.length && 'shellcheck needed more than ' + LIMIT_MB + ' MB of memory on ' + overLimit.length
-        + ' file(s) (first: ' + overLimit[0] + ') and was stopped. Raise HARNESS_SHELLCHECK_MEMORY_MB (10240 covers the largest scripts tested, nvm.sh and acme.sh), or add'
-        + ' "# shellcheck extended-analysis=false" at the top of that file (it skips the checks that need'
-        + ' the deeper analysis there), see .har/stages/SHELLCHECK.md',
+      overLimit.length && 'shellcheck needed more than ' + LIMIT_MB + ' MB of memory on ' + overLimit.join(', ')
+        + ' and was stopped. To check ' + (overLimit.length > 1 ? 'them' : 'it') + ' within the limit, add'
+        + ' "# shellcheck extended-analysis=false" at the top of ' + (overLimit.length > 1 ? 'those files' : 'that file')
+        + ' (it skips the deeper checks there). To keep those checks, raise HARNESS_SHELLCHECK_MEMORY_MB instead.'
+        + ' See .har/stages/SHELLCHECK.md',
       failedFiles.length && 'shellcheck could not check ' + failedFiles.length + ' file(s) (first: ' + failedFiles[0] + '), see .har/artifacts/shell-lint/shellcheck.log',
     ].filter(Boolean).join('; ') || undefined,
     artifacts: [{ path: '.har/artifacts/shell-lint', kind: 'directory' }],
