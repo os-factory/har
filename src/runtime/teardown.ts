@@ -12,6 +12,7 @@ import {
   infraEnabled,
   infraPortDefault,
   removeMinioBucket,
+  sharedServiceNames,
   HttpRequestFn,
 } from './infra';
 import { deleteAgentProcesses } from './process';
@@ -161,15 +162,6 @@ export async function teardownSession(options: TeardownSessionOptions): Promise<
 
   removeSlotRegistry(repoRoot, agentId);
 
-  // The repo's shared service containers serve its slots only: stop them with
-  // the last one. Their volumes stay, so the next launch keeps its data.
-  const services = (env.HARNESS_INFRA_SERVICES ?? '').split(/\s+/).filter(Boolean);
-  if (pm === 'pm2' && services.length > 0 && listSlotRegistryEntries(repoRoot).length === 0) {
-    const project = composeProject(env);
-    const down = exec('docker', ['compose', '-p', project, 'down']);
-    out(down.code === 0 ? `✓ Stopped shared services: ${project} (last slot)` : `WARN: could not stop shared services: ${project}`);
-  }
-
   // ── post-teardown hook (#238) — everything is gone; failure policy is config ─
   const postHook = runLifecycleHook('post-teardown', {
     harnessDir,
@@ -195,6 +187,10 @@ export async function teardownSession(options: TeardownSessionOptions): Promise<
   }
 
   out(`✓ Agent ${agentId} torn down`);
+  // Never stopped here: another clone, or a slot still launching, may use them.
+  if (sharedServiceNames(env).length > 0 && listSlotRegistryEntries(repoRoot).length === 0) {
+    out(`  Shared services still run (${composeProject(env)}). To stop them: har env stop-services`);
+  }
   return { code: 0 };
 }
 

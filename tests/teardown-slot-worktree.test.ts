@@ -145,24 +145,4 @@ describe('teardown finds the slot worktree the way status does (BE-3890)', () =>
     expect(fs.existsSync(worktree)).toBe(false);
     expect(text).toContain('✓ Agent 3 torn down');
   });
-
-  it('stops the repo\'s shared services with its last slot, not before (BE-4054)', async () => {
-    fs.writeFileSync(path.join(repo, '.har', 'ecosystem.agent.template.cjs'), 'module.exports = { apps: [] };\n');
-    fs.appendFileSync(path.join(repo, '.har', 'harness.env'), 'export HARNESS_INFRA_SERVICES=mailpit\n');
-    for (const id of [3, 4]) {
-      const { worktree, branch } = launchNamedWorktree(id);
-      writeSlotRegistry(repo, { agentId: id, projectName: 'be3890', mode: 'worktree', workDir: worktree, worktreePath: worktree, branch, notifyControl: false });
-    }
-    const composeDown = () =>
-      exec.mock.calls.filter((c: unknown[]) => c[0] === 'docker' && (c[1] as string[]).join(' ') === 'compose -p har-be3890 down');
-
-    const first = await teardown(3);
-    expect(first.code).toBe(0);
-    expect(composeDown()).toHaveLength(0);
-
-    const last = await teardown(4);
-    expect(last.code).toBe(0);
-    expect(composeDown()).toHaveLength(1);
-    expect(last.text).toContain('✓ Stopped shared services: har-be3890 (last slot)');
-  });
 });
