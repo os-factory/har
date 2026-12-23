@@ -25,10 +25,13 @@ import { harnessAllocatesAppPorts } from '../harness/capabilities';
 import { getAgentSlotIds, getAgentSlotRange } from '../harness/stages';
 import { readSlotRegistry, isSlotResumable } from './slot-registry';
 import {
+  formatIgnoredHarnessPaths,
   formatUntrackedWorktreeWarning,
   HARNESS_NOT_IN_HEAD_WARNING,
   isHarnessInHead,
+  listHarnessPathsIgnoredByRepo,
   listUntrackedAbsentFromWorktree,
+  verifyPipelineMissingFromHead,
   withoutHarnessDir,
 } from './worktree-untracked';
 import { resolveWorktreeMode } from './worktree-mode';
@@ -374,6 +377,22 @@ export function inspectSlotReadiness(
       harnessMissing ? withoutHarnessDir(untracked) : untracked,
     );
     if (untrackedWarning) warnings.push(untrackedWarning);
+    // BE-4015: a verify pipeline the commit lacks (often hidden by the repo's
+    // .gitignore) leaves the slot nothing to verify.
+    const hidden = harnessMissing ? [] : listHarnessPathsIgnoredByRepo(repoPath);
+    const missingVerify = harnessMissing ? undefined : verifyPipelineMissingFromHead(repoPath);
+    if (missingVerify) {
+      blockers.push({
+        code: 'verify_pipeline_not_committed',
+        message: `The verify pipeline (${missingVerify}) is listed in .har/lines.json but is not in the commit, so the slot would verify nothing.`,
+        remediation:
+          hidden.length > 0
+            ? formatIgnoredHarnessPaths(hidden).join('\n      ')
+            : `Commit it: git add ${path.posix.dirname(missingVerify)} && git commit`,
+      });
+    } else if (hidden.length > 0) {
+      warnings.push(formatIgnoredHarnessPaths(hidden).join('\n'));
+    }
   }
 
   const canLaunch = blockers.length === 0;

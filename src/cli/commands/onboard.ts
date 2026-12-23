@@ -1,6 +1,6 @@
 import * as path from 'path';
 import type { Argv } from 'yargs';
-import { finishWithError } from '../finish-command';
+import { finishCommand, finishWithError } from '../finish-command';
 import { harnessExists } from '../../harness/parser';
 import type { HarnessProfile } from '../../harness/generator';
 import { PluginId } from '../../harness/plugins';
@@ -45,6 +45,7 @@ import {
 } from '../../core/telemetry-config';
 import chalk from 'chalk';
 import { emit, info, success, warn } from '../../utils/logging';
+import { reportIgnoredHarnessPaths } from '../ignored-harness';
 import { motionAllowed, railArrow, railColor, showBanner } from '../onboarding-rail';
 import type { AgentSkillTarget } from '../../harness/schema';
 import { harnessSetupNotes } from '../../core/worktree-untracked';
@@ -533,6 +534,7 @@ export async function handleOnboard(argv: OnboardArgs): Promise<void> {
       consent: readAgentHookConsent(),
       screen,
     });
+    if (reportIgnoredHarnessPaths(result.repoPath)) return finishCommand(1);
   } catch (err: unknown) {
     return finishWithError(err);
   } finally {

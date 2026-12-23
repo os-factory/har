@@ -111,6 +111,7 @@ import { EnvironmentStatusSchema, SlotReadinessSchema } from '../../harness/sche
 import { validateAgentId } from '../../utils/validation';
 import { slimVerificationResult } from '../../core/results';
 import { info, success, error, header, divider, warn, dim } from '../../utils/logging';
+import { reportIgnoredHarnessPaths } from '../ignored-harness';
 import { watchStatus, watchUnavailable } from '../status-watch';
 import { describeVerifyLineMigration } from '../../harness/verify-line-migration';
 import { summarizeRequiredLines, verifyLinesNextStep, type VerifyNextStepLine } from '../../core/verify-lines';
@@ -774,6 +775,7 @@ export async function handleInit(argv: {
       ...onboarding.agentSkills,
     });
     printNextSteps(repoPath);
+    if (reportIgnoredHarnessPaths(repoPath)) return finishCommand(1);
   } catch (err: unknown) {
     return finishWithError(err);
   }
@@ -1396,6 +1398,7 @@ export async function handleAddPlugin(argv: {
     info(`Adaptation prompt saved to ${result.adaptPromptPath}`);
     const promptContent = fs.readFileSync(path.join(repoPath, result.adaptPromptPath), 'utf8');
     await offerAdaptationPromptClipboard(promptContent, { fileLabel: result.adaptPromptPath });
+    if (reportIgnoredHarnessPaths(repoPath)) return finishCommand(1);
   } catch (err: unknown) {
     return finishWithError(err);
   }
@@ -1732,6 +1735,10 @@ export async function handleVerify(argv: {
       result.verification.total_ms != null ? ` (${result.verification.total_ms}ms)` : '';
     if (failed.length > 0) {
       error(`Verification failed: ${failed.join(', ')}${elapsed}`);
+    } else if (result.verification.status !== 'pass') {
+      // BE-4015: nothing failed, yet no pass — most often no stage ran at all.
+      const why = result.verification.stages.length === 0 ? ': no stage ran (check `har env doctor`)' : '';
+      error(`Verification ${result.verification.status}${why}${elapsed}`);
     } else {
       success(`Verification ${result.verification.status}${elapsed}`);
     }

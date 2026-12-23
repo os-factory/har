@@ -1,4 +1,5 @@
 import * as fs from 'fs';
+import { execFileSync } from 'child_process';
 import * as os from 'os';
 import * as path from 'path';
 import { formatDoctorReport, runDoctor, summarizeDoctorReport } from '../src/harness/doctor';
@@ -404,5 +405,54 @@ describe('doctor env.template placeholders check (#361)', () => {
     );
     expect(findings[1].remedy).toContain('Use one of AGENT_ID');
     expect(report.checks.find((c) => c.id === 'env-template')?.status).toBe('warn');
+  });
+});
+
+describe('har env doctor: the verify pipeline (BE-4015)', () => {
+  function withVerifyPipeline(rootIgnore: string, writeProgram: boolean): string {
+    const repo = fs.realpathSync(makeRepo());
+    execFileSync('git', ['init', '-q'], { cwd: repo });
+    fs.writeFileSync(path.join(repo, '.gitignore'), rootIgnore);
+    fs.writeFileSync(
+      path.join(repo, '.har', 'lines.json'),
+      JSON.stringify({
+        version: '1',
+        lines: [
+          {
+            id: 'verify',
+            source: 'local',
+            spec: 'verify',
+            stageIds: ['unit-tests'],
+            programPath: '.har/lines/verify/line.json',
+            installedAt: '2026-12-23T00:00:00.000Z',
+          },
+        ],
+      }),
+    );
+    if (writeProgram) {
+      fs.mkdirSync(path.join(repo, '.har', 'lines', 'verify'), { recursive: true });
+      fs.writeFileSync(path.join(repo, '.har', 'lines', 'verify', 'line.json'), '{}\n');
+    }
+    return repo;
+  }
+
+  it('fails when the repo .gitignore hides HAR files', () => {
+    const report = runDoctor(withVerifyPipeline('v*\n', true));
+    expect(report.ok).toBe(false);
+    const finding = report.findings.find((f) => f.check === 'ignored-files');
+    expect(finding).toMatchObject({ severity: 'error', file: '.har/lines/verify/' });
+    expect(finding?.remedy).toContain('Add "!/.har/lines/verify/" to .gitignore below line 1.');
+  });
+
+  it('fails when the verify pipeline in .har/lines.json has no program', () => {
+    const report = runDoctor(withVerifyPipeline('', false));
+    expect(report.ok).toBe(false);
+    expect(report.findings).toContainEqual(
+      expect.objectContaining({
+        check: 'factory-lines',
+        severity: 'error',
+        message: expect.stringContaining('so verify runs no stage'),
+      }),
+    );
   });
 });
