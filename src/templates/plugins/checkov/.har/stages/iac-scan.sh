@@ -311,6 +311,32 @@ for (const line of stderr.split('\n')) {
     if (m) notScanned.push({ path: clean(m[1]), reason: why(m) });
   }
 }
+// Offline, Checkov loads only local modules and logs nothing about the rest, so
+// read the module blocks of the Terraform files it scanned and report each one
+// whose source is not a local path.
+// ponytail: a file Checkov reported no result for is not read (one holding only
+// external modules, with CKV_TF_1 and CKV_TF_2 skipped); walk the scanned
+// directories instead if that case shows up.
+if (!online) {
+  const tfFiles = new Set(reports.filter((x) => x.check_type === 'terraform')
+    .flatMap((x) => ['passed_checks', 'failed_checks', 'skipped_checks'].flatMap((k) => x.results[k] || []))
+    .map((c) => clean(c.file_abs_path || c.file_path)));
+  for (const f of tfFiles) {
+    let text;
+    try { text = fs.readFileSync(path.join(env.WORK_DIR, f), 'utf8'); } catch { continue; }
+    for (const m of text.matchAll(/^[ \t]*module\s+"([^"]+)"\s*\{/gm)) {
+      let depth = 0, end = m.index + m[0].length - 1;
+      for (; end < text.length; end++) {
+        if (text[end] === '{') depth++;
+        else if (text[end] === '}' && --depth === 0) break;
+      }
+      const src = text.slice(m.index, end).match(/^[ \t]*source\s*=\s*"([^"]+)"/m)?.[1];
+      if (src && !/^\.\.?\//.test(src)) {
+        notScanned.push({ path: f, reason: 'Terraform module ' + m[1] + ' (' + src + ') is not downloaded offline' });
+      }
+    }
+  }
+}
 
 // HARNESS_CHECKOV_ALLOW_UNSCANNED lists the ones the person accepted.
 const allowed = env.ALLOW_UNSCANNED.split(/\s+/).filter(Boolean).map((a) => a.replace(/\/$/, ''));
@@ -322,10 +348,10 @@ let status = error ? 'error' : code === 1 && !reportOnly ? 'fail' : 'pass';
 let note;
 if (!error && unscanned.length) {
   status = 'error';
-  error = 'Checkov did not scan ' + unscanned.length + ' file(s), chart(s) or kustomization(s): ' +
+  error = 'Checkov did not scan ' + unscanned.length + ' file(s), module(s), chart(s) or kustomization(s): ' +
     unscanned.slice(0, 10).map((s) => s.path + ' (' + s.reason + ')').join(', ') +
     (online || !unscanned.some((s) => /download|helm|kustomize/.test(s.reason)) ? ''
-      : '. Charts that ship their dependencies (charts/*.tgz) scan offline; set HARNESS_CHECKOV_ONLINE=1 only if CI downloads them') +
+      : '. Set HARNESS_CHECKOV_ONLINE=1 only if CI downloads them (charts that ship their dependencies in charts/*.tgz scan offline)') +
     '. To accept one, list its path in HARNESS_CHECKOV_ALLOW_UNSCANNED (see .har/stages/CHECKOV.md)';
 } else if (!error && reports.length === 0) {
   note = 'no infrastructure files found in ' + (targets.length ? targets.join(', ') : 'the config\'s directory') +
