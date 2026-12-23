@@ -1,3 +1,9 @@
+## [2.30.4](https://github.com/os-factory/har/compare/v2.30.3...v2.30.4) (2026-12-23)
+
+### Bug Fixes
+
+* **codeql:** refuse a missing config file and read .har/ configs from the main checkout ([#821](https://github.com/os-factory/har/issues/821)) ([58870f5](https://github.com/os-factory/har/commit/58870f5a41d4785f463ef63b030a1bad193051e7)), closes [#820](https://github.com/os-factory/har/issues/820)
+
 ## [2.30.3](https://github.com/os-factory/har/compare/v2.30.2...v2.30.3) (2026-12-23)
 
 ### Bug Fixes
