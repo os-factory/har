@@ -7,6 +7,7 @@ import {
   installHooks,
   recordCommitAssociation,
   recordCommitTrailers,
+  refreshGateHooks,
   resolveHooksDir,
   uninstallHooks,
 } from '../../src/core/hooks';
@@ -165,6 +166,7 @@ describe('har hooks install / uninstall with proofs opted in', () => {
     expect(removed.proofConfigRemoved).toEqual([
       'remote.origin.fetch +refs/notes/factory:refs/notes/remotes/origin/factory',
       'notes.rewriteRef refs/notes/factory',
+      'notes.rewrite.amend false',
     ]);
     expect(localConfig(dir)).toBe(configBefore);
     expect(logLines(log).map((l) => l.argv)).toEqual([['setup'], ['setup']]);
@@ -540,6 +542,7 @@ describe('turning proofs off removes what HAR added for them, and keeps the note
       'HAR block in .git/hooks/pre-push',
       'git config remote.origin.fetch +refs/notes/factory:refs/notes/remotes/origin/factory',
       'git config notes.rewriteRef refs/notes/factory',
+      'git config notes.rewrite.amend false',
     ]);
     const disabled = installHooks({ repoPath: dir, harInvocation: 'har' });
     expect(disabled.proofCleanup).toEqual([
@@ -549,6 +552,7 @@ describe('turning proofs off removes what HAR added for them, and keeps the note
       'HAR block in .git/hooks/pre-push',
       'git config remote.origin.fetch +refs/notes/factory:refs/notes/remotes/origin/factory',
       'git config notes.rewriteRef refs/notes/factory',
+      'git config notes.rewrite.amend false',
     ]);
     expect(localConfig(dir)).toBe(configBefore);
     expect(snapshotHooks(dir)).toEqual(hooksBefore);
@@ -730,5 +734,58 @@ describe('proof mode comes from the main checkout, also inside a slot worktree',
     const record = recordValidation({ checkoutDir: wt, harnessRoot: wt, status: 'pass', full: true });
     expect(produceValidationProof({ harnessRoot: wt, checkoutDir: wt, validation: record, verification: PASSING }).outcome).toBeUndefined();
     expect(logLines(log)).toEqual([]);
+  });
+});
+
+describe('an amend does not copy the old proof note (BE-4050)', () => {
+  // Commits here skip hooks: only git's own note copying is under test.
+  const commit = (dir: string, args: string) => sh(dir, `git -c core.hooksPath=/dev/null commit -q ${args}`);
+  const note = (dir: string) => {
+    try {
+      return sh(dir, 'git notes --ref=refs/notes/factory show HEAD');
+    } catch {
+      return undefined;
+    }
+  };
+
+  it('install sets notes.rewrite.amend false: an amend starts without a note, a rebase still carries it', () => {
+    const dir = initRepo('HAR_FACTORY_PROOF=notes\n');
+    installHooks({ repoPath: dir, harInvocation: 'har' });
+    expect(sh(dir, 'git config notes.rewrite.amend')).toBe('false');
+
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'proven\n');
+    commit(dir, '-am proven');
+    sh(dir, `git notes --ref=refs/notes/factory add -m '{"attestations":[]}' HEAD`);
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'changed\n');
+    commit(dir, '-a --amend --no-edit');
+    // The post-commit hook writes the amended commit's own proof; nothing is copied on top of it.
+    expect(note(dir)).toBeUndefined();
+
+    sh(dir, `git notes --ref=refs/notes/factory add -m '{"attestations":[]}' HEAD`);
+    sh(dir, 'git branch base HEAD~1 && git checkout -q base');
+    fs.writeFileSync(path.join(dir, 'b.txt'), 'b\n');
+    sh(dir, 'git add b.txt');
+    commit(dir, '-m base');
+    sh(dir, 'git checkout -q main && git -c core.hooksPath=/dev/null rebase -q base');
+    expect(note(dir)).toBe('{"attestations":[]}');
+  });
+
+  it('refresh adds it to a clone set up before, and leaves a repo with its own notes setup alone', () => {
+    const dir = initRepo('HAR_FACTORY_PROOF=notes\n');
+    installHooks({ repoPath: dir, harInvocation: 'har' });
+    sh(dir, 'git config --unset notes.rewrite.amend');
+    refreshGateHooks(dir);
+    expect(sh(dir, 'git config notes.rewrite.amend')).toBe('false');
+
+    sh(dir, 'git config notes.rewrite.amend true');
+    refreshGateHooks(dir);
+    expect(sh(dir, 'git config notes.rewrite.amend')).toBe('true');
+
+    const other = initRepo('HAR_FACTORY_PROOF=notes\n');
+    installHooks({ repoPath: other, harInvocation: 'har' });
+    sh(other, 'git config --unset notes.rewrite.amend');
+    sh(other, 'git config --add notes.rewriteRef refs/notes/commits');
+    refreshGateHooks(other);
+    expect(() => sh(other, 'git config notes.rewrite.amend')).toThrow();
   });
 });

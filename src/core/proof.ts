@@ -1415,9 +1415,30 @@ function isFactoryNotesRefspec(remote: string, refspec: string): boolean {
 }
 
 /**
+ * BE-4050: an amend must not copy the old commit's factory note. The post-commit
+ * hook writes the amended commit's own proof first, and git's copy after it
+ * concatenates the old note onto that one: two JSON objects no reader accepts,
+ * and a later verify refuses to overwrite them. Rebases keep copying notes
+ * (`notes.rewriteRef`). Set only when `refs/notes/factory` is the one rewritten
+ * ref (another ref would lose its amend copy too) and the repo has no value of
+ * its own. True when it was set now. Never throws.
+ */
+export function ensureFactoryNotesNotCopiedOnAmend(checkoutDir: string): boolean {
+  try {
+    const rewriteRefs = gitConfigValues(checkoutDir, 'notes.rewriteRef');
+    if (rewriteRefs.length !== 1 || rewriteRefs[0] !== FACTORY_NOTES_REF) return false;
+    if (gitConfigValues(checkoutDir, 'notes.rewrite.amend').length > 0) return false;
+    return gitOutput(checkoutDir, ['config', 'notes.rewrite.amend', 'false']) !== undefined;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * The git config `git factory setup` adds (what `har hooks install` runs under
  * an opt-in): the notes fetch refspec of each remote and `notes.rewriteRef`
- * for `refs/notes/factory`. One line per entry, `<key> <value>`.
+ * for `refs/notes/factory`, plus HAR's `notes.rewrite.amend false`. One line
+ * per entry, `<key> <value>`.
  */
 export function listFactoryProofGitConfig(checkoutDir: string): Array<{ key: string; value: string }> {
   const entries: Array<{ key: string; value: string }> = [];
@@ -1430,6 +1451,9 @@ export function listFactoryProofGitConfig(checkoutDir: string): Array<{ key: str
   }
   if (gitConfigValues(checkoutDir, 'notes.rewriteRef').includes(FACTORY_NOTES_REF)) {
     entries.push({ key: 'notes.rewriteRef', value: FACTORY_NOTES_REF });
+    if (gitConfigValues(checkoutDir, 'notes.rewrite.amend').includes('false')) {
+      entries.push({ key: 'notes.rewrite.amend', value: 'false' });
+    }
   }
   return entries;
 }

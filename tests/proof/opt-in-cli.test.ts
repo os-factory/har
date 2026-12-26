@@ -458,7 +458,8 @@ describe("enable, then disable", () => {
         "commit-msg worker .git/hooks/har-commit-msg; HAR block in .git/hooks/commit-msg; " +
         "pre-push worker .git/hooks/har-pre-push; HAR block in .git/hooks/pre-push; " +
         "git config remote.origin.fetch +refs/notes/factory:refs/notes/remotes/origin/factory; " +
-        "git config notes.rewriteRef refs/notes/factory",
+        "git config notes.rewriteRef refs/notes/factory; " +
+          "git config notes.rewrite.amend false",
     ]);
     expect(fs.readFileSync(envFile, "utf8")).toBe(
       `${envBefore}HAR_FACTORY_PROOF=off\n`,
@@ -493,7 +494,7 @@ describe("enable, then disable", () => {
         "HAR block in .git/hooks/commit-msg; " +
         "pre-push worker .git/hooks/har-pre-push; HAR block in .git/hooks/pre-push; " +
         "git config remote.origin.fetch +refs/notes/factory:refs/notes/remotes/origin/factory; " +
-        "git config notes.rewriteRef refs/notes/factory — `har hooks install` removes it (notes are kept)",
+        "git config notes.rewriteRef refs/notes/factory; git config notes.rewrite.amend false — `har hooks install` removes it (notes are kept)",
     );
 
     const run = await har(["hooks", "install", "--repo", repo], hooksCommand);
@@ -502,7 +503,8 @@ describe("enable, then disable", () => {
         "commit-msg worker .git/hooks/har-commit-msg; HAR block in .git/hooks/commit-msg; " +
         "pre-push worker .git/hooks/har-pre-push; HAR block in .git/hooks/pre-push; " +
         "git config remote.origin.fetch +refs/notes/factory:refs/notes/remotes/origin/factory; " +
-        "git config notes.rewriteRef refs/notes/factory",
+        "git config notes.rewriteRef refs/notes/factory; " +
+          "git config notes.rewrite.amend false",
     );
     expect(localConfig(repo)).toBe(configBefore);
     expect(fs.existsSync(path.join(repo, ".git", "hooks", "commit-msg"))).toBe(
