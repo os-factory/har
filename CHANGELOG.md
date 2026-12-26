@@ -1,3 +1,9 @@
+## [2.34.0](https://github.com/os-factory/har/compare/v2.33.0...v2.34.0) (2026-12-26)
+
+### Features
+
+* **plugins:** add the oasdiff plugin, breaking OpenAPI changes against the base branch ([#842](https://github.com/os-factory/har/issues/842)) ([d7a50ac](https://github.com/os-factory/har/commit/d7a50ac39d44bb2106a8e67fcf33325fc850fcdc)), closes [#34346](https://github.com/os-factory/har/issues/34346) [#34350](https://github.com/os-factory/har/issues/34350) [#15849](https://github.com/os-factory/har/issues/15849) [#15335](https://github.com/os-factory/har/issues/15335)
+
 ## [2.33.0](https://github.com/os-factory/har/compare/v2.32.0...v2.33.0) (2026-12-26)
 
 ### Features
