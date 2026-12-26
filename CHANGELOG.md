@@ -1,3 +1,9 @@
+## [2.36.0](https://github.com/os-factory/har/compare/v2.35.0...v2.36.0) (2026-12-26)
+
+### Features
+
+* **plugins:** add the TFLint plugin, Terraform lint with the repo's rulesets ([#844](https://github.com/os-factory/har/issues/844)) ([e0680a7](https://github.com/os-factory/har/commit/e0680a7392317d4ce8e434289163d3f038c111c3)), closes [#2519](https://github.com/os-factory/har/issues/2519) [#2512](https://github.com/os-factory/har/issues/2512) [#2522](https://github.com/os-factory/har/issues/2522) [#1327](https://github.com/os-factory/har/issues/1327)
+
 ## [2.35.0](https://github.com/os-factory/har/compare/v2.34.0...v2.35.0) (2026-12-26)
 
 ### Features
