@@ -1,3 +1,9 @@
+## [2.33.0](https://github.com/os-factory/har/compare/v2.32.0...v2.33.0) (2026-12-26)
+
+### Features
+
+* **plugins:** add the buf plugin, protobuf lint, format and breaking-change check ([#841](https://github.com/os-factory/har/issues/841)) ([e21bfe4](https://github.com/os-factory/har/commit/e21bfe45819af1cc663ab40bb4f010ecfeae822b)), closes [#14749](https://github.com/os-factory/har/issues/14749) [#14853](https://github.com/os-factory/har/issues/14853)
+
 ## [2.32.0](https://github.com/os-factory/har/compare/v2.31.0...v2.32.0) (2026-12-26)
 
 ### Features
