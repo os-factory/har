@@ -1,3 +1,9 @@
+## [2.37.0](https://github.com/os-factory/har/compare/v2.36.0...v2.37.0) (2026-12-26)
+
+### Features
+
+* **plugins:** add the Squawk plugin, unsafe Postgres migrations a change adds ([#845](https://github.com/os-factory/har/issues/845)) ([76f14e4](https://github.com/os-factory/har/commit/76f14e4f011314e016668ea155d2ac20fbdab686)), closes [#7527](https://github.com/os-factory/har/issues/7527) [#7970](https://github.com/os-factory/har/issues/7970) [#211](https://github.com/os-factory/har/issues/211)
+
 ## [2.36.0](https://github.com/os-factory/har/compare/v2.35.0...v2.36.0) (2026-12-26)
 
 ### Features
