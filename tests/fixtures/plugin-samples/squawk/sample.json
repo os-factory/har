@@ -1,0 +1,393 @@
+{
+ "profile": "default",
+ "cases": [
+  {
+   "kind": "pass",
+   "name": "no migration added or changed passes, though an older one breaks a rule",
+   "env": {
+    "HARNESS_SQUAWK_FILES": "migrations/*.sql"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "no migration file matching HARNESS_SQUAWK_FILES is added or changed",
+     "\"mode\": \"changed\""
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a new NOT NULL column without a default fails, named with its rule, file and line",
+   "setup": "printf 'ALTER TABLE users ADD COLUMN name text NOT NULL;\\n' > migrations/002_add_name.sql",
+   "env": {
+    "HARNESS_SQUAWK_FILES": "migrations/*.sql"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "adding-required-field",
+     "\"file\": \"migrations/002_add_name\\.sql\"",
+     "\"line\": 1",
+     "findings? in 1 migration"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "a safe new migration passes",
+   "setup": "printf \"SET lock_timeout = '1s';\\nSET statement_timeout = '5s';\\nCREATE INDEX CONCURRENTLY IF NOT EXISTS users_email_lower_idx ON users (lower(email));\\n\" > migrations/002_add_index.sql",
+   "env": {
+    "HARNESS_SQUAWK_FILES": "migrations/*.sql"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"migrations/002_add_index\\.sql\"",
+     "\"findings_count\": 0"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a migration already committed in the slot still fails",
+   "setup": "printf 'ALTER TABLE users ADD COLUMN name text NOT NULL;\\n' > migrations/002_add_name.sql && git add -A && git -c user.email=t@t -c user.name=t commit -q --no-verify -m migration",
+   "cleanup": "git reset -q --hard HEAD~1",
+   "env": {
+    "HARNESS_SQUAWK_FILES": "migrations/*.sql"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "adding-required-field"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "an edit to an existing migration is linted",
+   "setup": "printf 'ALTER TABLE users ALTER COLUMN email TYPE varchar(100);\\n' >> migrations/001_create_users.sql",
+   "env": {
+    "HARNESS_SQUAWK_FILES": "migrations/*.sql"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "\"file\": \"migrations/001_create_users\\.sql\"",
+     "changing-column-type"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "HARNESS_SQUAWK_ALL=1 lints every migration, the older one too",
+   "env": {
+    "HARNESS_SQUAWK_FILES": "migrations/*.sql",
+    "HARNESS_SQUAWK_ALL": "1"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "\"mode\": \"all\"",
+     "require-concurrent-index-creation"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "excluded_rules in .squawk.toml lets the finding pass",
+   "setup": "printf 'ALTER TABLE users ADD COLUMN name text NOT NULL;\\n' > migrations/002_add_name.sql && printf 'excluded_rules = [\"adding-required-field\", \"prefer-robust-stmts\", \"require-timeout-settings\"]\\n' > .squawk.toml",
+   "env": {
+    "HARNESS_SQUAWK_FILES": "migrations/*.sql"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"findings_count\": 0"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "a squawk-ignore comment skips the statement",
+   "setup": "printf -- '-- squawk-ignore adding-required-field,prefer-robust-stmts,require-timeout-settings\\nALTER TABLE users ADD COLUMN name text NOT NULL;\\n' > migrations/002_add_name.sql",
+   "env": {
+    "HARNESS_SQUAWK_FILES": "migrations/*.sql"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"findings_count\": 0"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "--assume-in-transaction flags CONCURRENTLY, which can't run in a transaction",
+   "setup": "printf \"SET lock_timeout = '1s';\\nSET statement_timeout = '5s';\\nCREATE INDEX CONCURRENTLY IF NOT EXISTS users_email_lower_idx ON users (lower(email));\\n\" > migrations/002_add_index.sql",
+   "env": {
+    "HARNESS_SQUAWK_FILES": "migrations/*.sql",
+    "HARNESS_SQUAWK_ARGS": "--assume-in-transaction"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "ban-concurrent-index-creation-in-transaction"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "SQL that doesn't parse fails as a syntax error",
+   "setup": "printf 'CREATE TABLE (;\\n' > migrations/002_broken.sql",
+   "env": {
+    "HARNESS_SQUAWK_FILES": "migrations/*.sql"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "syntax-error",
+     "\"level\": \"error\""
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a .squawk.toml that doesn't load is a tool error",
+   "setup": "printf 'ALTER TABLE users ADD COLUMN name text NOT NULL;\\n' > migrations/002_add_name.sql && printf 'excluded_rules = [\\n' > .squawk.toml",
+   "env": {
+    "HARNESS_SQUAWK_FILES": "migrations/*.sql"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "squawk exited 1 without findings",
+     "Configuration error"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "an unmatched glob is noted",
+   "setup": "printf 'ALTER TABLE users ADD COLUMN name text NOT NULL;\\n' > migrations/002_add_name.sql",
+   "env": {
+    "HARNESS_SQUAWK_FILES": "db/*.sql"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "no file matches db/\\*\\.sql"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "HARNESS_SQUAWK_FILES unset is refused",
+   "env": {},
+   "expect": {
+    "exit": 1,
+    "match": [
+     "HARNESS_SQUAWK_FILES is not set"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a ** glob is refused",
+   "env": {
+    "HARNESS_SQUAWK_FILES": "**/*.sql"
+   },
+   "expect": {
+    "exit": 1,
+    "match": [
+     "uses \\*\\*, which the stage's shell"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "--reporter in HARNESS_SQUAWK_ARGS is refused",
+   "env": {
+    "HARNESS_SQUAWK_FILES": "migrations/*.sql",
+    "HARNESS_SQUAWK_ARGS": "--reporter gcc"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "HARNESS_SQUAWK_ARGS cannot set --reporter"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a path or command in HARNESS_SQUAWK_ARGS is refused",
+   "env": {
+    "HARNESS_SQUAWK_FILES": "migrations/*.sql",
+    "HARNESS_SQUAWK_ARGS": "upload-to-github"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "'upload-to-github' is a path or command"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a HARNESS_SQUAWK_AGAINST that doesn't exist is refused",
+   "env": {
+    "HARNESS_SQUAWK_FILES": "migrations/*.sql",
+    "HARNESS_SQUAWK_AGAINST": "origin/nope"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "HARNESS_SQUAWK_AGAINST 'origin/nope' is not a branch or commit"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "HARNESS_SQUAWK_ALL takes 1 or 0",
+   "env": {
+    "HARNESS_SQUAWK_FILES": "migrations/*.sql",
+    "HARNESS_SQUAWK_ALL": "yes"
+   },
+   "expect": {
+    "exit": 1,
+    "match": [
+     "HARNESS_SQUAWK_ALL takes 1 or 0"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "HARNESS_SQUAWK_VERSION=2.63.0 downloads and runs that version",
+   "setup": "printf 'ALTER TABLE users ADD COLUMN name text NOT NULL;\\n' > migrations/002_add_name.sql",
+   "env": {
+    "HARNESS_SQUAWK_FILES": "migrations/*.sql",
+    "HARNESS_SQUAWK_VERSION": "2.63.0"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "\"version\": \"2\\.63\\.0\"",
+     "\"version_from\": \"HARNESS_SQUAWK_VERSION\"",
+     "\"binary\": \"download\"",
+     "adding-required-field"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "a HARNESS_SQUAWK_BIN at the version is used",
+   "setup": "printf 'ALTER TABLE users ADD COLUMN name text NOT NULL;\\n' > migrations/002_add_name.sql",
+   "env": {
+    "HARNESS_SQUAWK_FILES": "migrations/*.sql",
+    "HARNESS_SQUAWK_BIN": "standin/squawk"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"binary\": \"HARNESS_SQUAWK_BIN\""
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a HARNESS_SQUAWK_BIN at another version is not used",
+   "setup": "printf 'ALTER TABLE users ADD COLUMN name text NOT NULL;\\n' > migrations/002_add_name.sql",
+   "env": {
+    "HARNESS_SQUAWK_FILES": "migrations/*.sql",
+    "HARNESS_SQUAWK_BIN": "standin/squawk",
+    "STANDIN_VERSION": "2.0.0"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "squawk 2\\.0\\.0, not 2\\.77\\.0",
+     "\"binary\": \"download\""
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a squawk version that doesn't exist is refused",
+   "env": {
+    "HARNESS_SQUAWK_FILES": "migrations/*.sql",
+    "HARNESS_SQUAWK_VERSION": "0.0.1",
+    "XDG_CACHE_HOME": "${WORK_DIR}/.cache-none"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "could not read @squawk-cli/[a-z0-9-]+@0\\.0\\.1 from the npm registry"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "HARNESS_SQUAWK_VERSION=latest is refused",
+   "env": {
+    "HARNESS_SQUAWK_FILES": "migrations/*.sql",
+    "HARNESS_SQUAWK_VERSION": "latest"
+   },
+   "expect": {
+    "exit": 1,
+    "match": [
+     "HARNESS_SQUAWK_VERSION must be a release number"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "an unmatched quote in HARNESS_SQUAWK_ARGS is refused",
+   "env": {
+    "HARNESS_SQUAWK_FILES": "migrations/*.sql",
+    "HARNESS_SQUAWK_ARGS": "--exclude-path 'old.sql"
+   },
+   "expect": {
+    "exit": 1,
+    "match": [
+     "HARNESS_SQUAWK_ARGS has an unmatched quote"
+    ]
+   }
+  },
+  {
+   "kind": "tool-missing",
+   "name": "no squawk and no network",
+   "setup": "printf '#!/bin/sh\\nexit 6\\n' > \"$SHIM/curl\" && chmod +x \"$SHIM/curl\"",
+   "env": {
+    "HARNESS_SQUAWK_FILES": "migrations/*.sql",
+    "HARNESS_SQUAWK_BIN": "/nonexistent/squawk",
+    "XDG_CACHE_HOME": "/nonexistent-har-cache"
+   },
+   "run": "direct",
+   "expect": {
+    "exit": 1,
+    "match": [
+     "could not read @squawk-cli/[a-z0-9-]+@2\\.77\\.0 from the npm registry",
+     "set HARNESS_SQUAWK_BIN"
+    ]
+   }
+  }
+ ]
+}
