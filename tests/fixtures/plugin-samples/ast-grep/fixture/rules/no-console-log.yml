@@ -1,0 +1,7 @@
+id: no-console-log
+language: javascript
+severity: error
+message: Remove console.log before merging
+note: Use the logger in lib/log.js
+rule:
+  pattern: console.log($$$ARGS)

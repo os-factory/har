@@ -1,0 +1,360 @@
+{
+ "profile": "default",
+ "cases": [
+  {
+   "kind": "pass",
+   "name": "a warning alone passes and is listed",
+   "env": {},
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"findings_by_severity\": \\{\\s*\"warning\": 1",
+     "\"rule\": \"no-var\"",
+     "\"line\": 3"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a match at error severity fails, named with its rule, file and line",
+   "setup": "printf 'console.log(\"started\");\\n' >> src/app.js",
+   "env": {},
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "\"rule\": \"no-console-log\"",
+     "\"file\": \"src/app\\.js\"",
+     "\"line\": 10",
+     "1 error in 1 file \\(and 1 warning\\)"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "--off turns a rule off",
+   "env": {
+    "HARNESS_AST_GREP_ARGS": "--off=no-var"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"findings_count\": 0"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "--error raises a warning rule to error",
+   "env": {
+    "HARNESS_AST_GREP_ARGS": "--error=no-var"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "\"severity\": \"error\"",
+     "1 error in 1 file"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "a path limits the scan to it",
+   "setup": "printf 'console.log(\"started\");\\n' >> src/app.js",
+   "env": {
+    "HARNESS_AST_GREP_ARGS": "lib"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"findings_count\": 0",
+     "\"lib\""
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "--filter runs only the matching rules",
+   "setup": "printf 'console.log(\"started\");\\n' >> src/app.js",
+   "env": {
+    "HARNESS_AST_GREP_ARGS": "--filter no-var"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"findings_by_severity\": \\{\\s*\"warning\": 1"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "HARNESS_AST_GREP_TEST=1 runs the rule tests first",
+   "env": {
+    "HARNESS_AST_GREP_TEST": "1"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"passed\": 2",
+     "\"failed\": 0"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a rule test that no longer holds fails, named",
+   "setup": "printf 'id: no-console-log\\nvalid:\\n  - log.info(\"ready\")\\n  - console.log(\"also fine\")\\ninvalid:\\n  - console.log(\"ready\")\\n' > rule-tests/no-console-log-test.yml",
+   "env": {
+    "HARNESS_AST_GREP_TEST": "1"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "1 rule test failed \\(no-console-log\\)"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "--config points at another project config",
+   "setup": "mkdir -p strict && printf 'id: no-log-info\\nlanguage: javascript\\nseverity: error\\nmessage: no log.info\\nrule:\\n  pattern: log.info($$$A)\\n' > strict/no-log-info.yml && printf 'ruleDirs:\\n  - strict\\n' > strict.yml",
+   "env": {
+    "HARNESS_AST_GREP_ARGS": "--config strict.yml"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "\"rule\": \"no-log-info\"",
+     "\"file\": \"src/app\\.js\""
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a config ast-grep can't read is a tool error",
+   "setup": "printf 'ruleDirs:\\n  - missing-rules\\n' > sgconfig.yml",
+   "env": {},
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "ast-grep scan exited [0-9]+ without error findings",
+     "Cannot read rule directory"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "no sgconfig.yml is a tool error",
+   "setup": "rm sgconfig.yml",
+   "env": {},
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "No ast-grep project configuration is found"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "--json in HARNESS_AST_GREP_ARGS is refused",
+   "env": {
+    "HARNESS_AST_GREP_ARGS": "--json"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "HARNESS_AST_GREP_ARGS cannot set --json"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "--update-all in HARNESS_AST_GREP_ARGS is refused",
+   "env": {
+    "HARNESS_AST_GREP_ARGS": "-U"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "HARNESS_AST_GREP_ARGS cannot set -U",
+     "never rewrites files"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "the scan subcommand in HARNESS_AST_GREP_ARGS is refused",
+   "env": {
+    "HARNESS_AST_GREP_ARGS": "scan --context 3"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "HARNESS_AST_GREP_ARGS starts with 'scan'"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a path outside the repo is refused",
+   "env": {
+    "HARNESS_AST_GREP_ARGS": "../other"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "path '\\.\\./other' must be inside the repo"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "an absolute path is refused",
+   "env": {
+    "HARNESS_AST_GREP_ARGS": "/etc"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "path '/etc' must be inside the repo"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "HARNESS_AST_GREP_TEST takes 1 or 0",
+   "env": {
+    "HARNESS_AST_GREP_TEST": "yes"
+   },
+   "expect": {
+    "exit": 1,
+    "match": [
+     "HARNESS_AST_GREP_TEST takes 1 or 0"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "HARNESS_AST_GREP_VERSION=latest is refused",
+   "env": {
+    "HARNESS_AST_GREP_VERSION": "latest"
+   },
+   "expect": {
+    "exit": 1,
+    "match": [
+     "HARNESS_AST_GREP_VERSION must be a release number"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "an unmatched quote in HARNESS_AST_GREP_ARGS is refused",
+   "env": {
+    "HARNESS_AST_GREP_ARGS": "--filter 'no-var"
+   },
+   "expect": {
+    "exit": 1,
+    "match": [
+     "HARNESS_AST_GREP_ARGS has an unmatched quote"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "HARNESS_AST_GREP_VERSION=0.36.2 downloads and runs that version",
+   "setup": "printf 'console.log(\"started\");\\n' >> src/app.js",
+   "env": {
+    "HARNESS_AST_GREP_VERSION": "0.36.2"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "\"version\": \"0\\.36\\.2\"",
+     "\"version_from\": \"HARNESS_AST_GREP_VERSION\"",
+     "\"binary\": \"download\"",
+     "no-console-log"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "a HARNESS_AST_GREP_BIN at the version is used",
+   "setup": "printf 'console.log(\"started\");\\n' >> src/app.js",
+   "env": {
+    "HARNESS_AST_GREP_BIN": "standin/ast-grep"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"binary\": \"HARNESS_AST_GREP_BIN\""
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a HARNESS_AST_GREP_BIN at another version is not used",
+   "setup": "printf 'console.log(\"started\");\\n' >> src/app.js",
+   "env": {
+    "HARNESS_AST_GREP_BIN": "standin/ast-grep",
+    "STANDIN_VERSION": "0.30.0"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "ast-grep 0\\.30\\.0, not 0\\.51\\.4",
+     "\"binary\": \"download\""
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "an ast-grep version that doesn't exist is refused",
+   "env": {
+    "HARNESS_AST_GREP_VERSION": "0.0.1",
+    "XDG_CACHE_HOME": "${WORK_DIR}/.cache-none"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "could not read @ast-grep/cli-[a-z0-9-]+@0\\.0\\.1 from the npm registry"
+    ]
+   }
+  },
+  {
+   "kind": "tool-missing",
+   "name": "no ast-grep and no network",
+   "setup": "printf '#!/bin/sh\\nexit 6\\n' > \"$SHIM/curl\" && chmod +x \"$SHIM/curl\"",
+   "env": {
+    "HARNESS_AST_GREP_BIN": "/nonexistent/ast-grep",
+    "XDG_CACHE_HOME": "/nonexistent-har-cache"
+   },
+   "run": "direct",
+   "expect": {
+    "exit": 1,
+    "match": [
+     "could not read @ast-grep/cli-[a-z0-9-]+@0\\.51\\.4 from the npm registry",
+     "set HARNESS_AST_GREP_BIN"
+    ]
+   }
+  }
+ ]
+}

@@ -1,0 +1,6 @@
+id: no-var
+language: javascript
+severity: warning
+message: Use let or const instead of var
+rule:
+  kind: variable_declaration

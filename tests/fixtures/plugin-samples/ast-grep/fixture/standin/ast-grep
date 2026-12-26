@@ -1,0 +1,9 @@
+#!/bin/sh
+# Stand-in for the ast-grep binary: --version prints STANDIN_VERSION (default
+# 0.51.4); a scan reports no match and a test run reports no test.
+for a in "$@"; do
+  [ "$a" = "--version" ] && { echo "ast-grep ${STANDIN_VERSION:-0.51.4}"; exit 0; }
+done
+[ "$1" = "test" ] && { echo "test result: ok. 0 passed; 0 failed;"; exit 0; }
+echo '[]'
+exit 0
