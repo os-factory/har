@@ -1,0 +1,69 @@
+{
+  "id": "oasdiff",
+  "verificationStages": [
+    "openapi-check"
+  ],
+  "stages": [
+    {
+      "id": "openapi-check",
+      "kind": "test",
+      "description": "oasdiff breaking-change check of the slot's OpenAPI spec against the base branch",
+      "script": "stages/openapi-check.sh",
+      "requiresAgentId": true,
+      "artifacts": [
+        {
+          "path": ".har/artifacts/openapi-check",
+          "kind": "directory",
+          "description": "oasdiff's changes with their severity, and the log"
+        },
+        {
+          "path": ".har/artifacts/openapi-check/report.json",
+          "kind": "report"
+        }
+      ],
+      "tier": "quick"
+    }
+  ],
+  "files": [
+    {
+      "src": ".har/stages/openapi-check.sh",
+      "dest": ".har/stages/openapi-check.sh",
+      "executable": true
+    },
+    {
+      "src": ".har/stages/OASDIFF.md",
+      "dest": ".har/stages/OASDIFF.md"
+    }
+  ],
+  "nextSteps": [
+    "oasdiff: set HARNESS_OASDIFF_SPEC in .har/harness.env to the spec file the repo's CI passes as the revision (such as openapi.yaml), and HARNESS_OASDIFF_FAIL_ON to the severity CI fails on when no .oasdiff.yaml sets it (default ERR). The stage downloads the oasdiff release HARNESS_OASDIFF_VERSION names once into ~/.cache/har/oasdiff and checks its SHA-256",
+    "har env launch 1",
+    "./.har/stages/openapi-check.sh 1",
+    "Open .har/artifacts/openapi-check/report.json for the results",
+    "Read .har/stages/OASDIFF.md for the adaptation guide",
+    "If the repo already runs oasdiff in CI, copy that setup into .har/harness.env as described in Running it like the repo's CI in .har/stages/OASDIFF.md, and report any weak CI setup to the person"
+  ],
+  "docsPath": ".har/stages/OASDIFF.md",
+  "settings": [
+    "HARNESS_OASDIFF_VERSION",
+    "HARNESS_OASDIFF_SHA256",
+    "HARNESS_OASDIFF_BIN",
+    "HARNESS_OASDIFF_SPEC",
+    "HARNESS_OASDIFF_BASE_SPEC",
+    "HARNESS_OASDIFF_AGAINST",
+    "HARNESS_OASDIFF_FAIL_ON",
+    "HARNESS_OASDIFF_ARGS"
+  ],
+  "detect": {
+    "paths": [
+      ".oasdiff.yaml",
+      ".oasdiff.yml",
+      ".oasdiff.json",
+      ".oasdiff.toml",
+      "oasdiff.yaml",
+      "openapi.yaml",
+      "openapi.yml",
+      "openapi.json"
+    ]
+  }
+}
