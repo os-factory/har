@@ -1,3 +1,9 @@
+## [2.35.0](https://github.com/os-factory/har/compare/v2.34.0...v2.35.0) (2026-12-26)
+
+### Features
+
+* **plugins:** add the Kubescape plugin, Kubernetes posture scan with CI's thresholds ([#843](https://github.com/os-factory/har/issues/843)) ([cc73e66](https://github.com/os-factory/har/commit/cc73e66d4797e8860400f90e7032398f562cbbb4)), closes [#911](https://github.com/os-factory/har/issues/911)
+
 ## [2.34.0](https://github.com/os-factory/har/compare/v2.33.0...v2.34.0) (2026-12-26)
 
 ### Features
