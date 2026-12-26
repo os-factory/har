@@ -1,0 +1,59 @@
+{
+  "id": "conftest",
+  "verificationStages": [
+    "policy-check"
+  ],
+  "stages": [
+    {
+      "id": "policy-check",
+      "kind": "test",
+      "description": "Conftest policy check of config files with the repo's Rego policies (HARNESS_CONFTEST_FILES)",
+      "script": "stages/policy-check.sh",
+      "requiresAgentId": true,
+      "artifacts": [
+        {
+          "path": ".har/artifacts/policy-check",
+          "kind": "directory",
+          "description": "Conftest JSON results and log"
+        },
+        {
+          "path": ".har/artifacts/policy-check/report.json",
+          "kind": "report"
+        }
+      ],
+      "tier": "quick"
+    }
+  ],
+  "files": [
+    {
+      "src": ".har/stages/policy-check.sh",
+      "dest": ".har/stages/policy-check.sh",
+      "executable": true
+    },
+    {
+      "src": ".har/stages/CONFTEST.md",
+      "dest": ".har/stages/CONFTEST.md"
+    }
+  ],
+  "nextSteps": [
+    "Conftest: set HARNESS_CONFTEST_FILES in .har/harness.env to the files, folders or globs the repo's CI passes to conftest test, and HARNESS_CONFTEST_ARGS to its other options (--policy, --namespace, --rego-version and the like). The stage downloads the Conftest release HARNESS_CONFTEST_VERSION names once into ~/.cache/har/conftest and checks its SHA-256",
+    "har env launch 1",
+    "./.har/stages/policy-check.sh 1",
+    "Open .har/artifacts/policy-check/report.json for the results",
+    "Read .har/stages/CONFTEST.md for the adaptation guide",
+    "If the repo already runs Conftest in CI, copy that setup into .har/harness.env as described in Running it like the repo's CI in .har/stages/CONFTEST.md, and report any weak CI setup to the person"
+  ],
+  "docsPath": ".har/stages/CONFTEST.md",
+  "settings": [
+    "HARNESS_CONFTEST_VERSION",
+    "HARNESS_CONFTEST_SHA256",
+    "HARNESS_CONFTEST_BIN",
+    "HARNESS_CONFTEST_FILES",
+    "HARNESS_CONFTEST_ARGS"
+  ],
+  "detect": {
+    "paths": [
+      "conftest.toml"
+    ]
+  }
+}
