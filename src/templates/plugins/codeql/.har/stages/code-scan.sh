@@ -94,7 +94,7 @@ fi
 CONFIG_SHOWN="${CONFIG#"$WORK_DIR/"}"
 CONFIG_SHOWN="${CONFIG_SHOWN#"$REPO_ROOT/"}"
 
-ARTIFACT_DIR="$REPO_ROOT/.har/artifacts/code-scan"
+ARTIFACT_DIR="${WORK_DIR:-$REPO_ROOT}/.har/artifacts/code-scan"
 mkdir -p "$ARTIFACT_DIR"
 SCAN_LOG="$ARTIFACT_DIR/codeql.log"
 rm -f "$ARTIFACT_DIR"/*.sarif "$SCAN_LOG"

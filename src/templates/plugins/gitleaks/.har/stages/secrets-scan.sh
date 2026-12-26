@@ -40,9 +40,9 @@ if ! command -v gitleaks >/dev/null 2>&1; then
 fi
 
 # ── Artifact directory ────────────────────────────────────────────────────────
-# Resolved BEFORE sourcing .env.agent.<id>, which overrides REPO_ROOT with the
-# worktree path — artifacts must land in the main repo root per convention.
-ARTIFACT_DIR="$REPO_ROOT/.har/artifacts/secrets-scan"
+# In the slot's work dir, so each slot keeps its own reports and HAR attaches
+# them to the verify. .gitleaks.toml keeps .har/artifacts/ out of the scan.
+ARTIFACT_DIR="${WORK_DIR:-$REPO_ROOT}/.har/artifacts/secrets-scan"
 mkdir -p "$ARTIFACT_DIR"
 REPORT_PATH="$ARTIFACT_DIR/report.json"
 SCAN_LOG="$ARTIFACT_DIR/gitleaks.log"

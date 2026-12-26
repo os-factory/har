@@ -35,7 +35,7 @@ REPORT_ONLY="${HARNESS_ACTIONLINT_REPORT_ONLY:-0}"
 RESOLVED=0
 CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/har/actionlint/$VERSION"
 
-ARTIFACT_DIR="$REPO_ROOT/.har/artifacts/workflow-lint"
+ARTIFACT_DIR="${WORK_DIR:-$REPO_ROOT}/.har/artifacts/workflow-lint"
 mkdir -p "$ARTIFACT_DIR"
 REPORT="$ARTIFACT_DIR/actionlint.json"
 LINT_LOG="$ARTIFACT_DIR/actionlint.log"

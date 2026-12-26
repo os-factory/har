@@ -77,8 +77,8 @@ if [ ! -f "$WORK_DIR/sonar-project.properties" ] &&
   exit 1
 fi
 
-# ── Artifact directory (main repo root, not the worktree) ─────────────────────
-ARTIFACT_DIR="$REPO_ROOT/.har/artifacts/code-quality"
+# ── Artifact directory (the slot's work dir, one per slot) ──────────────────────────
+ARTIFACT_DIR="${WORK_DIR:-$REPO_ROOT}/.har/artifacts/code-quality"
 mkdir -p "$ARTIFACT_DIR"
 SCAN_LOG="$ARTIFACT_DIR/scan.log"
 GATE_JSON="$ARTIFACT_DIR/quality-gate.json"

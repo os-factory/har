@@ -37,7 +37,7 @@ Set in `harness.env` (or export before running):
 | `.har/artifacts/vuln-scan/report.json` | Full Trivy JSON report (machine-readable) |
 | `.har/artifacts/vuln-scan/summary.txt` | Human-readable table (`trivy convert`) |
 
-Artifacts always land in the **main repo root** `.har/artifacts/`, not the worktree.
+Artifacts land in the slot's work dir, under `.har/artifacts/`.
 
 ## Suppressing findings
 

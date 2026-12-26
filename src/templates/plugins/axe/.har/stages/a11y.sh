@@ -35,7 +35,7 @@ TIMEOUT="${HARNESS_AXE_TIMEOUT:-90}"
 CACHE_ROOT="${XDG_CACHE_HOME:-$HOME/.cache}/har/axe"
 RUNNER="$HARNESS_DIR/stages/a11y-scan.cjs"
 
-ARTIFACT_DIR="$REPO_ROOT/.har/artifacts/a11y"
+ARTIFACT_DIR="${WORK_DIR:-$REPO_ROOT}/.har/artifacts/a11y"
 rm -rf "$ARTIFACT_DIR"
 mkdir -p "$ARTIFACT_DIR"
 SCAN_LOG="$ARTIFACT_DIR/a11y.log"

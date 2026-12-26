@@ -5,6 +5,7 @@ import { readHarnessEnv } from '../harness/env';
 import { getHarnessDir, resolveHarnessRoot } from '../harness/manifest';
 import { readSlotRegistry, removeSlotRegistry } from '../core/slot-registry';
 import { resolveSlotWorktreePath } from '../core/slot-worktree';
+import { saveSlotArtifacts } from '../core/saved-artifacts';
 import { defaultExec, ExecFn, LogFn } from './exec';
 import { dropAgentDatabase, infraEnabled, infraPortDefault, removeMinioBucket, HttpRequestFn } from './infra';
 import { deleteAgentProcesses } from './process';
@@ -114,6 +115,15 @@ export async function teardownSession(options: TeardownSessionOptions): Promise<
   for (const dir of [repoRoot, workDir]) {
     if (!dir) continue;
     for (const file of generated(dir)) fs.rmSync(file, { force: true });
+  }
+
+  // The slot's reports go with its work dir: save the ones no verify saved.
+  if (ownsWorktree) {
+    const saved = saveSlotArtifacts({ harnessRoot: repoRoot, workDir: discoveredWorktree ?? workDir });
+    if (saved) {
+      out(`✓ Saved ${saved.count} stage file(s): ${path.relative(repoRoot, saved.dir)}`);
+      if (saved.skipped > 0) out(`WARN: ${saved.skipped} stage file(s) were not saved`);
+    }
   }
 
   const removed = removeSessionWorktree({
