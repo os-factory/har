@@ -8,8 +8,8 @@
 #
 # Prerequisite: conftest on PATH (or HARNESS_CONFTEST_BIN) at
 # HARNESS_CONFTEST_VERSION, or network access once: the stage then downloads
-# that release into ~/.cache/har/conftest and checks its SHA-256 against the one
-# GitHub records for the release file (or HARNESS_CONFTEST_SHA256).
+# that release into ~/.cache/har/conftest and checks its SHA-256 against the
+# release's checksums.txt (or HARNESS_CONFTEST_SHA256).
 # The files come from HARNESS_CONFTEST_FILES and the options from
 # HARNESS_CONFTEST_ARGS, copied from CI. See: ./.har/stages/CONFTEST.md.
 set -euo pipefail
@@ -150,27 +150,32 @@ if (!bin) {
   bin = path.join(dir, 'conftest');
   binFrom = 'download';
   if (!fs.existsSync(bin)) {
-    // The SHA-256 GitHub records for the release file, unless the repo pins one.
-    const api = run('curl', ['-fsSL', '--retry', '2', `https://api.github.com/repos/open-policy-agent/conftest/releases/tags/v${version}`], { cwd: undefined });
-    let assets = [];
-    try { assets = JSON.parse(api.stdout).assets || []; } catch { /* handled below */ }
-    if (api.status !== 0 || !assets.length) {
-      fail(`could not read Conftest release v${version} from GitHub (is it a release, and is the network up?). Or install conftest ${version} and set HARNESS_CONFTEST_BIN`);
+    // The SHA-256 the release's checksums.txt lists for the archive, unless the
+    // repo pins one. Release download URLs, unlike the GitHub API, have no rate limit.
+    const rel = `https://github.com/open-policy-agent/conftest/releases/download/v${version}`;
+    let want = env.SHA256;
+    if (!want) {
+      const sums = run('curl', ['-fsSL', '--retry', '2', `${rel}/checksums.txt`], { cwd: undefined });
+      if (sums.status !== 0) {
+        fail(`could not read Conftest release v${version} from GitHub (is it a release, and is the network up?). Or install conftest ${version} and set HARNESS_CONFTEST_BIN`);
+      }
+      const line = (sums.stdout || '').split('\n').find((l) => l.trim().split(/\s+/)[1] === name);
+      want = line ? line.trim().split(/\s+/)[0] : '';
+      if (!/^[0-9a-f]{64}$/.test(want)) fail(`Conftest v${version}'s checksums.txt lists no ${name}: set HARNESS_CONFTEST_SHA256 to the file's checksum`);
     }
-    const asset = assets.find((a) => a.name === name);
-    if (!asset) fail(`Conftest v${version} has no ${name} file`);
-    const want = env.SHA256 || String(asset.digest || '').replace(/^sha256:/, '');
-    if (!/^[0-9a-f]{64}$/.test(want)) fail(`GitHub records no SHA-256 for ${name}: set HARNESS_CONFTEST_SHA256 to the file's checksum`);
     fs.mkdirSync(dir, { recursive: true });
     const tmp = fs.mkdtempSync(path.join(dir, '.download.'));
     const tgz = path.join(tmp, name);
-    log(`Downloading Conftest ${version} (${name}, ${Math.round((asset.size || 0) / 1e6)} MB) into ${dir} (once)`);
-    const d = run('curl', ['-fsSL', '--retry', '2', '-o', tgz, asset.browser_download_url], { cwd: undefined });
-    if (d.status !== 0) { fs.rmSync(tmp, { recursive: true, force: true }); fail(`could not download ${asset.browser_download_url}`); }
+    log(`Downloading Conftest ${version} (${name}) into ${dir} (once)`);
+    const d = run('curl', ['-fsSL', '--retry', '2', '-o', tgz, `${rel}/${name}`], { cwd: undefined });
+    if (d.status !== 0) {
+      fs.rmSync(tmp, { recursive: true, force: true });
+      fail(env.SHA256 ? `could not read Conftest release v${version} from GitHub (${rel}/${name}). Or install conftest ${version} and set HARNESS_CONFTEST_BIN` : `could not download ${rel}/${name}`);
+    }
     const got = crypto.createHash('sha256').update(fs.readFileSync(tgz)).digest('hex');
     if (got !== want) {
       fs.rmSync(tmp, { recursive: true, force: true });
-      fail(`Conftest ${version} download failed its SHA-256 check (got ${got}, ${env.SHA256 ? 'HARNESS_CONFTEST_SHA256 is' : 'GitHub records'} ${want})`);
+      fail(`Conftest ${version} download failed its SHA-256 check (got ${got}, ${env.SHA256 ? 'HARNESS_CONFTEST_SHA256 is' : 'checksums.txt lists'} ${want})`);
     }
     const x = run('tar', ['-xzf', tgz, '-C', tmp, 'conftest'], { cwd: undefined });
     if (x.status !== 0) { fs.rmSync(tmp, { recursive: true, force: true }); fail(`could not unpack ${name}: ${(x.stderr || '').trim()}`); }

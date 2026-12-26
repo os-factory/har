@@ -17,7 +17,7 @@ The stage needs the Conftest release `HARNESS_CONFTEST_VERSION` names (default
 - **The release download.** The stage downloads the release archive for this
   machine from GitHub once into `~/.cache/har/conftest/<version>` (under
   `$XDG_CACHE_HOME` when that is set), about 22 MB. It checks the archive
-  against the SHA-256 GitHub records for it, or against
+  against the SHA-256 the release's `checksums.txt` lists for it, or against
   `HARNESS_CONFTEST_SHA256` when the repo pins one, and refuses an archive that
   doesn't match. Delete the folder to download again.
 

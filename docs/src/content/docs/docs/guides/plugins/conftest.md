@@ -21,6 +21,6 @@ them too. It joins the `verify` line at `quick`.
 The stage runs the release `HARNESS_CONFTEST_VERSION` names (default 0.71.1), a
 `conftest` on PATH or at `HARNESS_CONFTEST_BIN` when it is that version, and
 otherwise that release downloaded once into `~/.cache/har/conftest` and checked
-against the SHA-256 GitHub records for it (`HARNESS_CONFTEST_SHA256` pins
+against the SHA-256 the release's `checksums.txt` lists (`HARNESS_CONFTEST_SHA256` pins
 another). Reports land in `.har/artifacts/policy-check/`. See
 `.har/stages/CONFTEST.md` after install.
