@@ -1,0 +1,63 @@
+{
+  "id": "kubescape",
+  "verificationStages": [
+    "k8s-posture"
+  ],
+  "stages": [
+    {
+      "id": "k8s-posture",
+      "kind": "test",
+      "description": "Kubescape posture scan of the slot's Kubernetes manifests, Helm charts and Kustomize folders",
+      "script": "stages/k8s-posture.sh",
+      "requiresAgentId": true,
+      "artifacts": [
+        {
+          "path": ".har/artifacts/k8s-posture",
+          "kind": "directory",
+          "description": "The failed controls with their severity and resources, Kubescape's full JSON report and the log"
+        },
+        {
+          "path": ".har/artifacts/k8s-posture/report.json",
+          "kind": "report"
+        }
+      ],
+      "tier": "quick"
+    }
+  ],
+  "files": [
+    {
+      "src": ".har/stages/k8s-posture.sh",
+      "dest": ".har/stages/k8s-posture.sh",
+      "executable": true
+    },
+    {
+      "src": ".har/stages/KUBESCAPE.md",
+      "dest": ".har/stages/KUBESCAPE.md"
+    }
+  ],
+  "nextSteps": [
+    "kubescape: set HARNESS_KUBESCAPE_FILES in .har/harness.env to the manifests, chart or Kustomize folders the repo's CI scans (default .), HARNESS_KUBESCAPE_FRAMEWORKS to its frameworks (default all, as kubescape/github-action), and HARNESS_KUBESCAPE_SEVERITY_THRESHOLD or HARNESS_KUBESCAPE_COMPLIANCE_THRESHOLD to what fails CI (default severity high). The stage downloads the kubescape release HARNESS_KUBESCAPE_VERSION names once into ~/.cache/har/kubescape and checks its SHA-256",
+    "har env launch 1",
+    "./.har/stages/k8s-posture.sh 1",
+    "Open .har/artifacts/k8s-posture/report.json for the results",
+    "Read .har/stages/KUBESCAPE.md for the adaptation guide",
+    "If the repo already runs Kubescape in CI, copy that setup into .har/harness.env as described in Running it like the repo's CI in .har/stages/KUBESCAPE.md, and report any weak CI setup to the person"
+  ],
+  "docsPath": ".har/stages/KUBESCAPE.md",
+  "settings": [
+    "HARNESS_KUBESCAPE_VERSION",
+    "HARNESS_KUBESCAPE_SHA256",
+    "HARNESS_KUBESCAPE_BIN",
+    "HARNESS_KUBESCAPE_FILES",
+    "HARNESS_KUBESCAPE_FRAMEWORKS",
+    "HARNESS_KUBESCAPE_CONTROLS",
+    "HARNESS_KUBESCAPE_SEVERITY_THRESHOLD",
+    "HARNESS_KUBESCAPE_COMPLIANCE_THRESHOLD",
+    "HARNESS_KUBESCAPE_ARGS"
+  ],
+  "detect": {
+    "paths": [
+      ".kubescapeignore"
+    ]
+  }
+}
