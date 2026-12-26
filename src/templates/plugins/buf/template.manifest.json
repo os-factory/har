@@ -1,0 +1,62 @@
+{
+  "id": "buf",
+  "verificationStages": [
+    "proto-check"
+  ],
+  "stages": [
+    {
+      "id": "proto-check",
+      "kind": "test",
+      "description": "buf lint, format and breaking-change check of the slot's protobuf files against the base branch",
+      "script": "stages/proto-check.sh",
+      "requiresAgentId": true,
+      "artifacts": [
+        {
+          "path": ".har/artifacts/proto-check",
+          "kind": "directory",
+          "description": "buf results per check, the format diff and the log"
+        },
+        {
+          "path": ".har/artifacts/proto-check/report.json",
+          "kind": "report"
+        }
+      ],
+      "tier": "quick"
+    }
+  ],
+  "files": [
+    {
+      "src": ".har/stages/proto-check.sh",
+      "dest": ".har/stages/proto-check.sh",
+      "executable": true
+    },
+    {
+      "src": ".har/stages/BUF.md",
+      "dest": ".har/stages/BUF.md"
+    }
+  ],
+  "nextSteps": [
+    "buf: set HARNESS_BUF_INPUT in .har/harness.env to the folder the repo's CI passes to buf (its buf.yaml folder, default .) and HARNESS_BUF_CHECKS to the checks CI runs (default lint format breaking, as bufbuild/buf-action). The stage downloads the buf release HARNESS_BUF_VERSION names once into ~/.cache/har/buf and checks its SHA-256",
+    "har env launch 1",
+    "./.har/stages/proto-check.sh 1",
+    "Open .har/artifacts/proto-check/report.json for the results",
+    "Read .har/stages/BUF.md for the adaptation guide",
+    "If the repo already runs buf in CI, copy that setup into .har/harness.env as described in Running it like the repo's CI in .har/stages/BUF.md, and report any weak CI setup to the person"
+  ],
+  "docsPath": ".har/stages/BUF.md",
+  "settings": [
+    "HARNESS_BUF_VERSION",
+    "HARNESS_BUF_SHA256",
+    "HARNESS_BUF_BIN",
+    "HARNESS_BUF_INPUT",
+    "HARNESS_BUF_CHECKS",
+    "HARNESS_BUF_AGAINST",
+    "HARNESS_BUF_ARGS"
+  ],
+  "detect": {
+    "paths": [
+      "buf.yaml",
+      "buf.work.yaml"
+    ]
+  }
+}
