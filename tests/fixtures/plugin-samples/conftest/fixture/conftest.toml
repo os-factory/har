@@ -1,0 +1,2 @@
+# Same as the default; here so har onboard detects the plugin.
+policy = ["policy"]

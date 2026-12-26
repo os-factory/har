@@ -1,0 +1,332 @@
+{
+ "profile": "default",
+ "cases": [
+  {
+   "kind": "pass",
+   "name": "compliant manifests pass the repo's policies",
+   "env": {
+    "HARNESS_CONFTEST_FILES": "deploy"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"failures_count\": 0",
+     "\"files_checked\": 1",
+     "\"version\": \"0\\.71\\.1\""
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a deny rule fails and is named with its file and message",
+   "setup": "printf 'kind: Deployment\\nmetadata:\\n  name: worker\\n  labels:\\n    team: jobs\\nspec:\\n  template:\\n    spec: {}\\n' > deploy/worker.yaml",
+   "env": {
+    "HARNESS_CONFTEST_FILES": "deploy"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "1 policy failure",
+     "\"file\": \"deploy/worker\\.yaml\"",
+     "Deployment worker must set runAsNonRoot",
+     "data\\.main\\.deny"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "a warn rule is reported and passes",
+   "setup": "printf 'kind: Deployment\\nmetadata:\\n  name: cron\\nspec:\\n  template:\\n    spec:\\n      securityContext:\\n        runAsNonRoot: true\\n' > deploy/cron.yaml",
+   "env": {
+    "HARNESS_CONFTEST_FILES": "deploy"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"warnings_count\": 1",
+     "Deployment cron has no team label"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "--fail-on-warn in HARNESS_CONFTEST_ARGS fails on a warning, as in CI",
+   "setup": "printf 'kind: Deployment\\nmetadata:\\n  name: cron\\nspec:\\n  template:\\n    spec:\\n      securityContext:\\n        runAsNonRoot: true\\n' > deploy/cron.yaml",
+   "env": {
+    "HARNESS_CONFTEST_FILES": "deploy",
+    "HARNESS_CONFTEST_ARGS": "--fail-on-warn"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "1 warning \\(--fail-on-warn\\)"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "--no-fail reports a failure without failing, as in CI",
+   "setup": "printf 'kind: Deployment\\nmetadata:\\n  name: worker\\n  labels:\\n    team: jobs\\nspec:\\n  template:\\n    spec: {}\\n' > deploy/worker.yaml",
+   "env": {
+    "HARNESS_CONFTEST_FILES": "deploy",
+    "HARNESS_CONFTEST_ARGS": "--no-fail"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"failures_count\": 1",
+     "--no-fail: 1 policy failure reported"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "globs expand in the work dir and an unmatched one is noted",
+   "setup": "printf 'kind: Deployment\\nmetadata:\\n  name: worker\\n  labels:\\n    team: jobs\\nspec:\\n  template:\\n    spec: {}\\n' > deploy/worker.yaml",
+   "env": {
+    "HARNESS_CONFTEST_FILES": "deploy/*.yaml k8s/*.yaml"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "\"files_checked\": 2",
+     "no file matches k8s/\\*\\.yaml"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "--policy and --namespace in HARNESS_CONFTEST_ARGS pick the rules, as in CI",
+   "setup": "printf 'kind: Deployment\\nmetadata:\\n  name: worker\\n  labels:\\n    team: jobs\\nspec:\\n  template:\\n    spec: {}\\n' > deploy/worker.yaml && mkdir -p rules && printf 'package other\\n\\nimport rego.v1\\n\\ndeny contains \"never\" if false\\n' > rules/x.rego",
+   "env": {
+    "HARNESS_CONFTEST_FILES": "deploy",
+    "HARNESS_CONFTEST_ARGS": "--policy rules --namespace other"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"failures_count\": 0",
+     "\"options\": \\[\\s*\"--policy\""
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "output options copied from CI are dropped with a note",
+   "env": {
+    "HARNESS_CONFTEST_FILES": "deploy",
+    "HARNESS_CONFTEST_ARGS": "-o github --quiet"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "output options ignored \\(the stage writes JSON\\): -o github --quiet"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a policy that doesn't parse is a tool error",
+   "setup": "printf 'package main\\ndeny[msg] { msg := \"x\" }\\n' > policy/old.rego",
+   "env": {
+    "HARNESS_CONFTEST_FILES": "deploy"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "conftest exited 1 without results",
+     "rego_parse_error"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "--rego-version v0 in HARNESS_CONFTEST_ARGS reads old-style policies, as in CI",
+   "setup": "rm policy/deployment.rego && printf 'package main\\ndeny[msg] { input.kind == \"Secret\"; msg := \"no secrets\" }\\n' > policy/old.rego",
+   "env": {
+    "HARNESS_CONFTEST_FILES": "deploy",
+    "HARNESS_CONFTEST_ARGS": "--rego-version v0"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"failures_count\": 0"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "no file matching HARNESS_CONFTEST_FILES passes with nothing checked",
+   "env": {
+    "HARNESS_CONFTEST_FILES": "k8s/*.yaml"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"files_checked\": 0",
+     "nothing to check"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "HARNESS_CONFTEST_VERSION=0.67.0 downloads and runs that release",
+   "env": {
+    "HARNESS_CONFTEST_FILES": "deploy",
+    "HARNESS_CONFTEST_VERSION": "0.67.0"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"version\": \"0\\.67\\.0\"",
+     "\"version_from\": \"HARNESS_CONFTEST_VERSION\""
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a HARNESS_CONFTEST_SHA256 that doesn't match is refused",
+   "env": {
+    "HARNESS_CONFTEST_FILES": "deploy",
+    "HARNESS_CONFTEST_SHA256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "XDG_CACHE_HOME": "${WORK_DIR}/.cache-sha"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "failed its SHA-256 check"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "HARNESS_CONFTEST_BIN at the set version is used",
+   "env": {
+    "HARNESS_CONFTEST_FILES": "deploy",
+    "HARNESS_CONFTEST_BIN": "standin/conftest"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"binary\": \"HARNESS_CONFTEST_BIN\""
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "a HARNESS_CONFTEST_BIN at another version is not used",
+   "env": {
+    "HARNESS_CONFTEST_FILES": "deploy",
+    "HARNESS_CONFTEST_BIN": "standin/conftest",
+    "STANDIN_VERSION": "0.60.0"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "Conftest 0\\.60\\.0, not 0\\.71\\.1",
+     "\"binary\": \"download\""
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "no HARNESS_CONFTEST_FILES is refused with how to set it",
+   "expect": {
+    "exit": 1,
+    "match": [
+     "HARNESS_CONFTEST_FILES is not set"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a ** glob is refused with what to use instead",
+   "env": {
+    "HARNESS_CONFTEST_FILES": "deploy/**/*.yaml"
+   },
+   "expect": {
+    "exit": 1,
+    "match": [
+     "uses \\*\\*",
+     "name the folder instead"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "conftest verify in HARNESS_CONFTEST_ARGS is refused",
+   "env": {
+    "HARNESS_CONFTEST_FILES": "deploy",
+    "HARNESS_CONFTEST_ARGS": "verify"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "cannot run conftest verify"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "HARNESS_CONFTEST_VERSION=latest is refused",
+   "env": {
+    "HARNESS_CONFTEST_FILES": "deploy",
+    "HARNESS_CONFTEST_VERSION": "latest"
+   },
+   "expect": {
+    "exit": 1,
+    "match": [
+     "HARNESS_CONFTEST_VERSION must be a release number"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "an unmatched quote in HARNESS_CONFTEST_ARGS is refused",
+   "env": {
+    "HARNESS_CONFTEST_FILES": "deploy",
+    "HARNESS_CONFTEST_ARGS": "--ignore 'vendor"
+   },
+   "expect": {
+    "exit": 1,
+    "match": [
+     "HARNESS_CONFTEST_ARGS has an unmatched quote"
+    ]
+   }
+  },
+  {
+   "kind": "tool-missing",
+   "name": "no conftest and no network",
+   "setup": "printf '#!/bin/sh\\nexit 6\\n' > \"$SHIM/curl\" && chmod +x \"$SHIM/curl\"",
+   "env": {
+    "HARNESS_CONFTEST_FILES": "deploy",
+    "HARNESS_CONFTEST_BIN": "/nonexistent/conftest",
+    "XDG_CACHE_HOME": "/nonexistent-har-cache"
+   },
+   "run": "direct",
+   "expect": {
+    "exit": 1,
+    "match": [
+     "could not read Conftest release v0\\.71\\.1",
+     "set HARNESS_CONFTEST_BIN"
+    ]
+   }
+  }
+ ]
+}
