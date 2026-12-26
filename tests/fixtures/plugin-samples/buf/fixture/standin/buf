@@ -1,0 +1,5 @@
+#!/bin/sh
+# Stand-in for the buf binary: --version prints STANDIN_VERSION (default
+# 1.76.0); every check succeeds with no output.
+if [ "$1" = "--version" ]; then echo "${STANDIN_VERSION:-1.76.0}"; exit 0; fi
+exit 0
