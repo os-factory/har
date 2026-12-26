@@ -11,6 +11,7 @@ import {
   hqRepositoryCheckouts,
 } from './hq-repositories';
 import { purgeHqOutbox } from './hq-outbox';
+import { getIngestQueueRoot, isIngestKeyError, summarizeIngestQueue } from './ingest-queue';
 import { hqStatusHint } from './hq-upgrade';
 import { detectOtelHookFeatures, refreshAgentTelemetryRoute } from './otel-hooks';
 import { isPortalApiKey, KERNO_INGEST_PREFIX, kernoApiUrlFor } from './portal-hosts';
@@ -25,6 +26,7 @@ import {
   portalConnectionKey,
   readPortalConnectionState,
   setPortalConnectionName,
+  updatePortalTargetTokens,
   type ConnectPortalResult,
   type PortalTargetRecord,
 } from './portal-targets';
@@ -168,6 +170,52 @@ async function orgNameFromWhoami(record: PortalTargetRecord): Promise<string | u
   }
 }
 
+const RENEW_TIMEOUT_MS = 10_000;
+export type PortalLoginRenewal =
+  /** A new key is saved, and the agents' telemetry route uses it. */
+  | { result: 'renewed'; record: PortalTargetRecord }
+  /** The portal refused the refresh token (expired or revoked): only a new login helps. */
+  | { result: 'refused'; detail: string }
+  /** Not renewed this time (no refresh token, network, server error); tried again on the next send. */
+  | { result: 'failed'; detail: string };
+
+/**
+ * Renew a browser login's ingest key with its refresh token (the portal's
+ * `POST /api/har/ingest/cli/refresh`), save the new key and point the agents'
+ * telemetry at it. The old key stops working once renewed. Never throws.
+ */
+export async function renewPortalLogin(
+  record: PortalTargetRecord,
+  fetchImpl: typeof fetch = fetch,
+): Promise<PortalLoginRenewal> {
+  if (!record.refreshToken) return { result: 'failed', detail: 'no refresh token' };
+  const apiUrl = kernoApiUrlFor(record.portalUrl);
+  if (!apiUrl) return { result: 'failed', detail: `no API host known for ${record.portalUrl}` };
+  let response: Response;
+  try {
+    response = await fetchImpl(`${apiUrl}${KERNO_INGEST_PREFIX}/cli/refresh`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${record.refreshToken}` },
+      signal: AbortSignal.timeout(RENEW_TIMEOUT_MS),
+    });
+  } catch (err) {
+    return { result: 'failed', detail: (err as Error).message };
+  }
+  if (response.status === 401 || response.status === 403) {
+    return { result: 'refused', detail: `HTTP ${response.status}` };
+  }
+  if (!response.ok) return { result: 'failed', detail: `HTTP ${response.status}` };
+  const body = (await response.json().catch(() => null)) as { token?: unknown; expiresAt?: unknown } | null;
+  if (typeof body?.token !== 'string' || !body.token) return { result: 'failed', detail: 'no token in the reply' };
+  const saved = updatePortalTargetTokens(portalConnectionKey(record), {
+    token: body.token,
+    ...(typeof body.expiresAt === 'string' ? { expiresAt: body.expiresAt } : {}),
+  });
+  if (!saved) return { result: 'failed', detail: 'logged out meanwhile' };
+  refreshAgentTelemetryRoute();
+  return { result: 'renewed', record: saved };
+}
+
 /** The browser login callback names the org by its slug only: its display name is missing. */
 function lacksOrgName(record: PortalTargetRecord): boolean {
   return !record.workspaceName || record.workspaceName === record.workspaceSlug || record.workspaceName === record.alias;
@@ -225,6 +273,47 @@ export interface HqOrgStatus {
   /** Its destination exists and is enabled. */
   destinationEnabled: boolean;
   repositories: (DestinationRepository & { checkouts: string[] })[];
+  /** Kerno refuses this org's key: what is waiting is not sent until the login is renewed or redone. */
+  uploadsRefused?: UploadsRefused;
+}
+
+export interface UploadsRefused {
+  /** When the last send was refused (ms since epoch). */
+  at: number;
+  /** When a send last went through (ms since epoch); undefined when none ever did. */
+  lastSuccessAt?: number;
+  /** Entries waiting to be sent. */
+  waiting: number;
+  error: string;
+}
+
+/**
+ * Whether the queue of `destination` is held up by a refused key (never sends).
+ * A refusal from before `login` was saved (a new login or a renewed key) no longer counts.
+ */
+export function uploadsRefused(
+  destination: string | undefined,
+  login: Pick<PortalTargetRecord, 'createdAt' | 'updatedAt'> | null | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+): UploadsRefused | undefined {
+  if (!destination) return undefined;
+  try {
+    const root = getIngestQueueRoot(env);
+    if (!root) return undefined;
+    const queue = summarizeIngestQueue(root, destination);
+    const refusedAt = queue.lastErrorAt ?? 0;
+    const savedAt = login ? Date.parse(login.updatedAt ?? login.createdAt) : NaN;
+    if (queue.depth === 0 || !isIngestKeyError(queue.lastError) || refusedAt <= (queue.lastSuccessAt ?? 0)) return undefined;
+    if (Number.isFinite(savedAt) && savedAt >= refusedAt) return undefined;
+    return {
+      at: queue.lastErrorAt ?? 0,
+      ...(queue.lastSuccessAt ? { lastSuccessAt: queue.lastSuccessAt } : {}),
+      waiting: queue.depth,
+      error: queue.lastError!,
+    };
+  } catch {
+    return undefined;
+  }
 }
 
 /** What Kerno receives from this machine, as `har kerno status` reports it. */
@@ -270,12 +359,14 @@ export function describeHqStatus(env: NodeJS.ProcessEnv = process.env): HqStatus
       destinations.find((entry) => entry.org === key) ??
       destinations.find((entry) => !entry.org && hqDestinationOrg(entry) === key);
     if (destination) claimed.add(destination.name);
+    const refused = uploadsRefused(destination?.name, record, env);
     return {
       key,
       connection: record,
       ...(destination ? { destination: destination.name } : {}),
       destinationEnabled: destination?.enabled === true,
       repositories: withCheckouts(destination?.repositories ?? []),
+      ...(refused ? { uploadsRefused: refused } : {}),
     };
   });
   for (const destination of destinations) {
@@ -319,6 +410,7 @@ export function hqStatusJson(status: HqStatus): Record<string, unknown> {
       destination: org.destination ?? null,
       destinationEnabled: org.destinationEnabled,
       repositories: org.repositories,
+      uploadsRefused: org.uploadsRefused ?? null,
     })),
     envToken: status.envToken,
     repositories: status.repositories,
