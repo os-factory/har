@@ -1,3 +1,9 @@
+## [2.32.0](https://github.com/os-factory/har/compare/v2.31.0...v2.32.0) (2026-12-26)
+
+### Features
+
+* **plugins:** add the Conftest plugin, the repo's own Rego policies on config files ([#840](https://github.com/os-factory/har/issues/840)) ([35903f4](https://github.com/os-factory/har/commit/35903f4ba970c01c1a21c07f1cf61eeea4861077))
+
 ## [2.31.0](https://github.com/os-factory/har/compare/v2.30.9...v2.31.0) (2026-12-23)
 
 ### Features
