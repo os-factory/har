@@ -1,0 +1,453 @@
+{
+ "profile": "default",
+ "cases": [
+  {
+   "kind": "pass",
+   "name": "a hardened Deployment passes the NSA framework at high severity",
+   "env": {
+    "HARNESS_KUBESCAPE_FILES": "k8s",
+    "HARNESS_KUBESCAPE_FRAMEWORKS": "nsa",
+    "HARNESS_KUBESCAPE_ARGS": "--controls-version v2.0.39"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"compliance_score\": 90",
+     "\"NSA\": 90",
+     "\"severity_threshold\": \"high\"",
+     "\"version\": \"4\\.0\\.23\""
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a privileged container fails at high severity, named with its control, resource and file",
+   "setup": "perl -pi -e 's/privileged: false/privileged: true/' k8s/deploy.yaml",
+   "env": {
+    "HARNESS_KUBESCAPE_FILES": "k8s",
+    "HARNESS_KUBESCAPE_FRAMEWORKS": "nsa",
+    "HARNESS_KUBESCAPE_ARGS": "--controls-version v2.0.39"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "1 failed control at high severity or above",
+     "C-0057",
+     "Privileged container",
+     "\"resource\": \"Deployment/api\"",
+     "\"file\": \"k8s/deploy\\.yaml\""
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "an exceptions file in HARNESS_KUBESCAPE_ARGS accepts the finding, as in CI",
+   "setup": "perl -pi -e 's/privileged: false/privileged: true/' k8s/deploy.yaml && printf '[{\"name\":\"api-privileged\",\"policyType\":\"postureExceptionPolicy\",\"actions\":[\"disable\"],\"resources\":[{\"designatorType\":\"Attributes\",\"attributes\":{\"kind\":\"Deployment\",\"name\":\"api\"}}],\"posturePolicies\":[{\"controlID\":\"C-0057\"}]}]\\n' > exceptions.json",
+   "env": {
+    "HARNESS_KUBESCAPE_FILES": "k8s",
+    "HARNESS_KUBESCAPE_FRAMEWORKS": "nsa",
+    "HARNESS_KUBESCAPE_ARGS": "--controls-version v2.0.39 --exceptions exceptions.json"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "--exceptions"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "HARNESS_KUBESCAPE_SEVERITY_THRESHOLD=critical lets a high finding through",
+   "setup": "perl -pi -e 's/privileged: false/privileged: true/' k8s/deploy.yaml",
+   "env": {
+    "HARNESS_KUBESCAPE_FILES": "k8s",
+    "HARNESS_KUBESCAPE_FRAMEWORKS": "nsa",
+    "HARNESS_KUBESCAPE_ARGS": "--controls-version v2.0.39",
+    "HARNESS_KUBESCAPE_SEVERITY_THRESHOLD": "critical"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"high\": 1"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "HARNESS_KUBESCAPE_COMPLIANCE_THRESHOLD fails a score below it",
+   "env": {
+    "HARNESS_KUBESCAPE_FILES": "k8s",
+    "HARNESS_KUBESCAPE_FRAMEWORKS": "nsa",
+    "HARNESS_KUBESCAPE_ARGS": "--controls-version v2.0.39",
+    "HARNESS_KUBESCAPE_SEVERITY_THRESHOLD": "none",
+    "HARNESS_KUBESCAPE_COMPLIANCE_THRESHOLD": "95"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "compliance score 90 below 95"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "HARNESS_KUBESCAPE_CONTROLS scans those controls only",
+   "setup": "perl -pi -e 's/privileged: false/privileged: true/' k8s/deploy.yaml",
+   "env": {
+    "HARNESS_KUBESCAPE_FILES": "k8s",
+    "HARNESS_KUBESCAPE_ARGS": "--controls-version v2.0.39",
+    "HARNESS_KUBESCAPE_CONTROLS": "C-0057"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "\"controls\": \"C-0057\"",
+     "\"failed_controls_count\": 1"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "the default frameworks (all, as the action) fail where NSA passes",
+   "env": {
+    "HARNESS_KUBESCAPE_FILES": "k8s",
+    "HARNESS_KUBESCAPE_ARGS": "--controls-version v2.0.39"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "\"frameworks\": \"all\"",
+     "failed controls? at high severity or above"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a Helm chart folder is rendered and its template named",
+   "setup": "mkdir -p chart/templates && printf 'apiVersion: v2\\nname: api\\nversion: 0.1.0\\n' > chart/Chart.yaml && printf 'privileged: true\\n' > chart/values.yaml && sed 's/privileged: false/privileged: {{ .Values.privileged }}/' k8s/deploy.yaml > chart/templates/deployment.yaml",
+   "env": {
+    "HARNESS_KUBESCAPE_FILES": "chart",
+    "HARNESS_KUBESCAPE_FRAMEWORKS": "nsa",
+    "HARNESS_KUBESCAPE_ARGS": "--controls-version v2.0.39"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "C-0057",
+     "\"file\": \"chart/templates/deployment\\.yaml\""
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "globs expand in the work dir and an unmatched one is noted",
+   "env": {
+    "HARNESS_KUBESCAPE_FILES": "k8s/*.yaml manifests/*.yaml",
+    "HARNESS_KUBESCAPE_FRAMEWORKS": "nsa",
+    "HARNESS_KUBESCAPE_ARGS": "--controls-version v2.0.39"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"k8s/deploy\\.yaml\"",
+     "no file matches manifests/\\*\\.yaml"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "no matching files pass with nothing to scan",
+   "env": {
+    "HARNESS_KUBESCAPE_FILES": "manifests/*.yaml",
+    "HARNESS_KUBESCAPE_FRAMEWORKS": "nsa",
+    "HARNESS_KUBESCAPE_ARGS": "--controls-version v2.0.39"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "nothing to scan"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "an exceptions file that doesn't exist is noted",
+   "env": {
+    "HARNESS_KUBESCAPE_FILES": "k8s",
+    "HARNESS_KUBESCAPE_FRAMEWORKS": "nsa",
+    "HARNESS_KUBESCAPE_ARGS": "--controls-version v2.0.39 --exceptions missing.json"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "--exceptions missing\\.json not found in the work dir"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a framework that doesn't exist is a tool error",
+   "env": {
+    "HARNESS_KUBESCAPE_FILES": "k8s",
+    "HARNESS_KUBESCAPE_FRAMEWORKS": "nosuchframework",
+    "HARNESS_KUBESCAPE_ARGS": "--controls-version v2.0.39"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "kubescape exited 1 without a report",
+     "framework 'nosuchframework' not found"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a rules version that doesn't exist is a tool error",
+   "env": {
+    "HARNESS_KUBESCAPE_FILES": "k8s",
+    "HARNESS_KUBESCAPE_FRAMEWORKS": "nsa",
+    "HARNESS_KUBESCAPE_ARGS": "--controls-version v9.9.9"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "failed to download controls for pinned version"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "frameworks and controls together are refused",
+   "env": {
+    "HARNESS_KUBESCAPE_FILES": "k8s",
+    "HARNESS_KUBESCAPE_FRAMEWORKS": "nsa",
+    "HARNESS_KUBESCAPE_ARGS": "--controls-version v2.0.39",
+    "HARNESS_KUBESCAPE_CONTROLS": "C-0057"
+   },
+   "expect": {
+    "exit": 1,
+    "match": [
+     "HARNESS_KUBESCAPE_FRAMEWORKS and HARNESS_KUBESCAPE_CONTROLS are both set"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "an unknown severity threshold is refused",
+   "env": {
+    "HARNESS_KUBESCAPE_FILES": "k8s",
+    "HARNESS_KUBESCAPE_FRAMEWORKS": "nsa",
+    "HARNESS_KUBESCAPE_ARGS": "--controls-version v2.0.39",
+    "HARNESS_KUBESCAPE_SEVERITY_THRESHOLD": "severe"
+   },
+   "expect": {
+    "exit": 1,
+    "match": [
+     "HARNESS_KUBESCAPE_SEVERITY_THRESHOLD takes low, medium, high, critical or none"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a compliance threshold that isn't a number is refused",
+   "env": {
+    "HARNESS_KUBESCAPE_FILES": "k8s",
+    "HARNESS_KUBESCAPE_FRAMEWORKS": "nsa",
+    "HARNESS_KUBESCAPE_ARGS": "--controls-version v2.0.39",
+    "HARNESS_KUBESCAPE_COMPLIANCE_THRESHOLD": "80%"
+   },
+   "expect": {
+    "exit": 1,
+    "match": [
+     "HARNESS_KUBESCAPE_COMPLIANCE_THRESHOLD must be a percentage"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "--format in HARNESS_KUBESCAPE_ARGS is refused",
+   "env": {
+    "HARNESS_KUBESCAPE_FILES": "k8s",
+    "HARNESS_KUBESCAPE_FRAMEWORKS": "nsa",
+    "HARNESS_KUBESCAPE_ARGS": "--format sarif"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "HARNESS_KUBESCAPE_ARGS cannot set --format"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "--account, which sends results to a backend, is refused",
+   "env": {
+    "HARNESS_KUBESCAPE_FILES": "k8s",
+    "HARNESS_KUBESCAPE_FRAMEWORKS": "nsa",
+    "HARNESS_KUBESCAPE_ARGS": "--account abc"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "HARNESS_KUBESCAPE_ARGS cannot set --account",
+     "results stay on this machine"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "standard input in HARNESS_KUBESCAPE_FILES is refused",
+   "env": {
+    "HARNESS_KUBESCAPE_FILES": "-",
+    "HARNESS_KUBESCAPE_FRAMEWORKS": "nsa",
+    "HARNESS_KUBESCAPE_ARGS": "--controls-version v2.0.39"
+   },
+   "expect": {
+    "exit": 1,
+    "match": [
+     "standard input\\) can't be used: name the chart or manifest folder"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "HARNESS_KUBESCAPE_VERSION=4.0.21 downloads and runs that release",
+   "env": {
+    "HARNESS_KUBESCAPE_FILES": "k8s",
+    "HARNESS_KUBESCAPE_FRAMEWORKS": "nsa",
+    "HARNESS_KUBESCAPE_ARGS": "--controls-version v2.0.39",
+    "HARNESS_KUBESCAPE_VERSION": "4.0.21"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"version\": \"4\\.0\\.21\"",
+     "\"version_from\": \"HARNESS_KUBESCAPE_VERSION\"",
+     "\"binary\": \"download\""
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a HARNESS_KUBESCAPE_SHA256 that doesn't match is refused",
+   "env": {
+    "HARNESS_KUBESCAPE_FILES": "k8s",
+    "HARNESS_KUBESCAPE_FRAMEWORKS": "nsa",
+    "HARNESS_KUBESCAPE_ARGS": "--controls-version v2.0.39",
+    "HARNESS_KUBESCAPE_SHA256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "XDG_CACHE_HOME": "${WORK_DIR}/.cache-sha"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "failed its SHA-256 check"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "a HARNESS_KUBESCAPE_BIN at the version is used",
+   "env": {
+    "HARNESS_KUBESCAPE_FILES": "k8s",
+    "HARNESS_KUBESCAPE_FRAMEWORKS": "nsa",
+    "HARNESS_KUBESCAPE_ARGS": "--controls-version v2.0.39",
+    "HARNESS_KUBESCAPE_BIN": "standin/kubescape"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"binary\": \"HARNESS_KUBESCAPE_BIN\"",
+     "\"compliance_score\": 100"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "a HARNESS_KUBESCAPE_BIN at another version is not used",
+   "env": {
+    "HARNESS_KUBESCAPE_FILES": "k8s",
+    "HARNESS_KUBESCAPE_FRAMEWORKS": "nsa",
+    "HARNESS_KUBESCAPE_ARGS": "--controls-version v2.0.39",
+    "HARNESS_KUBESCAPE_BIN": "standin/kubescape",
+    "STANDIN_VERSION": "4.0.0"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "kubescape 4\\.0\\.0, not 4\\.0\\.23",
+     "\"binary\": \"download\""
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "HARNESS_KUBESCAPE_VERSION=latest is refused",
+   "env": {
+    "HARNESS_KUBESCAPE_FILES": "k8s",
+    "HARNESS_KUBESCAPE_FRAMEWORKS": "nsa",
+    "HARNESS_KUBESCAPE_ARGS": "--controls-version v2.0.39",
+    "HARNESS_KUBESCAPE_VERSION": "latest"
+   },
+   "expect": {
+    "exit": 1,
+    "match": [
+     "HARNESS_KUBESCAPE_VERSION must be a release number"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "an unmatched quote in HARNESS_KUBESCAPE_ARGS is refused",
+   "env": {
+    "HARNESS_KUBESCAPE_FILES": "k8s",
+    "HARNESS_KUBESCAPE_FRAMEWORKS": "nsa",
+    "HARNESS_KUBESCAPE_ARGS": "--exclude-path 'test/**"
+   },
+   "expect": {
+    "exit": 1,
+    "match": [
+     "HARNESS_KUBESCAPE_ARGS has an unmatched quote"
+    ]
+   }
+  },
+  {
+   "kind": "tool-missing",
+   "name": "no kubescape and no network",
+   "setup": "printf '#!/bin/sh\\nexit 6\\n' > \"$SHIM/curl\" && chmod +x \"$SHIM/curl\"",
+   "env": {
+    "HARNESS_KUBESCAPE_FILES": "k8s",
+    "HARNESS_KUBESCAPE_FRAMEWORKS": "nsa",
+    "HARNESS_KUBESCAPE_ARGS": "--controls-version v2.0.39",
+    "HARNESS_KUBESCAPE_BIN": "/nonexistent/kubescape",
+    "XDG_CACHE_HOME": "/nonexistent-har-cache"
+   },
+   "run": "direct",
+   "expect": {
+    "exit": 1,
+    "match": [
+     "could not read kubescape release v4\\.0\\.23",
+     "set HARNESS_KUBESCAPE_BIN"
+    ]
+   }
+  }
+ ]
+}
