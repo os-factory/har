@@ -21,6 +21,12 @@ export interface ModelUsageTotals {
   tokensOutput?: number;
   tokensCacheRead?: number;
   tokensCacheCreation?: number;
+  /**
+   * Subset of `tokensCacheCreation` written with the 1-hour TTL
+   * (Anthropic `ephemeral_1h_input_tokens`). Absent rows price all cache writes
+   * at the 5-minute rate.
+   */
+  tokensCacheCreation1h?: number;
   tokensTotal?: number;
   /** USD cost for this model row (reported by the agent or estimated via genai-prices). */
   costUsd?: number;
@@ -39,7 +45,8 @@ function providerHint(agentTool: string): string | undefined {
 
 /**
  * Map HAR token buckets to genai-prices semantics.
- * genai-prices treats `input_tokens` as the inclusive parent; cache read/write are subsets.
+ * genai-prices treats `input_tokens` as the inclusive parent; cache read/write are subsets,
+ * and `cache_write_1h_tokens` is a subset of `cache_write_tokens`.
  * Every modelBreakdown producer reports disjoint buckets (uncached input vs cache).
  */
 export function toGenaiPricesUsage(totals: ModelUsageTotals): {
@@ -47,15 +54,22 @@ export function toGenaiPricesUsage(totals: ModelUsageTotals): {
   output_tokens: number;
   cache_read_tokens: number;
   cache_write_tokens: number;
+  cache_write_1h_tokens?: number;
 } {
   const rawInput = num(totals.tokensInput);
   const cacheRead = num(totals.tokensCacheRead);
   const cacheWrite = num(totals.tokensCacheCreation);
+  const rawCacheWrite1h = num(totals.tokensCacheCreation1h);
+  const cacheWrite1h =
+    cacheWrite > 0 && rawCacheWrite1h > 0
+      ? Math.min(rawCacheWrite1h, cacheWrite)
+      : 0;
   return {
     input_tokens: rawInput + cacheRead + cacheWrite,
     output_tokens: num(totals.tokensOutput),
     cache_read_tokens: cacheRead,
     cache_write_tokens: cacheWrite,
+    ...(cacheWrite1h > 0 ? { cache_write_1h_tokens: cacheWrite1h } : {}),
   };
 }
 

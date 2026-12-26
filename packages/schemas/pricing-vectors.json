@@ -51,6 +51,28 @@
       "pricedWith": "genai-prices@0.2.5"
     },
     {
+      "provider": "claude_code",
+      "model": "claude-sonnet-4-5",
+      "tokensInput": 1200,
+      "tokensOutput": 800,
+      "tokensCacheRead": 45000,
+      "tokensCacheCreation": 3000,
+      "tokensCacheCreation1h": 3000,
+      "expectedCostUsd": 0.0471,
+      "pricedWith": "genai-prices@0.2.5"
+    },
+    {
+      "provider": "claude_code",
+      "model": "claude-opus-5-5",
+      "tokensInput": 2000,
+      "tokensOutput": 1000,
+      "tokensCacheRead": 40000,
+      "tokensCacheCreation": 10000,
+      "tokensCacheCreation1h": 6000,
+      "expectedCostUsd": 0.10400000000000001,
+      "pricedWith": "genai-prices@0.2.5"
+    },
+    {
       "provider": "codex",
       "model": "gpt-5",
       "tokensInput": 12000,
