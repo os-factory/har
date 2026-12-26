@@ -1,0 +1,8 @@
+id: no-console-log
+snapshots:
+  console.log("ready"):
+    labels:
+    - source: console.log("ready")
+      style: primary
+      start: 0
+      end: 20
