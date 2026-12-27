@@ -1,0 +1,58 @@
+{
+  "id": "jacoco",
+  "verificationStages": [
+    "coverage"
+  ],
+  "stages": [
+    {
+      "id": "coverage",
+      "kind": "test",
+      "description": "JaCoCo coverage rules of the repo's Maven or Gradle build, run in the slot the way its CI runs them",
+      "script": "stages/coverage.sh",
+      "requiresAgentId": true,
+      "artifacts": [
+        {
+          "path": ".har/artifacts/coverage",
+          "kind": "directory",
+          "description": "Every violated JaCoCo rule with its element, counter, value and limit, the line coverage, and the build log"
+        },
+        {
+          "path": ".har/artifacts/coverage/report.json",
+          "kind": "report"
+        }
+      ],
+      "tier": "full"
+    }
+  ],
+  "files": [
+    {
+      "src": ".har/stages/coverage.sh",
+      "dest": ".har/stages/coverage.sh",
+      "executable": true
+    },
+    {
+      "src": ".har/stages/JACOCO.md",
+      "dest": ".har/stages/JACOCO.md"
+    }
+  ],
+  "nextSteps": [
+    "jacoco: the stage runs the repo's build with its JaCoCo rules, `mvn -B -ntp verify` (./mvnw when the repo has one) or `gradle test jacocoTestCoverageVerification` (./gradlew when the repo has one). Set HARNESS_JACOCO_COMMAND in .har/harness.env when the repo's CI runs another command, and HARNESS_JACOCO_MIN_COVERAGE when the build has no coverage rule of its own",
+    "har env launch 1",
+    "./.har/stages/coverage.sh 1",
+    "Open .har/artifacts/coverage/report.json for the results",
+    "Read .har/stages/JACOCO.md for the adaptation guide",
+    "If the repo already checks coverage in CI, copy that command into .har/harness.env as described in Running it like the repo's CI in .har/stages/JACOCO.md, and report any weak CI setup to the person"
+  ],
+  "docsPath": ".har/stages/JACOCO.md",
+  "settings": [
+    "HARNESS_JACOCO_COMMAND",
+    "HARNESS_JACOCO_MIN_COVERAGE"
+  ],
+  "detect": {
+    "contents": [
+      { "path": "pom.xml", "pattern": "COVEREDRATIO|MISSEDCOUNT|MISSEDRATIO|COVEREDCOUNT" },
+      { "path": "build.gradle", "pattern": "violationRules" },
+      { "path": "build.gradle.kts", "pattern": "violationRules" }
+    ]
+  }
+}
