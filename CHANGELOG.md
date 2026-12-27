@@ -1,3 +1,9 @@
+## [2.39.0](https://github.com/os-factory/har/compare/v2.38.0...v2.39.0) (2026-12-27)
+
+### Features
+
+* **sonarcloud:** support SonarQube Server, Maven and Gradle, and the sonarqube name ([#847](https://github.com/os-factory/har/issues/847)) ([1133a2b](https://github.com/os-factory/har/commit/1133a2bcee0a78b9aea604dbf87ea2c3020e5dc4))
+
 ## [2.38.0](https://github.com/os-factory/har/compare/v2.37.0...v2.38.0) (2026-12-26)
 
 ### Features
