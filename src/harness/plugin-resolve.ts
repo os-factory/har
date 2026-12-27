@@ -38,7 +38,16 @@ export const PLUGIN_BUNDLE_CONFIG: BundleResolveConfig = {
  * - git: `github:org/repo`, `git+https://…`, `https://….git`
  */
 export function resolvePluginSource(spec: string, repoPath = '.'): ResolvedPluginSource {
-  return resolveBundleSource(spec, repoPath, PLUGIN_BUNDLE_CONFIG);
+  const local = listLocalPluginIds(repoPath).includes(spec);
+  return resolveBundleSource(local ? spec : canonicalPluginId(spec), repoPath, PLUGIN_BUNDLE_CONFIG);
+}
+
+/** Other names a bundled plugin is known by, e.g. the product name next to the id. */
+const BUNDLED_PLUGIN_ALIASES: Record<string, string> = { sonarqube: 'sonarcloud' };
+
+/** The bundled plugin id for `spec`, when `spec` is one of its other names. */
+export function canonicalPluginId(spec: string): string {
+  return BUNDLED_PLUGIN_ALIASES[spec] ?? spec;
 }
 
 function knownPluginsHint(repoPath: string): string {
