@@ -7,7 +7,7 @@ import {
   runLaunchPreflight,
 } from '../../src/core/slot-preflight';
 import type { SlotReadiness } from '../../src/harness/schema';
-import { allocateAppPorts, isPortInUse } from '../../src/core/slot-ports';
+import { allocateAppPorts, isPortInUse, pickFreePort } from '../../src/core/slot-ports';
 
 const tmpDirs: string[] = [];
 const TEST_PORT_OFFSET = (process.pid % 400) * 10;
@@ -387,5 +387,80 @@ describe('runLaunchPreflight', () => {
     expect(forced.ports?.frontend).toBe(TEST_FE_BASE + 10);
     expect(forced.ports?.api).toBe(TEST_API_BASE + 10);
     expect(forced.ports?.debug).toBe(TEST_DEBUG_BASE + 10);
+  });
+});
+
+describe('db port preflight', () => {
+  function freePortIn(base: number): number {
+    const port = pickFreePort(base, base + 60);
+    if (port === undefined) throw new Error(`no free test port in ${base}-${base + 60}`);
+    return port;
+  }
+
+  function writeEnv(repo: string, extra: string[]): void {
+    fs.writeFileSync(
+      path.join(repo, '.har', 'harness.env'),
+      [
+        'export HARNESS_PROJECT_NAME=test-project',
+        `export HARNESS_FE_BASE_PORT=${TEST_FE_BASE}`,
+        `export HARNESS_API_BASE_PORT=${TEST_API_BASE}`,
+        `export HARNESS_DEBUG_BASE_PORT=${TEST_DEBUG_BASE}`,
+        'export HARNESS_PORT_STEP=10',
+        'export HARNESS_AGENT_SLOT_MIN=1',
+        'export HARNESS_AGENT_SLOT_MAX=3',
+        ...extra,
+      ].join('\n') + '\n',
+    );
+  }
+
+  it('reports the db lane port from HARNESS_INFRA_PORT_LANES instead of the 15432 fallback', () => {
+    const repo = makeHarness({ infraDb: true });
+    const lanePort = freePortIn(20_000 + (process.pid % 400) * 10);
+    writeEnv(repo, [
+      'export HARNESS_INFRA_SERVICES="db"',
+      `export HARNESS_INFRA_PORT_LANES="db=${lanePort}:${lanePort}-${lanePort + 60}"`,
+    ]);
+    const readiness = inspectSlotReadiness(repo, 1, {
+      dockerContainers: [],
+      untrackedPaths: [],
+    });
+    expect(readiness.ports?.db).toBe(lanePort);
+  });
+
+  it('prefers the persisted AGENT_DB_PORT from .har/state/infra.env over the lane default', () => {
+    const repo = makeHarness({ infraDb: true });
+    const base = 23_000 + (process.pid % 400) * 10;
+    const lanePort = freePortIn(base);
+    const persistedPort = freePortIn(base + 100);
+    writeEnv(repo, [
+      'export HARNESS_INFRA_SERVICES="db"',
+      `export HARNESS_INFRA_PORT_LANES="db=${lanePort}:${lanePort}-${lanePort + 60}"`,
+    ]);
+    fs.mkdirSync(path.join(repo, '.har', 'state'), { recursive: true });
+    fs.writeFileSync(
+      path.join(repo, '.har', 'state', 'infra.env'),
+      `export AGENT_DB_PORT=${persistedPort}\n`,
+    );
+    const readiness = inspectSlotReadiness(repo, 1, {
+      dockerContainers: [],
+      untrackedPaths: [],
+    });
+    expect(readiness.ports?.db).toBe(persistedPort);
+  });
+
+  it('keeps the legacy HARNESS_DB_PORT_* triplet when no lane is declared', () => {
+    const repo = makeHarness({ infraDb: true });
+    const legacyPort = freePortIn(26_000 + (process.pid % 400) * 10);
+    writeEnv(repo, [
+      'export HARNESS_INFRA_SERVICES="db"',
+      `export HARNESS_DB_PORT_DEFAULT=${legacyPort}`,
+      `export HARNESS_DB_PORT_SCAN_START=${legacyPort}`,
+      `export HARNESS_DB_PORT_SCAN_END=${legacyPort + 10}`,
+    ]);
+    const readiness = inspectSlotReadiness(repo, 1, {
+      dockerContainers: [],
+      untrackedPaths: [],
+    });
+    expect(readiness.ports?.db).toBe(legacyPort);
   });
 });
