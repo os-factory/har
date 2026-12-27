@@ -18,8 +18,10 @@
 #                               (no branch parameter: analyzes as the main
 #                               branch), or a literal branch name
 #   HARNESS_SONAR_QG_TIMEOUT    seconds to wait for the quality gate (default 300)
-#   HARNESS_SONAR_SCANNER       scanner command (default: sonar-scanner on PATH,
-#                               else npx @sonar/scan)
+#   HARNESS_SONAR_SCANNER       scanner command (default: the build's own
+#                               Maven or Gradle Sonar task when the build
+#                               carries the Sonar settings; otherwise
+#                               sonar-scanner on PATH, else npx @sonar/scan)
 #
 # Prerequisite: har env launch <agent-id>
 # See: ./.har/stages/SONARCLOUD.md for the full adaptation guide.
@@ -51,10 +53,33 @@ if [ -z "${SONAR_TOKEN:-}" ]; then
   exit 1
 fi
 
+# A Maven or Gradle build that carries the Sonar settings runs the analysis
+# with its own Sonar task, as its CI does. So does a Maven project with no
+# sonar-project.properties (the scanner then keys it by groupId:artifactId).
+BUILD_TOOL=""
+if [ -z "${HARNESS_SONAR_SCANNER:-}" ]; then
+  if grep -Eqs 'sonar-maven-plugin|<sonar\.(projectKey|host\.url|organization)>' "$WORK_DIR/pom.xml"; then
+    BUILD_TOOL=maven
+  elif grep -qs "org.sonarqube" "$WORK_DIR/build.gradle" "$WORK_DIR/build.gradle.kts"; then
+    BUILD_TOOL=gradle
+  elif [ ! -f "$WORK_DIR/sonar-project.properties" ] && [ -f "$WORK_DIR/pom.xml" ]; then
+    BUILD_TOOL=maven
+  fi
+fi
+
 if [ -n "${HARNESS_SONAR_SCANNER:-}" ]; then
   # Intentionally word-split: the knob may hold a command plus arguments.
   # shellcheck disable=SC2206
   SCANNER=(${HARNESS_SONAR_SCANNER})
+elif [ "$BUILD_TOOL" = maven ]; then
+  if [ -x "$WORK_DIR/mvnw" ]; then SCANNER=(./mvnw); else SCANNER=(mvn); fi
+  # Compiled classes are analysis input for Java (sonar.java.binaries).
+  SCANNER+=(-B -ntp test-compile org.sonarsource.scanner.maven:sonar-maven-plugin:sonar)
+elif [ "$BUILD_TOOL" = gradle ]; then
+  if [ -x "$WORK_DIR/gradlew" ]; then SCANNER=(./gradlew); else SCANNER=(gradle); fi
+  # testClasses compiles main and test code first; a build with no Java
+  # classes task (Android) runs sonar alone, see the retry below.
+  SCANNER+=(--console=plain testClasses sonar)
 elif command -v sonar-scanner >/dev/null 2>&1; then
   SCANNER=(sonar-scanner)
 elif command -v npx >/dev/null 2>&1; then
@@ -70,7 +95,15 @@ else
 fi
 
 # SonarQube Server has no organizations: only SonarQube Cloud needs one.
-if [ ! -f "$WORK_DIR/sonar-project.properties" ] &&
+if [ "${SCANNER[0]}" = mvn ] || [ "${SCANNER[0]}" = gradle ]; then
+  if ! command -v "${SCANNER[0]}" >/dev/null 2>&1; then
+    echo "Error: this $BUILD_TOOL project has no ${SCANNER[0]} on PATH and no wrapper." >&2
+    echo "  Install ${SCANNER[0]}, or set HARNESS_SONAR_SCANNER in .har/harness.env." >&2
+    exit 1
+  fi
+fi
+
+if [ -z "$BUILD_TOOL" ] && [ ! -f "$WORK_DIR/sonar-project.properties" ] &&
    { [ -z "${HARNESS_SONAR_PROJECT_KEY:-}" ] ||
      { [ -z "${HARNESS_SONAR_HOST_URL:-}" ] && [ -z "${HARNESS_SONAR_ORGANIZATION:-}" ]; }; }; then
   echo "Error: no sonar-project.properties in the worktree, and the project is not set in" >&2
@@ -91,7 +124,8 @@ ISSUES_JSON="$ARTIFACT_DIR/issues.json"
 SCANNER_WORK_DIR="$ARTIFACT_DIR/scannerwork"
 # A scan that fails early leaves the previous report-task.txt behind: drop it so
 # a failed run never reads the last run's gate.
-rm -f "$GATE_JSON" "$ISSUES_JSON" "$SCANNER_WORK_DIR/report-task.txt"
+rm -f "$GATE_JSON" "$ISSUES_JSON" "$SCANNER_WORK_DIR/report-task.txt" \
+  "$WORK_DIR/target/sonar/report-task.txt" "$WORK_DIR/build/sonar/report-task.txt"
 
 # ── Analysis parameters ───────────────────────────────────────────────────────
 BRANCH_MODE="${HARNESS_SONAR_BRANCH:-auto}"
@@ -104,11 +138,11 @@ case "$BRANCH_MODE" in
 esac
 
 ARGS=(
-  "-Dsonar.projectBaseDir=$WORK_DIR"
-  "-Dsonar.working.directory=$SCANNER_WORK_DIR"
   "-Dsonar.qualitygate.wait=true"
   "-Dsonar.qualitygate.timeout=${HARNESS_SONAR_QG_TIMEOUT:-300}"
 )
+# Maven and Gradle know their own base and working directories (per module).
+[ -z "$BUILD_TOOL" ] && ARGS+=("-Dsonar.projectBaseDir=$WORK_DIR" "-Dsonar.working.directory=$SCANNER_WORK_DIR")
 [ -n "${HARNESS_SONAR_ORGANIZATION:-}" ] && ARGS+=("-Dsonar.organization=$HARNESS_SONAR_ORGANIZATION")
 [ -n "${HARNESS_SONAR_PROJECT_KEY:-}" ] && ARGS+=("-Dsonar.projectKey=$HARNESS_SONAR_PROJECT_KEY")
 [ -n "${HARNESS_SONAR_HOST_URL:-}" ] && ARGS+=("-Dsonar.host.url=$HARNESS_SONAR_HOST_URL")
@@ -122,6 +156,13 @@ START=$(now_ms)
 set +e
 ( cd "$WORK_DIR" && "${SCANNER[@]}" "${ARGS[@]}" ) >"$SCAN_LOG" 2>&1
 SCANNER_EXIT=$?
+if [ "$BUILD_TOOL" = gradle ] && [ "$SCANNER_EXIT" != 0 ] && grep -q "Task 'testClasses' not found" "$SCAN_LOG"; then
+  WITHOUT=(); for word in "${SCANNER[@]}"; do [ "$word" = testClasses ] || WITHOUT+=("$word"); done
+  SCANNER=("${WITHOUT[@]}")
+  log "No testClasses task in this build: running ${SCANNER[*]}"
+  ( cd "$WORK_DIR" && "${SCANNER[@]}" "${ARGS[@]}" ) >"$SCAN_LOG" 2>&1
+  SCANNER_EXIT=$?
+fi
 set -e
 
 # Surface the scan tail so failures are diagnosable without opening the log
@@ -129,6 +170,9 @@ tail -15 "$SCAN_LOG" | sed 's/^/    /' >&2
 
 # ── Fetch the quality gate and new-code issues (best effort) ─────────────────
 REPORT_TASK="$SCANNER_WORK_DIR/report-task.txt"
+for candidate in "$WORK_DIR/target/sonar/report-task.txt" "$WORK_DIR/build/sonar/report-task.txt"; do
+  [ -n "$BUILD_TOOL" ] && [ -f "$candidate" ] && REPORT_TASK="$candidate"
+done
 if [ -f "$REPORT_TASK" ]; then
   REPORT_TASK="$REPORT_TASK" GATE_JSON="$GATE_JSON" ISSUES_JSON="$ISSUES_JSON" \
   SONAR_BRANCH="$BRANCH_NAME" node -e '

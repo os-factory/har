@@ -31,6 +31,20 @@ sonar-scanner \
 With no `sonar-scanner` on PATH the stage runs `npx @sonar/scan` instead, which
 downloads the scanner engine and a Java runtime on first use (cached in `~/.sonar`).
 
+**Maven and Gradle.** When the build carries the Sonar settings (`pom.xml` with
+`sonar-maven-plugin` or `sonar.*` properties, or `build.gradle(.kts)` applying
+`org.sonarqube`), the stage runs the build's own Sonar task, as CI does, and
+reads the project key and server from the build:
+
+```bash
+./mvnw -B -ntp test-compile org.sonarsource.scanner.maven:sonar-maven-plugin:sonar   # or mvn
+./gradlew --console=plain testClasses sonar                                          # or gradle
+```
+
+A Maven project with no `sonar-project.properties` runs the same way. A Gradle
+build with no `testClasses` task (Android) runs `sonar` alone. Set
+`HARNESS_SONAR_SCANNER` for anything else, for example a .NET project.
+
 Artifacts land under `.har/artifacts/code-quality/` in the **main repo root**:
 
 | File | Contents |
@@ -101,7 +115,7 @@ Set in `.har/harness.env` (non-secret values only):
 | `HARNESS_SONAR_REGION` | empty (EU) | `us` for the US instance |
 | `HARNESS_SONAR_BRANCH` | `auto` | `auto` (slot branch), `off`, or a literal branch name |
 | `HARNESS_SONAR_QG_TIMEOUT` | `300` | Seconds to wait for SonarQube Cloud to compute the gate |
-| `HARNESS_SONAR_SCANNER` | `sonar-scanner`, else `npx --yes @sonar/scan@5` | Scanner command |
+| `HARNESS_SONAR_SCANNER` | the build's Maven or Gradle Sonar task when it carries the Sonar settings, else `sonar-scanner`, else `npx --yes @sonar/scan@5` | Scanner command |
 
 `SONAR_TOKEN` comes from the environment only.
 
@@ -116,8 +130,8 @@ Set in `.har/harness.env` (non-secret values only):
   property at it, e.g. `sonar.javascript.lcov.reportPaths=coverage/lcov.info`.
   Without one, new code counts as 0% covered and the default gate fails.
 - **Compiled languages.** Java/Kotlin need compiled classes
-  (`sonar.java.binaries`); C/C++ need a compilation database. Build first, or
-  run the Maven/Gradle Sonar plugin by setting `HARNESS_SONAR_SCANNER`.
+  (`sonar.java.binaries`), which the Maven and Gradle tasks above compile. C/C++
+  need a compilation database: build first, then run the scanner.
 - **Baseline.** If the gate fails on existing debt, keep `code-quality` out of
   `verificationStages` in `.har/stages.json` and run it by hand until the
   baseline is clean.

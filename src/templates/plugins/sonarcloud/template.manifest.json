@@ -77,6 +77,11 @@
     "packageDependencies": [
       "@sonar/scan",
       "sonarqube-scanner"
+    ],
+    "contents": [
+      { "path": "pom.xml", "pattern": "sonar-maven-plugin|<sonar\\.(projectKey|host\\.url|organization)>" },
+      { "path": "build.gradle", "pattern": "org\\.sonarqube" },
+      { "path": "build.gradle.kts", "pattern": "org\\.sonarqube" }
     ]
   }
 }
