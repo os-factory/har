@@ -7,7 +7,7 @@
   "stage": {
     "id": "code-quality",
     "kind": "test",
-    "description": "SonarQube Cloud (SonarCloud) analysis of the session worktree — fails when the quality gate fails",
+    "description": "SonarQube Cloud (SonarCloud) or SonarQube Server analysis of the session worktree — fails when the quality gate fails",
     "script": "stages/code-quality.sh",
     "requiresAgentId": true,
     "reuse": false,
@@ -52,6 +52,7 @@
   ],
   "nextSteps": [
     "Set sonar.organization and sonar.projectKey in sonar-project.properties (SonarQube Cloud → your project → Information)",
+    "On SonarQube Server: set HARNESS_SONAR_HOST_URL in .har/harness.env instead of an organization (see 'SonarQube Server' in .har/stages/SONARCLOUD.md)",
     "In SonarQube Cloud, turn off Automatic Analysis for the project (Administration → Analysis Method) — it conflicts with scanner runs",
     "export SONAR_TOKEN=<token>   # in your shell, never in .har/harness.env",
     "har env launch 1",

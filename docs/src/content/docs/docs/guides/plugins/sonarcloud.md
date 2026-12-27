@@ -1,6 +1,6 @@
 ---
-title: "SonarQube Cloud"
-description: "SonarQube Cloud (SonarCloud) analysis of the session worktree — fails when the quality gate fails."
+title: "SonarQube (Cloud and Server)"
+description: "SonarQube Cloud (SonarCloud) or SonarQube Server analysis of the session worktree. Fails when the quality gate fails."
 ---
 
 ```bash
@@ -17,14 +17,18 @@ This adds:
 - a CI workflow running the official `sonarqube-scan-action` when `--with-ci` is
   passed (skipped by default).
 
+The plugin works with SonarQube Cloud and with a self-hosted SonarQube Server.
+For a server, set `HARNESS_SONAR_HOST_URL` in `.har/harness.env`; no
+organization is needed.
+
 The stage needs `SONAR_TOKEN` in the environment (never in `.har/harness.env`)
 and Automatic Analysis turned off for the project. It runs `sonar-scanner` when
 it is on PATH, otherwise `npx @sonar/scan`. Each slot is analyzed as its own
 SonarQube Cloud branch, so agent runs never overwrite the main branch's
-analysis; branch analysis of private projects needs a paid plan. The gate
-status and the open issues on new code land under
-`.har/artifacts/code-quality/`.
+analysis; branch analysis needs a paid SonarQube Cloud plan for private
+projects, or Developer Edition and above on SonarQube Server. The gate status
+and the open issues on new code land under `.har/artifacts/code-quality/`.
 
 Unlike the other security plugins, this stage is not offline: the scanner
-uploads the analyzed code to SonarQube Cloud. `har onboard` adds it when the
-repository already has a `sonar-project.properties`.
+uploads the analyzed code to SonarQube Cloud or your server. `har onboard` adds
+it when the repository already has a `sonar-project.properties`.

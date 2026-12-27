@@ -1,12 +1,13 @@
-# SonarQube Cloud Code-Quality Stage
+# SonarQube Code-Quality Stage (Cloud and Server)
 
-The `code-quality` stage analyzes the agent's session worktree with
-[SonarQube Cloud](https://sonarcloud.io) (formerly SonarCloud) and fails
-verification when the project's **quality gate** fails. Full verify
-(`verify --full`) runs it once it is listed in the verify plan (the `verify` line, or `verificationStages`).
+The `code-quality` stage analyzes the agent's session worktree with [SonarQube
+Cloud](https://sonarcloud.io) (formerly SonarCloud) or a self-hosted SonarQube
+Server, and fails verification when the project's **quality gate** fails. Full
+verify (`verify --full`) runs it once it is listed in the verify plan (the
+`verify` line, or `verificationStages`).
 
 Unlike the other security plugins, this stage is not offline: the scanner
-**uploads the analyzed source code to SonarQube Cloud**, and the quality gate is
+**uploads the analyzed source code to SonarQube Cloud or your server**, and the quality gate is
 computed there. Install it only for projects that already analyze on SonarQube
 Cloud (or a SonarQube Server you run).
 
@@ -73,6 +74,20 @@ error. Then pick one of:
 - `HARNESS_SONAR_BRANCH=off` — no branch parameter, so every agent run
   **replaces the main branch's analysis**. Only do this on a scratch project
   dedicated to agents, never on the project your CI reports to.
+
+## SonarQube Server
+
+Set `HARNESS_SONAR_HOST_URL` in `.har/harness.env` to the server's URL. It
+overrides any `sonar.host.url` in `sonar-project.properties`. A server has no
+organizations, so the project key from `sonar-project.properties` or
+`HARNESS_SONAR_PROJECT_KEY` is enough. Create the token on the server under
+*My Account → Security*.
+
+Branch analysis needs Developer Edition or above. On Community Build the scan
+fails with a `sonar.branch.name` error, and the stage says so. Set
+`HARNESS_SONAR_BRANCH=off` there, together with
+`HARNESS_SONAR_PROJECT_KEY=<key>-agents`, so agent runs go to a project of their
+own and never replace the analysis your CI reports to.
 
 ## Configuration
 

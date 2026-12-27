@@ -1,8 +1,9 @@
-# SonarQube Cloud plugin
+# SonarQube plugin (Cloud and Server)
 
-Add a SonarQube Cloud (formerly SonarCloud) stage to your harness so agents see
-the project's quality gate (bugs, vulnerabilities, code smells, coverage and
-duplication on new code) before the change lands.
+Add a SonarQube stage to your harness so agents see the project's quality gate
+(bugs, vulnerabilities, code smells, coverage and duplication on new code)
+before the change lands. It works with SonarQube Cloud (formerly SonarCloud) and
+with a self-hosted SonarQube Server.
 
 ```bash
 har env add-plugin sonarcloud            # --with-ci to include the GitHub workflow
@@ -24,12 +25,14 @@ runs it, never "already passed on this tree".
 
 ## Requirements
 
-- A SonarQube Cloud project with **Automatic Analysis turned off**
+- A SonarQube Cloud project with **Automatic Analysis turned off**, or a project
+  on your SonarQube Server (set `HARNESS_SONAR_HOST_URL`)
 - `SONAR_TOKEN` exported in your shell (never in `.har/harness.env`)
 - `sonar-scanner` on PATH, or Node.js (the stage falls back to `npx @sonar/scan`)
 
-The scanner uploads the analyzed code to SonarQube Cloud. Branch analysis of
-private projects needs a paid plan — see `.har/stages/SONARCLOUD.md`.
+The scanner uploads the analyzed code to SonarQube Cloud or your server. Branch
+analysis needs a paid SonarQube Cloud plan for private projects, or Developer
+Edition and above on SonarQube Server — see `.har/stages/SONARCLOUD.md`.
 
 ## Quick start after install
 

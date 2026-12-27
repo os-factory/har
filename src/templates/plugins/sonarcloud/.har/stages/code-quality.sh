@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SonarQube Cloud (SonarCloud) analysis + quality gate for an agent slot.
+# SonarQube Cloud or SonarQube Server analysis + quality gate for an agent slot.
 # Runs the SonarScanner over the session worktree, waits for the quality gate,
 # then saves the gate status and the open issues on new code as JSON.
 # Outputs JSON to stdout, human-readable progress to stderr.
@@ -44,8 +44,8 @@ WORK_DIR="${WORK_DIR:?No slot work dir for agent ${AGENT_ID} — run har env lau
 # ── Preflight ─────────────────────────────────────────────────────────────────
 if [ -z "${SONAR_TOKEN:-}" ]; then
   echo "Error: SONAR_TOKEN is not set." >&2
-  echo "  Create a token in SonarQube Cloud (My Account → Security, or a scoped" >&2
-  echo "  organization token) with Execute Analysis on the project, then export it" >&2
+  echo "  Create a token in SonarQube Cloud or your SonarQube Server (My Account →" >&2
+  echo "  Security, or a scoped token) with Execute Analysis on the project, then export it" >&2
   echo "  in the shell that runs har:  export SONAR_TOKEN=<token>" >&2
   echo "  Do not put it in .har/harness.env — that file is committed." >&2
   exit 1
@@ -69,11 +69,14 @@ else
   exit 1
 fi
 
+# SonarQube Server has no organizations: only SonarQube Cloud needs one.
 if [ ! -f "$WORK_DIR/sonar-project.properties" ] &&
-   { [ -z "${HARNESS_SONAR_ORGANIZATION:-}" ] || [ -z "${HARNESS_SONAR_PROJECT_KEY:-}" ]; }; then
-  echo "Error: no sonar-project.properties in the worktree and HARNESS_SONAR_ORGANIZATION /" >&2
-  echo "  HARNESS_SONAR_PROJECT_KEY are not both set. Add sonar.organization and" >&2
-  echo "  sonar.projectKey to sonar-project.properties (see .har/stages/SONARCLOUD.md)." >&2
+   { [ -z "${HARNESS_SONAR_PROJECT_KEY:-}" ] ||
+     { [ -z "${HARNESS_SONAR_HOST_URL:-}" ] && [ -z "${HARNESS_SONAR_ORGANIZATION:-}" ]; }; }; then
+  echo "Error: no sonar-project.properties in the worktree, and the project is not set in" >&2
+  echo "  .har/harness.env. Set HARNESS_SONAR_PROJECT_KEY, plus HARNESS_SONAR_ORGANIZATION" >&2
+  echo "  for SonarQube Cloud or HARNESS_SONAR_HOST_URL for SonarQube Server, or put the" >&2
+  echo "  same values in sonar-project.properties (see .har/stages/SONARCLOUD.md)." >&2
   exit 1
 fi
 
