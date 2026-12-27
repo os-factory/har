@@ -1,3 +1,9 @@
+## [2.40.0](https://github.com/os-factory/har/compare/v2.39.0...v2.40.0) (2026-12-27)
+
+### Features
+
+* add JaCoCo plugin ([#848](https://github.com/os-factory/har/issues/848)) ([cf6d014](https://github.com/os-factory/har/commit/cf6d014eb7ed45b4f92f61b83c2535a0117a4f9a))
+
 ## [2.39.0](https://github.com/os-factory/har/compare/v2.38.0...v2.39.0) (2026-12-27)
 
 ### Features
