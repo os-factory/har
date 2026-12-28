@@ -101,7 +101,7 @@ const quote = (s) => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\'
 if (/(^|[\s/])(py\.test|pytest)(\s|$)/.test(command) && !/--junit-?xml/.test(command)) command += ` --junitxml=${quote(junit)}`;
 scope.command = command;
 
-// JUnit XML from an earlier run would be read as this run's: only files written from now on count.
+// JUnit XML from an earlier run would be read as this run's: only files this run creates or changes count.
 const SKIP = new Set(['.git', 'node_modules', '.venv', 'venv', '.tox', '.nox', '.har', '.gradle', '.idea', '__pycache__', '.mypy_cache', '.pytest_cache']);
 const walk = (dir, depth, out) => {
   if (depth > 10) return out;
@@ -114,7 +114,9 @@ const walk = (dir, depth, out) => {
   }
   return out;
 };
-const since = Date.now() - 1000;
+const sig = (f) => { try { const st = fs.statSync(f); return `${st.mtimeMs}:${st.size}`; } catch { return ''; } };
+const before = new Map(walk(env.WORK_DIR, 0, []).map((f) => [f, sig(f)]));
+fs.rmSync(junit, { force: true });
 
 log(`${command} (BASE_URL=${env.BASE_URL}, log: .har/artifacts/selenium-e2e/selenium.log)`);
 const fd = fs.openSync(env.RUN_LOG, 'w');
@@ -130,7 +132,7 @@ const attr = (tag, name) => { const m = tag.match(new RegExp(`\\s${name}\\s*=\\s
 const firstLine = (s) => (s || '').split('\n').map((l) => l.trim()).find(Boolean) || '';
 const rel = (f) => path.relative(f.startsWith(env.WORK_DIR) ? env.WORK_DIR : path.dirname(env.ARTIFACT_DIR), f);
 const reports = [...new Set([...walk(env.WORK_DIR, 0, []), ...(fs.existsSync(junit) ? [junit] : [])])].filter((f) => {
-  try { return fs.statSync(f).mtimeMs >= since && /<(testsuites?|testcase)[\s>]/.test(fs.readFileSync(f, 'utf8').slice(0, 4000)); } catch { return false; }
+  try { return before.get(f) !== sig(f) && /<(testsuites?|testcase)[\s>]/.test(fs.readFileSync(f, 'utf8').slice(0, 4000)); } catch { return false; }
 });
 const tests = new Map();
 for (const f of reports) {

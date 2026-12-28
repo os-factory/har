@@ -99,7 +99,7 @@
   },
   {
    "kind": "fail",
-   "name": "pytest: the stage adds --junitxml and lists the failing browser test",
+   "name": "pytest: the stage adds --junitxml, lists the failing browser test, and skips a report from an earlier run",
    "env": {
     "HARNESS_SELENIUM_COMMAND": "./extra/pytest -m selenium"
    },
@@ -111,7 +111,8 @@
      "1 of 3 Selenium tests failed: tests\\.test_checkout\\.TestCheckout\\.test_pay_button\\[chrome\\]: selenium\\.common\\.exceptions\\.TimeoutException",
      "\"skipped\": 1"
     ]
-   }
+   },
+   "setup": "mkdir -p test-results && printf '<testsuites><testcase classname=\"test\" name=\"from an earlier run\"><failure message=\"old\"/></testcase></testsuites>' > test-results/junit.xml"
   },
   {
    "kind": "fail",
