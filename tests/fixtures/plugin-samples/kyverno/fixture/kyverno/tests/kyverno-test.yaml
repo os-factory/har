@@ -1,0 +1,30 @@
+apiVersion: cli.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: platform-policies
+policies:
+  - ../policies/require-team-label.yaml
+  - ../policies/disallow-latest-tag.yaml
+resources:
+  - resources.yaml
+results:
+  - policy: require-team-label
+    rule: check-team
+    kind: Deployment
+    resources: [good, latest]
+    result: pass
+  - policy: require-team-label
+    rule: check-team
+    kind: Deployment
+    resources: [unlabelled]
+    result: fail
+  - isValidatingPolicy: true
+    policy: disallow-latest-tag
+    kind: Deployment
+    resources: [good, unlabelled]
+    result: pass
+  - isValidatingPolicy: true
+    policy: disallow-latest-tag
+    kind: Deployment
+    resources: [latest]
+    result: fail
