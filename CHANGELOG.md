@@ -1,3 +1,9 @@
+## [2.41.0](https://github.com/os-factory/har/compare/v2.40.0...v2.41.0) (2026-12-28)
+
+### Features
+
+* add SpotBugs plugin ([#850](https://github.com/os-factory/har/issues/850)) ([efd8579](https://github.com/os-factory/har/commit/efd8579c14db9a1aab41607fcb23c1455866adf6))
+
 ## [2.40.0](https://github.com/os-factory/har/compare/v2.39.0...v2.40.0) (2026-12-27)
 
 ### Features
