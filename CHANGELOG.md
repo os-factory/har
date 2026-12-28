@@ -1,3 +1,9 @@
+## [2.44.0](https://github.com/os-factory/har/compare/v2.43.0...v2.44.0) (2026-12-28)
+
+### Features
+
+* **plugins:** add the Selenium plugin ([#854](https://github.com/os-factory/har/issues/854)) ([d131e9e](https://github.com/os-factory/har/commit/d131e9e1ea2ec752cb9177063312f80346560959))
+
 ## [2.43.0](https://github.com/os-factory/har/compare/v2.42.0...v2.43.0) (2026-12-28)
 
 ### Features
