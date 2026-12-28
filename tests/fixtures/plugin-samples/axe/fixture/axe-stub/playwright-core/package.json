@@ -1,0 +1,1 @@
+{ "name": "playwright-core", "version": "1.66.1", "main": "index.js", "bin": { "playwright-core": "cli.js" } }

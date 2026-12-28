@@ -49,5 +49,13 @@
     "Optional, in .har/harness.env: HARNESS_CLEARANCE_GATE=must-fix|should-fix|nit (default must-fix)",
     "Read .har/stages/CLEARANCE.md for decisions, declined findings, and what a run sends"
   ],
-  "docsPath": ".har/stages/CLEARANCE.md"
+  "docsPath": ".har/stages/CLEARANCE.md",
+  "settings": [
+    {
+      "key": "HARNESS_CLEARANCE_GATE",
+      "values": ["must-fix", "should-fix", "nit"]
+    },
+    "HARNESS_CLEARANCE_TIMEOUT_MS",
+    "HARNESS_CLEARANCE_BIN"
+  ]
 }

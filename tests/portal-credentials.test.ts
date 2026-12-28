@@ -39,15 +39,17 @@ afterEach(() => {
 });
 
 describe('portal credentials store', () => {
-  it('round-trips credentials and writes the file 0600', () => {
+  it('round-trips credentials into the login store (0600), never into the 1.x credentials file', () => {
     writePortalCredentials({
       portalUrl: 'https://portal.example.com',
       token: 'har_ingest_x',
       workspace: 'acme',
       createdAt: '2026-01-01T00:00:00.000Z',
     });
-    const mode = fs.statSync(tmpFile).mode & 0o777;
+    const mode = fs.statSync(path.join(path.dirname(tmpFile), 'kerno-orgs.json')).mode & 0o777;
     expect(mode).toBe(0o600);
+    // An older CLI reads that file: it must not find a login there.
+    expect(fs.existsSync(tmpFile)).toBe(false);
     expect(readPortalCredentials()).toMatchObject({
       portalUrl: 'https://portal.example.com',
       token: 'har_ingest_x',

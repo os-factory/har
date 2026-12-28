@@ -36,7 +36,7 @@ whether a verification stage runs on every `har env verify` or only on `--full`.
 files: a ticket, a server's analysis, any remote service. A pipeline gate does not
 repeat a line that already passed on the same files, but that pass says nothing
 about input that may have changed since, so a line that needs such a stage always
-runs. The ticket-review, sonarcloud and clearance plugins set it; `har env maintain` adds it to
+runs. The ticket-review, sonarcloud and coderabbit plugins set it; `har env maintain` adds it to
 those plugins' stages when they were installed before it existed.
 
 ## Stage time limit
@@ -156,27 +156,16 @@ Control uses the same list to render the expected pipeline.
 
 ## Install plugins
 
-Framework integrations (Playwright, Cypress, RocketSim, Kerno, Gitleaks, Hadolint, Trivy, Semgrep, SonarQube Cloud, OWASP ZAP, ticket review, Clearance, …)
+Framework integrations (Playwright, Cypress, Gitleaks, Semgrep, Trivy and many more)
 ship as **plugins**. They install files and register stages — agents still only
 talk to the stage registry.
 
 ```bash
-har env add-plugin --list
-har env add-plugin playwright
-har env add-plugin cypress
-har env add-plugin rocketsim
-har env add-plugin kerno
-har env add-plugin gitleaks
-har env add-plugin hadolint
-har env add-plugin trivy
-har env add-plugin semgrep
-har env add-plugin sonarcloud
-har env add-plugin zap
-har env add-plugin ticket-review
-har env add-plugin clearance
+har env add-plugin --list        # the plugins this HAR ships
+har env add-plugin <id>          # install one, e.g. playwright
 ```
 
-See [Plugins](/docs/guides/plugins/) for details.
+Each bundled plugin has its own page under [Plugins](/docs/guides/plugins/).
 
 ## Custom stages
 

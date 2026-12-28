@@ -77,16 +77,19 @@ const pluginIds = fs
   .map((entry) => path.join(pluginRoot, entry.name, 'template.manifest.json'))
   .filter((manifestPath) => fs.existsSync(manifestPath))
   .map((manifestPath) => JSON.parse(fs.readFileSync(manifestPath, 'utf8')).id);
-requireTerms(
-  docs.stages,
-  pluginIds.map((value) => `add-plugin ${value}`),
-  'Stages guide',
-);
-requireTerms(
-  docs.plugins,
-  pluginIds.map((value) => `add-plugin ${value}`),
-  'Plugins guide',
-);
+// Each bundled plugin has its own page (#780); no shared page lists them.
+for (const id of pluginIds) {
+  const page = `${docsRoot}/guides/plugins/${id}.md`;
+  if (!fs.existsSync(path.join(root, page))) {
+    failures.push(`Plugin ${id} has no page: add ${page}`);
+    continue;
+  }
+  requireTerms(read(page), [`add-plugin ${id}`], `Plugin page ${id}.md`);
+}
+for (const file of fs.readdirSync(path.join(root, docsRoot, 'guides/plugins'))) {
+  const id = file.replace(/\.md$/, '');
+  if (!pluginIds.includes(id)) failures.push(`${docsRoot}/guides/plugins/${file} documents no bundled plugin`);
+}
 
 const mcpTools = [
   ...read('src/mcp/server.ts').matchAll(/name:\s*'(har_[a-z_]+)'/g),

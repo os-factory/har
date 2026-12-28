@@ -1,0 +1,58 @@
+{
+  "id": "ast-grep",
+  "verificationStages": [
+    "ast-grep-scan"
+  ],
+  "stages": [
+    {
+      "id": "ast-grep-scan",
+      "kind": "test",
+      "description": "ast-grep scan with the repo's sgconfig.yml rules on the slot, failing on matches at error severity",
+      "script": "stages/ast-grep-scan.sh",
+      "requiresAgentId": true,
+      "artifacts": [
+        {
+          "path": ".har/artifacts/ast-grep-scan",
+          "kind": "directory",
+          "description": "Every ast-grep match with rule, severity, file and line, and the log"
+        },
+        {
+          "path": ".har/artifacts/ast-grep-scan/report.json",
+          "kind": "report"
+        }
+      ],
+      "tier": "quick"
+    }
+  ],
+  "files": [
+    {
+      "src": ".har/stages/ast-grep-scan.sh",
+      "dest": ".har/stages/ast-grep-scan.sh",
+      "executable": true
+    },
+    {
+      "src": ".har/stages/AST-GREP.md",
+      "dest": ".har/stages/AST-GREP.md"
+    }
+  ],
+  "nextSteps": [
+    "ast-grep: the stage runs ast-grep scan with the repo's sgconfig.yml. Set HARNESS_AST_GREP_ARGS in .har/harness.env to the options and paths the repo's CI passes, such as --config or --error=<rule>, and HARNESS_AST_GREP_TEST=1 when CI also runs ast-grep test. The stage downloads the ast-grep version HARNESS_AST_GREP_VERSION names once into ~/.cache/har/ast-grep, checked against the npm registry's SHA-512",
+    "har env launch 1",
+    "./.har/stages/ast-grep-scan.sh 1",
+    "Open .har/artifacts/ast-grep-scan/report.json for the results",
+    "Read .har/stages/AST-GREP.md for the adaptation guide",
+    "If the repo already runs ast-grep in CI, copy that setup into .har/harness.env as described in Running it like the repo's CI in .har/stages/AST-GREP.md, and report any weak CI setup to the person"
+  ],
+  "docsPath": ".har/stages/AST-GREP.md",
+  "settings": [
+    "HARNESS_AST_GREP_VERSION",
+    "HARNESS_AST_GREP_BIN",
+    "HARNESS_AST_GREP_TEST",
+    "HARNESS_AST_GREP_ARGS"
+  ],
+  "detect": {
+    "paths": [
+      "sgconfig.yml"
+    ]
+  }
+}

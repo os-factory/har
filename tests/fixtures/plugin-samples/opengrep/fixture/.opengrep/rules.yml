@@ -1,0 +1,11 @@
+rules:
+  - id: no-os-system
+    pattern: os.system(...)
+    message: os.system runs a shell command; use subprocess.run with a list of arguments.
+    languages: [python]
+    severity: ERROR
+  - id: no-eval
+    pattern: eval(...)
+    message: eval runs arbitrary code.
+    languages: [python]
+    severity: WARNING

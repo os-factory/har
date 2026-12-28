@@ -56,6 +56,15 @@ export function matchPluginDetect(repoPath: string, detect: PluginDetect, depend
       if (deps.has(name)) reasons.push(`${name} in package.json`);
     }
   }
+  for (const { path: rel, pattern } of detect.contents ?? []) {
+    let text: string;
+    try {
+      text = fs.readFileSync(path.join(repoPath, rel), 'utf8');
+    } catch {
+      continue;
+    }
+    if (new RegExp(pattern, 'm').test(text)) reasons.push(rel);
+  }
   return reasons;
 }
 

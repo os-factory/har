@@ -174,6 +174,7 @@ from that list when you fix it, never add one.
 | Destination add/list/remove/test (presets, opt-in flags) | `src/core/telemetry-destinations.ts`, `src/cli/commands/telemetry-destination.ts` |
 | Session OTel resource attributes (`session.id`, `factory.*`, `vcs.*`; no `har.*`) | `src/core/telemetry-env.ts` |
 | Verification spans (`cicd.pipeline.run`, per-stage task spans) | `src/core/verification-spans.ts` |
+| Commits made past the commit gate (`HAR_SKIP_GATE=1`, `--no-verify`): record store and pre-commit mark / detection in post-commit / `CommitGateSkip` record and backfill | `src/core/gate-skips.ts` / `src/core/hooks.ts` (`detectGateSkip`, `recordGateSkipForHead`) / `src/core/ingest-publish.ts`, `src/core/hq-backfill.ts` |
 | Factory Commits proof adapter (mode, predicate, attest, notes, trailers) | `src/core/proof.ts`; hooks wiring in `src/core/hooks.ts` |
 | `har proof verify --covers` / `--wait` (does the head's own proof cover a policy and stage; fetch notes until it arrives; `ProofSource` seam for other proof stores) | `src/core/proof-verify.ts` |
 | Publishing proofs (Kerno right after a passing full verify, `sendVerifiedProof`; pre-push hook, `har proof publish`, verify of a pushed HEAD, complete leftovers): notes via `git factory sync`, queued Kerno proofs flushed | `src/core/proof-publish.ts`; selective flush in `src/core/ingest-queue.ts` (`flushQueuedIngestEntries`) |
@@ -265,7 +266,7 @@ Intentional holes (human-only, no MCP tool):
 - Stack-specific stages or MCP tools in core (Playwright, Cypress, migrations, etc.)
 - Implementing line apply by calling `applyPlugin` / `patchStageRegistry` — those exist to widen the verify plan; a line must never
 - Adding a line's gate stages to `verificationStages` or to the `verify` line's gate (that is a verification plugin, not a line). Only the `verify` line joins verify
-- A plugin that does or asks for more than producing evidence: a stage that pushes, comments, edits a PR or ticket, or calls a model, or `nextSteps`/`sessionNotes`/stage output that ask the agent to open or paste into a PR, push or complete. PR and handoff rules belong in each team's AGENTS.md. See [Writing a plugin](docs/src/content/docs/docs/guides/plugins.md#writing-a-plugin); `tests/plugin-contract.test.ts` checks bundled plugins
+- A plugin that does or asks for more than producing evidence: a stage that pushes, comments, edits a PR or ticket, or calls a model API itself (running a vendor analysis tool such as the CodeRabbit CLI is fine when its docs say what it sends), or `nextSteps`/`sessionNotes`/stage output that ask the agent to open or paste into a PR, push or complete. PR and handoff rules belong in each team's AGENTS.md. See [Writing a plugin](docs/src/content/docs/docs/guides/plugins.md#writing-a-plugin); `tests/plugin-contract.test.ts` checks bundled plugins
 - `harness/` importing from `core/` — keeps the contract layer independent
 - Domain types or HAR concepts in `utils/`
 - Deep barrel re-exports inside `src/` — prefer explicit imports; public surface is `run-service.ts` / `run.ts`

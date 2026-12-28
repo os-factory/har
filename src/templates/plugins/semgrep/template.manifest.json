@@ -50,6 +50,9 @@
     "CI: set the SEMGREP_APP_TOKEN secret so semgrep ci reports to the Semgrep AppSec Platform (compliance evidence, e.g. Vanta)"
   ],
   "docsPath": ".har/stages/SEMGREP.md",
+  "settings": [
+    "HARNESS_SEMGREP_CONFIG"
+  ],
   "detect": {
     "paths": [
       ".semgrep.yml",

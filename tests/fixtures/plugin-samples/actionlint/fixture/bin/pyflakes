@@ -1,0 +1,3 @@
+#!/bin/sh
+# Stand-in for pyflakes 3.4.0.
+case "$1" in --version) echo "3.4.0 Python 3.12.3 on Linux" ;; esac

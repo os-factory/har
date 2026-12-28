@@ -14,7 +14,9 @@ import { LOCAL_ATTR_PREFIX } from './session-attribution';
  * profile and OTel semconv attributes: never paths, prompts or secrets.
  *
  * This is a format other tools read, fixed before HAR 2.0.0: add fields only
- * in a new `version`.
+ * in a new `version`. The one exception is `subagentId`, which only a
+ * subagent's own file carries, at a path older readers never open:
+ * `~/.har/sessions/<agent-tool>/<session-id>/subagents/<subagent-id>.json`.
  */
 
 export const SESSION_CONTEXT_VERSION = 1 as const;
@@ -107,6 +109,12 @@ export const SessionContextSchema = z
     version: z.literal(SESSION_CONTEXT_VERSION),
     agentTool: SessionContextAgentToolSchema,
     sessionId: SessionContextSessionIdSchema,
+    /**
+     * Set in a subagent's own file only (the provider's subagent id, Claude
+     * Code's `agent_id`): that subagent's segments, which win over its
+     * session's for its own records.
+     */
+    subagentId: SessionContextSessionIdSchema.optional(),
     segments: z.array(SessionSegmentSchema),
   })
   .superRefine((context, ctx) => {
@@ -131,9 +139,15 @@ export type SessionContext = z.infer<typeof SessionContextSchema>;
 /** Attribute that names a segment's attempt (Factory Commits telemetry profile). */
 export const SESSION_CONTEXT_ATTEMPT_ATTR = 'factory.attempt.id';
 
-/** `<agent-tool>/<session-id>.json`, relative to {@link SESSION_CONTEXT_DIR}. Throws on unsafe ids. */
-export function sessionContextRelativePath(agentTool: string, sessionId: string): string {
-  return `${SessionContextAgentToolSchema.parse(agentTool)}/${SessionContextSessionIdSchema.parse(sessionId)}.json`;
+/**
+ * `<agent-tool>/<session-id>.json`, or a subagent's own
+ * `<agent-tool>/<session-id>/subagents/<subagent-id>.json`, relative to
+ * {@link SESSION_CONTEXT_DIR}. Throws on unsafe ids.
+ */
+export function sessionContextRelativePath(agentTool: string, sessionId: string, subagentId?: string): string {
+  const session = `${SessionContextAgentToolSchema.parse(agentTool)}/${SessionContextSessionIdSchema.parse(sessionId)}`;
+  if (subagentId === undefined) return `${session}.json`;
+  return `${session}/subagents/${SessionContextSessionIdSchema.parse(subagentId)}.json`;
 }
 
 export interface SegmentInForceOptions {

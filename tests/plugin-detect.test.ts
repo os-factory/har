@@ -31,11 +31,10 @@ function write(rel: string, content = ''): void {
 }
 
 describe('plugin detect rules (#661)', () => {
-  it('every bundled plugin manifest with a detect rule parses, and the file-marker tools all have one', () => {
+  it('every bundled plugin manifest with a detect rule parses', () => {
+    // readPluginManifest validates detect; a plugin without one is never added on its own.
     const withDetect = listPluginIds().filter((id) => readPluginManifest(id).detect !== undefined);
-    expect(withDetect).toEqual(
-      expect.arrayContaining(['cypress', 'gitleaks', 'hadolint', 'kerno', 'playwright', 'semgrep', 'sonarcloud', 'trivy', 'zap']),
-    );
+    expect(withDetect).toEqual(expect.arrayContaining(['playwright', 'gitleaks', 'semgrep', 'trivy']));
   });
 
   it('rejects absolute or escaping paths and empty rules', () => {
@@ -52,6 +51,18 @@ describe('plugin detect rules (#661)', () => {
     expect(matchPluginDetect(repo, { packageDependencies: ['cypress', 'playwright'] })).toEqual([
       'cypress in package.json',
     ]);
+  });
+
+  it('matches a file whose text matches a contents pattern', () => {
+    const rule = { contents: [{ path: '.npmrc', pattern: '^\\s*registry\\s*=\\s*https://npm\\.cloudsmith\\.io/' }] };
+    expect(PluginDetectSchema.safeParse(rule).success).toBe(true);
+    expect(PluginDetectSchema.safeParse({ contents: [{ path: '.npmrc', pattern: '(' }] }).success).toBe(false);
+    expect(matchPluginDetect(repo, rule)).toEqual([]);
+    write('.npmrc', '@acme:registry=https://npm.cloudsmith.io/acme/private/\n');
+    expect(matchPluginDetect(repo, rule)).toEqual([]);
+    write('.npmrc', 'save-exact=true\nregistry=https://npm.cloudsmith.io/acme/npm/\n');
+    expect(matchPluginDetect(repo, rule)).toEqual(['.npmrc']);
+    expect(detectPlugins(repo).map((plugin) => plugin.id)).toContain('cloudsmith');
   });
 
   it('finds nothing in an empty repository, even with an unreadable package.json', () => {
@@ -118,5 +129,40 @@ describe('applyPlugin existingTool (#661)', () => {
     expect(isHarnessOwnedPluginFile('./.har/stages/x.sh')).toBe(true);
     expect(isHarnessOwnedPluginFile('.harness/x')).toBe(false);
     expect(isHarnessOwnedPluginFile('playwright.config.js')).toBe(false);
+  });
+});
+
+describe('sonarcloud plugin: SonarQube in Maven and Gradle builds (BE-4083)', () => {
+  const detect = () => readPluginManifest('sonarcloud').detect!;
+
+  it('detects the Sonar settings in pom.xml, build.gradle and build.gradle.kts', () => {
+    write('pom.xml', '<project><properties><sonar.projectKey>app</sonar.projectKey></properties></project>');
+    write('build.gradle.kts', 'plugins { id("org.sonarqube") version "7.3.0.8198" }');
+    expect(matchPluginDetect(repo, detect())).toEqual(['pom.xml', 'build.gradle.kts']);
+  });
+
+  it('does not detect a build without Sonar settings', () => {
+    write('pom.xml', '<project><artifactId>app</artifactId></project>');
+    write('build.gradle', 'plugins { id "java" }');
+    expect(matchPluginDetect(repo, detect())).toEqual([]);
+  });
+
+  it('writes no starter sonar-project.properties when the build already configures Sonar', () => {
+    scaffoldHarnessBoilerplate(repo, { force: true, profile: 'cli' });
+    write('build.gradle', 'plugins { id "org.sonarqube" version "6.0.0.5145" }');
+    const result = applyPlugin(repo, 'sonarcloud');
+    expect(result.filesWritten).not.toContain('sonar-project.properties');
+    expect(fs.existsSync(path.join(repo, 'sonar-project.properties'))).toBe(false);
+  });
+
+  it('writes the starter sonar-project.properties when nothing configures Sonar yet', () => {
+    scaffoldHarnessBoilerplate(repo, { force: true, profile: 'cli' });
+    expect(applyPlugin(repo, 'sonarcloud').filesWritten).toContain('sonar-project.properties');
+  });
+
+  it('installs from its product name, sonarqube, under its id', () => {
+    scaffoldHarnessBoilerplate(repo, { force: true, profile: 'cli' });
+    expect(applyPlugin(repo, 'sonarqube').pluginId).toBe('sonarcloud');
+    expect(readPluginLedger(repo)?.plugins.map((entry) => entry.id)).toContain('sonarcloud');
   });
 });

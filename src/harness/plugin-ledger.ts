@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { writeFileSafe } from '../utils/file-ops';
 import { DEFAULT_HAR_DIR } from './manifest';
 import { resolveTemplatesDir } from '../utils/paths';
+import { HarnessEnvSettingSchema } from './schema';
 
 export const PluginLedgerEntrySchema = z.object({
   id: z.string().min(1),
@@ -15,6 +16,8 @@ export const PluginLedgerEntrySchema = z.object({
   stageIds: z.array(z.string().min(1)).min(1),
   /** The plugin's sessionNotes, copied at install so launch can show them without the bundle. */
   sessionNotes: z.array(z.string().min(1)).optional(),
+  /** The plugin's harness.env settings, copied at install so harness.env accepts them without the bundle (#780). */
+  settings: z.array(HarnessEnvSettingSchema).optional(),
   installedAt: z.string(),
   /**
    * Installed for a tool the repository already used (#661): only the plugin's

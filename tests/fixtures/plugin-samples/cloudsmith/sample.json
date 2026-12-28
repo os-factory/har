@@ -1,0 +1,243 @@
+{
+  "profile": "default",
+  "cases": [
+    {
+      "kind": "pass",
+      "name": "clean lockfile passes once the scans finish",
+      "env": {
+        "CLOUDSMITH_API_KEY": "sample-key",
+        "HARNESS_CLOUDSMITH_REGISTRY_URL": "http://127.0.0.1:${API_PORT}/npm/kerno/har-npm/",
+        "HARNESS_CLOUDSMITH_API_URL": "http://127.0.0.1:${API_PORT}",
+        "HARNESS_CLOUDSMITH_PROJECT_DIR": "app"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"outcome\": \"passed\"",
+          "\"repository\": \"kerno/har-npm\"",
+          "\"allowed\": 2",
+          "\"skipped\": 1",
+          "Waiting up to 180s",
+          "^(?![\\s\\S]*sample-key)",
+          "\"lockfile\": \"app/package-lock\\.json\""
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "a package a deny policy blocks fails",
+      "setup": "node -e \"const fs=require('fs'),f='app/package-lock.json',l=JSON.parse(fs.readFileSync(f,'utf8'));for(const s of process.argv.slice(1)){const [n,v]=s.split('@');l.packages['node_modules/'+n]={version:v,resolved:'https://registry.npmjs.org/'+n+'/-/'+n+'-'+v+'.tgz'}}fs.writeFileSync(f,JSON.stringify(l,null,2))\" event-stream@3.3.6",
+      "env": {
+        "CLOUDSMITH_API_KEY": "sample-key",
+        "HARNESS_CLOUDSMITH_REGISTRY_URL": "http://127.0.0.1:${API_PORT}/npm/kerno/har-npm/",
+        "HARNESS_CLOUDSMITH_API_URL": "http://127.0.0.1:${API_PORT}",
+        "HARNESS_CLOUDSMITH_PROJECT_DIR": "app"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"failed\"",
+          "event-stream@3\\.3\\.6 blocked",
+          "deny policy",
+          "\"blocked\": 1"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "a package quarantined after its first download fails",
+      "setup": "node -e \"const fs=require('fs'),f='app/package-lock.json',l=JSON.parse(fs.readFileSync(f,'utf8'));for(const s of process.argv.slice(1)){const [n,v]=s.split('@');l.packages['node_modules/'+n]={version:v,resolved:'https://registry.npmjs.org/'+n+'/-/'+n+'-'+v+'.tgz'}}fs.writeFileSync(f,JSON.stringify(l,null,2))\" lodash@4.17.20",
+      "env": {
+        "CLOUDSMITH_API_KEY": "sample-key",
+        "HARNESS_CLOUDSMITH_REGISTRY_URL": "http://127.0.0.1:${API_PORT}/npm/kerno/har-npm/",
+        "HARNESS_CLOUDSMITH_API_URL": "http://127.0.0.1:${API_PORT}",
+        "HARNESS_CLOUDSMITH_PROJECT_DIR": "app"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "lodash@4\\.17\\.20 quarantined",
+          "4 vulnerabilities, highest severity High",
+          "\"quarantined\": 1"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "a scan still running when the wait ends fails",
+      "setup": "node -e \"const fs=require('fs'),f='app/package-lock.json',l=JSON.parse(fs.readFileSync(f,'utf8'));for(const s of process.argv.slice(1)){const [n,v]=s.split('@');l.packages['node_modules/'+n]={version:v,resolved:'https://registry.npmjs.org/'+n+'/-/'+n+'-'+v+'.tgz'}}fs.writeFileSync(f,JSON.stringify(l,null,2))\" scan-forever@1.0.0",
+      "env": {
+        "CLOUDSMITH_API_KEY": "sample-key",
+        "HARNESS_CLOUDSMITH_REGISTRY_URL": "http://127.0.0.1:${API_PORT}/npm/kerno/har-npm/",
+        "HARNESS_CLOUDSMITH_API_URL": "http://127.0.0.1:${API_PORT}",
+        "HARNESS_CLOUDSMITH_SCAN_WAIT": "2",
+        "HARNESS_CLOUDSMITH_PROJECT_DIR": "app"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "PENDING scan-forever@1\\.0\\.0: In Progress, Awaiting Security Scan",
+          "still scanning 1 package after 2s",
+          "\"scan_pending\": 1"
+        ]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "a scan wait of 0 passes with a note",
+      "setup": "node -e \"const fs=require('fs'),f='app/package-lock.json',l=JSON.parse(fs.readFileSync(f,'utf8'));for(const s of process.argv.slice(1)){const [n,v]=s.split('@');l.packages['node_modules/'+n]={version:v,resolved:'https://registry.npmjs.org/'+n+'/-/'+n+'-'+v+'.tgz'}}fs.writeFileSync(f,JSON.stringify(l,null,2))\" scan-forever@1.0.0",
+      "env": {
+        "CLOUDSMITH_API_KEY": "sample-key",
+        "HARNESS_CLOUDSMITH_REGISTRY_URL": "http://127.0.0.1:${API_PORT}/npm/kerno/har-npm/",
+        "HARNESS_CLOUDSMITH_API_URL": "http://127.0.0.1:${API_PORT}",
+        "HARNESS_CLOUDSMITH_SCAN_WAIT": "0",
+        "HARNESS_CLOUDSMITH_PROJECT_DIR": "app"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"outcome\": \"passed\"",
+          "HARNESS_CLOUDSMITH_SCAN_WAIT=0: did not wait"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "a package missing from the repository fails",
+      "setup": "node -e \"const fs=require('fs'),f='app/package-lock.json',l=JSON.parse(fs.readFileSync(f,'utf8'));for(const s of process.argv.slice(1)){const [n,v]=s.split('@');l.packages['node_modules/'+n]={version:v,resolved:'https://registry.npmjs.org/'+n+'/-/'+n+'-'+v+'.tgz'}}fs.writeFileSync(f,JSON.stringify(l,null,2))\" missing-pkg@9.9.9",
+      "env": {
+        "CLOUDSMITH_API_KEY": "sample-key",
+        "HARNESS_CLOUDSMITH_REGISTRY_URL": "http://127.0.0.1:${API_PORT}/npm/kerno/har-npm/",
+        "HARNESS_CLOUDSMITH_API_URL": "http://127.0.0.1:${API_PORT}",
+        "HARNESS_CLOUDSMITH_PROJECT_DIR": "app"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "missing-pkg@9\\.9\\.9 not-found",
+          "HTTP 404",
+          "\"not_found\": 1"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "a key Cloudsmith rejects fails and is never printed",
+      "env": {
+        "CLOUDSMITH_API_KEY": "wrong-sample-key",
+        "HARNESS_CLOUDSMITH_REGISTRY_URL": "http://127.0.0.1:${API_PORT}/npm/kerno/har-npm/",
+        "HARNESS_CLOUDSMITH_API_URL": "http://127.0.0.1:${API_PORT}",
+        "HARNESS_CLOUDSMITH_PROJECT_DIR": "app"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"error\"",
+          "rejected the API key \\(HTTP 401",
+          "^(?![\\s\\S]*wrong-sample-key)"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "an unreachable registry fails",
+      "env": {
+        "CLOUDSMITH_API_KEY": "sample-key",
+        "HARNESS_CLOUDSMITH_REGISTRY_URL": "http://cloudsmith.invalid/npm/kerno/har-npm/",
+        "HARNESS_CLOUDSMITH_API_URL": "http://127.0.0.1:${API_PORT}",
+        "HARNESS_CLOUDSMITH_PROJECT_DIR": "app"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"error\"",
+          "Could not reach cloudsmith\\.invalid"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "a repo without an npm lockfile fails and names yarn.lock",
+      "setup": "git rm -q app/package-lock.json && touch app/yarn.lock",
+      "env": {
+        "CLOUDSMITH_API_KEY": "sample-key",
+        "HARNESS_CLOUDSMITH_REGISTRY_URL": "http://127.0.0.1:${API_PORT}/npm/kerno/har-npm/",
+        "HARNESS_CLOUDSMITH_API_URL": "http://127.0.0.1:${API_PORT}",
+        "HARNESS_CLOUDSMITH_PROJECT_DIR": "app"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "No package-lock\\.json in app",
+          "yarn\\.lock is not covered yet"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "no Cloudsmith repository configured fails",
+      "setup": "git rm -q .npmrc",
+      "env": {
+        "CLOUDSMITH_API_KEY": "sample-key",
+        "HARNESS_CLOUDSMITH_REGISTRY_URL": "http://127.0.0.1:${API_PORT}/npm/kerno/har-npm/",
+        "HARNESS_CLOUDSMITH_API_URL": "http://127.0.0.1:${API_PORT}",
+        "HARNESS_CLOUDSMITH_PROJECT_DIR": "app"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "No Cloudsmith repository",
+          "HARNESS_CLOUDSMITH_REPO"
+        ]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "HARNESS_CLOUDSMITH_REPO stands in for the .npmrc",
+      "setup": "git rm -q .npmrc",
+      "env": {
+        "CLOUDSMITH_API_KEY": "sample-key",
+        "HARNESS_CLOUDSMITH_REGISTRY_URL": "http://127.0.0.1:${API_PORT}/npm/kerno/har-npm/",
+        "HARNESS_CLOUDSMITH_API_URL": "http://127.0.0.1:${API_PORT}",
+        "HARNESS_CLOUDSMITH_REPO": "kerno/har-npm",
+        "HARNESS_CLOUDSMITH_PROJECT_DIR": "app"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"repository\": \"kerno/har-npm\"",
+          "\"outcome\": \"passed\""
+        ]
+      }
+    },
+    {
+      "kind": "tool-missing",
+      "name": "no Cloudsmith API key",
+      "run": "direct",
+      "env": {
+        "HOME": "/nonexistent/har-cloudsmith-sample",
+        "XDG_CONFIG_HOME": "/nonexistent/har-cloudsmith-sample",
+        "HARNESS_CLOUDSMITH_PROJECT_DIR": "app"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "No Cloudsmith API key",
+          "CLOUDSMITH_API_KEY"
+        ]
+      }
+    }
+  ]
+}

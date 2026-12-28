@@ -21,7 +21,7 @@ import { FACTORY_PROOF_POLICY_ID, readPolicyDigest, verificationTraceId } from '
 import { getRun } from './runs';
 import { isTelemetryEnabled } from './telemetry-config';
 import { otelScopesAllow } from './destination-scopes';
-import { hqConnectionIdentity, missionControlReceives, readTelemetryDestinations } from './telemetry-destinations';
+import { hqConnectionIdentityOf, missionControlReceives, readTelemetryDestinations } from './telemetry-destinations';
 import { FACTORY_PRODUCER_NAME, factoryCorrelationResource } from './telemetry-env';
 import {
   CONTROL_POST_HEADERS,
@@ -391,7 +391,7 @@ async function sendToDestinations(
     if (outcomes[index].ok) return;
     failed.push(destination.name);
     // A Kerno copy is bound to the current login and the trace's repository; none without a login.
-    const identity = destination.preset === 'hq' ? hqConnectionIdentity(options.env) : undefined;
+    const identity = destination.preset === 'hq' ? hqConnectionIdentityOf(destination.name, options.env) : undefined;
     if (destination.preset === 'hq' && !identity) return;
     if (
       options.spool &&

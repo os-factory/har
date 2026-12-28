@@ -1,0 +1,7 @@
+name: broken
+on: push
+jobs:
+  test:
+    runs-on: ubuntu-latst
+    steps:
+      - run: echo "${{ matrix.nope }}"

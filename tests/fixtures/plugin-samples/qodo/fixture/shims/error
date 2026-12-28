@@ -1,0 +1,15 @@
+#!/bin/sh
+if [ "${1:-}" = "--version" ]; then
+  printf '%s\n' '2.4.0'
+  exit 0
+fi
+cat << 'EOF'
+{
+  "error": {
+    "code": "unauthenticated",
+    "message": "Sign in to Qodo: qodo login",
+    "hint": "qodo login"
+  }
+}
+EOF
+exit 1

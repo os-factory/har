@@ -7,7 +7,7 @@
   "stage": {
     "id": "code-quality",
     "kind": "test",
-    "description": "SonarQube Cloud (SonarCloud) analysis of the session worktree — fails when the quality gate fails",
+    "description": "SonarQube Cloud (SonarCloud) or SonarQube Server analysis of the session worktree — fails when the quality gate fails",
     "script": "stages/code-quality.sh",
     "requiresAgentId": true,
     "reuse": false,
@@ -52,6 +52,7 @@
   ],
   "nextSteps": [
     "Set sonar.organization and sonar.projectKey in sonar-project.properties (SonarQube Cloud → your project → Information)",
+    "On SonarQube Server: set HARNESS_SONAR_HOST_URL in .har/harness.env instead of an organization (see 'SonarQube Server' in .har/stages/SONARCLOUD.md)",
     "In SonarQube Cloud, turn off Automatic Analysis for the project (Administration → Analysis Method) — it conflicts with scanner runs",
     "export SONAR_TOKEN=<token>   # in your shell, never in .har/harness.env",
     "har env launch 1",
@@ -60,6 +61,15 @@
     "Read .har/stages/SONARCLOUD.md for branch analysis, SonarQube Server and CI (SONAR_TOKEN secret)"
   ],
   "docsPath": ".har/stages/SONARCLOUD.md",
+  "settings": [
+    "HARNESS_SONAR_ORGANIZATION",
+    "HARNESS_SONAR_PROJECT_KEY",
+    "HARNESS_SONAR_HOST_URL",
+    "HARNESS_SONAR_REGION",
+    "HARNESS_SONAR_BRANCH",
+    "HARNESS_SONAR_QG_TIMEOUT",
+    "HARNESS_SONAR_SCANNER"
+  ],
   "detect": {
     "paths": [
       "sonar-project.properties"
@@ -67,6 +77,11 @@
     "packageDependencies": [
       "@sonar/scan",
       "sonarqube-scanner"
+    ],
+    "contents": [
+      { "path": "pom.xml", "pattern": "sonar-maven-plugin|<sonar\\.(projectKey|host\\.url|organization)>" },
+      { "path": "build.gradle", "pattern": "org\\.sonarqube" },
+      { "path": "build.gradle.kts", "pattern": "org\\.sonarqube" }
     ]
   }
 }

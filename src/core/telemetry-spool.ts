@@ -12,7 +12,7 @@ import {
   type TelemetryDestination,
 } from '../harness/schema';
 import { otelScopesAllow } from './destination-scopes';
-import { hqConnectionIdentity, readTelemetryDestinations } from './telemetry-destinations';
+import { hqConnectionIdentityOf, readTelemetryDestinations } from './telemetry-destinations';
 
 /**
  * A small durable spool for the OTLP payloads the CLI sends itself (today:
@@ -461,7 +461,7 @@ export async function flushTelemetrySpool(options: SpoolFlushOptions = {}): Prom
 /** A Kerno copy goes only to the login it was spooled for, for a repository still sent with traces. */
 function hqConsentHolds(entry: SpoolEntry, destination: TelemetryDestination, env?: NodeJS.ProcessEnv): boolean {
   const consent = entry.consent;
-  if (!consent || consent.identity !== hqConnectionIdentity(env)) return false;
+  if (!consent || consent.identity !== hqConnectionIdentityOf(destination.name, env)) return false;
   return otelScopesAllow(destination.scopes, consent.repositoryUrl, 'traces');
 }
 

@@ -1,0 +1,8 @@
+#!/bin/sh
+# Stand-in for the squawk binary: --version prints STANDIN_VERSION (default
+# 2.77.0); a lint reports no finding.
+for a in "$@"; do
+  [ "$a" = "--version" ] && { echo "squawk ${STANDIN_VERSION:-2.77.0}"; exit 0; }
+done
+echo '[]'
+exit 0

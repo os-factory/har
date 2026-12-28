@@ -1,0 +1,5 @@
+{
+  "name": "cloudsmith-sample",
+  "private": true,
+  "scripts": { "dev": "node cloudsmith-standin.js" }
+}

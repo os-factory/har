@@ -1,0 +1,14 @@
+#!/bin/sh
+# Stand-in for a repo's bin/brakeman: reports STANDIN_VERSION (default 8.1.1)
+# and writes an empty Brakeman JSON report to the -o path. STANDIN_FAIL=1 fails
+# the way a binstub does when the Ruby it finds can't load the bundle.
+if [ -n "$STANDIN_FAIL" ]; then echo "Could not find gem 'rails (~> 8.1.0)' in locally installed gems." >&2; exit 7; fi
+if [ "$1" = "--version" ]; then echo "brakeman ${STANDIN_VERSION:-8.1.1}"; exit 0; fi
+out=""
+while [ $# -gt 0 ]; do
+  if [ "$1" = "-o" ]; then out="$2"; shift; fi
+  shift
+done
+printf '{"scan_info":{"rails_version":"8.1.0"},"warnings":[],"ignored_warnings":[],"errors":[],"obsolete":[]}\n' > "$out"
+echo "stand-in brakeman scanned"
+exit 0

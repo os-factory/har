@@ -94,47 +94,29 @@ The rule is the optional `detect` block in `template.manifest.json`. Any match c
 - `paths`: exact repo-relative files or directories (no globs).
 - `packageDependencies`: names in the root `package.json` (`dependencies`,
   `devDependencies`, `peerDependencies`, `optionalDependencies`).
+- `contents`: `{ "path", "pattern" }` pairs, matching when the repo-relative file's
+  text matches the regex (multiline), such as an `.npmrc` that names a registry.
 
 Detection only reads files; it never runs code. A plugin without `detect` (RocketSim
 today) is never added on its own; install it with `har env add-plugin`.
+
+`add-plugin` reads the same rule. When it matches, the plugin's optional starter
+config (such as a `sonar-project.properties`) is left out, so it never competes
+with the settings the repository already has. Optional CI workflows still follow
+`--with-ci`.
 
 ## Multi-stage plugins
 
 A plugin manifest may declare `stages: [...]` (preferred) or the legacy single
 `stage` + `stageId` pair. All registered stage ids are written to the ledger.
 
-## Playwright
+## Bundled plugins
 
-```bash
-har env add-plugin playwright
-```
-
-This adds:
-
-- a `browser-e2e` test stage;
-- Playwright configuration;
-- frontend, API health, and accessibility smoke specs;
-- artifact directories, plus a CI workflow when `--with-ci` is passed (CI files are skipped by default).
-
-Adapt selectors and URLs after installation. Full verification runs the stage when
-it is on the `verify` pipeline, or listed in `verificationStages` in a repository that still
-has that list (the plugin adds it for you).
-
-## Cypress
-
-```bash
-har env add-plugin cypress
-```
-
-This adds:
-
-- a `cypress-e2e` test stage that runs [Cypress](https://docs.cypress.io) headlessly against the slot's app;
-- `cypress.config.js` wired to the slot's `CYPRESS_BASE_URL` and `CYPRESS_API_URL`;
-- homepage and API health smoke specs under `cypress/e2e/`;
-- pinned `devDependencies` and `test:cypress` scripts merged into `package.json`;
-- a GitHub Actions workflow using `cypress-io/github-action@v7` when `--with-ci` is passed (skipped by default).
-
-`npm install` downloads the Cypress binary (Electron). On Linux, `npx cypress verify` reports any missing system libraries. Adapt selectors, the health path, and — for an existing suite — `specPattern`. Screenshots and the run log land under `.har/artifacts/cypress-e2e/`. See `.har/stages/CYPRESS.md` after install.
+Each plugin HAR ships has a page of its own, listed under **Plugins** in the
+sidebar. `har env add-plugin --list` prints the same plugins with what each one
+checks. A new bundled plugin brings its page with it
+(`docs/src/content/docs/docs/guides/plugins/<id>.md`); no other page lists the
+plugins, so adding one never edits a shared file.
 
 ## Upgrading installed plugins
 
@@ -155,275 +137,6 @@ har env add-plugin playwright --force
 Use `--force` only when you are OK overwriting plugin-owned paths listed in the
 plugin manifest (config, stage scripts, scaffold specs, merged `package.json` keys).
 
-## RocketSim
-
-```bash
-har env add-plugin rocketsim
-```
-
-This installs a `rocketsim-flows` runner, authoring guidance, and an example iOS
-flow. RocketSim itself and a booted simulator are external requirements.
-
-## Kerno
-
-```bash
-har env add-plugin kerno
-```
-
-This adds a `backend-validation` test stage that re-runs your committed
-[Kerno](https://kerno.io) scenario suite (`.kerno/scenarios/`) against the app
-running in a slot, deterministically and with no LLM in the loop. It uses the slot's
-own database for greybox checks and reports a pass/fail with a full evidence trail.
-
-Prerequisites: the Kerno CLI (`npm install -g @kerno/cli`), Docker, a Kerno agent
-bound to the slot's worktree (`kerno init`), and a committed suite (validate re-runs
-an existing suite, it does not generate one).
-
-Kerno runs one agent per machine, so this stage never starts or rebinds the agent and
-serializes across slots with a fail-fast lock. Backend validation runs one slot at a
-time while frontend stages still run concurrently. See `.har/stages/KERNO.md` for the
-full setup and adaptation guide.
-
-## Gitleaks
-
-```bash
-har env add-plugin gitleaks
-```
-
-This adds:
-
-- a `secrets-scan` test stage that runs [Gitleaks](https://github.com/gitleaks/gitleaks)
-  against the agent work dir (uncommitted changes included) and fails on findings;
-- a root `.gitleaks.toml` extending the default ruleset with harness allowlists
-  (skipped if the repo already has one);
-- a CI workflow using the official `gitleaks/gitleaks-action` when `--with-ci`
-  is passed (skipped by default).
-
-The `gitleaks` binary is an external requirement (`brew install gitleaks` or a
-[release binary](https://github.com/gitleaks/gitleaks/releases)) — the stage
-fails fast with an install hint when it is missing. Reports land in
-`.har/artifacts/secrets-scan/` with secret values redacted. Pass `git` as the
-second stage argument to scan full history instead of the working tree.
-
-The local stage keeps secrets from ever reaching your default branch; the CI
-workflow is what produces org-level scanning evidence that compliance platforms
-(Vanta, Drata, …) ingest via GitHub. See `.har/stages/GITLEAKS.md` after install
-for allowlist and baseline tuning.
-
-## Trivy
-
-```bash
-har env add-plugin trivy
-```
-
-This adds:
-
-- a `vuln-scan` test stage — [Trivy](https://trivy.dev) scans the agent's
-  worktree for known CVEs in dependency lockfiles and misconfigurations in
-  Terraform, Dockerfiles, Kubernetes manifests, and other IaC (Trivy absorbed
-  tfsec, so Terraform checks are included);
-- a `.trivyignore` scaffold for documented suppressions;
-- a CI workflow that uploads SARIF to GitHub code scanning when `--with-ci`
-  is passed (skipped by default).
-
-The `trivy` binary is an external requirement (`brew install trivy`); the stage
-fails fast with an install hint when missing. The fail threshold defaults to
-`HIGH,CRITICAL` — tune `HARNESS_TRIVY_SEVERITY` and `HARNESS_TRIVY_SCANNERS` in
-`.har/harness.env`, and see `.har/stages/TRIVY.md` for adaptations (container
-images, monorepo scoping).
-
-The local stage is pre-merge shift-left; the CI workflow feeds GitHub code
-scanning, the org-level evidence layer that compliance platforms such as Vanta
-ingest. Keep both.
-
-## Hadolint
-
-```bash
-har env add-plugin hadolint
-```
-
-This adds:
-
-- a `dockerfile-lint` test stage that runs [Hadolint](https://github.com/hadolint/hadolint)
-  on every Dockerfile and Containerfile in the agent work dir (new files included)
-  and fails on findings at or above the failure threshold. It joins the `verify`
-  line at `quick`, so it runs on every verify;
-- a root `.hadolint.yaml` that fails on warnings and errors (skipped if the repo
-  already has one);
-- a CI workflow using the official `hadolint/hadolint-action` when `--with-ci`
-  is passed (skipped by default).
-
-The stage uses `hadolint` on PATH (a
-[release binary](https://github.com/hadolint/hadolint/releases)) and otherwise runs
-the official `hadolint/hadolint` Docker image, so a running Docker daemon is
-enough. It fails fast with an install hint when neither is available. Reports land in `.har/artifacts/dockerfile-lint/`. See
-`.har/stages/HADOLINT.md` after install for ignoring rules and setting the threshold.
-
-## Semgrep
-
-```bash
-har env add-plugin semgrep
-```
-
-This adds:
-
-- a `sast` test stage that scans the session worktree with Semgrep;
-- an adaptation guide (`.har/stages/SEMGREP.md`) covering rulesets and noise tuning;
-- a CI workflow running the official `semgrep ci` recipe when `--with-ci` is passed (skipped by default).
-
-The `semgrep` CLI itself is an external requirement (`pipx install semgrep`).
-Reports (JSON + SARIF) land under `.har/artifacts/sast/`. Pin rulesets with
-`HARNESS_SEMGREP_CONFIG` in `.har/harness.env` (default `auto`).
-
-The local stage is the shift-left layer — findings block agents before merge.
-For compliance evidence (e.g. Vanta's native Semgrep integration), set the
-`SEMGREP_APP_TOKEN` secret so the CI workflow publishes to the Semgrep AppSec
-Platform. Local runs are invisible to compliance platforms by design.
-
-## SonarQube Cloud
-
-```bash
-har env add-plugin sonarcloud
-```
-
-This adds:
-
-- a `code-quality` test stage that analyzes the session worktree with the
-  SonarScanner and fails when the project's quality gate fails;
-- an adaptation guide (`.har/stages/SONARCLOUD.md`) covering setup, branches,
-  coverage and SonarQube Server;
-- a `sonar-project.properties` scaffold when the repository has none;
-- a CI workflow running the official `sonarqube-scan-action` when `--with-ci` is
-  passed (skipped by default).
-
-The stage needs `SONAR_TOKEN` in the environment (never in `.har/harness.env`)
-and Automatic Analysis turned off for the project. It runs `sonar-scanner` when
-it is on PATH, otherwise `npx @sonar/scan`. Each slot is analyzed as its own
-SonarQube Cloud branch, so agent runs never overwrite the main branch's
-analysis; branch analysis of private projects needs a paid plan. The gate
-status and the open issues on new code land under
-`.har/artifacts/code-quality/`.
-
-Unlike the other security plugins, this stage is not offline: the scanner
-uploads the analyzed code to SonarQube Cloud. `har onboard` adds it when the
-repository already has a `sonar-project.properties`.
-
-## OWASP ZAP
-
-```bash
-har env add-plugin zap
-```
-
-This adds:
-
-- a `dast` test stage that runs the [OWASP ZAP](https://www.zaproxy.org/) baseline
-  scan against the slot's running app. ZAP spiders the app for a minute and checks
-  every response passively (headers, cookies, error pages, information leaks). It
-  sends no attack payloads, but it submits the app's forms, so it changes the
-  slot's data. It joins the `verify` pipeline at `full`;
-- a `.zap/rules.tsv` that fails the stage on stack traces and debug errors,
-  sensitive data in URLs, PII and known-malicious script hosts, and reports every
-  other rule as a warning (skipped if the repo already has one).
-
-ZAP's default crawler does not run JavaScript. For single-page apps set
-`ZAP_AJAX=1` in `.har/harness.env` to crawl with a headless browser (slower); the
-stage warns when it detects such an app without it. The browser crawler also
-clicks buttons.
-
-The stage runs the official `ghcr.io/zaproxy/zaproxy` image, so it needs Docker
-running. It scans `ZAP_TARGET` when set, otherwise the first slot port that
-answers (`FE_PORT`, then `API_PORT`), and fails with a clear error when no app is
-up. On Linux, ZAP shares the host network, so the stage chooses a free proxy
-port and retries once if that port is taken before ZAP binds it. If ZAP exits
-while starting, the stage reports the error immediately. `ZAP_TARGET` must be on this machine (`localhost`, `127.0.0.1` or `[::1]`):
-the stage refuses any other host, so it never crawls a shared environment. ZAP runs with `-silent`, so it makes no update or add-on calls. Reports land in
-`.har/artifacts/dast/`. See `.har/stages/ZAP.md` after install for choosing which
-rules fail.
-
-## Ticket review
-
-```bash
-har env add-plugin ticket-review
-```
-
-This adds a `ticket-review` custom stage (tier `full`). It checks a change
-against the acceptance criteria of the ticket bound to the slot and writes the
-result as verify evidence. HAR never calls a model: the coding agent
-already in the session does the judgment, and the stage records and checks it.
-
-1. **Bind a ticket** at launch (`--work-url`) or later (`har env work-bind`).
-   HAR exports `HAR_WORK_URL`, `HAR_WORK_SOURCE` and `HAR_WORK_TITLE` to stages.
-2. **Get the criteria.** `har env launch` reminds the agent to run
-   `har env run-stage <slot> ticket-review` first.
-   - The agent reads the ticket. If it states criteria, under any heading or
-     as a list, the agent copies them word for word. If not, it drafts
-     testable criteria.
-   - The stage checks that criteria marked as from the ticket are in it.
-     Anything else counts as drafted by the agent.
-   - GitHub issues are read with `gh`. For Linear, Jira and other trackers, the
-     agent saves the ticket text with its own connector.
-3. **Confirmation** of agent-drafted criteria is set by `TICKET_REVIEW_CONFIRM`:
-   `ask` (default: show them to the user, don't wait), `none`, or `required`
-   (verify fails until the user confirms). Criteria are locked when first set;
-   later edits, and criteria set after coding started, show in the report.
-4. **Assess.** The agent records a result (`met`, `partial`, `not_met`,
-   `not_verifiable`), a short title and evidence for each criterion. The stage
-   checks the evidence: files changed in the session, tests that exist, stages
-   that passed, and evidence edited after the assessment.
-5. **Report.** `har env verify <slot> --full` writes `report.md`, a table of AC,
-   title, result and the reason for any gap.
-   `report.json` keeps the detail and travels with the other verify evidence.
-   A copy of the stage's files stays in the main checkout, under
-   `.har/artifacts/ticket-review/<work id>/`, after the slot is torn down.
-
-With no ticket bound, the stage skips and passes. Gaps are warnings by default.
-`TICKET_REVIEW_STRICT=1` in `.har/harness.env` makes them fail verify.
-
-The plugin only produces evidence. It never opens, edits or comments on a PR,
-and it doesn't tell the agent to. To have the table on your PRs, say so in your
-own `AGENTS.md` (for example: "When you open a PR, add
-`.har/artifacts/ticket-review/report.md` to its description").
-
-## Clearance
-
-```bash
-har env add-plugin clearance
-```
-
-This adds a `stored-review` test stage (tier `full`, `reuse: false`). On
-`har env verify --full` the stage reads the Clearance review already stored
-for the slot's commit range:
-
-```bash
-clearance context -C <main-worktree> --json
-clearance list -C <main-worktree> --json
-clearance show -C <main-worktree> <review-id> --json
-```
-
-Clearance's command reads and writes the review store. It does not run a
-review. The stage picks the stored review whose base and head commits are the
-slot's base and `HEAD`, and fails when a finding at or above
-`HARNESS_CLEARANCE_GATE` (default `must-fix`) is still pending, or accepted and
-not applied. A dismissed finding passes. An empty diff passes without calling
-Clearance. Uncommitted and untracked files outside `.har/` fail the stage,
-because a Clearance review is a commit range.
-
-The store is keyed on the main working tree, so a linked worktree (a HAR slot)
-gets `-C` of that tree, after the verb. Clearance 1.0 is a Mac app and requires
-macOS 26. On a machine without the `clearance` command the stage fails.
-
-Clearance has no account and no API key. A run of this stage sends nothing to
-a vendor: it reads the local store and writes `.har/artifacts/stored-review/`.
-The review in the store was written earlier by the coding agent configured in
-Clearance, under that agent's own usage. This stage does not start that agent.
-Clearance adds no separate bill.
-
-Settings, in `.har/harness.env`: `HARNESS_CLEARANCE_GATE` (`must-fix`,
-`should-fix`, or `nit`), `HARNESS_CLEARANCE_TIMEOUT_MS` (default 60 seconds),
-and `HARNESS_CLEARANCE_BIN`. A finding can also be declined with a reason in
-`.har/artifacts/stored-review/declined.json`. See `.har/stages/CLEARANCE.md`
-after install.
-
 ## Writing a plugin
 
 A plugin produces evidence, and nothing else. Its stages check the change and
@@ -434,7 +147,7 @@ evidence on PRs itself, once, for every plugin.
 **A stage may:**
 
 - read the repo, the slot's work dir, git and the slot's env;
-- run local tools and the app in the slot (test runners, scanners, a local agent such as Kerno's);
+- run local tools and the app in the slot (test runners, scanners, a local agent);
 - read a tracker or code host to get its inputs (`gh issue view`, `gh pr view`, a ticket URL);
 - write under `.har/artifacts/<stage>/` and print its JSON result.
 
@@ -442,7 +155,9 @@ evidence on PRs itself, once, for every plugin.
 
 - commits, pushes or merges;
 - opens, edits or comments on a PR, issue or ticket, or posts to a chat;
-- calls a language model;
+- calls a language model API itself. A stage may run a vendor's analysis tool
+  that uses one on the vendor's side (the coderabbit plugin runs CodeRabbit's
+  CLI), when the stage docs say what the tool sends and what it costs;
 - sends data anywhere but HAR's own evidence pipeline (run records, verification
   traces). If a tool it runs talks to its vendor (rule downloads, metrics, as
   Semgrep's `auto` config does), say so in the stage docs and offer a
@@ -474,13 +189,40 @@ When you open a PR, include .har/artifacts/ticket-review/report.md in its descri
 HAR's tests check every bundled plugin's `nextSteps`, `sessionNotes` and stage
 scripts for publishing wording and commands (`tests/plugin-contract.test.ts`).
 
+**Adding a bundled plugin.** A new plugin only adds files of its own, so two
+plugins written at the same time never conflict:
+
+| Path | What it holds |
+|---|---|
+| `src/templates/plugins/<id>/` | the bundle: `template.manifest.json`, stage scripts, stage docs |
+| `tests/fixtures/plugin-samples/<id>/` | the samples below |
+| `docs/src/content/docs/docs/guides/plugins/<id>.md` | the plugin's page on this site |
+
+Everything that lists plugins reads the manifests. The `harness.env` keys a
+plugin reads go in its manifest's `settings`, and `har env launch` accepts them
+from there:
+
+```json
+"settings": [
+  "HARNESS_ACME_VERSION",
+  { "key": "HARNESS_ACME_LEVEL", "values": ["low", "medium", "high"] }
+]
+```
+
+A key with `values` rejects anything else. HAR's tests apply every bundled plugin
+and check that it declares each `HARNESS_*` key its files name
+(`tests/plugin-bundles.test.ts`); a behaviour only one plugin has gets its own
+test file, such as `tests/nuclei-plugin.test.ts`.
+
 **Proving a bundled plugin works.** Each plugin in `src/templates/plugins/` ships
 samples in `tests/fixtures/plugin-samples/<id>/`: a starting repo and a list of
 cases, with at least one that passes, one that fails and one where the tool is
 missing. The `plugin-ready` verification pipeline installs the plugin into throwaway repos
 and runs every case in a real slot, then checks that `har env verify` passes and
 fails with it. Run it with `scripts/plugin-ready.sh <id>`; CI runs it for every
-plugin a pull request changes. Details are in `.har/lines/plugin-ready/README.md`.
+plugin a pull request changes, and on the
+[plugin template](https://github.com/os-factory/har-plugin) for every CLI change, so a
+change that breaks outside plugins fails in HAR's CI first. Details are in `.har/lines/plugin-ready/README.md`.
 
 ## Your own checks
 
@@ -520,7 +262,8 @@ HAR is open source. Anyone can ship a verification plugin without changing HAR c
 publishable format in `.har/plugins/<id>/`; move it to its own repo or package
 when ready.
 
-**Or start from the official boilerplate** (GitHub template + npm package layout):
+**Or start from the template repository** (the same format, plus an npm package layout,
+samples and CI):
 
 - Repository: [os-factory/har-plugin](https://github.com/os-factory/har-plugin) (*Use this template*)
 - Agent guide (fit + examples): [AGENTS.md](https://github.com/os-factory/har-plugin/blob/main/AGENTS.md)
@@ -530,7 +273,9 @@ when ready.
 **1. Author a bundle** — a directory with:
 
 - `template.manifest.json` (required) — `id`, `stages` (or legacy `stage` + `stageId`),
-  `verificationStages`, `files`, `nextSteps`, `docsPath`; optional `detect` so
+  each with a `tier` (`quick` or `full`), `verificationStages`, `files`, `nextSteps`,
+  `docsPath`; `settings` for every `HARNESS_*` key the plugin reads
+  ([see above](#writing-a-plugin)); optional `detect` so
   onboarding adds it where the tool is already used ([see above](#detected-at-onboarding));
   optional `sessionNotes`: short instructions HAR shows the agent at every `har env launch`
   (CLI output and the MCP launch result), for workflow the agent must follow
@@ -538,9 +283,21 @@ when ready.
 - Stage script(s) under `.har/stages/`
 - Optional: `package.fragment.json`, CI workflow, smoke fixtures, adaptation guide
 
-Rename the example `id` / stage, implement the script, run `npm run check-manifest`.
-You can also copy an existing bundled plugin under HAR’s `src/templates/plugins/`
-(e.g. Playwright or Gitleaks). Manifests prefer `stages: [...]` for one or more stages.
+In the template, rename the example `id` / stage, implement the script and run
+`npm run check-manifest`. Then run the gate every bundled plugin passes, from a HAR
+checkout: `scripts/plugin-ready.sh --path /path/to/your-plugin` installs it into
+throwaway repos built from its `samples/` and runs every case in a real slot. The
+template's CI does this on every push. You can also copy an existing bundled plugin under HAR’s
+`src/templates/plugins/` (e.g. Gitleaks or Bandit). Manifests prefer `stages: [...]`
+for one or more stages.
+
+**Settings of a plugin outside HAR.** `har env launch` accepts a plugin's `settings`
+from the manifests it can read: bundled plugins, local plugins in `.har/plugins/<id>/`,
+and the copy `add-plugin` records in `.har/plugins.json` for a path, npm or git
+install. When a new version of such a plugin adds a setting, reinstall it with
+`har env add-plugin <spec> --force`. A plugin that declares `settings` needs a HAR
+release with them ([#780](https://github.com/os-factory/har/issues/780)): an older HAR installs it but rejects its keys in
+`harness.env`.
 
 **2. Distribute**
 

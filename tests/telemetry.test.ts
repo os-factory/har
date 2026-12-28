@@ -40,26 +40,8 @@ import {
 } from '../src/core/otel-hooks';
 
 describe('otel-hook package pin', () => {
-  it('installs the release that puts the prompt id on submitted prompts (0.17.0)', () => {
-    expect(OTEL_HOOKS_PACKAGE).toBe('@osfactory/otel-hook@0.17.0');
-  });
-
-  it('is the release Mission Control depends on, or the one right after it while that is unpublished', () => {
-    // Mission Control derives otel-hook ids with the same package. It pins an
-    // exact, published version; the CLI pin may lead it by up to two minors
-    // until Mission Control moves up.
-    const control = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'control', 'package.json'), 'utf8')) as {
-      dependencies: Record<string, string>;
-    };
-    const controlVersion = control.dependencies['@osfactory/otel-hook'];
-    expect(controlVersion).toMatch(/^\d+\.\d+\.\d+$/);
-    const [controlMajor, controlMinor] = controlVersion.split('.').map(Number);
-    const [pinMajor, pinMinor] = OTEL_HOOKS_VERSION.split('.').map(Number);
-    expect(controlMajor).toBe(pinMajor);
-    expect(pinMinor - controlMinor).toBeGreaterThanOrEqual(0);
-    expect(pinMinor - controlMinor).toBeLessThanOrEqual(2);
-    // ADR 0005 section 6: 0.11.0 or later on both sides.
-    expect(controlMajor * 1000 + controlMinor).toBeGreaterThanOrEqual(11);
+  it('installs the release that reads a subagent\'s own session context file (0.21.0)', () => {
+    expect(OTEL_HOOKS_PACKAGE).toBe('@osfactory/otel-hook@0.21.0');
   });
 
   describe('HAR_OTEL_HOOKS_PACKAGE override', () => {

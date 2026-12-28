@@ -1,0 +1,3 @@
+# Bandit settings for this repo (see .har/stages/BANDIT.md)
+[bandit]
+exclude: ./build

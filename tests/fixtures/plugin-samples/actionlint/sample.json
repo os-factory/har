@@ -1,0 +1,547 @@
+{
+  "profile": "default",
+  "cases": [
+    {
+      "kind": "pass",
+      "name": "clean workflows pass",
+      "env": {
+        "HARNESS_ACTIONLINT_BIN": "bin/actionlint"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"outcome\": \"passed\"",
+          "\"version\": \"1\\.7\\.12\"",
+          "\"errors_count\": 0",
+          "\"exit_code\": 0"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "a broken workflow fails with each problem",
+      "setup": "cp samples/broken.yml .github/workflows/broken.yml",
+      "env": {
+        "HARNESS_ACTIONLINT_BIN": "bin/actionlint"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"failed\"",
+          "\"runner-label\": 1",
+          "\"expression\": 1",
+          "\"file\": \"\\.github/workflows/broken\\.yml\"",
+          "\"line\": 5",
+          "label \\\\\"ubuntu-latst\\\\\" is unknown",
+          "\"exit_code\": 1"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "a workflow that is not valid YAML fails",
+      "setup": "printf 'on: push\\njobs: [oops\\n' > .github/workflows/bad.yml",
+      "env": {
+        "HARNESS_ACTIONLINT_BIN": "bin/actionlint"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"syntax-check\": 1",
+          "could not parse as YAML",
+          "bad\\.yml"
+        ]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "a runner label from .github/actionlint.yaml passes",
+      "setup": "cp samples/self-hosted.yml .github/workflows/self-hosted.yml",
+      "env": {
+        "HARNESS_ACTIONLINT_BIN": "bin/actionlint"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"outcome\": \"passed\"",
+          "\"errors_count\": 0"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "without the config file the same label fails",
+      "setup": "cp samples/self-hosted.yml .github/workflows/self-hosted.yml && git rm -q .github/actionlint.yaml",
+      "env": {
+        "HARNESS_ACTIONLINT_BIN": "bin/actionlint"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"runner-label\": 1",
+          "fixture-runner"
+        ]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "HARNESS_ACTIONLINT_CONFIG points at another config file",
+      "setup": "cp samples/self-hosted.yml .github/workflows/self-hosted.yml && mkdir -p ci && git mv .github/actionlint.yaml ci/actionlint.yaml",
+      "env": {
+        "HARNESS_ACTIONLINT_BIN": "bin/actionlint",
+        "HARNESS_ACTIONLINT_CONFIG": "ci/actionlint.yaml"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"outcome\": \"passed\"",
+          "\"config\": \"ci/actionlint\\.yaml\""
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "a config file that does not exist is refused",
+      "env": {
+        "HARNESS_ACTIONLINT_BIN": "bin/actionlint",
+        "HARNESS_ACTIONLINT_CONFIG": "ci/missing.yaml"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"error\"",
+          "HARNESS_ACTIONLINT_CONFIG .*ci/missing\\.yaml does not exist"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "a broken config file is a fatal error",
+      "setup": "printf 'self-hosted-runner: [oops\\n' > .github/actionlint.yaml",
+      "env": {
+        "HARNESS_ACTIONLINT_BIN": "bin/actionlint"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"error\"",
+          "\"exit_code\": 3",
+          "actionlint stopped with a fatal error: could not parse config file"
+        ]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "HARNESS_ACTIONLINT_IGNORE accepts problems by message",
+      "setup": "cp samples/broken.yml .github/workflows/broken.yml",
+      "env": {
+        "HARNESS_ACTIONLINT_BIN": "bin/actionlint",
+        "HARNESS_ACTIONLINT_IGNORE": "label \"ubuntu-latst\" is unknown|property \"nope\""
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"outcome\": \"passed\"",
+          "\"errors_count\": 0",
+          "\"ignore\": \"label"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "an ignore pattern that matches one problem keeps the other",
+      "setup": "cp samples/broken.yml .github/workflows/broken.yml",
+      "env": {
+        "HARNESS_ACTIONLINT_BIN": "bin/actionlint",
+        "HARNESS_ACTIONLINT_IGNORE": "label \"ubuntu-latst\" is unknown"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"expression\": 1",
+          "\"errors_count\": 1"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "an invalid ignore regex is a fatal error",
+      "env": {
+        "HARNESS_ACTIONLINT_BIN": "bin/actionlint",
+        "HARNESS_ACTIONLINT_IGNORE": "("
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"error\"",
+          "invalid regular expression for ignore pattern"
+        ]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "HARNESS_ACTIONLINT_FILES checks only the files CI names",
+      "setup": "cp samples/broken.yml .github/workflows/broken.yml",
+      "env": {
+        "HARNESS_ACTIONLINT_BIN": "bin/actionlint",
+        "HARNESS_ACTIONLINT_FILES": ".github/workflows/c*.yml"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"outcome\": \"passed\"",
+          "\"files\": \"\\.github/workflows/c\\*\\.yml\""
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "HARNESS_ACTIONLINT_FILES matching no file is refused",
+      "env": {
+        "HARNESS_ACTIONLINT_BIN": "bin/actionlint",
+        "HARNESS_ACTIONLINT_FILES": "workflows/*.yml"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"error\"",
+          "pattern 'workflows/\\*\\.yml' matches no file"
+        ]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "report only passes and keeps the problems",
+      "setup": "cp samples/broken.yml .github/workflows/broken.yml",
+      "env": {
+        "HARNESS_ACTIONLINT_BIN": "bin/actionlint",
+        "HARNESS_ACTIONLINT_REPORT_ONLY": "1"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"outcome\": \"failed\"",
+          "\"report_only\": true",
+          "\"errors_count\": 2",
+          "not failing the stage \\(HARNESS_ACTIONLINT_REPORT_ONLY=1\\)"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "HARNESS_ACTIONLINT_REPORT_ONLY must be 0 or 1",
+      "env": {
+        "HARNESS_ACTIONLINT_BIN": "bin/actionlint",
+        "HARNESS_ACTIONLINT_REPORT_ONLY": "yes"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "HARNESS_ACTIONLINT_REPORT_ONLY must be 0 or 1"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "with ShellCheck found, an unquoted variable in run fails",
+      "setup": "cp samples/unquoted.yml .github/workflows/unquoted.yml",
+      "env": {
+        "HARNESS_ACTIONLINT_BIN": "bin/actionlint",
+        "HARNESS_ACTIONLINT_SHELLCHECK": "bin/shellcheck"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"shellcheck\": 1",
+          "SC2086",
+          "\"shellcheck\": \\{\\s*\"active\": true",
+          "\"version\": \"0\\.12\\.0\""
+        ]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "without ShellCheck the same workflow passes and the result says ShellCheck did not run",
+      "setup": "cp samples/unquoted.yml .github/workflows/unquoted.yml",
+      "env": {
+        "HARNESS_ACTIONLINT_BIN": "bin/actionlint",
+        "HARNESS_ACTIONLINT_SHELLCHECK": "/nonexistent/shellcheck"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"shellcheck\": \\{\\s*\"active\": false",
+          "ShellCheck was not found \\(/nonexistent/shellcheck\\), so run: scripts were not checked"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "HARNESS_ACTIONLINT_REQUIRE=shellcheck fails when ShellCheck is missing",
+      "setup": "cp samples/unquoted.yml .github/workflows/unquoted.yml",
+      "env": {
+        "HARNESS_ACTIONLINT_BIN": "bin/actionlint",
+        "HARNESS_ACTIONLINT_SHELLCHECK": "/nonexistent/shellcheck",
+        "HARNESS_ACTIONLINT_REQUIRE": "shellcheck"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"error\"",
+          "ShellCheck is required \\(HARNESS_ACTIONLINT_REQUIRE\\) but '/nonexistent/shellcheck' was not found",
+          "brew install shellcheck"
+        ]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "HARNESS_ACTIONLINT_SHELLCHECK=off skips ShellCheck like CI's -shellcheck=",
+      "setup": "cp samples/unquoted.yml .github/workflows/unquoted.yml",
+      "env": {
+        "HARNESS_ACTIONLINT_BIN": "bin/actionlint",
+        "HARNESS_ACTIONLINT_SHELLCHECK": "off"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"shellcheck\": \\{\\s*\"active\": false",
+          "^(?![\\s\\S]*ShellCheck was not found)"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "HARNESS_ACTIONLINT_REQUIRE cannot name a tool that is turned off",
+      "env": {
+        "HARNESS_ACTIONLINT_BIN": "bin/actionlint",
+        "HARNESS_ACTIONLINT_SHELLCHECK": "off",
+        "HARNESS_ACTIONLINT_REQUIRE": "shellcheck"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "HARNESS_ACTIONLINT_REQUIRE names shellcheck, but HARNESS_ACTIONLINT_SHELLCHECK=off turns it off"
+        ]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "HARNESS_ACTIONLINT_SHELLCHECK_OPTS reaches ShellCheck",
+      "setup": "cp samples/unquoted.yml .github/workflows/unquoted.yml",
+      "env": {
+        "HARNESS_ACTIONLINT_BIN": "bin/actionlint",
+        "HARNESS_ACTIONLINT_SHELLCHECK_OPTS": "--exclude=SC2086",
+        "HARNESS_ACTIONLINT_SHELLCHECK": "bin/shellcheck"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"outcome\": \"passed\"",
+          "\"shellcheck_opts\": \"--exclude=SC2086\"",
+          "\"shellcheck\": \\{\\s*\"active\": true"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "SHELLCHECK_OPTS from the caller's shell does not reach ShellCheck",
+      "setup": "cp samples/unquoted.yml .github/workflows/unquoted.yml",
+      "env": {
+        "HARNESS_ACTIONLINT_BIN": "bin/actionlint",
+        "SHELLCHECK_OPTS": "--exclude=SC2086",
+        "HARNESS_ACTIONLINT_SHELLCHECK": "bin/shellcheck"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "SC2086",
+          "\"shellcheck\": 1"
+        ]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "required ShellCheck and pyflakes both found",
+      "env": {
+        "HARNESS_ACTIONLINT_BIN": "bin/actionlint",
+        "HARNESS_ACTIONLINT_REQUIRE": "shellcheck,pyflakes",
+        "HARNESS_ACTIONLINT_PYFLAKES": "bin/pyflakes",
+        "HARNESS_ACTIONLINT_SHELLCHECK": "bin/shellcheck"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"outcome\": \"passed\"",
+          "\"require\": \"shellcheck,pyflakes\"",
+          "\"pyflakes\": \\{\\s*\"active\": true",
+          "\"version\": \"3\\.4\\.0\""
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "HARNESS_ACTIONLINT_REQUIRE=pyflakes fails when pyflakes is missing",
+      "env": {
+        "HARNESS_ACTIONLINT_BIN": "bin/actionlint",
+        "HARNESS_ACTIONLINT_REQUIRE": "pyflakes",
+        "HARNESS_ACTIONLINT_PYFLAKES": "/nonexistent/pyflakes"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "pyflakes is required \\(HARNESS_ACTIONLINT_REQUIRE\\) but '/nonexistent/pyflakes' was not found",
+          "pipx install pyflakes"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "an unknown HARNESS_ACTIONLINT_REQUIRE value is refused",
+      "env": {
+        "HARNESS_ACTIONLINT_BIN": "bin/actionlint",
+        "HARNESS_ACTIONLINT_REQUIRE": "hadolint"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "HARNESS_ACTIONLINT_REQUIRE lists shellcheck and pyflakes"
+        ]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "a repo with no workflow files passes with nothing to check",
+      "setup": "git rm -rq .github/workflows",
+      "env": {
+        "HARNESS_ACTIONLINT_BIN": "bin/actionlint"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"outcome\": \"passed\"",
+          "nothing to check"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "a workflow in a subfolder of .github/workflows is checked",
+      "setup": "git rm -rq .github/workflows && mkdir -p .github/workflows/nested && cp samples/broken.yml .github/workflows/nested/broken.yml",
+      "env": {
+        "HARNESS_ACTIONLINT_BIN": "bin/actionlint"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"file\": \"\\.github/workflows/nested/broken\\.yml\"",
+          "\"runner-label\": 1"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "a version that is not a release is refused",
+      "env": {
+        "HARNESS_ACTIONLINT_BIN": "bin/actionlint",
+        "HARNESS_ACTIONLINT_VERSION": "latest"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "HARNESS_ACTIONLINT_VERSION must be an actionlint release such as 1\\.7\\.12"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "HARNESS_ACTIONLINT_BIN at another version is refused",
+      "env": {
+        "HARNESS_ACTIONLINT_BIN": "bin/actionlint",
+        "HARNESS_ACTIONLINT_VERSION": "1.7.11"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "HARNESS_ACTIONLINT_BIN is actionlint 1\\.7\\.12, not 1\\.7\\.11"
+        ]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "actionlint on PATH at the pinned version is used",
+      "setup": "cp bin/actionlint \"$SHIM/actionlint\" && cp bin/curl-fail \"$SHIM/curl\"",
+      "env": {},
+      "run": "direct",
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"outcome\": \"passed\"",
+          "\"version\": \"1\\.7\\.12\""
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "a download that fails its SHA-256 check is refused",
+      "setup": "cp bin/curl-bad-checksum \"$SHIM/curl\"",
+      "env": {
+        "HARNESS_ACTIONLINT_VERSION": "1.7.8"
+      },
+      "run": "direct",
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"error\"",
+          "actionlint 1\\.7\\.8 download failed its SHA-256 check"
+        ]
+      }
+    },
+    {
+      "kind": "tool-missing",
+      "name": "no actionlint at the version set and the download failing",
+      "setup": "cp bin/actionlint \"$SHIM/actionlint\" && cp bin/curl-fail \"$SHIM/curl\"",
+      "env": {
+        "HARNESS_ACTIONLINT_VERSION": "1.7.9"
+      },
+      "run": "direct",
+      "expect": {
+        "exit": 1,
+        "match": [
+          "actionlint on PATH is 1\\.7\\.12, not 1\\.7\\.9",
+          "Could not read https://github\\.com/rhysd/actionlint/releases/download/v1\\.7\\.9/actionlint_1\\.7\\.9_checksums\\.txt"
+        ]
+      }
+    }
+  ]
+}

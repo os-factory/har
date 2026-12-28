@@ -1,0 +1,276 @@
+{
+ "profile": "default",
+ "cases": [
+  {
+   "kind": "pass",
+   "name": "clean protobuf passes lint, format and breaking",
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"breaking_count\": 0",
+     "\"lint_count\": 0",
+     "\"unformatted_count\": 0",
+     "\"version\": \"1\\.76\\.0\""
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a deleted field is a breaking change, named with its rule and file",
+   "setup": "perl -ni -e 'print unless /email/' proto/acme/v1/user.proto",
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "1 breaking change",
+     "FIELD_NO_DELETE",
+     "\"file\": \"proto/acme/v1/user\\.proto\"",
+     "\"branch\": \"(main|master)\""
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a breaking change already committed in the slot still fails",
+   "setup": "perl -ni -e 'print unless /email/' proto/acme/v1/user.proto && git -c user.email=t@t -c user.name=t commit -q --no-verify -am 'drop email'",
+   "cleanup": "git reset -q --hard HEAD~1",
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "1 breaking change",
+     "FIELD_NO_DELETE"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a lint finding fails with its rule",
+   "setup": "printf 'syntax = \"proto3\";\\n\\npackage acme.v1;\\n\\nmessage order_item {\\n  string id = 1;\\n}\\n' > proto/acme/v1/order.proto",
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "1 lint finding",
+     "MESSAGE_PASCAL_CASE",
+     "order\\.proto"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a file buf format would change fails, and the diff is saved",
+   "setup": "printf 'syntax = \"proto3\";\\npackage acme.v1;\\nmessage Order { string id = 1; }\\n' > proto/acme/v1/order.proto",
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "1 file not formatted \\(buf format\\)",
+     "proto/acme/v1/order\\.proto"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "HARNESS_BUF_CHECKS=breaking runs only that check, as in CI",
+   "setup": "printf 'syntax = \"proto3\";\\n\\npackage acme.v1;\\n\\nmessage order_item {\\n  string id = 1;\\n}\\n' > proto/acme/v1/order.proto",
+   "env": {
+    "HARNESS_BUF_CHECKS": "breaking"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"results\": \\{\\s*\"breaking\": \"pass\"\\s*\\}"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "a new module folder missing at the base passes breaking with a note",
+   "setup": "mkdir -p newapi/acme/v2 && printf 'version: v2\\n' > newapi/buf.yaml && printf 'syntax = \"proto3\";\\n\\npackage acme.v2;\\n\\nmessage Order {\\n  string id = 1;\\n}\\n' > newapi/acme/v2/order.proto",
+   "env": {
+    "HARNESS_BUF_INPUT": "newapi"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "newapi does not exist at (main|master)"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "--exclude-path in HARNESS_BUF_ARGS skips a file, as in CI",
+   "setup": "printf 'syntax = \"proto3\";\\n\\npackage acme.v1;\\n\\nmessage order_item {\\n  string id = 1;\\n}\\n' > proto/acme/v1/order.proto",
+   "env": {
+    "HARNESS_BUF_ARGS": "--exclude-path proto/acme/v1/order.proto"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"lint_count\": 0"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a buf.yaml that doesn't parse is a tool error",
+   "setup": "printf 'oops: [\\n' > buf.yaml",
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "buf lint exited 1",
+     "decode buf\\.yaml"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "--against in HARNESS_BUF_ARGS is refused",
+   "env": {
+    "HARNESS_BUF_ARGS": "--against .git#branch=main"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "HARNESS_BUF_ARGS cannot set --against"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "an unknown check in HARNESS_BUF_CHECKS is refused",
+   "env": {
+    "HARNESS_BUF_CHECKS": "lint generate"
+   },
+   "expect": {
+    "exit": 1,
+    "match": [
+     "HARNESS_BUF_CHECKS takes lint, format and breaking"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a HARNESS_BUF_AGAINST that isn't a branch is refused",
+   "env": {
+    "HARNESS_BUF_AGAINST": "release-9"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "HARNESS_BUF_AGAINST 'release-9' is not a branch or commit"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a HARNESS_BUF_INPUT folder that doesn't exist is refused",
+   "env": {
+    "HARNESS_BUF_INPUT": "api"
+   },
+   "expect": {
+    "exit": 1,
+    "match": [
+     "HARNESS_BUF_INPUT 'api' not found"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "HARNESS_BUF_VERSION=1.72.0 downloads and runs that release",
+   "env": {
+    "HARNESS_BUF_VERSION": "1.72.0"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"version\": \"1\\.72\\.0\"",
+     "\"version_from\": \"HARNESS_BUF_VERSION\""
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a HARNESS_BUF_SHA256 that doesn't match is refused",
+   "env": {
+    "HARNESS_BUF_SHA256": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "does not match HARNESS_BUF_SHA256|failed its SHA-256 check"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "HARNESS_BUF_BIN at the set version is used",
+   "env": {
+    "HARNESS_BUF_BIN": "standin/buf"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"binary\": \"HARNESS_BUF_BIN\""
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "a HARNESS_BUF_BIN at another version is not used",
+   "env": {
+    "HARNESS_BUF_BIN": "standin/buf",
+    "STANDIN_VERSION": "1.0.0"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "buf 1\\.0\\.0, not 1\\.76\\.0",
+     "\"binary\": \"download\""
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "HARNESS_BUF_VERSION=latest is refused",
+   "env": {
+    "HARNESS_BUF_VERSION": "latest"
+   },
+   "expect": {
+    "exit": 1,
+    "match": [
+     "HARNESS_BUF_VERSION must be a release number"
+    ]
+   }
+  },
+  {
+   "kind": "tool-missing",
+   "name": "no buf and no network",
+   "setup": "printf '#!/bin/sh\\nexit 6\\n' > \"$SHIM/curl\" && chmod +x \"$SHIM/curl\"",
+   "env": {
+    "HARNESS_BUF_BIN": "/nonexistent/buf",
+    "XDG_CACHE_HOME": "/nonexistent-har-cache"
+   },
+   "run": "direct",
+   "expect": {
+    "exit": 1,
+    "match": [
+     "could not read buf release v1\\.76\\.0",
+     "set HARNESS_BUF_BIN"
+    ]
+   }
+  }
+ ]
+}

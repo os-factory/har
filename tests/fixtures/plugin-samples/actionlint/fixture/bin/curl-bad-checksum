@@ -1,0 +1,15 @@
+#!/bin/sh
+# Stand-in for curl: the checksums file lists a SHA-256 the download won't match.
+out=""; url=""
+while [ $# -gt 0 ]; do
+  case "$1" in -o) out="$2"; shift ;; -*) ;; *) url="$1" ;; esac
+  shift
+done
+case "$url" in
+  *_checksums.txt)
+    v="${url##*/actionlint_}"; v="${v%_checksums.txt}"
+    for p in darwin_amd64 darwin_arm64 linux_amd64 linux_arm64; do
+      echo "0000000000000000000000000000000000000000000000000000000000000000  actionlint_${v}_${p}.tar.gz"
+    done ;;
+  *) echo "not the release" > "$out" ;;
+esac

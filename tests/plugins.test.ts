@@ -6,6 +6,7 @@ import { scaffoldHarnessBoilerplate } from '../src/harness/generator';
 import {
   applyPlugin,
   listPluginIds,
+  PLUGIN_IDS,
   primaryStageId,
   readPluginManifest,
   syncBundledPluginStageReuse,
@@ -18,6 +19,7 @@ import {
   harnessUsesSimulator,
 } from '../src/harness/capabilities';
 import { readStageRegistry } from '../src/harness/stages';
+import { readValidatedHarnessEnv } from '../src/harness/env';
 import { readManifest } from '../src/harness/manifest';
 import { getHarPackageVersion } from '../src/core/package-version';
 
@@ -122,35 +124,6 @@ describe('plugins', () => {
     expect(findPhantomVerificationStageIds(registry)).toEqual([]);
     const verify = registry.stages.find((s) => s.id === 'verify');
     expect(verify?.description).not.toContain('browser-e2e');
-  });
-
-  it('applies kerno plugin to a scaffolded harness', () => {
-    const repoPath = makeTempRepo('har-kerno');
-    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'default' });
-
-    const result = applyPlugin(repoPath, 'kerno');
-
-    expect(result.pluginId).toBe('kerno');
-    expect(result.stageId).toBe('backend-validation');
-    expect(result.docsPath).toBe('.har/stages/KERNO.md');
-    expect(result.nextSteps.length).toBeGreaterThan(0);
-
-    const stageScript = path.join(repoPath, '.har', 'stages', 'backend-validation.sh');
-    expect(fs.existsSync(stageScript)).toBe(true);
-    // Stage script is copied with the executable bit set.
-    expect((fs.statSync(stageScript).mode & 0o111) !== 0).toBe(true);
-    expect(fs.existsSync(path.join(repoPath, '.har', 'stages', 'KERNO.md'))).toBe(true);
-    expect(fs.existsSync(path.join(repoPath, 'tests', 'kerno', 'README.md'))).toBe(true);
-
-    const registry = readStageRegistry(repoPath);
-    expect(registry.stages.find((s) => s.id === 'backend-validation')).toMatchObject({
-      id: 'backend-validation',
-      kind: 'test',
-      script: 'stages/backend-validation.sh',
-    });
-    expect(verifyGate(repoPath).map((entry) => entry.split('@')[0])).toContain('backend-validation');
-
-    expect(findPhantomVerificationStageIds(registry)).toEqual([]);
   });
 
   it('applies gitleaks plugin to a scaffolded harness', () => {
@@ -268,92 +241,6 @@ describe('plugins', () => {
     expect(findPhantomVerificationStageIds(registry)).toEqual([]);
   });
 
-  it('applies hadolint plugin to a scaffolded harness', () => {
-    const repoPath = makeTempRepo('har-hadolint');
-    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'default' });
-
-    const result = applyPlugin(repoPath, 'hadolint', { skipCi: true });
-
-    expect(result.pluginId).toBe('hadolint');
-    expect(result.stageId).toBe('dockerfile-lint');
-    expect(result.docsPath).toBe('.har/stages/HADOLINT.md');
-    expect(fs.existsSync(path.join(repoPath, '.har', 'stages', 'HADOLINT.md'))).toBe(true);
-    expect(fs.existsSync(path.join(repoPath, '.hadolint.yaml'))).toBe(true);
-    expect(fs.existsSync(path.join(repoPath, '.github', 'workflows', 'hadolint.yml'))).toBe(false);
-    const stat = fs.statSync(path.join(repoPath, '.har', 'stages', 'dockerfile-lint.sh'));
-    expect(stat.mode & 0o111).not.toBe(0);
-
-    const registry = readStageRegistry(repoPath);
-    expect(registry.stages.find((s) => s.id === 'dockerfile-lint')).toMatchObject({
-      id: 'dockerfile-lint',
-      kind: 'test',
-      script: 'stages/dockerfile-lint.sh',
-    });
-    expect(verifyGate(repoPath)).toContain('dockerfile-lint@quick');
-    expect(findPhantomVerificationStageIds(registry)).toEqual([]);
-  });
-
-  it('applies zap plugin to a scaffolded harness', () => {
-    const repoPath = makeTempRepo('har-zap');
-    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'default' });
-
-    const result = applyPlugin(repoPath, 'zap', { skipCi: true });
-
-    expect(result.pluginId).toBe('zap');
-    expect(result.stageId).toBe('dast');
-    expect(result.docsPath).toBe('.har/stages/ZAP.md');
-    expect(fs.existsSync(path.join(repoPath, '.har', 'stages', 'ZAP.md'))).toBe(true);
-    expect(fs.existsSync(path.join(repoPath, '.zap', 'rules.tsv'))).toBe(true);
-    const stat = fs.statSync(path.join(repoPath, '.har', 'stages', 'dast.sh'));
-    expect(stat.mode & 0o111).not.toBe(0);
-
-    const registry = readStageRegistry(repoPath);
-    expect(registry.stages.find((s) => s.id === 'dast')).toMatchObject({
-      id: 'dast',
-      kind: 'test',
-      script: 'stages/dast.sh',
-    });
-    expect(verifyGate(repoPath)).toContain('dast@full');
-    expect(findPhantomVerificationStageIds(registry)).toEqual([]);
-  });
-
-  it('applies clearance plugin to a scaffolded harness', () => {
-    const repoPath = makeTempRepo('har-clearance');
-    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'cli' });
-
-    const result = applyPlugin(repoPath, 'clearance', { skipCi: true });
-
-    expect(result.pluginId).toBe('clearance');
-    expect(result.stageId).toBe('stored-review');
-    expect(result.docsPath).toBe('.har/stages/CLEARANCE.md');
-    for (const file of ['stored-review.sh', 'stored-review.cjs', 'CLEARANCE.md']) {
-      expect(fs.existsSync(path.join(repoPath, '.har', 'stages', file))).toBe(true);
-    }
-    const stat = fs.statSync(path.join(repoPath, '.har', 'stages', 'stored-review.sh'));
-    expect(stat.mode & 0o111).not.toBe(0);
-
-    const registry = readStageRegistry(repoPath);
-    expect(registry.stages.find((s) => s.id === 'stored-review')).toMatchObject({
-      id: 'stored-review',
-      kind: 'test',
-      script: 'stages/stored-review.sh',
-      tier: 'full',
-      reuse: false,
-      timeoutMs: 120000,
-    });
-    expect(registry.verificationStages).toBeUndefined();
-    expect(verifyGate(repoPath)).toContain('stored-review@full');
-    expect(findPhantomVerificationStageIds(registry)).toEqual([]);
-    expect(collectPluginSessionNotes(repoPath)).toEqual([]);
-
-    const ledger = readPluginLedger(repoPath);
-    expect(ledger?.plugins).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ id: 'clearance', source: 'bundled', stageIds: ['stored-review'] }),
-      ]),
-    );
-  });
-
   it('sonarcloud keeps an existing sonar-project.properties', () => {
     const repoPath = makeTempRepo('har-sonarcloud-existing');
     scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'cli' });
@@ -385,6 +272,36 @@ describe('plugins', () => {
     expect(reuseOf('secrets-scan')).toBeUndefined();
     // Nothing left to do the second time.
     expect(syncBundledPluginStageReuse(repoPath)).toEqual([]);
+  });
+
+  it('applies qodo plugin to a scaffolded harness', () => {
+    const repoPath = makeTempRepo('har-qodo');
+    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'cli' });
+
+    const result = applyPlugin(repoPath, 'qodo', { skipCi: true });
+
+    expect(result.pluginId).toBe('qodo');
+    expect(result.stageId).toBe('local-review');
+    expect(result.docsPath).toBe('.har/stages/QODO.md');
+    expect(fs.existsSync(path.join(repoPath, '.har', 'stages', 'QODO.md'))).toBe(true);
+    expect(fs.existsSync(path.join(repoPath, '.har', 'stages', 'local-review.cjs'))).toBe(true);
+    const stat = fs.statSync(path.join(repoPath, '.har', 'stages', 'local-review.sh'));
+    expect(stat.mode & 0o111).not.toBe(0);
+
+    const registry = readStageRegistry(repoPath);
+    expect(registry.stages.find((s) => s.id === 'local-review')).toMatchObject({
+      id: 'local-review',
+      kind: 'test',
+      script: 'stages/local-review.sh',
+      tier: 'full',
+      reuse: false,
+    });
+    expect(verifyGate(repoPath)).toContain('local-review@full');
+    expect(findPhantomVerificationStageIds(registry)).toEqual([]);
+
+    const entry = readPluginLedger(repoPath)?.plugins.find((p) => p.id === 'qodo');
+    expect(entry?.sessionNotes?.join('\n')).toMatch(/qodo login/);
+    expect(entry?.sessionNotes?.join('\n')).not.toMatch(/\bPR\b|pull request/i);
   });
 
   it('applies ticket-review plugin to a scaffolded harness', () => {
@@ -422,6 +339,39 @@ describe('plugins', () => {
     expect(notes[0].notes.join('\n')).toMatch(/har env run-stage <slot> ticket-review/);
     expect(notes[0].notes.join('\n')).not.toMatch(/\bPR\b|pull request/i);
     expect(collectPluginSessionNotes(repoPath, 3)[0].notes.join('\n')).toMatch(/har env run-stage 3 ticket-review/);
+  });
+
+  it('applies coderabbit plugin to a scaffolded harness', () => {
+    const repoPath = makeTempRepo('har-coderabbit');
+    scaffoldHarnessBoilerplate(repoPath, { force: true, profile: 'cli' });
+
+    const result = applyPlugin(repoPath, 'coderabbit', { skipCi: true });
+
+    expect(result.pluginId).toBe('coderabbit');
+    expect(result.stageId).toBe('code-review');
+    expect(result.docsPath).toBe('.har/stages/CODERABBIT.md');
+    for (const file of ['code-review.sh', 'code-review.cjs', 'CODERABBIT.md']) {
+      expect(fs.existsSync(path.join(repoPath, '.har', 'stages', file))).toBe(true);
+    }
+    const stat = fs.statSync(path.join(repoPath, '.har', 'stages', 'code-review.sh'));
+    expect(stat.mode & 0o111).not.toBe(0);
+
+    const registry = readStageRegistry(repoPath);
+    expect(registry.stages.find((s) => s.id === 'code-review')).toMatchObject({
+      id: 'code-review',
+      kind: 'test',
+      script: 'stages/code-review.sh',
+      tier: 'full',
+      reuse: false,
+      timeoutMs: 1800000,
+    });
+    expect(verifyGate(repoPath)).toContain('code-review@full');
+    expect(findPhantomVerificationStageIds(registry)).toEqual([]);
+
+    const entry = readPluginLedger(repoPath)?.plugins.find((p) => p.id === 'coderabbit');
+    expect(entry).toMatchObject({ source: 'bundled', stageIds: ['code-review'] });
+    // The stage runs CodeRabbit itself: nothing for the agent to do at launch.
+    expect(collectPluginSessionNotes(repoPath)).toEqual([]);
   });
 
   it('a bundled install whose ledger entry predates sessionNotes reads them from the bundled manifest', () => {
@@ -513,9 +463,8 @@ describe('plugins', () => {
 
   it('every shipped plugin manifest passes schema validation', () => {
     const ids = listPluginIds();
-    expect(ids).toEqual(
-      expect.arrayContaining(['playwright', 'rocketsim', 'kerno', 'gitleaks', 'trivy', 'semgrep', 'sonarcloud', 'cypress', 'ticket-review', 'hadolint', 'zap', 'clearance']),
-    );
+    // The first plugins shipped; tests/plugin-bundles.test.ts covers every plugin on disk (#780).
+    expect(ids).toEqual(expect.arrayContaining([...PLUGIN_IDS]));
 
     for (const id of ids) {
       const manifest = readPluginManifest(id);
@@ -580,6 +529,7 @@ describe('plugins', () => {
           ],
           nextSteps: ['./.har/stages/check-a.sh 1'],
           docsPath: '.har/stages/DUAL.md',
+          settings: ['HARNESS_DUAL_PATHS', { key: 'HARNESS_DUAL_MODE', values: ['fast', 'deep'] }],
         },
         null,
         2,
@@ -613,6 +563,17 @@ describe('plugins', () => {
 
     const ledger = readPluginLedger(repoPath);
     expect(ledger?.plugins.some((p) => p.id === 'dual-check' && p.source === 'path')).toBe(true);
+
+    // The plugin's settings are recorded at install, so harness.env accepts them
+    // after the source folder is gone (#780).
+    fs.rmSync(pluginDir, { recursive: true, force: true });
+    const envPath = path.join(repoPath, '.har', 'harness.env');
+    fs.appendFileSync(envPath, 'export HARNESS_DUAL_PATHS="src lib"\nexport HARNESS_DUAL_MODE=deep\n');
+    expect(readValidatedHarnessEnv(repoPath)?.issues.filter((i) => i.severity === 'error')).toEqual([]);
+    fs.appendFileSync(envPath, 'export HARNESS_DUAL_MODE=thorough\n');
+    expect(readValidatedHarnessEnv(repoPath)?.issues.find((i) => i.key === 'HARNESS_DUAL_MODE')?.message).toContain(
+      'thorough',
+    );
   });
 
   it('composes profiles from ordered runtime bundles', () => {

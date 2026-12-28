@@ -85,28 +85,11 @@ export const HarnessEnvSchema = z.object({
   HARNESS_DB_SEED_CMD: z.string().optional(),
   HARNESS_DB_MINIMAL_BOOTSTRAP_CMD: z.string().optional(),
   HARNESS_READINESS_CMD: z.string().optional(),
-
-  // Security-stage knobs (semgrep/trivy plugins)
-  HARNESS_SEMGREP_CONFIG: z.string().optional(),
-  HARNESS_TRIVY_SCANNERS: z.string().optional(),
-  HARNESS_TRIVY_SEVERITY: z.string().optional(),
-  // SonarQube Cloud plugin (SONAR_TOKEN stays in the environment, never here)
-  HARNESS_SONAR_ORGANIZATION: z.string().optional(),
-  HARNESS_SONAR_PROJECT_KEY: z.string().optional(),
-  HARNESS_SONAR_HOST_URL: z.string().optional(),
-  HARNESS_SONAR_REGION: z.string().optional(),
-  HARNESS_SONAR_BRANCH: z.string().optional(),
-  HARNESS_SONAR_QG_TIMEOUT: z.string().optional(),
-  HARNESS_SONAR_SCANNER: z.string().optional(),
   HARNESS_SCRUB_DIRS: z.string().optional(),
 
-  // Clearance plugin: the stage reads a review already in the local store.
-  // Clearance has no API key; nothing secret belongs in harness.env.
-  HARNESS_CLEARANCE_GATE: z.enum(['must-fix', 'should-fix', 'nit']).optional(),
-  HARNESS_CLEARANCE_TIMEOUT_MS: intString
-    .pipe(z.number().int().positive('must be a positive integer'))
-    .optional(),
-  HARNESS_CLEARANCE_BIN: z.string().optional(),
+  // Plugin settings (HARNESS_SHELLCHECK_*, HARNESS_QODO_*, ...) are not listed here:
+  // each plugin declares its own in its manifest's `settings`, and callers pass them
+  // to validateHarnessEnv (#780). Adding a plugin does not change this file.
 
   // Xcode / iOS Simulator
   HARNESS_XCODE_WORKSPACE: z.string().optional(),
@@ -129,6 +112,24 @@ export const HarnessEnvSchema = z.object({
 export type HarnessEnvConfig = z.infer<typeof HarnessEnvSchema>;
 
 export const HARNESS_ENV_KNOWN_KEYS = Object.keys(HarnessEnvSchema.shape) as readonly string[];
+
+/**
+ * A harness.env key a plugin declares in its manifest's `settings` (#780): a
+ * bare key, or a key with the only values it accepts. Plugins own these, so a
+ * new plugin never edits HarnessEnvSchema.
+ */
+export const HarnessEnvSettingSchema = z.union([
+  z.string().regex(/^HARNESS_[A-Z0-9_]+$/, 'a setting must be a HARNESS_* key'),
+  z.object({
+    key: z.string().regex(/^HARNESS_[A-Z0-9_]+$/, 'a setting must be a HARNESS_* key'),
+    values: z.array(z.string()).min(1),
+  }),
+]);
+export type HarnessEnvSetting = z.infer<typeof HarnessEnvSettingSchema>;
+
+export function harnessEnvSettingKey(setting: HarnessEnvSetting): string {
+  return typeof setting === 'string' ? setting : setting.key;
+}
 
 /** Pre-1.0 per-service port triplets, still accepted (deprecated) as a lane fallback. */
 export const LEGACY_PORT_TRIPLET_PATTERN =
@@ -282,11 +283,11 @@ export function parsePortLanes(raw: string): {
   return { lanes, issues };
 }
 
-function suggestKey(unknown: string): string | undefined {
+function suggestKey(unknown: string, extraKeys: readonly string[] = []): string | undefined {
   const target = unknown.toUpperCase();
   let best: string | undefined;
   let bestScore = 0;
-  for (const known of HARNESS_ENV_KNOWN_KEYS) {
+  for (const known of [...HARNESS_ENV_KNOWN_KEYS, ...extraKeys]) {
     let score = 0;
     const max = Math.min(target.length, known.length);
     while (score < max && target[score] === known[score]) score++;
@@ -312,14 +313,31 @@ export interface HarnessEnvValidation {
  * Validate raw harness.env values against the schema. Unknown HARNESS_* keys
  * and malformed values produce actionable errors; legacy port triplets and
  * non-HARNESS custom exports are tolerated with warnings.
+ *
+ * `settings` are the plugin keys to accept on top of the schema's own (#780):
+ * HAR passes every bundled, local and installed plugin's manifest `settings`.
  */
-export function validateHarnessEnv(values: Record<string, string>): HarnessEnvValidation {
+export function validateHarnessEnv(
+  values: Record<string, string>,
+  settings: readonly HarnessEnvSetting[] = [],
+): HarnessEnvValidation {
   const issues: HarnessEnvIssue[] = [];
   const known: Record<string, string> = {};
+  const pluginSettings = new Map<string, HarnessEnvSetting>();
+  for (const setting of settings) pluginSettings.set(harnessEnvSettingKey(setting), setting);
 
   for (const [key, value] of Object.entries(values)) {
     if ((HARNESS_ENV_KNOWN_KEYS as string[]).includes(key)) {
       known[key] = value;
+    } else if (pluginSettings.has(key)) {
+      const setting = pluginSettings.get(key);
+      if (setting && typeof setting !== 'string' && !setting.values.includes(value)) {
+        issues.push({
+          severity: 'error',
+          key,
+          message: `${key}: must be one of ${setting.values.map((v) => `\`${v}\``).join(', ')} (got \`${value}\`)`,
+        });
+      }
     } else if (LEGACY_PORT_TRIPLET_PATTERN.test(key)) {
       issues.push({
         severity: 'warning',
@@ -327,7 +345,7 @@ export function validateHarnessEnv(values: Record<string, string>): HarnessEnvVa
         message: `${key} is a pre-1.0 port triplet — declare the lane in HARNESS_INFRA_PORT_LANES instead (e.g. db=15432:15432-15499)`,
       });
     } else if (key.startsWith('HARNESS_')) {
-      const suggestion = suggestKey(key);
+      const suggestion = suggestKey(key, [...pluginSettings.keys()]);
       issues.push({
         severity: 'error',
         key,
@@ -411,9 +429,12 @@ export function validateHarnessEnv(values: Record<string, string>): HarnessEnvVa
 }
 
 /** Parse + validate harness.env text in one call (the doctor entry point). */
-export function validateHarnessEnvSource(text: string): HarnessEnvValidation {
+export function validateHarnessEnvSource(
+  text: string,
+  settings: readonly HarnessEnvSetting[] = [],
+): HarnessEnvValidation {
   const parsed = parseHarnessEnvSource(text);
-  const validation = validateHarnessEnv(parsed.values);
+  const validation = validateHarnessEnv(parsed.values, settings);
   return {
     ...validation,
     issues: [...parsed.issues, ...validation.issues],

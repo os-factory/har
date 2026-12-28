@@ -587,6 +587,24 @@ export interface PrePushOutcome {
   result?: ProofPublishResult;
   /** The one line the hook prints on failure. */
   warning?: string;
+  /** Pushed commits with no proof, named for the hook to print (BE-4052). */
+  unproven?: string;
+}
+
+const MAX_UNPROVEN_NAMED = 10;
+
+/** The hook's lines for pushed commits that carry no proof, or undefined when every one does. */
+function unprovenNotice(checkout: string, commits: readonly string[]): string | undefined {
+  if (commits.length === 0) return undefined;
+  const named = commits.slice(0, MAX_UNPROVEN_NAMED).map((sha) => `  ${git(checkout, ['show', '-s', '--format=%h %s', sha]) ?? sha.slice(0, 7)}`);
+  if (commits.length > MAX_UNPROVEN_NAMED) named.push(`  … and ${commits.length - MAX_UNPROVEN_NAMED} more`);
+  const count =
+    commits.length === 1 ? '1 pushed commit has no proof (no passing full verify of its tree)' : `${commits.length} pushed commits have no proof (no passing full verify of their trees)`;
+  return [
+    `har: ${count}:`,
+    ...named,
+    '  The push goes on. A full verify of the same tree adds the proof: har env verify <id> --full',
+  ].join('\n');
 }
 
 /**
@@ -600,9 +618,6 @@ export async function publishProofsOnPush(input: PrePushInput): Promise<PrePushO
     const checkout = git(input.cwd, ['rev-parse', '--show-toplevel']);
     if (!checkout) return { action: 'none', reason: 'not a git checkout' };
     if (resolveFactoryProofMode(checkout).mode === 'off') return { action: 'none', reason: 'proofs off' };
-    const push = readFactoryProofPush(checkout) === true;
-    // Notes stay local and nothing is queued for a receiver: nothing can go anywhere.
-    if (!push && !hasQueuedIngestEntries(env)) return { action: 'none', reason: 'nothing to publish' };
     let updates = parsePrePushUpdates(input.stdin);
     if (updates.length === 0 && !input.stdin.trim()) {
       // An earlier hook in the same file consumed stdin (git lfs does): fall back to the current branch.
@@ -611,8 +626,14 @@ export async function publishProofsOnPush(input: PrePushInput): Promise<PrePushO
       if (head && branch) updates = [{ localRef: `refs/heads/${branch}`, localSha: head, remoteRef: `refs/heads/${branch}`, remoteSha: '0'.repeat(40) }];
     }
     const noted = notedCommits(checkout);
-    const commits = pushedCommits(checkout, input.remote, updates).filter((sha) => noted.has(sha));
-    if (commits.length === 0) return { action: 'none', reason: 'no proof among the pushed commits' };
+    const pushed = pushedCommits(checkout, input.remote, updates);
+    const unproven = unprovenNotice(checkout, pushed.filter((sha) => !noted.has(sha)));
+    const notice = unproven ? { unproven } : {};
+    const push = readFactoryProofPush(checkout) === true;
+    // Notes stay local and nothing is queued for a receiver: nothing can go anywhere.
+    if (!push && !hasQueuedIngestEntries(env)) return { action: 'none', reason: 'nothing to publish', ...notice };
+    const commits = pushed.filter((sha) => noted.has(sha));
+    if (commits.length === 0) return { action: 'none', reason: 'no proof among the pushed commits', ...notice };
     const result = await publishProofs({
       repoPath: checkout,
       commits,
@@ -625,11 +646,12 @@ export async function publishProofsOnPush(input: PrePushInput): Promise<PrePushO
     if (result.ok) {
       // Notes already there (or kept local) and nothing queued for Kerno: a push says nothing.
       const sent = result.notes.status === 'pushed' || result.kerno.status === 'sent';
-      return sent ? { action: 'published', result } : { action: 'none', reason: 'already published', result };
+      return sent ? { action: 'published', result, ...notice } : { action: 'none', reason: 'already published', result, ...notice };
     }
     return {
       action: 'failed',
       result,
+      ...notice,
       warning: `har: proofs not published (${result.warnings.join('; ')}); the push goes on — retry: har proof publish`,
     };
   } catch (err) {

@@ -4,6 +4,7 @@ import { finishWithError } from '../finish-command';
 import { harnessExists } from '../../harness/parser';
 import type { HarnessProfile } from '../../harness/generator';
 import { PluginId } from '../../harness/plugins';
+import { canonicalPluginId } from '../../harness/plugin-resolve';
 import { detectAgentTargets, recordAgentsAnswered, scaffoldedAgents } from '../../harness/agent-skills';
 import {
   HAR_AGENT_SLOT_MIN,
@@ -117,7 +118,7 @@ function parsePluginsFlag(raw: string | false | undefined): PluginId[] | undefin
   if (raw === false) return [];
   const available = listPluginChoices().map((p) => p.id);
   if (raw.trim() === '' || raw === 'none') return [];
-  const selected = raw.split(',').map((value) => value.trim()).filter(Boolean);
+  const selected = raw.split(',').map((value) => canonicalPluginId(value.trim())).filter(Boolean);
   const invalid = selected.filter((id) => !available.includes(id as PluginId));
   if (invalid.length > 0) {
     throw new Error(`Unknown plugin(s): ${invalid.join(', ')}. Available: ${available.join(', ')}`);

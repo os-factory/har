@@ -1,0 +1,658 @@
+{
+  "profile": "default",
+  "cases": [
+    {
+      "kind": "pass",
+      "name": "the repo's assertions pass on the slot's app",
+      "env": {
+        "HARNESS_LHCI_BIN": "bin/lhci",
+        "HARNESS_LHCI_CHROME_PATH": "bin/chrome"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"outcome\": \"passed\"",
+          "\"lhci_version\": \"0\\.18\\.0\"",
+          "\"url_source\": \"config\"",
+          "\"ci_url\": \"http://localhost:3000/about\"",
+          "\"url\": \"http://localhost:\\d+/about\"",
+          "\"runs\": 3",
+          "\"assertions\": \"config\"",
+          "--startServerCommand= --staticDistDir=",
+          "\"accessibility\": 1",
+          "\"chrome_version\": \"Google Chrome 159"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "an accessibility score under the error threshold fails",
+      "env": {
+        "HARNESS_LHCI_BIN": "bin/lhci",
+        "HARNESS_LHCI_CHROME_PATH": "bin/chrome"
+      },
+      "setup": "perl -pi -e 's/accessibility=1/accessibility=0.5\\/0.6\\/0.7/' site/about.html",
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"failed\"",
+          "\"audit\": \"categories:accessibility\"",
+          "\"level\": \"error\"",
+          "\"expected\": 0\\.9",
+          "\"actual\": 0\\.7",
+          "\"accessibility\": 0\\.6",
+          "\"error_count\": 1"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "a page without lang fails html-has-lang",
+      "env": {
+        "HARNESS_LHCI_BIN": "bin/lhci",
+        "HARNESS_LHCI_CHROME_PATH": "bin/chrome"
+      },
+      "setup": "perl -pi -e 's/<html lang=\"en\">/<html>/' site/index.html",
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"audit\": \"html-has-lang\"",
+          "\"url\": \"http://localhost:\\d+/\"",
+          "element does not have a `\\[lang\\]` attribute"
+        ]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "a warn-level failure passes with a note, scores are medians",
+      "env": {
+        "HARNESS_LHCI_BIN": "bin/lhci",
+        "HARNESS_LHCI_CHROME_PATH": "bin/chrome"
+      },
+      "setup": "perl -pi -e 's/performance=1/performance=0.3\\/0.5\\/0.8/' site/index.html",
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"outcome\": \"passed\"",
+          "\"warn_count\": 1",
+          "\"level\": \"warn\"",
+          "\"actual\": 0\\.8",
+          "\"performance\": 0\\.5",
+          "1 warn-level assertion\\(s\\) failed",
+          "measure performance, which depends on the machine",
+          "benchmark index 1810"
+        ]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "report-only passes a failing assertion with a note",
+      "env": {
+        "HARNESS_LHCI_BIN": "bin/lhci",
+        "HARNESS_LHCI_CHROME_PATH": "bin/chrome",
+        "HARNESS_LHCI_REPORT_ONLY": "1"
+      },
+      "setup": "perl -pi -e 's/<html lang=\"en\">/<html>/' site/index.html",
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"outcome\": \"failed\"",
+          "\"report_only\": true",
+          "HARNESS_LHCI_REPORT_ONLY=1"
+        ]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "no config and no build folder: lighthouse:recommended on the app root",
+      "env": {
+        "HARNESS_LHCI_BIN": "bin/lhci",
+        "HARNESS_LHCI_CHROME_PATH": "bin/chrome"
+      },
+      "setup": "git rm -q lighthouserc.json",
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"config\": null",
+          "\"assertions\": \"preset lighthouse:recommended\"",
+          "\"url_source\": \"default\"",
+          "\"url\": \"http://localhost:\\d+/\"",
+          "--preset=lighthouse:recommended"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "no config: the preset fails a page without a meta description",
+      "env": {
+        "HARNESS_LHCI_BIN": "bin/lhci",
+        "HARNESS_LHCI_CHROME_PATH": "bin/chrome"
+      },
+      "setup": "git rm -q lighthouserc.json && perl -ni -e 'print unless /name=\"description\"/' site/index.html",
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"audit\": \"meta-description\"",
+          "\"level\": \"error\""
+        ]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "no config: the HTML files of the build folder lhci autorun picks",
+      "env": {
+        "HARNESS_LHCI_BIN": "bin/lhci",
+        "HARNESS_LHCI_CHROME_PATH": "bin/chrome"
+      },
+      "setup": "git rm -q lighthouserc.json && cp -R site dist",
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"url_source\": \"staticDistDir\"",
+          "\"url\": \"http://localhost:\\d+/about\\.html\"",
+          "\"url\": \"http://localhost:\\d+/index\\.html\"",
+          "HTML files in dist, the folder lhci autorun picks"
+        ]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "HARNESS_LHCI_PRESET=none asserts nothing",
+      "env": {
+        "HARNESS_LHCI_BIN": "bin/lhci",
+        "HARNESS_LHCI_CHROME_PATH": "bin/chrome",
+        "HARNESS_LHCI_PRESET": "none"
+      },
+      "setup": "git rm -q lighthouserc.json && perl -pi -e 's/<html lang=\"en\">/<html>/' site/index.html",
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"assertions\": \"none\"",
+          "HARNESS_LHCI_PRESET=none"
+        ]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "a config with upload and no assert asserts nothing, as lhci autorun does",
+      "env": {
+        "HARNESS_LHCI_BIN": "bin/lhci",
+        "HARNESS_LHCI_CHROME_PATH": "bin/chrome"
+      },
+      "setup": "node -e \"const fs=require('fs'),f='lighthouserc.json',c=JSON.parse(fs.readFileSync(f,'utf8'));delete c.ci.assert;fs.writeFileSync(f,JSON.stringify(c,null,2))\" && perl -pi -e 's/<html lang=\"en\">/<html>/' site/index.html",
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"assertions\": \"none\"",
+          "lhci autorun skips assert"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "a config with neither assert nor upload gets lighthouse:recommended",
+      "env": {
+        "HARNESS_LHCI_BIN": "bin/lhci",
+        "HARNESS_LHCI_CHROME_PATH": "bin/chrome"
+      },
+      "setup": "node -e \"const fs=require('fs'),f='lighthouserc.json',c=JSON.parse(fs.readFileSync(f,'utf8'));delete c.ci.assert;delete c.ci.upload;fs.writeFileSync(f,JSON.stringify(c,null,2))\" && perl -pi -e 's/<html lang=\"en\">/<html>/' site/index.html",
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"assertions\": \"preset lighthouse:recommended\"",
+          "uses lighthouse:recommended as lhci autorun does",
+          "\"audit\": \"html-has-lang\""
+        ]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "a warn-only config is reported as weak",
+      "env": {
+        "HARNESS_LHCI_BIN": "bin/lhci",
+        "HARNESS_LHCI_CHROME_PATH": "bin/chrome"
+      },
+      "setup": "node -e \"const fs=require('fs'),f='lighthouserc.json',c=JSON.parse(fs.readFileSync(f,'utf8'));c.ci.assert.assertions={'categories:accessibility':['warn',{minScore:0.9}]};fs.writeFileSync(f,JSON.stringify(c,null,2))\" && perl -pi -e 's/accessibility=1/accessibility=0.5/' site/index.html",
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "Every assertion in the config is at warn or off",
+          "\"warn_count\": 1"
+        ]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "HARNESS_LHCI_URLS maps paths and full URLs onto the slot",
+      "env": {
+        "HARNESS_LHCI_BIN": "bin/lhci",
+        "HARNESS_LHCI_CHROME_PATH": "bin/chrome",
+        "HARNESS_LHCI_URLS": "/about https://example.com/?q=1"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"url_source\": \"HARNESS_LHCI_URLS\"",
+          "\"ci_url\": \"https://example.com/\\?q=1\"",
+          "\"url\": \"http://localhost:\\d+/\\?q=1\"",
+          "\"url\": \"http://localhost:\\d+/about\""
+        ]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "staticDistDir: the build's HTML files are audited on the slot",
+      "env": {
+        "HARNESS_LHCI_BIN": "bin/lhci",
+        "HARNESS_LHCI_CHROME_PATH": "bin/chrome"
+      },
+      "setup": "node -e \"const fs=require('fs'),f='lighthouserc.json',c=JSON.parse(fs.readFileSync(f,'utf8'));c.ci.collect={staticDistDir:'./site'};fs.writeFileSync(f,JSON.stringify(c,null,2))\"",
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"url_source\": \"staticDistDir\"",
+          "\"url\": \"http://localhost:\\d+/about\\.html\"",
+          "\"url\": \"http://localhost:\\d+/index\\.html\"",
+          "static build in \\./site",
+          "\"runs\": 3"
+        ]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "HARNESS_LHCI_STATIC_DIST_DIR copies a --collect.staticDistDir flag",
+      "env": {
+        "HARNESS_LHCI_BIN": "bin/lhci",
+        "HARNESS_LHCI_CHROME_PATH": "bin/chrome",
+        "HARNESS_LHCI_CONFIG": "none",
+        "HARNESS_LHCI_STATIC_DIST_DIR": "site"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"url_source\": \"staticDistDir\"",
+          "\"url\": \"http://localhost:\\d+/index\\.html\"",
+          "static build in site"
+        ]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "web-audit-serve.cjs serves the static build on the slot",
+      "env": {
+        "HARNESS_LHCI_BIN": "bin/lhci",
+        "HARNESS_LHCI_CHROME_PATH": "bin/chrome",
+        "HARNESS_LHCI_BASE_URL": "http://localhost:${DEBUG_PORT}"
+      },
+      "setup": "node -e \"const fs=require('fs'),f='lighthouserc.json',c=JSON.parse(fs.readFileSync(f,'utf8'));c.ci.collect={staticDistDir:'./site'};fs.writeFileSync(f,JSON.stringify(c,null,2))\" && . ./.env.agent.* && (PORT=$DEBUG_PORT nohup node .har/stages/web-audit-serve.cjs site </dev/null >/dev/null 2>&1 & echo $! > \"$SHIM/serve.pid\") && sleep 1",
+      "cleanup": "kill \"$(cat \"$SHIM/serve.pid\")\"",
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"base_url\": \"http://localhost:${DEBUG_PORT}\"",
+          "\"url\": \"http://localhost:${DEBUG_PORT}/about\\.html\"",
+          "\"outcome\": \"passed\""
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "staticDistDir that is not built is an error",
+      "env": {
+        "HARNESS_LHCI_BIN": "bin/lhci",
+        "HARNESS_LHCI_CHROME_PATH": "bin/chrome"
+      },
+      "setup": "node -e \"const fs=require('fs'),f='lighthouserc.json',c=JSON.parse(fs.readFileSync(f,'utf8'));c.ci.collect={staticDistDir:'dist'};fs.writeFileSync(f,JSON.stringify(c,null,2))\"",
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"error\"",
+          "static build in dist, which is not in the work dir"
+        ]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "a lighthouserc.js extending a base config",
+      "env": {
+        "HARNESS_LHCI_BIN": "bin/lhci",
+        "HARNESS_LHCI_CHROME_PATH": "bin/chrome"
+      },
+      "setup": "git rm -q lighthouserc.json && printf '%s' '{\"ci\":{\"collect\":{\"url\":[\"http://localhost:3000/about\"],\"numberOfRuns\":2}}}' > base.json && printf '%s\\n' \"module.exports = { ci: { extends: './base.json', assert: { assertions: { 'html-has-lang': 'error' } } } };\" > lighthouserc.js",
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"config\": \"lighthouserc\\.js\"",
+          "\"runs\": 2",
+          "\"url\": \"http://localhost:\\d+/about\"",
+          "\"assertions\": \"config\""
+        ]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "HARNESS_LHCI_DIR runs lhci in a subfolder",
+      "env": {
+        "HARNESS_LHCI_BIN": "bin/lhci",
+        "HARNESS_LHCI_CHROME_PATH": "bin/chrome",
+        "HARNESS_LHCI_DIR": "web"
+      },
+      "setup": "mkdir web && git mv lighthouserc.json web/",
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"config\": \"web/lighthouserc\\.json\"",
+          "\"assertions\": \"config\""
+        ]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "HARNESS_LHCI_CONFIG=none ignores the rc file",
+      "env": {
+        "HARNESS_LHCI_BIN": "bin/lhci",
+        "HARNESS_LHCI_CHROME_PATH": "bin/chrome",
+        "HARNESS_LHCI_CONFIG": "none"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"config\": null",
+          "--no-lighthouserc",
+          "\"assertions\": \"preset lighthouse:recommended\""
+        ]
+      }
+    },
+    {
+      "kind": "pass",
+      "name": "runs, Chrome flags and an explicit upload target",
+      "env": {
+        "HARNESS_LHCI_BIN": "bin/lhci",
+        "HARNESS_LHCI_CHROME_PATH": "bin/chrome",
+        "HARNESS_LHCI_RUNS": "1",
+        "HARNESS_LHCI_CHROME_FLAGS": "--no-sandbox",
+        "HARNESS_LHCI_UPLOAD": "temporary-public-storage"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"runs\": 1",
+          "One Lighthouse run per URL",
+          "--settings\\.chromeFlags=--no-sandbox",
+          "--target=temporary-public-storage",
+          "Reports also uploaded to temporary-public-storage"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "budgets fail when the page is over budget",
+      "env": {
+        "HARNESS_LHCI_BIN": "bin/lhci",
+        "HARNESS_LHCI_CHROME_PATH": "bin/chrome",
+        "HARNESS_LHCI_CONFIG": "none",
+        "HARNESS_LHCI_BUDGETS": "budget.json"
+      },
+      "setup": "printf '%s' '[{\"path\":\"/*\",\"resourceSizes\":[{\"resourceType\":\"total\",\"budget\":0.1}]}]' > budget.json",
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"assertions\": \"budgets\"",
+          "\"audit\": \"resource-summary:total\\.size\"",
+          "\"assertion\": \"maxNumericValue\""
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "budgets with config assertions is an lhci error",
+      "env": {
+        "HARNESS_LHCI_BIN": "bin/lhci",
+        "HARNESS_LHCI_CHROME_PATH": "bin/chrome",
+        "HARNESS_LHCI_BUDGETS": "budget.json"
+      },
+      "setup": "printf '%s' '[{\"path\":\"/*\",\"resourceSizes\":[{\"resourceType\":\"total\",\"budget\":100}]}]' > budget.json",
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"error\"",
+          "lhci assert failed: Cannot use both budgets AND assertions"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "a page Lighthouse cannot load is an error with its reason",
+      "env": {
+        "HARNESS_LHCI_BIN": "bin/lhci",
+        "HARNESS_LHCI_CHROME_PATH": "bin/chrome"
+      },
+      "setup": "perl -pi -e 's#<title>#<meta name=\"sample-runtime-error\" content=\"The page did not paint any content. (NO_FCP)\"><title>#' site/about.html",
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"error\"",
+          "lhci collect failed: The page did not paint any content\\. \\(NO_FCP\\)"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "a mapped URL the app does not serve is an error",
+      "env": {
+        "HARNESS_LHCI_BIN": "bin/lhci",
+        "HARNESS_LHCI_CHROME_PATH": "bin/chrome",
+        "HARNESS_LHCI_URLS": "/missing"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "returns HTTP 404 at http://localhost:\\d+/missing"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "app not answering is an error naming the ports",
+      "env": {
+        "HARNESS_LHCI_BIN": "bin/lhci",
+        "HARNESS_LHCI_CHROME_PATH": "bin/chrome"
+      },
+      "setup": "echo down > .sample-mode",
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "No app answers on the slot's ports",
+          "har env launch ${SLOT}"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "HARNESS_LHCI_BASE_URL that does not answer is an error",
+      "env": {
+        "HARNESS_LHCI_BIN": "bin/lhci",
+        "HARNESS_LHCI_CHROME_PATH": "bin/chrome",
+        "HARNESS_LHCI_BASE_URL": "http://localhost:18099"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "HARNESS_LHCI_BASE_URL http://localhost:18099 does not answer"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "HARNESS_LHCI_BASE_URL off this machine is refused",
+      "env": {
+        "HARNESS_LHCI_BIN": "bin/lhci",
+        "HARNESS_LHCI_CHROME_PATH": "bin/chrome",
+        "HARNESS_LHCI_BASE_URL": "https://staging.example.com"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "is not on this machine"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "settings with values lhci does not take are refused",
+      "env": {
+        "HARNESS_LHCI_BIN": "bin/lhci",
+        "HARNESS_LHCI_CHROME_PATH": "bin/chrome",
+        "HARNESS_LHCI_RUNS": "0"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "HARNESS_LHCI_RUNS must be a whole number"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "an unknown preset is refused",
+      "env": {
+        "HARNESS_LHCI_BIN": "bin/lhci",
+        "HARNESS_LHCI_CHROME_PATH": "bin/chrome",
+        "HARNESS_LHCI_PRESET": "lighthouse:pwa"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "HARNESS_LHCI_PRESET must be one of"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "an unknown upload target is refused",
+      "env": {
+        "HARNESS_LHCI_BIN": "bin/lhci",
+        "HARNESS_LHCI_CHROME_PATH": "bin/chrome",
+        "HARNESS_LHCI_UPLOAD": "s3"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "HARNESS_LHCI_UPLOAD must be one of: filesystem temporary-public-storage lhci"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "a config path that does not exist is refused",
+      "env": {
+        "HARNESS_LHCI_BIN": "bin/lhci",
+        "HARNESS_LHCI_CHROME_PATH": "bin/chrome",
+        "HARNESS_LHCI_CONFIG": "ci/lighthouserc.json"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "HARNESS_LHCI_CONFIG .*ci/lighthouserc\\.json does not exist"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "a version that is not a release is refused",
+      "env": {
+        "HARNESS_LHCI_BIN": "bin/lhci",
+        "HARNESS_LHCI_CHROME_PATH": "bin/chrome",
+        "HARNESS_LHCI_VERSION": "latest"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "HARNESS_LHCI_VERSION must be an @lhci/cli release"
+        ]
+      }
+    },
+    {
+      "kind": "fail",
+      "name": "HARNESS_LHCI_BIN at another version is refused",
+      "env": {
+        "HARNESS_LHCI_BIN": "bin/lhci",
+        "HARNESS_LHCI_CHROME_PATH": "bin/chrome",
+        "HARNESS_LHCI_VERSION": "0.17.0"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "HARNESS_LHCI_BIN is lhci 0\\.18\\.0, not 0\\.17\\.0"
+        ]
+      }
+    },
+    {
+      "kind": "tool-missing",
+      "name": "no lhci and the npm install failing",
+      "run": "direct",
+      "env": {
+        "HARNESS_LHCI_VERSION": "0.17.98",
+        "HARNESS_LHCI_CHROME_PATH": "bin/chrome"
+      },
+      "setup": "printf '#!/bin/sh\\necho \"npm error 404 Not Found\" >&2\\nexit 1\\n' > \"$SHIM/npm\" && chmod +x \"$SHIM/npm\"",
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "Could not install @lhci/cli@0\\.17\\.98 with npm"
+        ]
+      }
+    },
+    {
+      "kind": "tool-missing",
+      "name": "CHROME_PATH that does not exist",
+      "run": "direct",
+      "env": {
+        "HARNESS_LHCI_BIN": "bin/lhci",
+        "CHROME_PATH": "/nonexistent/chrome"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "CHROME_PATH /nonexistent/chrome is not an executable file"
+        ]
+      }
+    }
+  ]
+}

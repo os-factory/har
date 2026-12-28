@@ -53,6 +53,10 @@
     "Tune HARNESS_TRIVY_SEVERITY / HARNESS_TRIVY_SCANNERS in .har/harness.env — read .har/stages/TRIVY.md"
   ],
   "docsPath": ".har/stages/TRIVY.md",
+  "settings": [
+    "HARNESS_TRIVY_SCANNERS",
+    "HARNESS_TRIVY_SEVERITY"
+  ],
   "detect": {
     "paths": [
       "trivy.yaml",

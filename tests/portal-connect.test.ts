@@ -6,6 +6,7 @@ import { describeHqStatus, runPortalConnect } from '../src/core/portal-connect';
 import {
   getActivePortalConnection,
   listAttachedRepos,
+  listPortalConnections,
 } from '../src/core/portal-targets';
 import { writeTelemetryLevel } from '../src/core/telemetry-config';
 
@@ -78,7 +79,8 @@ describe('runPortalConnect', () => {
 
     expect(result.record.portalUrl).toBe('https://app.harhq.com');
     expect(result.record.token).toBe('har_ingest_test');
-    expect(result.replaced).toBeNull();
+    expect(result.added).toBe(true);
+    expect(result.others).toEqual([]);
     expect(listAttachedRepos()).toEqual([]);
   });
 
@@ -86,13 +88,16 @@ describe('runPortalConnect', () => {
     const a = await runPortalConnect({ portalUrl: 'https://app.harhq.com', apiKey: 'shared' });
     const b = await runPortalConnect({ portalUrl: 'https://app.harhq.com', apiKey: 'shared' });
     expect(a.record.alias).toBe(b.record.alias);
-    expect(b.replaced).toBeNull();
+    expect(b.added).toBe(false);
+    expect(listPortalConnections()).toHaveLength(1);
   });
 
-  it('replaces the connection when the key belongs to another org', async () => {
+  it('adds a key of another org next to the first: both stay logged in', async () => {
     await runPortalConnect({ portalUrl: 'https://app.harhq.com', apiKey: 'token-org-a' });
-    const switched = await runPortalConnect({ portalUrl: 'https://app.harhq.com', apiKey: 'token-org-b' });
-    expect(switched.replaced?.token).toBe('token-org-a');
+    const second = await runPortalConnect({ portalUrl: 'https://app.harhq.com', apiKey: 'token-org-b' });
+    expect(second.added).toBe(true);
+    expect(second.others.map((record) => record.token)).toEqual(['token-org-a']);
+    expect(listPortalConnections().map((record) => record.token)).toEqual(['token-org-a', 'token-org-b']);
     expect(getActivePortalConnection()?.token).toBe('token-org-b');
   });
 });
@@ -122,7 +127,8 @@ describe('runPortalConnect with a key the portal can check', () => {
     await runPortalConnect({ portalUrl: 'https://portal.kerno.io', apiKey: 'sk-bf-old' });
     const again = await runPortalConnect({ portalUrl: 'https://portal.kerno.io', apiKey: 'sk-bf-new' });
 
-    expect(again.replaced).toBeNull();
+    expect(again.added).toBe(false);
+    expect(listPortalConnections()).toHaveLength(1);
     expect(getActivePortalConnection()?.token).toBe('sk-bf-new');
   });
 
@@ -134,7 +140,8 @@ describe('runPortalConnect with a key the portal can check', () => {
 
     expect(before.record.workspaceId).toMatch(/^key:/);
     expect(after.record.workspaceId).toBe('org-1');
-    expect(after.replaced).toBeNull();
+    expect(after.added).toBe(false);
+    expect(listPortalConnections()).toHaveLength(1);
   });
 
   it('saves nothing when the key is rejected', async () => {

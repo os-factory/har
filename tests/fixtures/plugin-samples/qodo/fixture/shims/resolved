@@ -1,0 +1,22 @@
+#!/bin/sh
+if [ "${1:-}" = "--version" ]; then
+  printf '%s\n' '2.4.0'
+  exit 0
+fi
+cat << 'EOF'
+{
+  "findings": [
+    {
+      "id": "f3",
+      "title": "Already fixed",
+      "description": "This was resolved.",
+      "category": "Correctness",
+      "action_level": "action_required",
+      "location": { "file_path": "src/app.js", "start_line": 1, "end_line": 1 }
+    }
+  ],
+  "finding_state": { "introduced": [], "still_open": [], "resolved": ["f3"], "complete": true },
+  "error": null
+}
+EOF
+exit 0

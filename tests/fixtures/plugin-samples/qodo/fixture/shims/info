@@ -1,0 +1,22 @@
+#!/bin/sh
+if [ "${1:-}" = "--version" ]; then
+  printf '%s\n' '2.4.0'
+  exit 0
+fi
+cat << 'EOF'
+{
+  "findings": [
+    {
+      "id": "f2",
+      "title": "Name could be clearer",
+      "description": "add is vague.",
+      "category": "Style",
+      "action_level": "informational",
+      "location": { "file_path": "src/app.js", "start_line": 1, "end_line": 1 }
+    }
+  ],
+  "finding_state": { "introduced": ["f2"], "still_open": [], "complete": true },
+  "error": null
+}
+EOF
+exit 0

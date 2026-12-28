@@ -1,5 +1,10 @@
+import { execFileSync } from 'child_process';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
 import yargs from 'yargs';
-import { HQ_ALIAS_DEPRECATION, hqAliasCommand, kernoCommand } from '../src/cli/commands/kerno';
+import { HQ_ALIAS_DEPRECATION, MULTI_ORG_NOTE, hqAliasCommand, kernoCommand } from '../src/cli/commands/kerno';
+import { connectPortal } from '../src/core/portal-targets';
 import { HQ_TRAJECTORY_DEPRECATION, kernoTrajectoryFlag } from '../src/cli/commands/onboard';
 import { HQ_PRESET_DEPRECATION, presetFromFlag } from '../src/cli/commands/telemetry-destination';
 import { collectIngestHealth } from '../src/core/ingest-health';
@@ -114,5 +119,101 @@ describe('har kerno', () => {
     const hq = await handleMcpToolCall('har_hq_status', {});
     expect(kerno.isError).toBeFalsy();
     expect(hq).toEqual(kerno);
+  });
+});
+
+describe('har kerno with several orgs (FE-2274)', () => {
+  const ENV = ['HAR_PORTAL_TARGETS_PATH', 'HAR_DESTINATIONS_DIR', 'HAR_KERNO_INGEST_URL', 'HAR_INGEST_QUEUE_DIR', 'HAR_TELEMETRY_SPOOL_DIR'] as const;
+  const saved: Record<string, string | undefined> = {};
+  let tmp: string;
+  let repo: string;
+
+  beforeEach(() => {
+    for (const key of ENV) saved[key] = process.env[key];
+    tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'har-kerno-cli-')));
+    process.env.HAR_PORTAL_TARGETS_PATH = path.join(tmp, 'portal-targets.json');
+    process.env.HAR_DESTINATIONS_DIR = path.join(tmp, 'destinations');
+    process.env.HAR_KERNO_INGEST_URL = 'http://hq.test/ingest';
+    process.env.HAR_INGEST_QUEUE_DIR = path.join(tmp, 'queue');
+    process.env.HAR_TELEMETRY_SPOOL_DIR = path.join(tmp, 'spool');
+    repo = path.join(tmp, 'app');
+    fs.mkdirSync(repo);
+    execFileSync('git', ['init', '-q'], { cwd: repo });
+    execFileSync('git', ['remote', 'add', 'origin', 'https://github.com/acme/app.git'], { cwd: repo });
+    connectPortal({ portalUrl: 'https://portal.example.com', workspaceId: 'org_personal', workspaceSlug: 'antoine', token: 'tp' });
+    connectPortal({ portalUrl: 'https://portal.example.com', workspaceId: 'org_kerno', workspaceSlug: 'kerno', token: 'tk' });
+  });
+
+  afterEach(() => {
+    for (const key of ENV) {
+      if (saved[key] === undefined) delete process.env[key];
+      else process.env[key] = saved[key];
+    }
+    fs.rmSync(tmp, { recursive: true, force: true });
+  });
+
+  /** Run a command that ends with process.exit: the exit code, and what it said. */
+  async function runExiting(args: string[]): Promise<{ code: number | undefined; stderr: string }> {
+    let code: number | undefined;
+    let stderr = '';
+    const exit = jest.spyOn(process, 'exit').mockImplementation(((value?: number) => {
+      code = value;
+      throw new Error(`exit ${value}`);
+    }) as never);
+    const err = jest.spyOn(console, 'error').mockImplementation((...parts: unknown[]) => {
+      stderr += parts.map(String).join(' ') + '\n';
+    });
+    try {
+      await cli().parseAsync(args).catch(() => undefined);
+      return { code, stderr };
+    } finally {
+      exit.mockRestore();
+      err.mockRestore();
+    }
+  }
+
+  it('adds a repository to the org --org names, and lists every org in status --json', async () => {
+    const added = await run(['kerno', 'repos', 'add', repo, '--org', 'kerno', '--scope', 'usage', '--no-backfill', '--json']);
+    expect(JSON.parse(added.stdout)).toMatchObject({ org: { alias: 'kerno' }, chosen: [{ path: repo, scope: 'usage' }] });
+
+    const status = JSON.parse((await run(['kerno', 'status', '--json'])).stdout) as {
+      orgs: Array<{ key: string; loggedIn: boolean; repositories: Array<{ path: string }> }>;
+    };
+    expect(status.orgs.map((org) => [org.key, org.loggedIn, org.repositories.map((entry) => entry.path)])).toEqual([
+      ['https://portal.example.com#org_personal', true, []],
+      ['https://portal.example.com#org_kerno', true, [repo]],
+    ]);
+  });
+
+  it('moves a repository to another org', async () => {
+    await run(['kerno', 'repos', 'add', repo, '--org', 'kerno', '--scope', 'outline', '--no-backfill', '--json']);
+    const moved = JSON.parse((await run(['kerno', 'repos', 'move', repo, '--org', 'antoine', '--no-backfill', '--json'])).stdout);
+    expect(moved).toMatchObject({
+      org: { alias: 'antoine' },
+      moved: [{ path: repo, scope: 'outline', from: 'https://portal.example.com#org_kerno' }],
+    });
+  });
+
+  it('asks for --org when logged in to several and none is named', async () => {
+    const added = await runExiting(['kerno', 'repos', 'add', repo, '--scope', 'usage', '--no-backfill']);
+    expect(added.code).toBe(1);
+    expect(added.stderr).toMatch(/Logged in to 2 Kerno orgs: choose one with --org \(antoine .*kerno /);
+
+    const out = await runExiting(['kerno', 'disconnect']);
+    expect(out.code).toBe(1);
+    expect(out.stderr).toMatch(/choose one with --org .*, or --all/);
+  });
+
+  it('logs out of the org --org names and keeps the other', async () => {
+    const out = await run(['kerno', 'disconnect', '--org', 'antoine', '--json']);
+    expect(JSON.parse(out.stdout)).toMatchObject({ removed: { alias: 'antoine' } });
+    const status = JSON.parse((await run(['kerno', 'status', '--json'])).stdout) as { orgs: Array<{ connection: { alias: string } }> };
+    expect(status.orgs.map((org) => org.connection.alias)).toEqual(['kerno']);
+  });
+
+  it('says in its help that a session goes to the org of the repository it started in', async () => {
+    const help = await yargs(['kerno', '--help']).scriptName('har').command(kernoCommand).exitProcess(false).getHelp();
+    expect(MULTI_ORG_NOTE).toMatch(/session goes to the org of the repository it started in/);
+    expect(help).toContain('Several orgs');
   });
 });

@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { validateHarnessEnv } from '../packages/schemas/src/harness-env';
+import { readPluginManifest } from '../src/harness/plugins';
 
 // The plugin logic ships as plain CommonJS inside the template so target repos
 // run it without an install step; tests load the same file.
@@ -257,15 +258,15 @@ describe('clearance stage run', () => {
   }
 
   it('accepts the clearance settings and rejects an unknown gate', () => {
+    const settings = readPluginManifest('clearance').settings ?? [];
     const ok = validateHarnessEnv({
       HARNESS_PROJECT_NAME: 'fixture',
       HARNESS_CLEARANCE_GATE: 'should-fix',
       HARNESS_CLEARANCE_TIMEOUT_MS: '60000',
       HARNESS_CLEARANCE_BIN: 'bin/clearance',
-    });
+    }, settings);
     expect(ok.ok).toBe(true);
-    expect(ok.config?.HARNESS_CLEARANCE_GATE).toBe('should-fix');
-    const bad = validateHarnessEnv({ HARNESS_PROJECT_NAME: 'fixture', HARNESS_CLEARANCE_GATE: 'major' });
+    const bad = validateHarnessEnv({ HARNESS_PROJECT_NAME: 'fixture', HARNESS_CLEARANCE_GATE: 'major' }, settings);
     expect(bad.ok).toBe(false);
     expect(bad.issues.some((issue) => issue.key === 'HARNESS_CLEARANCE_GATE')).toBe(true);
   });

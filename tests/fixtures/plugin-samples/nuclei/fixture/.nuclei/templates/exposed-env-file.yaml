@@ -1,0 +1,16 @@
+id: exposed-env-file
+info:
+  name: Exposed .env file
+  author: har-sample
+  severity: high
+  description: The app serves its .env file, which usually holds secrets.
+http:
+  - method: GET
+    path:
+      - "{{BaseURL}}/.env"
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: regex
+        regex: ["(?m)^[A-Z_]+=.+"]

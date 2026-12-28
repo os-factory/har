@@ -16,9 +16,10 @@ import {
 } from './plugin-resolve';
 import { readPluginLedger, upsertPluginLedgerEntry } from './plugin-ledger';
 import { buildPluginAdaptationPrompt, writePluginAdaptationPrompt } from './plugin-prompt';
-import { HarnessStageRegistry, HarnessStageSchema, LINE_BUNDLE_KIND } from './schema';
+import { HarnessEnvSettingSchema, HarnessStageRegistry, HarnessStageSchema, LINE_BUNDLE_KIND } from './schema';
 import { stampManifestWriter } from './manifest';
 import { getStageRegistryPath, readStageRegistry, writeStageRegistry, readCommittedStageRegistry } from './stages';
+import { matchPluginDetect } from './plugin-detect';
 
 /** Plugin id is a free-form slug discovered from manifests (no closed enum). */
 export type PluginId = string;
@@ -30,7 +31,6 @@ export type PluginId = string;
 export const PLUGIN_IDS = [
   'playwright',
   'rocketsim',
-  'kerno',
   'gitleaks',
   'trivy',
   'semgrep',
@@ -67,10 +67,26 @@ export const PluginDetectSchema = z
     paths: z.array(RepoRelativePathSchema).optional(),
     /** Package names looked up in the root package.json's dependency sections. */
     packageDependencies: z.array(z.string().min(1)).optional(),
+    /** A repo-relative file whose text matches a regex (multiline), e.g. `.npmrc` naming a registry. */
+    contents: z
+      .array(
+        z.object({
+          path: RepoRelativePathSchema,
+          pattern: z.string().min(1).refine((value) => {
+            try {
+              new RegExp(value, 'm');
+              return true;
+            } catch {
+              return false;
+            }
+          }, 'detect.contents pattern must be a valid regex'),
+        }),
+      )
+      .optional(),
   })
   .refine(
-    (value) => (value.paths?.length ?? 0) + (value.packageDependencies?.length ?? 0) > 0,
-    'detect needs at least one of paths or packageDependencies',
+    (value) => (value.paths?.length ?? 0) + (value.packageDependencies?.length ?? 0) + (value.contents?.length ?? 0) > 0,
+    'detect needs at least one of paths, packageDependencies or contents',
   );
 export type PluginDetect = z.infer<typeof PluginDetectSchema>;
 
@@ -98,6 +114,12 @@ export const PluginManifestSchema = z
     merge: z.record(z.string(), z.string()).optional(),
     nextSteps: z.array(z.string().min(1)).min(1),
     docsPath: z.string().min(1),
+    /**
+     * The harness.env keys the plugin reads (#780), e.g. `HARNESS_SHELLCHECK_SEVERITY`,
+     * or `{ "key": ..., "values": [...] }` for a key with fixed values. harness.env
+     * accepts them; HarnessEnvSchema lists only HAR's own keys.
+     */
+    settings: z.array(HarnessEnvSettingSchema).optional(),
     /** Tool-in-use markers: onboarding adds the plugin when any matches (#661). */
     detect: PluginDetectSchema.optional(),
     /**
@@ -407,9 +429,15 @@ function applyPluginFromDir(
     }
   }
 
+  // A repo that already configures the tool (its detect rule matches) needs no
+  // starter config: one would compete with the settings it already has.
+  const toolConfigured = manifest.detect ? matchPluginDetect(resolved, manifest.detect).length > 0 : false;
   if (manifest.optionalFiles && !existingTool) {
     for (const file of manifest.optionalFiles) {
       if (file.skipFlag === 'skipCi' && options.skipCi) {
+        continue;
+      }
+      if (toolConfigured && file.skipFlag !== 'skipCi') {
         continue;
       }
       if (fs.existsSync(path.join(resolved, file.dest)) && !force) {
@@ -439,6 +467,7 @@ function applyPluginFromDir(
     version: meta.version,
     stageIds,
     ...(manifest.sessionNotes?.length ? { sessionNotes: manifest.sessionNotes } : {}),
+    ...(manifest.settings?.length ? { settings: manifest.settings } : {}),
     installedAt: new Date().toISOString(),
     ...(existingTool ? { existingTool: true } : {}),
   });

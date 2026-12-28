@@ -1,0 +1,379 @@
+{
+ "profile": "default",
+ "cases": [
+  {
+   "kind": "pass",
+   "name": "clean code passes the repo's own rules",
+   "env": {
+    "HARNESS_OPENGREP_CONFIG": ".opengrep"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"findings_count\": 0",
+     "\"version\": \"2\\.2\\.0\"",
+     "\"files_scanned\": [1-9]"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a new finding fails and is named with its rule, file and line",
+   "setup": "printf 'import os\\n\\n\\ndef run(cmd):\\n    os.system(cmd)\\n' > app/shell.py",
+   "env": {
+    "HARNESS_OPENGREP_CONFIG": ".opengrep"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "no-os-system",
+     "\"file\": \"app/shell\\.py\"",
+     "\"line\": 5",
+     "\"severity\": \"ERROR\"",
+     "1 finding"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "a finding marked nosemgrep in the code passes",
+   "setup": "printf 'import os\\n\\n\\ndef run(cmd):\\n    os.system(cmd)  # nosemgrep: no-os-system\\n' > app/shell.py",
+   "env": {
+    "HARNESS_OPENGREP_CONFIG": ".opengrep"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"findings_count\": 0"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "HARNESS_OPENGREP_REPORT_ONLY=1 reports without failing (CI with no --error)",
+   "setup": "printf 'import os\\n\\n\\ndef run(cmd):\\n    os.system(cmd)\\n' > app/shell.py",
+   "env": {
+    "HARNESS_OPENGREP_CONFIG": ".opengrep",
+    "HARNESS_OPENGREP_REPORT_ONLY": "1"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "report only",
+     "\"findings_count\": 1"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "--severity ERROR in HARNESS_OPENGREP_ARGS passes a WARNING finding, as in CI",
+   "setup": "printf 'def calc(expr):\\n    return eval(expr)\\n' > app/calc.py",
+   "env": {
+    "HARNESS_OPENGREP_CONFIG": ".opengrep",
+    "HARNESS_OPENGREP_ARGS": "--severity ERROR"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"findings_count\": 0"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "the same WARNING finding fails with no severity filter",
+   "setup": "printf 'def calc(expr):\\n    return eval(expr)\\n' > app/calc.py",
+   "env": {
+    "HARNESS_OPENGREP_CONFIG": ".opengrep"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "no-eval",
+     "\"severity\": \"WARNING\""
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "--exclude in HARNESS_OPENGREP_ARGS skips a folder, as in CI",
+   "setup": "mkdir -p generated && printf 'import os\\n\\n\\ndef run(cmd):\\n    os.system(cmd)\\n' > generated/shell.py",
+   "env": {
+    "HARNESS_OPENGREP_CONFIG": ".opengrep",
+    "HARNESS_OPENGREP_ARGS": "--exclude generated"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"findings_count\": 0"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "a quoted glob in HARNESS_OPENGREP_ARGS works as in the CI command",
+   "setup": "mkdir -p app/generated && printf 'import os\\n\\n\\ndef run(cmd):\\n    os.system(cmd)\\n' > app/generated/shell.py",
+   "env": {
+    "HARNESS_OPENGREP_CONFIG": ".opengrep",
+    "HARNESS_OPENGREP_ARGS": "--exclude '*/generated/*'"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"findings_count\": 0"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "an unmatched quote in HARNESS_OPENGREP_ARGS is refused",
+   "env": {
+    "HARNESS_OPENGREP_CONFIG": ".opengrep",
+    "HARNESS_OPENGREP_ARGS": "--exclude 'generated"
+   },
+   "expect": {
+    "exit": 1,
+    "match": [
+     "HARNESS_OPENGREP_ARGS has an unmatched quote"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "HARNESS_OPENGREP_PATHS scans only the listed folders",
+   "setup": "mkdir -p tools && printf 'import os\\n\\n\\ndef run(cmd):\\n    os.system(cmd)\\n' > tools/shell.py",
+   "env": {
+    "HARNESS_OPENGREP_CONFIG": ".opengrep",
+    "HARNESS_OPENGREP_PATHS": "tools"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "\"file\": \"tools/shell\\.py\"",
+     "\"paths\": \\[\\s*\"tools\""
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a rules file that is not valid YAML is a tool error",
+   "setup": "printf 'rules:\\n  - id: [broken\\n' > .opengrep/rules.yml",
+   "env": {
+    "HARNESS_OPENGREP_CONFIG": ".opengrep"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "opengrep exited 7",
+     "rules\\.yml:2:[0-9]+: Invalid YAML"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a rule pattern OpenGrep can't parse is a tool error",
+   "setup": "printf 'rules:\\n  - id: bad\\n    pattern: os.system(((\\n    message: x\\n    languages: [python]\\n    severity: ERROR\\n' > .opengrep/rules.yml",
+   "env": {
+    "HARNESS_OPENGREP_CONFIG": ".opengrep"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "opengrep exited 2",
+     "rules\\.yml:3:[0-9]+: Rule parse error in rule [\\w.]*bad"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "rules from a pinned rules repo at CI's path flag a finding, and the link is removed",
+   "setup": "printf 'import os\\n\\n\\ndef run(cmd):\\n    os.system(cmd)\\n' > app/shell.py",
+   "env": {
+    "HARNESS_OPENGREP_RULES_REPO": "https://github.com/opengrep/opengrep-rules.git#f1d2b562b414783763fd02a6ed2736eaed622efa",
+    "HARNESS_OPENGREP_RULES_PATH": ".opengrep-rules",
+    "HARNESS_OPENGREP_CONFIG": ".opengrep-rules/python/lang/security/audit/dangerous-system-call-audit.yaml",
+    "HARNESS_OPENGREP_ARGS": "--exclude .opengrep-rules"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "opengrep-rules\\.python\\.lang\\.security\\.audit\\.dangerous-system-call",
+     "\"file\": \"app/shell\\.py\""
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "HARNESS_OPENGREP_RULES_REPO without HARNESS_OPENGREP_RULES_PATH is refused",
+   "env": {
+    "HARNESS_OPENGREP_CONFIG": ".opengrep",
+    "HARNESS_OPENGREP_RULES_REPO": "https://github.com/opengrep/opengrep-rules.git#f1d2b562b414783763fd02a6ed2736eaed622efa"
+   },
+   "expect": {
+    "exit": 1,
+    "match": [
+     "needs HARNESS_OPENGREP_RULES_PATH"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "HARNESS_OPENGREP_VERSION=1.22.0 downloads and runs that release",
+   "env": {
+    "HARNESS_OPENGREP_CONFIG": ".opengrep",
+    "HARNESS_OPENGREP_VERSION": "1.22.0"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"version\": \"1\\.22\\.0\"",
+     "\"version_from\": \"HARNESS_OPENGREP_VERSION\""
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a HARNESS_OPENGREP_SHA256 that doesn't match is refused",
+   "env": {
+    "HARNESS_OPENGREP_CONFIG": ".opengrep",
+    "HARNESS_OPENGREP_SHA256": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "does not match HARNESS_OPENGREP_SHA256|failed its SHA-256 check"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "HARNESS_OPENGREP_BIN at the set version is used",
+   "env": {
+    "HARNESS_OPENGREP_CONFIG": ".opengrep",
+    "HARNESS_OPENGREP_BIN": "standin/opengrep"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"binary\": \"HARNESS_OPENGREP_BIN\""
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "a HARNESS_OPENGREP_BIN at another version is not used",
+   "env": {
+    "HARNESS_OPENGREP_CONFIG": ".opengrep",
+    "HARNESS_OPENGREP_BIN": "standin/opengrep",
+    "STANDIN_VERSION": "1.0.0"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "OpenGrep 1\\.0\\.0, not 2\\.2\\.0",
+     "\"binary\": \"download\""
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "no HARNESS_OPENGREP_CONFIG is refused with how to set it",
+   "expect": {
+    "exit": 1,
+    "match": [
+     "HARNESS_OPENGREP_CONFIG is not set"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a HARNESS_OPENGREP_CONFIG path that doesn't exist is refused",
+   "env": {
+    "HARNESS_OPENGREP_CONFIG": "semgrep/rules.yml"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "'semgrep/rules\\.yml' not found"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "HARNESS_OPENGREP_VERSION=latest is refused",
+   "env": {
+    "HARNESS_OPENGREP_CONFIG": ".opengrep",
+    "HARNESS_OPENGREP_VERSION": "latest"
+   },
+   "expect": {
+    "exit": 1,
+    "match": [
+     "HARNESS_OPENGREP_VERSION must be a release number"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "an output option in HARNESS_OPENGREP_ARGS is refused",
+   "env": {
+    "HARNESS_OPENGREP_CONFIG": ".opengrep",
+    "HARNESS_OPENGREP_ARGS": "--sarif-output=x.sarif"
+   },
+   "expect": {
+    "exit": 1,
+    "match": [
+     "HARNESS_OPENGREP_ARGS cannot set --sarif-output"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "--error in HARNESS_OPENGREP_ARGS is refused",
+   "env": {
+    "HARNESS_OPENGREP_CONFIG": ".opengrep",
+    "HARNESS_OPENGREP_ARGS": "--error"
+   },
+   "expect": {
+    "exit": 1,
+    "match": [
+     "HARNESS_OPENGREP_ARGS cannot set --error"
+    ]
+   }
+  },
+  {
+   "kind": "tool-missing",
+   "name": "no opengrep and no network",
+   "run": "direct",
+   "env": {
+    "HARNESS_OPENGREP_CONFIG": ".opengrep",
+    "HARNESS_OPENGREP_BIN": "/nonexistent/opengrep",
+    "XDG_CACHE_HOME": "/nonexistent-har-cache"
+   },
+   "setup": "printf '#!/bin/sh\\nexit 6\\n' > \"$SHIM/curl\" && chmod +x \"$SHIM/curl\"",
+   "expect": {
+    "exit": 1,
+    "match": [
+     "could not read OpenGrep release v2\\.2\\.0",
+     "set HARNESS_OPENGREP_BIN"
+    ]
+   }
+  }
+ ]
+}

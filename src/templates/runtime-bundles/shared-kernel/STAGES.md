@@ -1,7 +1,7 @@
 # HAR Stages — authoring guide
 
 Stages are the harness's single vocabulary for runnable checks and lifecycle
-actions. Everything — shipped plugins (`playwright`, `cypress`, `rocketsim`, `kerno`, `gitleaks`, `hadolint`, `trivy`, `semgrep`, `sonarcloud`, `zap`, `ticket-review`, `clearance`), your
+actions. Everything — shipped plugins, your
 project's test/lint commands, bespoke validation scripts — registers in
 `.har/stages.json` with the same schema, and agents interact with stages only
 through that registry (CLI `har env verify`, MCP `har_run_stage` /
@@ -125,18 +125,9 @@ committed.
 
 ## Shipped plugins
 
-`har env add-plugin --list` shows available plugins; `har env add-plugin
-playwright` (web), `har env add-plugin rocketsim` (iOS), or `har env
-add-plugin kerno` (backend), `har env add-plugin gitleaks` (secrets scanning, any
-stack), or `har env add-plugin hadolint` (Dockerfile lint, any stack),
-or `har env add-plugin trivy` (dependency + IaC security scan, any stack),
-or `har env add-plugin semgrep` (SAST, any stack),
-or `har env add-plugin sonarcloud` (SonarQube Cloud quality gate, any stack),
-or `har env add-plugin zap` (OWASP ZAP passive scan of the running app),
-or `har env add-plugin cypress` (browser e2e),
-or `har env add-plugin ticket-review` (checks the change against its ticket's acceptance criteria, any stack),
-or `har env add-plugin clearance` (reads a Clearance review of the slot's commit range, any stack)
-installs one. A
+`har env add-plugin --list` shows the plugins this HAR ships, with what each
+checks; `har env add-plugin <id>` installs one (for example `playwright` for web
+e2e, `gitleaks` for secrets scanning). A
 plugin is just packaging: it copies files, merges `package.json` fragments,
 and registers stages through the exact same registry as everything else.
 Project-owned plugins live in `.har/plugins/<id>/` (`har plugin create <id>`)

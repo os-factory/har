@@ -7,11 +7,13 @@ import {
   buildSegmentRecord,
   buildWorkUnitRecord,
   factoryRunBatch,
+  queueCommitGateSkips,
   queueIngest,
   type PublishOptions,
 } from './ingest-publish';
 import { INGEST_QUEUE_MAX_AGE_MS, getIngestQueueRoot } from './ingest-queue';
 import { SEGMENT_ATTR, listSessionContexts, repositoryUrlOf } from './session-context';
+import { listGateSkips } from './gate-skips';
 import { listValidations } from './validations';
 import { listValidationBindings, listWorkAttempts } from './work-units';
 
@@ -20,7 +22,8 @@ import { listValidationBindings, listWorkAttempts } from './work-units';
  * the repository then: what a repository did before it was chosen for Kerno
  * was never queued for it. Choosing it queues that history from the local
  * records — factory runs (with their proofs, the evidence still on disk and
- * the commit bindings), attempts, work units and session segments — so Kerno
+ * the commit bindings), attempts, work units, session segments and commits
+ * made past the commit gate — so Kerno
  * does not start empty. Receivers upsert by natural key, so what was already
  * sent is a no-op, and each destination still gets only what its scope takes.
  */
@@ -37,6 +40,8 @@ export interface HqBackfillResult {
   sessions: number;
   /** Attempts (slot occupancies) queued. */
   attempts: number;
+  /** Commits made past the commit gate queued (BE-3893). */
+  gateSkips: number;
   /** Destinations something was queued for: empty when nothing could be (not logged in, no queue). */
   queued: string[];
 }
@@ -46,7 +51,7 @@ export interface HqBackfillOptions extends PublishOptions {
   maxAgeMs?: number;
 }
 
-const EMPTY: HqBackfillResult = { factoryRuns: 0, sessions: 0, attempts: 0, queued: [] };
+const EMPTY: HqBackfillResult = { factoryRuns: 0, sessions: 0, attempts: 0, gateSkips: 0, queued: [] };
 
 function within(iso: string | null | undefined, cutoff: number): boolean {
   if (!iso) return false;
@@ -86,6 +91,7 @@ export function queueHqBackfill(
     const contexts = listSessionContexts();
     let factoryRuns = 0;
     let attempts = 0;
+    let gateSkips = 0;
 
     for (const harnessRoot of harnessRoots) {
       const queueOptions: PublishOptions = { ...options, repoPath: harnessRoot };
@@ -166,8 +172,13 @@ export function queueHqBackfill(
         names.forEach((name) => queued.add(name));
         if (names.length > 0) factoryRuns += 1;
       }
+
+      const skips = listGateSkips(harnessRoot).filter((skip) => within(skip.committedAt, cutoff)).reverse();
+      const skipNames = queueCommitGateSkips(harnessRoot, skips, queueOptions);
+      skipNames.forEach((name) => queued.add(name));
+      if (skipNames.length > 0) gateSkips += skips.length;
     }
-    return { factoryRuns, sessions: sessions.size, attempts, queued: [...queued] };
+    return { factoryRuns, sessions: sessions.size, attempts, gateSkips, queued: [...queued] };
   } catch {
     return { ...EMPTY };
   }

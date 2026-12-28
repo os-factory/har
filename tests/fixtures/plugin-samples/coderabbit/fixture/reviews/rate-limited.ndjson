@@ -1,0 +1,2 @@
+{"type":"status","status":"review_started"}
+{"type":"error","errorType":"rate_limit","message":"Rate limit reached. Try again in 5 minutes."}

@@ -234,7 +234,7 @@ describe('a full verify recorded before the upgrade counts as verify@full', () =
     fs.writeFileSync(file, JSON.stringify(program, null, 2) + '\n');
     requireLine(repo, 'verify', 'e2e');
     sh(repo, 'git add -A');
-    sh(repo, 'HAR_SKIP_GATE=1 git commit -q -m upgrade');
+    sh(repo, 'HAR_SKIP_GATE=1 HAR_SKIP_GATE_REASON=test git commit -q -m upgrade');
     fs.writeFileSync(path.join(repo, 'a.txt'), 'change\n');
     const tree = computeWorktreeSnapshot(repo).treeHash;
 
@@ -251,7 +251,7 @@ describe('a full verify recorded before the upgrade counts as verify@full', () =
     const stages = JSON.parse(fs.readFileSync(stagesFile, 'utf8'));
     fs.writeFileSync(stagesFile, JSON.stringify({ ...stages, verificationStages: ['typecheck'] }, null, 2) + '\n');
     sh(repo, 'git add -A');
-    sh(repo, 'HAR_SKIP_GATE=1 git commit -q -m list-back');
+    sh(repo, 'HAR_SKIP_GATE=1 HAR_SKIP_GATE_REASON=test git commit -q -m list-back');
     fs.writeFileSync(path.join(repo, 'a.txt'), 'change\n');
     const tree = computeWorktreeSnapshot(repo).treeHash;
 
@@ -263,7 +263,7 @@ describe('a full verify recorded before the upgrade counts as verify@full', () =
     const repo = makeRepo(undefined, true);
     migrateVerificationStagesToVerifyLine(repo);
     sh(repo, 'git add -A');
-    sh(repo, 'HAR_SKIP_GATE=1 git commit -q -m upgrade');
+    sh(repo, 'HAR_SKIP_GATE=1 HAR_SKIP_GATE_REASON=test git commit -q -m upgrade');
     const worktree = path.join(fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'har-verify-list-wt-')), 'wt');
     tempDirs.push(path.dirname(worktree));
     sh(repo, `git worktree add -q "${worktree}" -b har-agent-1`);
@@ -284,7 +284,7 @@ describe('a full verify recorded before the upgrade counts as verify@full', () =
     const repo = makeRepo(undefined, true);
     migrateVerificationStagesToVerifyLine(repo);
     sh(repo, 'git add -A');
-    sh(repo, 'HAR_SKIP_GATE=1 git commit -q -m upgrade');
+    sh(repo, 'HAR_SKIP_GATE=1 HAR_SKIP_GATE_REASON=test git commit -q -m upgrade');
     fs.writeFileSync(path.join(repo, 'a.txt'), 'change\n');
     const tree = computeWorktreeSnapshot(repo).treeHash;
 

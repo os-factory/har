@@ -1,0 +1,6 @@
+{
+  "name": "axe-sample",
+  "private": true,
+  "scripts": { "dev": "node server.js" },
+  "devDependencies": { "@axe-core/cli": "4.14.1" }
+}

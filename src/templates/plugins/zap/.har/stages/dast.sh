@@ -95,7 +95,8 @@ process.exit(status === 'pass' ? 0 : 1);
 # ── Scope: the slot's app on this machine, never a shared environment ─────────
 # The crawlers request every page they find (the browser crawler also clicks
 # buttons), so a scan writes to the app it targets.
-is_local() { printf '%s' "$1" | grep -Eq '^https?://(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?(/|$)'; }
+LOCAL_URL='^https?://(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?(/|$)'
+is_local() { [[ $1 =~ $LOCAL_URL ]]; }
 if [ -n "${ZAP_TARGET:-}" ] && ! is_local "$ZAP_TARGET"; then
   result error "ZAP_TARGET ${ZAP_TARGET} is not on this machine. The dast stage only scans the slot's app (http://localhost:<port>); scan shared environments from your own pipeline"
 fi

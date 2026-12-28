@@ -17,6 +17,7 @@ import {
   parseAgentSlotsFlag,
 } from '../src/cli/commands/onboard';
 import { telemetryLevelChoices } from '../src/cli/telemetry-prompts';
+import { bundledPluginManifests } from './helpers/bundled-plugins';
 import { DOCKER_INSTALL_URL, type DockerStatus } from '../src/core/docker-status';
 import {
   isTelemetryEnabled,
@@ -48,18 +49,8 @@ describe('onboarding welcome', () => {
   it('lists shipped plugins with descriptions', () => {
     const choices = listPluginChoices();
     const ids = choices.map((c) => c.id);
-    expect(ids).toContain('playwright');
-    expect(ids).toContain('rocketsim');
-    expect(ids).toContain('kerno');
-    expect(ids).toContain('gitleaks');
-    expect(ids).toContain('hadolint');
-    expect(ids).toContain('trivy');
-    expect(ids).toContain('semgrep');
-    expect(ids).toContain('sonarcloud');
-    expect(ids).toContain('zap');
-    expect(ids).toContain('cypress');
-    expect(ids).toContain('ticket-review');
-    expect(ids).toContain('clearance');
+    // Every bundled plugin on disk is offered (#780: no hand-kept list).
+    expect(ids).toEqual(bundledPluginManifests().map((m) => m.id));
     expect(choices.every((c) => c.label.includes(c.id))).toBe(true);
   });
 });

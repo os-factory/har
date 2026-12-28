@@ -1,26 +1,21 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { bundledPluginStageScripts } from './helpers/bundled-plugins';
 
 describe('stage scripts use portable timing', () => {
   // now_ms (portable) instead of GNU `date +%s%3N` (absent on macOS).
   const verifyPaths = [
-    'src/templates/plugins/playwright/.har/stages/browser-e2e.sh',
-    'src/templates/plugins/rocketsim/.har/stages/rocketsim-flows.sh',
-    'src/templates/plugins/kerno/.har/stages/backend-validation.sh',
-    'src/templates/plugins/gitleaks/.har/stages/secrets-scan.sh',
-    'src/templates/plugins/hadolint/.har/stages/dockerfile-lint.sh',
-    'src/templates/plugins/trivy/.har/stages/vuln-scan.sh',
-    'src/templates/plugins/semgrep/.har/stages/sast.sh',
-    'src/templates/plugins/sonarcloud/.har/stages/code-quality.sh',
-    'src/templates/plugins/zap/.har/stages/dast.sh',
-    'src/templates/plugins/cypress/.har/stages/cypress-e2e.sh',
-    'src/templates/plugins/ticket-review/.har/stages/ticket-review.sh',
-    'src/templates/plugins/clearance/.har/stages/stored-review.sh',
     'control/.har/stages/browser-e2e.sh',
     'control/.har/stages/docker-build.sh',
     'docs/.har/stages/browser-e2e.sh',
     'docs/.har/stages/capture-screenshots.sh',
   ];
+
+  it.each(bundledPluginStageScripts())('%s times itself with now_ms, never GNU date', (relPath) => {
+    const script = fs.readFileSync(path.join(__dirname, '..', relPath), 'utf8');
+    expect(script).not.toContain('date +%s%3N');
+    if (/\bnow_ms\b/.test(script)) expect(script).toContain('$(now_ms)');
+  });
 
   it.each(verifyPaths)('%s uses now_ms instead of GNU date', (relPath) => {
     const verifyScript = fs.readFileSync(path.join(__dirname, '..', relPath), 'utf8');
@@ -28,10 +23,7 @@ describe('stage scripts use portable timing', () => {
     expect(verifyScript).not.toContain('date +%s%3N');
   });
 
-  it.each([
-    'src/templates/plugins/rocketsim/.har/stages/rocketsim-flows.sh',
-    'src/templates/plugins/kerno/.har/stages/backend-validation.sh',
-  ])('%s avoids mapfile (absent in macOS bash 3.2)', (relPath) => {
+  it.each(bundledPluginStageScripts())('%s avoids mapfile (absent in macOS bash 3.2)', (relPath) => {
     const script = fs.readFileSync(path.join(__dirname, '..', relPath), 'utf8');
     expect(script).not.toMatch(/^\s*mapfile/m);
     expect(script).not.toMatch(/^\s*readarray/m);
@@ -42,17 +34,11 @@ describe('plugin template stage scripts follow the 1.0 stage surface', () => {
   // The runner exports WORK_DIR, ENV_FILE, AGENT_ID and HAR_HARNESS_DIR with
   // harness.env and the slot env file already sourced — agent-slot.sh is
   // retired, so a fresh plugin install must not reference it (#290).
+  // Every bundled plugin's stage scripts (#780), except the review plugins,
+  // which never read the slot env file (ENV_FILE).
+  const ownRunnerSetup = ['coderabbit', 'ticket-review', 'clearance'];
   const stagePaths = [
-    'src/templates/plugins/playwright/.har/stages/browser-e2e.sh',
-    'src/templates/plugins/rocketsim/.har/stages/rocketsim-flows.sh',
-    'src/templates/plugins/kerno/.har/stages/backend-validation.sh',
-    'src/templates/plugins/gitleaks/.har/stages/secrets-scan.sh',
-    'src/templates/plugins/hadolint/.har/stages/dockerfile-lint.sh',
-    'src/templates/plugins/trivy/.har/stages/vuln-scan.sh',
-    'src/templates/plugins/semgrep/.har/stages/sast.sh',
-    'src/templates/plugins/sonarcloud/.har/stages/code-quality.sh',
-    'src/templates/plugins/zap/.har/stages/dast.sh',
-    'src/templates/plugins/cypress/.har/stages/cypress-e2e.sh',
+    ...bundledPluginStageScripts().filter((rel) => !ownRunnerSetup.some((id) => rel.includes(`/plugins/${id}/`))),
     'src/templates/plugins/custom-stage-skeleton.sh',
   ];
 
@@ -70,4 +56,5 @@ describe('plugin template stage scripts follow the 1.0 stage surface', () => {
     expect(script).toMatch(/WORK_DIR="\$\{WORK_DIR:\?/);
     expect(script).toMatch(/AGENT_ID="\$\{1:-\$\{AGENT_ID:\?/);
   });
+
 });

@@ -1,0 +1,111 @@
+#!/usr/bin/env node
+'use strict';
+// Stand-in for actionlint 1.7.12, for the plugin-ready samples: the real binary
+// may not be installed where the samples run. It follows what the real 1.7.12
+// binary was seen to do: Go-style flags (exit 2 on an unknown one), exit 3 on a
+// fatal error (broken config file, invalid -ignore regex, missing file, no
+// workflows), exit 1 with a JSON array under -format '{{json .}}' when it finds
+// problems, the same messages and rule kinds, and ShellCheck findings only when
+// -shellcheck names a command it can find. It checks a few things only:
+// With no file arguments it checks .github/workflows and its subfolders.
+//   syntax-check  a line with an unclosed [ (invalid YAML)
+//   runner-label  runs-on: a label that is neither GitHub-hosted nor in the config's self-hosted-runner labels
+//   expression    ${{ matrix.<name> }} in a workflow without a matrix
+//   shellcheck    a one-line run: with an unquoted $VAR (SC2086, unless SHELLCHECK_OPTS excludes it)
+const fs = require('fs');
+const path = require('path');
+
+const say = (s) => process.stdout.write(s + '\n');
+const fatal = (msg) => { process.stderr.write(msg + '\n'); process.exit(3); };
+const STRING_FLAGS = ['config-file', 'format', 'ignore', 'pyflakes', 'shellcheck', 'stdin-filename'];
+const BOOL_FLAGS = ['color', 'debug', 'init-config', 'no-color', 'oneline', 'verbose', 'version'];
+const flags = { ignore: [] };
+const files = [];
+const argv = process.argv.slice(2);
+for (let i = 0; i < argv.length; i++) {
+  const a = argv[i];
+  if (!a.startsWith('-') || a === '-') { files.push(a); continue; }
+  const [name, ...rest] = a.replace(/^--?/, '').split('=');
+  const value = rest.length ? rest.join('=') : undefined;
+  if (BOOL_FLAGS.includes(name)) flags[name] = true;
+  else if (STRING_FLAGS.includes(name)) {
+    const v = value !== undefined ? value : argv[++i];
+    if (name === 'ignore') flags.ignore.push(v); else flags[name] = v;
+  } else {
+    process.stderr.write('flag provided but not defined: -' + name + '\nUsage: actionlint [FLAGS] [FILES...] [-]\n');
+    process.exit(2);
+  }
+}
+if (flags.version) {
+  say('1.7.12\ninstalled by downloading from release page\nbuilt with go1.26.1 compiler for ' + process.platform + '/' + process.arch);
+  process.exit(0);
+}
+const ignores = flags.ignore.map((p) => {
+  try { return new RegExp(p); } catch (e) { return fatal('invalid regular expression for ignore pattern "' + p + '": error parsing regexp: ' + e.message); }
+});
+
+// Config: -config-file, else .github/actionlint.yaml or .yml in the project.
+const configPath = flags['config-file'] || ['.github/actionlint.yaml', '.github/actionlint.yml'].map((p) => path.resolve(p)).find((p) => fs.existsSync(p));
+const labels = [];
+if (configPath) {
+  let text;
+  try { text = fs.readFileSync(configPath, 'utf8'); } catch (e) { fatal('could not read config file "' + configPath + '": ' + e.message); }
+  if ((text.match(/\[/g) || []).length !== (text.match(/\]/g) || []).length) {
+    fatal('could not parse config file "' + configPath + '": yaml: line 1: did not find expected \',\' or \']\'');
+  }
+  let inLabels = false;
+  for (const line of text.split('\n')) {
+    if (/^\s*labels:\s*$/.test(line)) { inLabels = true; continue; }
+    const m = line.match(/^\s*-\s*(\S+)\s*$/);
+    if (inLabels && m) labels.push(m[1]);
+    else if (inLabels && line.trim()) inLabels = false;
+  }
+}
+
+if (!files.length) {
+  const dir = path.resolve('.github/workflows');
+  if (!fs.existsSync(dir)) fatal('no project was found in any parent directories of "' + process.cwd() + '". check workflows directory is put correctly in your Git repository');
+  const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? walk(path.join(d, e.name)) : /\.ya?ml$/.test(e.name) ? [path.join(d, e.name)] : []);
+  files.push(...walk(dir).sort().map((f) => path.relative(process.cwd(), f)));
+  if (!files.length) fatal('no YAML file was found in "' + dir + '"');
+}
+
+// A command name is looked up on PATH, a path must exist, like exec.LookPath.
+const found = (cmd) => {
+  if (!cmd) return false;
+  const ok = (p) => { try { return fs.statSync(p).isFile() && (fs.accessSync(p, fs.constants.X_OK), true); } catch { return false; } };
+  return cmd.includes('/') ? ok(cmd) : (process.env.PATH || '').split(':').some((d) => ok(path.join(d, cmd)));
+};
+const shellcheck = found(flags.shellcheck === undefined ? 'shellcheck' : flags.shellcheck);
+const excluded = (process.env.SHELLCHECK_OPTS || '').match(/(?:--exclude=|-e\s*)([\w,]+)/);
+const scExcluded = excluded ? excluded[1].split(',') : [];
+const HOSTED = ['ubuntu-latest', 'ubuntu-24.04', 'ubuntu-22.04', 'macos-latest', 'macos-15', 'windows-latest', 'self-hosted'];
+
+const problems = [];
+for (const file of files) {
+  let text;
+  try { text = fs.readFileSync(file, 'utf8'); } catch (e) { fatal('could not read "' + file + '": open ' + file + ': no such file or directory'); }
+  const lines = text.split('\n');
+  const add = (i, column, kind, message) => problems.push({ message, filepath: file, line: i + 1, column, kind, snippet: lines[i], end_column: lines[i].length });
+  const broken = lines.findIndex((l) => l.includes('[') && !l.includes(']'));
+  if (broken >= 0) { add(broken, 1, 'syntax-check', 'could not parse as YAML: did not find expected \',\' or \']\''); continue; }
+  const hasMatrix = /^\s*matrix:/m.test(text);
+  lines.forEach((l, i) => {
+    let m = l.match(/^(\s*runs-on:\s*)(\S+)\s*$/);
+    if (m && !HOSTED.includes(m[2]) && !labels.includes(m[2])) {
+      add(i, m[1].length + 1, 'runner-label', 'label "' + m[2] + '" is unknown. available labels are "' + HOSTED.join('", "') + '". if it is a custom label for self-hosted runner, set list of labels in actionlint.yaml config file');
+    }
+    m = l.match(/\$\{\{\s*matrix\.(\w+)\s*\}\}/);
+    if (m && !hasMatrix) add(i, l.indexOf('matrix.') + 1, 'expression', 'property "' + m[1] + '" is not defined in object type {}');
+    m = l.match(/^(\s*-?\s*)run:\s*([^|>].*)$/);
+    if (m && shellcheck && !scExcluded.includes('SC2086') && /(^|[^"\w])\$[A-Za-z_]\w*/.test(m[2]) && !m[2].includes('"')) {
+      add(i, m[1].length + 1, 'shellcheck', 'shellcheck reported issue in this script: SC2086:info:1:6: Double quote to prevent globbing and word splitting');
+    }
+  });
+}
+
+const kept = problems.filter((p) => !ignores.some((re) => re.test(p.message)));
+if (flags.format === '{{json .}}') say(JSON.stringify(kept));
+else for (const p of kept) say(p.filepath + ':' + p.line + ':' + p.column + ': ' + p.message + ' [' + p.kind + ']');
+process.exit(kept.length ? 1 : 0);

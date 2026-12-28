@@ -475,7 +475,7 @@ describe('telemetry consent (#642)', () => {
     expect(text).toContain('Agent hooks:   granted (by har telemetry,');
     expect(text).toContain(`otel-hook:     ${OTEL_HOOKS_VERSION}`);
     expect(text).toContain(
-      '~/.claude/settings.json (Claude Code): HAR hooks on 3 event(s), original at ~/.har/agent-settings/backups/claude-settings.json',
+      '~/.claude/settings.json (Claude Code): HAR hooks on 4 event(s), original at ~/.har/agent-settings/backups/claude-settings.json',
     );
     expect(text).toContain('~/.cursor/hooks.json (Cursor): HAR hooks on 2 event(s)');
 

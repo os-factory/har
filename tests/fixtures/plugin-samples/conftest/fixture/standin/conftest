@@ -1,0 +1,6 @@
+#!/bin/sh
+# Stand-in for the conftest binary: --version prints STANDIN_VERSION (default
+# 0.71.1); test prints one passing JSON result and exits 0.
+if [ "$1" = "--version" ]; then printf 'Conftest: %s\nOPA: 1.21.1\n' "${STANDIN_VERSION:-0.71.1}"; exit 0; fi
+printf '[{"filename":"deploy/api.yaml","namespace":"main","successes":2}]\n'
+exit 0

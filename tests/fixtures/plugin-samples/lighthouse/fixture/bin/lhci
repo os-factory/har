@@ -1,0 +1,188 @@
+#!/usr/bin/env node
+// Stand-in for @lhci/cli 0.18.0 in the lighthouse plugin samples. It runs no
+// Chrome: collect fetches each URL and builds an LHR from the page (the
+// sample-scores meta gives category scores, one value per run with "/"), assert
+// checks assertions the way lhci does for the audits it models, and upload writes
+// the filesystem target's manifest. Outputs, files and exit codes follow the real
+// lhci 0.18.0 with Lighthouse 13.9.0.
+const fs = require('fs');
+const http = require('http');
+const path = require('path');
+
+const argv = process.argv.slice(2);
+if (argv[0] === '--version') { console.log('0.18.0'); process.exit(0); }
+const cmd = argv[0];
+const opts = {};
+for (const a of argv.slice(1)) {
+  const m = a.match(/^--([^=]+)(?:=(.*))?$/);
+  if (!m) continue;
+  const v = m[2] === undefined ? true : m[2];
+  if (m[1] === 'url') (opts.url = opts.url || []).push(v); else opts[m[1]] = v;
+}
+const DIR = path.join(process.cwd(), '.lighthouseci');
+const RC = ['.lighthouserc.cjs', 'lighthouserc.cjs', '.lighthouserc.js', 'lighthouserc.js', '.lighthouserc.json', 'lighthouserc.json'];
+const rcFile = opts['no-lighthouserc'] ? '' : opts.config || RC.map((f) => path.join(process.cwd(), f)).find((f) => fs.existsSync(f)) || '';
+const rc = rcFile ? (/\.c?js$/.test(rcFile) ? require(path.resolve(rcFile)) : JSON.parse(fs.readFileSync(rcFile, 'utf8'))) : {};
+const ci = { ...(rc.ci || {}) };
+const fail = (msg) => { process.stderr.write('Error: ' + msg + '\n    at Object.runCommand (@lhci/cli/src/' + cmd + '/' + cmd + '.js)\n'); process.exit(1); };
+const get = (url) => new Promise((resolve) => {
+  http.get(url, (res) => { let b = ''; res.on('data', (c) => (b += c)); res.on('end', () => resolve({ status: res.statusCode, body: b })); })
+    .on('error', () => resolve({ status: 0, body: '' }));
+});
+const lhrFiles = () => (fs.existsSync(DIR) ? fs.readdirSync(DIR).filter((f) => /^lhr-\d+-\d+\.json$/.test(f)).sort() : []);
+const loadLhrs = () => lhrFiles().map((f) => JSON.parse(fs.readFileSync(path.join(DIR, f), 'utf8')));
+const AUDITS = {
+  'html-has-lang': ['`<html>` element does not have a `[lang]` attribute', (h) => /<html[^>]*\slang=/.test(h)],
+  'document-title': ["Document doesn't have a `<title>` element", (h) => /<title>/.test(h)],
+  'meta-description': ['Document does not have a meta description', (h) => /<meta name="description"/.test(h)],
+  'landmark-one-main': ['Document does not have a main landmark.', (h) => /<main[\s>]/.test(h)],
+};
+
+async function collect() {
+  const c = ci.collect || {};
+  const urls = opts.url || (c.url ? [].concat(c.url) : []);
+  if (opts.staticDistDir || (!('staticDistDir' in opts) && c.staticDistDir)) fail('the stand-in lhci does not serve staticDistDir');
+  if (!urls.length) fail('No URLs provided to collect');
+  const runs = Number(opts.numberOfRuns || c.numberOfRuns || 3);
+  const settings = c.settings || {};
+  fs.mkdirSync(DIR, { recursive: true });
+  for (const f of fs.readdirSync(DIR)) if (/^lhr-.*\.(json|html)$/.test(f)) fs.unlinkSync(path.join(DIR, f));
+  for (const url of urls) {
+    process.stdout.write('Running Lighthouse ' + runs + ' time(s) on ' + url + '\n');
+    for (let i = 0; i < runs; i++) {
+      process.stdout.write('Run #' + (i + 1) + '...');
+      const page = await get(url);
+      const runtime = page.status === 0 ? 'Chrome prevented page load with an interstitial. Make sure you are testing the correct URL and that the server is properly responding to all requests.'
+        : (page.body.match(/<meta name="sample-runtime-error" content="([^"]+)"/) || [])[1];
+      if (runtime) {
+        process.stdout.write('failed!\n');
+        process.stderr.write('Error: Lighthouse failed with exit code 1\n    at ChildProcess.<anonymous> (@lhci/cli/src/collect/node-runner.js)\n');
+        process.stderr.write('Runtime error encountered: ' + runtime + '\n');
+        process.exit(1);
+      }
+      const scores = {};
+      for (const pair of ((page.body.match(/<meta name="sample-scores" content="([^"]+)"/) || [])[1] || '').split(',')) {
+        const [k, v] = pair.split('=');
+        if (k) { const vs = v.split('/').map(Number); scores[k] = vs[Math.min(i, vs.length - 1)]; }
+      }
+      const robots = await get(new URL('/robots.txt', url).href);
+      const audits = {};
+      for (const [id, [title, ok]] of Object.entries(AUDITS)) audits[id] = { id, title, score: ok(page.body) ? 1 : 0 };
+      audits['robots-txt'] = { id: 'robots-txt', title: 'robots.txt is not valid', score: robots.status === 200 ? 1 : 0 };
+      const perf = scores.performance === undefined ? 1 : scores.performance;
+      audits['largest-contentful-paint'] = { id: 'largest-contentful-paint', title: 'Largest Contentful Paint', score: perf, numericValue: Math.round(1200 + (1 - perf) * 6000) };
+      audits['resource-summary'] = { id: 'resource-summary', title: 'Keep request counts low and transfer sizes small', score: null, details: { items: [{ resourceType: 'total', transferSize: Buffer.byteLength(page.body) }] } };
+      const categories = {};
+      for (const id of ['performance', 'accessibility', 'best-practices', 'seo', 'agentic-browsing']) {
+        categories[id] = { id, title: id, score: scores[id] === undefined ? 1 : scores[id], auditRefs: id === 'performance' ? [{ id: 'largest-contentful-paint' }] : [] };
+      }
+      const lhr = {
+        lighthouseVersion: '13.9.0', requestedUrl: url, mainDocumentUrl: url, finalDisplayedUrl: url, finalUrl: url,
+        fetchTime: new Date(Date.now() + i * 1000).toISOString(),
+        userAgent: 'HeadlessChrome/159.0.0.0',
+        environment: { benchmarkIndex: 1800 + i * 10 },
+        configSettings: { throttlingMethod: settings.throttlingMethod || 'simulate', formFactor: settings.preset === 'desktop' ? 'desktop' : 'mobile', throttling: { cpuSlowdownMultiplier: settings.preset === 'desktop' ? 1 : 4 } },
+        categories, audits,
+      };
+      const name = 'lhr-' + (Date.now() + i) + '-' + Math.floor(Math.random() * 1e6);
+      fs.writeFileSync(path.join(DIR, name + '.json'), JSON.stringify(lhr));
+      fs.writeFileSync(path.join(DIR, name + '.html'), '<html><body>stand-in report</body></html>');
+      process.stdout.write('done.\n');
+    }
+  }
+  process.stdout.write('Done running Lighthouse!\n');
+}
+
+const PRESETS = {
+  'lighthouse:recommended': { 'html-has-lang': 'error', 'document-title': 'error', 'meta-description': 'error', 'landmark-one-main': 'error', 'robots-txt': 'error', 'largest-contentful-paint': 'warn' },
+  'lighthouse:no-pwa': { 'html-has-lang': 'error', 'document-title': 'error', 'meta-description': 'error', 'landmark-one-main': 'error', 'robots-txt': 'error', 'largest-contentful-paint': 'warn' },
+  'lighthouse:all': { 'html-has-lang': 'error', 'document-title': 'error', 'meta-description': 'error', 'landmark-one-main': 'error', 'robots-txt': 'error', 'largest-contentful-paint': 'error' },
+};
+
+function assert() {
+  const a = { ...(ci.assert || {}), ...(opts.preset ? { preset: opts.preset } : {}), ...(opts.budgetsFile ? { budgetsFile: opts.budgetsFile } : {}) };
+  const set = Boolean(a.assertions || a.assertMatrix || a.preset);
+  if (!set && !a.budgetsFile) fail('No assertions to use');
+  if (a.budgetsFile && set) fail('Cannot use both budgets AND assertions');
+  let assertions = { ...(PRESETS[a.preset] || {}), ...(a.assertions || {}) };
+  if (a.budgetsFile) {
+    assertions = {};
+    for (const b of JSON.parse(fs.readFileSync(path.resolve(a.budgetsFile), 'utf8'))) {
+      for (const r of b.resourceSizes || []) assertions['resource-summary:' + r.resourceType + ':size'] = ['error', { maxNumericValue: r.budget * 1024 }];
+    }
+  }
+  const lhrs = loadLhrs();
+  const byUrl = {};
+  for (const l of lhrs) (byUrl[l.requestedUrl] = byUrl[l.requestedUrl] || []).push(l);
+  process.stderr.write('Checking assertions against ' + Object.keys(byUrl).length + ' URL(s), ' + lhrs.length + ' total run(s)\n\n');
+  const results = [];
+  let hasFailure = false;
+  for (const [url, runs] of Object.entries(byUrl)) {
+    for (const [key, spec] of Object.entries(assertions)) {
+      const [level, options = {}] = Array.isArray(spec) ? spec : [spec];
+      if (level === 'off') continue;
+      const [auditId, prop] = key.split(':');
+      let values;
+      if (auditId === 'categories') values = runs.map((l) => (l.categories[prop] || {}).score);
+      else if (auditId === 'resource-summary') values = runs.map((l) => l.audits[auditId].details.items.find((x) => x.resourceType === prop).transferSize);
+      else if (runs[0].audits[auditId]) values = runs.map((l) => ('maxNumericValue' in options ? l.audits[auditId].numericValue : l.audits[auditId].score));
+      else continue;
+      const name = 'maxNumericValue' in options ? 'maxNumericValue' : 'minScore';
+      const expected = name === 'maxNumericValue' ? options.maxNumericValue : options.minScore === undefined ? 0.9 : options.minScore;
+      const sorted = [...values].sort((x, y) => x - y);
+      const actual = options.aggregationMethod === 'median' ? sorted[Math.floor((sorted.length - 1) / 2)] : name === 'minScore' ? sorted[sorted.length - 1] : sorted[0];
+      const passed = name === 'minScore' ? actual >= expected : actual <= expected;
+      if (passed) continue;
+      const audit = runs[0].audits[auditId] || {};
+      const r = { name, expected, actual, values, operator: name === 'minScore' ? '>=' : '<=', passed: false };
+      if (prop) r.auditProperty = auditId === 'resource-summary' ? prop + '.size' : prop;
+      Object.assign(r, { auditId, level, url });
+      if (audit.title && auditId !== 'resource-summary') r.auditTitle = audit.title;
+      results.push(r);
+      hasFailure = hasFailure || level === 'error';
+      process.stderr.write('  ' + (level === 'warn' ? 'warning' : 'failure') + ' ' + auditId + (prop ? '.' + prop : '') + ' for ' + name + ' assertion\n        expected: ' + r.operator + expected + '\n           found: ' + actual + '\n\n');
+    }
+  }
+  fs.writeFileSync(path.join(DIR, 'assertion-results.json'), JSON.stringify(results, null, 2));
+  if (hasFailure) { process.stderr.write('Assertion failed. Exiting with status code 1.\n'); process.exit(1); }
+  process.stderr.write('All results processed!\n');
+}
+
+function upload() {
+  const target = opts.target || (ci.upload || {}).target || 'lhci';
+  const lhrs = loadLhrs();
+  if (target === 'filesystem') {
+    const out = path.resolve(opts.outputDir || '');
+    fs.mkdirSync(out, { recursive: true });
+    process.stdout.write('Dumping ' + lhrs.length + ' reports to disk at ' + out + '...\n');
+    const seen = new Set();
+    const manifest = lhrs.reverse().map((l) => {
+      const u = new URL(l.requestedUrl);
+      const base = u.hostname + '-' + u.pathname.replace(/\//g, '_').replace(/^_/, '') + '-' + l.fetchTime.replace(/[:.]/g, '_');
+      fs.writeFileSync(path.join(out, base + '.report.json'), JSON.stringify(l));
+      fs.writeFileSync(path.join(out, base + '.report.html'), '<html><body>stand-in report</body></html>');
+      const rep = !seen.has(l.requestedUrl);
+      seen.add(l.requestedUrl);
+      return { url: l.requestedUrl, isRepresentativeRun: rep, htmlPath: path.join(out, base + '.report.html'), jsonPath: path.join(out, base + '.report.json'),
+        summary: Object.fromEntries(Object.entries(l.categories).map(([k, v]) => [k, v.score])) };
+    });
+    fs.writeFileSync(path.join(out, 'manifest.json'), JSON.stringify(manifest, null, 2));
+    process.stdout.write('Done writing reports to disk.\n');
+    return;
+  }
+  if (target === 'temporary-public-storage') {
+    for (const u of new Set(lhrs.map((l) => l.requestedUrl))) {
+      process.stdout.write('Uploading median LHR of ' + u + '...success!\nOpen the report at https://storage.googleapis.com/lighthouse-infrastructure.appspot.com/reports/stand-in.report.html\n');
+    }
+    process.stdout.write('No GitHub token set, skipping GitHub status check.\n\nDone running autorun.\n');
+    return;
+  }
+  fail('Must provide token for LHCI target');
+}
+
+(async () => {
+  if (cmd === 'collect') await collect();
+  else if (cmd === 'assert') assert();
+  else if (cmd === 'upload') upload();
+  else fail('unknown command ' + cmd);
+})();

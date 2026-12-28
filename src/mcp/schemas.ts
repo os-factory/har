@@ -96,6 +96,12 @@ export const LaunchEnvironmentInputSchema = z.object({
       }),
     )
     .optional(),
+  subagentId: z
+    .string()
+    .min(1)
+    .max(256)
+    .optional()
+    .describe("Set by HAR's Claude Code PreToolUse hook for a subagent's call; never set it yourself"),
 });
 
 export const AddWorkUnitLinkInputSchema = z.object({
@@ -232,6 +238,8 @@ export const RunVerificationOutputSchema = ShellRunOutputSchema.extend({
   proofNote: FactoryProofOutcomeSchema.optional(),
   /** One line when the proof names no work unit: the slot is not bound to one (#581). */
   proofHint: z.string().optional(),
+  /** One line when verify updated an outdated HAR commit-gate hook, or found a tracked one to update (BE-3893). */
+  hooksRefreshed: z.string().optional(),
   /** HEAD was already pushed: its proof was published right away (#720). */
   proofPublish: FactoryProofOutcomeSchema.optional(),
   /** Set in a repo with the `verify` pipeline: the line and station this verify ran (`verify@quick` / `verify@full`). */
