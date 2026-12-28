@@ -1,0 +1,12 @@
+#!/bin/sh
+# Stand-in for pytest with a Selenium suite: writes the JUnit XML pytest writes for
+# one passing, one failing and one skipped browser test to the --junitxml path,
+# and exits 1 as pytest does when a test fails.
+for a in "$@"; do case "$a" in --junitxml=*) out="${a#--junitxml=}" ;; esac; done
+[ -n "$out" ] || { echo "no --junitxml given" >&2; exit 2; }
+cat > "$out" <<'XML'
+<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest" errors="0" failures="1" skipped="1" tests="3"><testcase classname="tests.test_checkout.TestCheckout" name="test_cart_total[chrome]" time="1.2"/><testcase classname="tests.test_checkout.TestCheckout" name="test_pay_button[chrome]" time="10.0"><failure message="selenium.common.exceptions.TimeoutException: Message: &#10;">driver = &lt;selenium.webdriver.chrome.webdriver.WebDriver&gt;
+E   selenium.common.exceptions.TimeoutException: Message:</failure></testcase><testcase classname="tests.test_checkout.TestCheckout" name="test_pay_button[safari]" time="0.1"><skipped type="pytest.skip" message="Could not create a session: Safari remote automation is off">tests/conftest.py:30: Could not create a session</skipped></testcase></testsuite></testsuites>
+XML
+echo "1 failed, 1 passed, 1 skipped"
+exit 1
