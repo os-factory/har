@@ -1,0 +1,66 @@
+{
+  "id": "spotbugs",
+  "verificationStages": [
+    "java-bugs"
+  ],
+  "stages": [
+    {
+      "id": "java-bugs",
+      "kind": "test",
+      "description": "SpotBugs check of the repo's Maven or Gradle build, run in the slot the way its CI runs it",
+      "script": "stages/java-bugs.sh",
+      "requiresAgentId": true,
+      "artifacts": [
+        {
+          "path": ".har/artifacts/java-bugs",
+          "kind": "directory",
+          "description": "Every bug SpotBugs reported with its priority, type, message, file and line, and the build log"
+        },
+        {
+          "path": ".har/artifacts/java-bugs/report.json",
+          "kind": "report"
+        }
+      ],
+      "tier": "full"
+    }
+  ],
+  "files": [
+    {
+      "src": ".har/stages/java-bugs.sh",
+      "dest": ".har/stages/java-bugs.sh",
+      "executable": true
+    },
+    {
+      "src": ".har/stages/SPOTBUGS.md",
+      "dest": ".har/stages/SPOTBUGS.md"
+    }
+  ],
+  "nextSteps": [
+    "spotbugs: the stage runs the repo's build with its SpotBugs check, `mvn -B -ntp verify -DskipTests` when the pom binds the check goal, `mvn -B -ntp compile spotbugs:check` otherwise (./mvnw when the repo has one), or `gradle spotbugsMain` (./gradlew when the repo has one). Set HARNESS_SPOTBUGS_COMMAND in .har/harness.env when the repo's CI runs another command",
+    "har env launch 1",
+    "./.har/stages/java-bugs.sh 1",
+    "Open .har/artifacts/java-bugs/report.json for the results",
+    "Read .har/stages/SPOTBUGS.md for the adaptation guide",
+    "If the repo already runs SpotBugs in CI, copy that command into .har/harness.env as described in Running it like the repo's CI in .har/stages/SPOTBUGS.md, and report any weak CI setup to the person"
+  ],
+  "docsPath": ".har/stages/SPOTBUGS.md",
+  "settings": [
+    "HARNESS_SPOTBUGS_COMMAND"
+  ],
+  "detect": {
+    "contents": [
+      {
+        "path": "pom.xml",
+        "pattern": "spotbugs-maven-plugin"
+      },
+      {
+        "path": "build.gradle",
+        "pattern": "com\\.github\\.spotbugs"
+      },
+      {
+        "path": "build.gradle.kts",
+        "pattern": "com\\.github\\.spotbugs"
+      }
+    ]
+  }
+}
