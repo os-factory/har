@@ -1,3 +1,9 @@
+## [2.42.0](https://github.com/os-factory/har/compare/v2.41.0...v2.42.0) (2026-12-28)
+
+### Features
+
+* add Kyverno plugin ([#852](https://github.com/os-factory/har/issues/852)) ([f52b638](https://github.com/os-factory/har/commit/f52b638bb35e3f81c35f9ed4ffab6082110d93db))
+
 ## [2.41.0](https://github.com/os-factory/har/compare/v2.40.0...v2.41.0) (2026-12-28)
 
 ### Features
