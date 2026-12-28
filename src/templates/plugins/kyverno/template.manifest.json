@@ -1,0 +1,63 @@
+{
+  "id": "kyverno",
+  "verificationStages": [
+    "kyverno-check"
+  ],
+  "stages": [
+    {
+      "id": "kyverno-check",
+      "kind": "test",
+      "description": "Kyverno policy tests (kyverno test on the repo's kyverno-test.yaml folders) and, when set, kyverno apply of its policies to its manifests",
+      "script": "stages/kyverno-check.sh",
+      "requiresAgentId": true,
+      "artifacts": [
+        {
+          "path": ".har/artifacts/kyverno-check",
+          "kind": "directory",
+          "description": "Kyverno test results, apply policy report and log"
+        },
+        {
+          "path": ".har/artifacts/kyverno-check/report.json",
+          "kind": "report"
+        }
+      ],
+      "tier": "quick"
+    }
+  ],
+  "files": [
+    {
+      "src": ".har/stages/kyverno-check.sh",
+      "dest": ".har/stages/kyverno-check.sh",
+      "executable": true
+    },
+    {
+      "src": ".har/stages/KYVERNO.md",
+      "dest": ".har/stages/KYVERNO.md"
+    }
+  ],
+  "nextSteps": [
+    "Kyverno: the stage runs kyverno test on every folder holding a kyverno-test.yaml. If the repo's CI runs kyverno test on other folders, set HARNESS_KYVERNO_TESTS in .har/harness.env to them, and HARNESS_KYVERNO_TEST_ARGS to its options. If CI runs kyverno apply, set HARNESS_KYVERNO_POLICIES and HARNESS_KYVERNO_RESOURCES to its paths and HARNESS_KYVERNO_APPLY_ARGS to its options. Set HARNESS_KYVERNO_VERSION to the version CI pins (default 1.19.2, the last release that runs kyverno.io/v1 ClusterPolicy). The stage downloads that release once into ~/.cache/har/kyverno and checks its SHA-256",
+    "har env launch 1",
+    "./.har/stages/kyverno-check.sh 1",
+    "Open .har/artifacts/kyverno-check/report.json for the results",
+    "Read .har/stages/KYVERNO.md for the adaptation guide",
+    "If the repo already runs Kyverno in CI, copy that setup into .har/harness.env as described in Running it like the repo's CI in .har/stages/KYVERNO.md, and report any weak CI setup to the person"
+  ],
+  "docsPath": ".har/stages/KYVERNO.md",
+  "settings": [
+    "HARNESS_KYVERNO_VERSION",
+    "HARNESS_KYVERNO_SHA256",
+    "HARNESS_KYVERNO_BIN",
+    "HARNESS_KYVERNO_TESTS",
+    "HARNESS_KYVERNO_TEST_ARGS",
+    "HARNESS_KYVERNO_POLICIES",
+    "HARNESS_KYVERNO_RESOURCES",
+    "HARNESS_KYVERNO_APPLY_ARGS"
+  ],
+  "detect": {
+    "paths": [
+      "kyverno-test.yaml",
+      "kyverno"
+    ]
+  }
+}
