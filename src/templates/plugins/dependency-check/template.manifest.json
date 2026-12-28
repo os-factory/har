@@ -1,0 +1,77 @@
+{
+  "id": "dependency-check",
+  "verificationStages": [
+    "dependency-check"
+  ],
+  "stages": [
+    {
+      "id": "dependency-check",
+      "kind": "test",
+      "description": "OWASP Dependency-Check of the repo's dependencies (Maven plugin, Gradle plugin or CLI), run in the slot the way its CI runs it",
+      "script": "stages/dependency-check.sh",
+      "requiresAgentId": true,
+      "artifacts": [
+        {
+          "path": ".har/artifacts/dependency-check",
+          "kind": "directory",
+          "description": "Every vulnerability Dependency-Check reported with its dependency, ID, severity and score, and the run log"
+        },
+        {
+          "path": ".har/artifacts/dependency-check/report.json",
+          "kind": "report"
+        }
+      ],
+      "tier": "full"
+    }
+  ],
+  "files": [
+    {
+      "src": ".har/stages/dependency-check.sh",
+      "dest": ".har/stages/dependency-check.sh",
+      "executable": true
+    },
+    {
+      "src": ".har/stages/DEPENDENCY-CHECK.md",
+      "dest": ".har/stages/DEPENDENCY-CHECK.md"
+    }
+  ],
+  "nextSteps": [
+    "dependency-check: the stage runs `mvn -B -ntp dependency-check:check` when the pom uses dependency-check-maven (`verify -DskipTests` when the pom binds the goal, ./mvnw when the repo has one), `gradle dependencyCheckAnalyze` when the Gradle build applies org.owasp.dependencycheck (./gradlew when the repo has one), and the dependency-check CLI on the repo otherwise. Set HARNESS_DEPENDENCY_CHECK_COMMAND, or HARNESS_DEPENDENCY_CHECK_ARGS and HARNESS_DEPENDENCY_CHECK_SCAN for the CLI, in .har/harness.env when the repo's CI runs it another way",
+    "har env launch 1",
+    "./.har/stages/dependency-check.sh 1",
+    "Open .har/artifacts/dependency-check/report.json for the results",
+    "Read .har/stages/DEPENDENCY-CHECK.md for the adaptation guide",
+    "If the repo already runs Dependency-Check in CI, copy that setup into .har/harness.env as described in Running it like the repo's CI in .har/stages/DEPENDENCY-CHECK.md, and report any weak CI setup to the person"
+  ],
+  "docsPath": ".har/stages/DEPENDENCY-CHECK.md",
+  "settings": [
+    "HARNESS_DEPENDENCY_CHECK_COMMAND",
+    "HARNESS_DEPENDENCY_CHECK_ARGS",
+    "HARNESS_DEPENDENCY_CHECK_SCAN",
+    "HARNESS_DEPENDENCY_CHECK_BUILD",
+    "HARNESS_DEPENDENCY_CHECK_VERSION",
+    "HARNESS_DEPENDENCY_CHECK_SHA256",
+    "HARNESS_DEPENDENCY_CHECK_BIN",
+    "HARNESS_DEPENDENCY_CHECK_DATAFEED"
+  ],
+  "detect": {
+    "contents": [
+      {
+        "path": "pom.xml",
+        "pattern": "dependency-check-maven"
+      },
+      {
+        "path": "build.gradle",
+        "pattern": "org\\.owasp\\.dependencycheck"
+      },
+      {
+        "path": "build.gradle.kts",
+        "pattern": "org\\.owasp\\.dependencycheck"
+      },
+      {
+        "path": "gradle/libs.versions.toml",
+        "pattern": "org\\.owasp\\.dependencycheck"
+      }
+    ]
+  }
+}
