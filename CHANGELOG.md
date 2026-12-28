@@ -1,3 +1,9 @@
+## [2.43.0](https://github.com/os-factory/har/compare/v2.42.0...v2.43.0) (2026-12-28)
+
+### Features
+
+* add OWASP Dependency-Check plugin ([#853](https://github.com/os-factory/har/issues/853)) ([fa5230f](https://github.com/os-factory/har/commit/fa5230f1e968aabca553e784ae14ebd901d495a4))
+
 ## [2.42.0](https://github.com/os-factory/har/compare/v2.41.0...v2.42.0) (2026-12-28)
 
 ### Features
