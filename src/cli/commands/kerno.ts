@@ -42,8 +42,12 @@ import {
   hqStatusJson,
   refreshPortalOrgNames,
   runPortalConnect,
+  uploadsRefused,
   type HqStatus,
+  type UploadsRefused,
 } from '../../core/portal-connect';
+import { INGEST_LOGIN_REFUSED } from '../../core/ingest-queue';
+import { hqConnectionFor } from '../../core/telemetry-destinations';
 import {
   displayPortalTargetLabel,
   getPortalConnection,
@@ -429,6 +433,24 @@ function printChosen(written: HqRepositoriesWrite, orgLabel: string): void {
   });
   const note = levelCapNote(sent);
   if (note) info(note);
+  const refused = sent.length > 0 ? uploadsRefused(written.destination.name, hqConnectionFor(written.destination)) : undefined;
+  if (refused) warn(describeUploadsRefused(refused));
+}
+
+function localTime(ms: number): string {
+  const at = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())} ${pad(at.getHours())}:${pad(at.getMinutes())}`;
+}
+
+/** One line saying nothing reaches Kerno for this org until the login is fixed. */
+function describeUploadsRefused(refused: UploadsRefused): string {
+  const since = refused.lastSuccessAt ? `nothing sent since ${localTime(refused.lastSuccessAt)}` : 'nothing sent yet';
+  const why =
+    refused.error === INGEST_LOGIN_REFUSED
+      ? 'Kerno refused this login and its renewal (expired or revoked)'
+      : `Kerno refuses this login's key (${refused.error})`;
+  return `${why}: ${since}, ${plural(refused.waiting, 'upload')} waiting. Log in again: har kerno connect`;
 }
 
 function plural(count: number, one: string): string {
@@ -870,6 +892,7 @@ async function handleHqStatus(argv: { json: boolean; org?: string }): Promise<vo
       info(`${displayPortalTargetLabel(org.connection)}${several ? `  (--org ${org.connection.alias})` : ''}`);
       info(`  portal: ${org.connection.portalUrl}`);
       if (org.connection.email) info(`  account: ${org.connection.email}`);
+      if (org.uploadsRefused) warn(`  ${describeUploadsRefused(org.uploadsRefused)}`);
     } else if (org.key) {
       info(`${org.key}: logged out — nothing is sent there; its repositories are kept for the next login (har kerno connect)`);
     } else {
