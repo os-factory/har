@@ -72,7 +72,7 @@ breaking changes that come without a major version increase in `info.version`.
 
 ## Artifacts
 
-Written to the **main repo root**, not the worktree.
+Written to the slot's work dir, so each slot keeps its own.
 
 | Path | Content |
 |---|---|

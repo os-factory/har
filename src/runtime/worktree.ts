@@ -35,6 +35,8 @@ export const GIT_EXCLUDE_PATTERNS = [
   '.env.agent.*',
   'ecosystem.agent.*.config.cjs',
   '.har/venv',
+  // Stage reports: a slot whose harness is not committed has no .har/.gitignore.
+  '**/.har/artifacts/',
 ] as const;
 
 /** `${BASE_BRANCH//\//-}` — every slash becomes a dash. */

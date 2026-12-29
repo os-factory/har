@@ -121,8 +121,8 @@ POLICIES_LINES="$(matches "$POLICIES_X")"
 RESOURCES_LINES="$(matches "$RESOURCES_X")"
 UNMATCHED="$(misses "$TESTS_X"; misses "$POLICIES_X"; misses "$RESOURCES_X")"
 
-# ── Artifact directory (main repo root, not the worktree) ─────────────────────
-ARTIFACT_DIR="$REPO_ROOT/.har/artifacts/kyverno-check"
+# ── Artifact directory (the slot's work dir, one per slot) ──────────────────────────
+ARTIFACT_DIR="${WORK_DIR:-$REPO_ROOT}/.har/artifacts/kyverno-check"
 mkdir -p "$ARTIFACT_DIR"
 REPORT_PATH="$ARTIFACT_DIR/report.json"
 RUN_LOG="$ARTIFACT_DIR/kyverno.log"

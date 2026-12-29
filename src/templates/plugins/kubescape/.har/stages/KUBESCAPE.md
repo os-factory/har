@@ -60,7 +60,7 @@ Kubescape, as in CI. The stage notes it in its output.
 
 ## Artifacts
 
-Written to the **main repo root**, not the worktree.
+Written to the slot's work dir, so each slot keeps its own.
 
 | Path | Content |
 |---|---|

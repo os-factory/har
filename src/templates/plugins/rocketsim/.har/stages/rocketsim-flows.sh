@@ -88,7 +88,7 @@ if [ ${#FLOW_SCRIPTS[@]} -eq 0 ]; then
 fi
 
 # ── Artifact directory ────────────────────────────────────────────────────────
-ARTIFACT_DIR="$REPO_ROOT/.har/artifacts/rocketsim-flows"
+ARTIFACT_DIR="${WORK_DIR:-$REPO_ROOT}/.har/artifacts/rocketsim-flows"
 mkdir -p "$ARTIFACT_DIR"
 
 # ── Run flows ─────────────────────────────────────────────────────────────────

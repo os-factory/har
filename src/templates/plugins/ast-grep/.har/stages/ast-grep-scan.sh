@@ -43,8 +43,8 @@ case "$RUN_TEST" in ''|0|1|true|false) ;; *) die "HARNESS_AST_GREP_TEST takes 1 
 ENV_FILE="${ENV_FILE:?No slot env for agent ${AGENT_ID}. Run har env launch ${AGENT_ID} first}"
 WORK_DIR="${WORK_DIR:?No slot work dir for agent ${AGENT_ID}. Run har env launch ${AGENT_ID} first}"
 
-# ── Artifact directory (main repo root, not the worktree) ─────────────────────
-ARTIFACT_DIR="$REPO_ROOT/.har/artifacts/ast-grep-scan"
+# ── Artifact directory (the slot's work dir, one per slot) ──────────────────────────
+ARTIFACT_DIR="${WORK_DIR:-$REPO_ROOT}/.har/artifacts/ast-grep-scan"
 mkdir -p "$ARTIFACT_DIR"
 REPORT_PATH="$ARTIFACT_DIR/report.json"
 RUN_LOG="$ARTIFACT_DIR/ast-grep.log"

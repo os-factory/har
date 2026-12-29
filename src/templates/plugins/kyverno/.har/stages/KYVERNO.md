@@ -78,7 +78,7 @@ Kyverno's own exit code decides, so `--warn-exit-code` works as in CI.
 
 ## Artifacts
 
-Written to the **main repo root**, not the worktree.
+Written to the slot's work dir, so each slot keeps its own.
 
 | Path | Content |
 |---|---|

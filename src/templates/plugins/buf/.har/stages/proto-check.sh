@@ -56,8 +56,8 @@ ENV_FILE="${ENV_FILE:?No slot env for agent ${AGENT_ID}. Run har env launch ${AG
 WORK_DIR="${WORK_DIR:?No slot work dir for agent ${AGENT_ID}. Run har env launch ${AGENT_ID} first}"
 [ -d "$WORK_DIR/$INPUT" ] || die "HARNESS_BUF_INPUT '$INPUT' not found in the work dir."
 
-# ── Artifact directory (main repo root, not the worktree) ─────────────────────
-ARTIFACT_DIR="$REPO_ROOT/.har/artifacts/proto-check"
+# ── Artifact directory (the slot's work dir, one per slot) ──────────────────────────
+ARTIFACT_DIR="${WORK_DIR:-$REPO_ROOT}/.har/artifacts/proto-check"
 mkdir -p "$ARTIFACT_DIR"
 REPORT_PATH="$ARTIFACT_DIR/report.json"
 RUN_LOG="$ARTIFACT_DIR/buf.log"

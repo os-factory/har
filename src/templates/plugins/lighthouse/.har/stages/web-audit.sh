@@ -39,7 +39,7 @@ LHCI_BIN="${HARNESS_LHCI_BIN:-}"
 CACHE_ROOT="${XDG_CACHE_HOME:-$HOME/.cache}/har/lhci"
 CACHE_DIR="$CACHE_ROOT/$LHCI_VERSION"
 
-ARTIFACT_DIR="$REPO_ROOT/.har/artifacts/web-audit"
+ARTIFACT_DIR="${WORK_DIR:-$REPO_ROOT}/.har/artifacts/web-audit"
 rm -rf "$ARTIFACT_DIR"
 mkdir -p "$ARTIFACT_DIR"
 LOG="$ARTIFACT_DIR/lhci.log"

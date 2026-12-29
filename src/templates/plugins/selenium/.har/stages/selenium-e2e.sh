@@ -63,7 +63,7 @@ if [ -z "$COMMAND" ]; then
   esac
 fi
 
-ARTIFACT_DIR="$REPO_ROOT/.har/artifacts/selenium-e2e"
+ARTIFACT_DIR="${WORK_DIR:-$REPO_ROOT}/.har/artifacts/selenium-e2e"
 mkdir -p "$ARTIFACT_DIR"
 REPORT_PATH="$ARTIFACT_DIR/report.json"
 RUN_LOG="$ARTIFACT_DIR/selenium.log"

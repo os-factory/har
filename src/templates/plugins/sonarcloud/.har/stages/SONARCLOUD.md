@@ -45,7 +45,7 @@ A Maven project with no `sonar-project.properties` runs the same way. A Gradle
 build with no `testClasses` task (Android) runs `sonar` alone. Set
 `HARNESS_SONAR_SCANNER` for anything else, for example a .NET project.
 
-Artifacts land under `.har/artifacts/code-quality/` in the **main repo root**:
+Artifacts land under `.har/artifacts/code-quality/` in the slot's work dir:
 
 | File | Contents |
 |------|----------|

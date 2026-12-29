@@ -66,7 +66,7 @@ with the options in `HARNESS_BUF_ARGS`.
 
 ## Artifacts
 
-Written to the **main repo root**, not the worktree.
+Written to the slot's work dir, so each slot keeps its own.
 
 | Path | Content |
 |---|---|

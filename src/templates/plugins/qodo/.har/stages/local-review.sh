@@ -45,7 +45,7 @@ install_hint() {
 }
 
 START=$(now_ms)
-ARTIFACT_DIR="$REPO_ROOT/.har/artifacts/local-review"
+ARTIFACT_DIR="${WORK_DIR:-$REPO_ROOT}/.har/artifacts/local-review"
 mkdir -p "$ARTIFACT_DIR"
 RAW="$ARTIFACT_DIR/review.json"
 LOG="$ARTIFACT_DIR/review.log"

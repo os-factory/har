@@ -58,7 +58,7 @@ goals) and `build/reports/jacoco/*/*.xml` (Gradle's `jacocoTestReport` with
 
 ## Artifacts
 
-Written to the **main repo root**, not the worktree.
+Written to the slot's work dir, so each slot keeps its own.
 
 | Path | Content |
 |---|---|

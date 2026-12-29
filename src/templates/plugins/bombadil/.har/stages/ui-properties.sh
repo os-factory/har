@@ -37,11 +37,11 @@ if [ -z "${BASE_URL:-}" ]; then
   answers "$BASE_URL" || ! answers "http://localhost:${API_PORT}" || BASE_URL="http://localhost:${API_PORT}"
 fi
 
-ARTIFACT_DIR="$REPO_ROOT/.har/artifacts/ui-properties"
+ARTIFACT_DIR="${WORK_DIR:-$REPO_ROOT}/.har/artifacts/ui-properties"
 rm -rf "$ARTIFACT_DIR"
 mkdir -p "$ARTIFACT_DIR/traces"
 
-WORK_DIR="$WORK_DIR" AGENT_ID="$AGENT_ID" ARTIFACT_DIR="$ARTIFACT_DIR" REPO_ROOT="$REPO_ROOT" BASE_URL="$BASE_URL" \
+WORK_DIR="$WORK_DIR" AGENT_ID="$AGENT_ID" ARTIFACT_DIR="$ARTIFACT_DIR" BASE_URL="$BASE_URL" \
 PINNED_VERSION="$PINNED_VERSION" CACHE_ROOT="${XDG_CACHE_HOME:-$HOME/.cache}/har/bombadil" \
 node - <<'JS' && STAGE_EXIT=0 || STAGE_EXIT=$?
 const fs = require('fs');
@@ -53,7 +53,7 @@ const env = process.env;
 const log = (m) => process.stderr.write(`==> [ui-properties agent-${env.AGENT_ID}] ${m}\n`);
 const start = Date.now();
 const art = env.ARTIFACT_DIR;
-const rel = (f) => path.relative(env.REPO_ROOT, f);
+const rel = (f) => path.relative(env.WORK_DIR, f);
 const REPORT = path.join(art, 'report.json');
 const RUN_LOG = path.join(art, 'bombadil.log');
 const notes = [];
@@ -229,7 +229,7 @@ for (const t of traces) {
       after: describe(states[at].metadata.action),
       step: at,
       trace: rel(t),
-      // Absolute paths: the trace is in the main checkout, the spec in the work dir.
+      // Absolute paths, so the command runs from any folder.
       replay: `${quote(bombadil)} browser test ${quote(origin)} --headless --reproduce ${quote(t)}${spec ? ` ${quote(spec)}` : ''}`,
       inspect: `${quote(bombadil)} browser inspect ${quote(t)}`,
       steps: states.slice(Math.max(0, at - 9), at + 1).map((s) => describe(s.metadata.action)),
