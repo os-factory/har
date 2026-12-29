@@ -356,14 +356,15 @@ describe('one destination list, direct fan-out (ADR 0005 sections 2, 4, 6)', () 
       expect(receivers.sent('mc.test:3847', '/api/v2/proofs')).toHaveLength(1);
       expect(JSON.parse(String(receivers.sent('mc.test:3847', '/api/v2/records')[0].body))).toEqual({ records });
 
-      // The hosted receiver got one attempt, stopped at its first failure (FIFO), and keeps both sends.
-      expect(receivers.sent('hq.test', '/ingest/v2/records')).toHaveLength(1);
+      // The hosted receiver was asked once whether it takes ingest v2, got nothing, and keeps both sends.
+      expect(receivers.sent('hq.test', '/ingest/v2/capabilities')).toHaveLength(1);
+      expect(receivers.sent('hq.test', '/ingest/v2/records')).toHaveLength(0);
       expect(receivers.sent('hq.test', '/ingest/v2/proofs')).toHaveLength(0);
       const queued = summarizeIngestQueues();
-      expect(queued.find((q) => q.destination === 'hq')).toMatchObject({ depth: 2, lastError: 'ECONNREFUSED' });
+      expect(queued.find((q) => q.destination === 'hq')).toMatchObject({ depth: 2, lastError: 'capabilities: not reachable (ECONNREFUSED)' });
       expect(queued.find((q) => q.destination === 'mission-control')).toMatchObject({ depth: 0 });
       // The key goes in the request header, never in the queue.
-      expect(receivers.sent('hq.test', '/ingest/v2/records')[0].headers.Authorization).toBe(`Bearer ${HQ_TOKEN}`);
+      expect(receivers.sent('hq.test', '/ingest/v2/capabilities')[0].headers.Authorization).toBe(`Bearer ${HQ_TOKEN}`);
       const queueText = fs
         .readdirSync(path.join(tmp, 'queue', 'hq'))
         .filter((name) => name.endsWith('.json'))
@@ -377,12 +378,12 @@ describe('one destination list, direct fan-out (ADR 0005 sections 2, 4, 6)', () 
       const drained = await drainIngestQueues({ fetchImpl: receivers.fetchImpl, now: later });
       expect(drained).toMatchObject({ sent: 2, retried: 0, dead: 0, pending: 0 });
       const hqCalls = receivers.calls.filter((call) => call.url.startsWith(HQ)).map((call) => call.url.slice(HQ.length));
-      expect(hqCalls).toEqual(['/v2/records', '/v2/records', '/v2/proofs']);
+      expect(hqCalls).toEqual(['/v2/capabilities', '/v2/capabilities', '/v2/records', '/v2/proofs']);
 
       // Nothing left: another drain sends nothing.
       const again = await drainIngestQueues({ fetchImpl: receivers.fetchImpl, now: later });
       expect(again).toMatchObject({ sent: 0, pending: 0 });
-      expect(receivers.calls.filter((call) => call.url.startsWith(HQ))).toHaveLength(3);
+      expect(receivers.calls.filter((call) => call.url.startsWith(HQ))).toHaveLength(4);
       expect(summarizeIngestQueues().every((q) => q.depth === 0)).toBe(true);
     });
 
@@ -523,7 +524,7 @@ describe('one destination list, direct fan-out (ADR 0005 sections 2, 4, 6)', () 
       const byName = Object.fromEntries(status.destinations.map((d) => [d.name, d]));
       expect(byName['mission-control'].summary).toMatch(/^mission-control: nothing queued, last success just now$/);
       expect(byName['mission-control'].status).toBe('pass');
-      expect(byName.hq.summary).toMatch(/^hq: 1 queued \(records 1\), no success yet, last error just now \(ECONNREFUSED\)$/);
+      expect(byName.hq.summary).toMatch(/^hq: 1 queued \(records 1\), no success yet, last error just now \(capabilities: not reachable \(ECONNREFUSED\)\)$/);
       expect(byName.hq.status).toBe('warn');
 
       // Doctor: GET v2/capabilities. A receiver without v2 answers 404.

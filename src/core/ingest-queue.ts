@@ -10,6 +10,7 @@ import {
   ingestUrl,
   ingestV2EvidencePath,
   isIngestV2ExtensionRecordType,
+  isIngestV2WriteReply,
   type HarDestination,
   type IngestV2Capabilities,
   type IngestV2ExtensionRecordsBody,
@@ -63,8 +64,10 @@ import {
  * queued); otherwise they are deleted unsent (see `hq-outbox.ts` for the purge
  * on disconnect, org switch and `har kerno repos remove`).
  *
- * An entry is deleted once the receiver answered 2xx, so a drain sends it
- * exactly once more at most; receivers upsert by natural key, so a resend
+ * An entry is deleted once the receiver answered 2xx with an ingest reply (or
+ * nothing): a web page answered with 200 is not a receipt. A receiver that never
+ * took anything must first show an ingest v2 capabilities document. A drain sends
+ * an entry exactly once more at most; receivers upsert by natural key, so a resend
  * after a lost reply is a no-op. A failure never throws: queueing and draining
  * are fail-open and bounded by a time budget, so verify, commit and teardown
  * never wait on a receiver.
@@ -447,6 +450,24 @@ export function classifyIngestStatus(status: number): SendOutcome {
   return { result: 'reject', error: `rejected (HTTP ${status})` };
 }
 
+const MAX_REDIRECTS = 3;
+
+/**
+ * Where a redirect may be followed to: the same origin only, and for a request
+ * with a body only one that keeps it (307, 308). Any other one, such as to a
+ * login page, is an answer from something that is not the receiver.
+ */
+function redirectTarget(response: Response, url: string, method: string): string | undefined {
+  const location = response.headers.get('location');
+  if (!location || (method !== 'GET' && response.status !== 307 && response.status !== 308)) return undefined;
+  try {
+    const next = new URL(location, url);
+    return next.origin === new URL(url).origin ? next.href : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 async function request(
   fetchImpl: typeof fetch,
   url: string,
@@ -454,14 +475,25 @@ async function request(
   timeoutMs: number,
 ): Promise<{ status?: number; text?: string; error?: string }> {
   try {
-    const response = await fetchImpl(url, {
-      method: init.method,
-      headers: init.headers,
-      ...(init.body !== undefined ? { body: init.body as unknown as string } : {}),
-      signal: AbortSignal.timeout(Math.max(1, timeoutMs)),
-    });
-    const text = await response.text().catch(() => '');
-    return { status: response.status, text };
+    const signal = AbortSignal.timeout(Math.max(1, timeoutMs));
+    let target = url;
+    for (let hop = 0; ; hop += 1) {
+      const response = await fetchImpl(target, {
+        method: init.method,
+        headers: init.headers,
+        ...(init.body !== undefined ? { body: init.body as unknown as string } : {}),
+        redirect: 'manual',
+        signal,
+      });
+      if (response.status >= 300 && response.status < 400) {
+        const next = hop < MAX_REDIRECTS ? redirectTarget(response, target, init.method) : undefined;
+        if (!next) return { error: `redirected (HTTP ${response.status}), not followed` };
+        target = next;
+        continue;
+      }
+      const text = await response.text().catch(() => '');
+      return { status: response.status, text };
+    }
   } catch (err) {
     return { error: fetchErrorCode(err) };
   }
@@ -482,6 +514,21 @@ async function postJson(
   );
   if (reply.status === undefined) return { result: 'retry', error: reply.error ?? 'error' };
   return { ...classifyIngestStatus(reply.status), text: reply.text, status: reply.status };
+}
+
+/** {@link postJson} for records and proofs: a 2xx counts only with an ingest v2 reply. */
+async function postWrite(
+  fetchImpl: typeof fetch,
+  receiver: IngestReceiver,
+  relativePath: string,
+  body: unknown,
+  timeoutMs: number,
+): Promise<SendOutcome> {
+  const reply = await postJson(fetchImpl, receiver, relativePath, body, timeoutMs);
+  if (reply.result === 'ok' && !isIngestV2WriteReply(reply.text ?? '')) {
+    return { result: 'retry', error: `answered HTTP ${reply.status} without an ingest v2 reply` };
+  }
+  return reply;
 }
 
 function resolveUploadUrl(baseUrl: string, uploadUrl: string): string {
@@ -547,8 +594,8 @@ async function sendEntry(
   deadline: number,
 ): Promise<SendOutcome> {
   const timeoutMs = Math.min(DEFAULT_SEND_TIMEOUT_MS, Math.max(1, deadline - Date.now()));
-  if (entry.kind === 'records') return postJson(fetchImpl, receiver, INGEST_V2_PATHS.records, entry.body, timeoutMs);
-  if (entry.kind === 'proofs') return postJson(fetchImpl, receiver, INGEST_V2_PATHS.proofs, entry.body, timeoutMs);
+  if (entry.kind === 'records') return postWrite(fetchImpl, receiver, INGEST_V2_PATHS.records, entry.body, timeoutMs);
+  if (entry.kind === 'proofs') return postWrite(fetchImpl, receiver, INGEST_V2_PATHS.proofs, entry.body, timeoutMs);
   return sendEvidence(fetchImpl, receiver, dir, entry.body as EvidenceQueueBody, deadline);
 }
 
@@ -831,6 +878,29 @@ export async function drainIngestQueues(options: DrainOptions = {}): Promise<Dra
         result.pending += entries.length;
         continue;
       }
+      // Nothing was ever taken there: it must show it is an ingest v2 receiver before it gets anything.
+      const isProven = (): boolean => {
+        const known = readIngestQueueState(root, name);
+        return (
+          known.lastSuccessAt !== undefined ||
+          (known.capabilities?.ok === true && now() - known.capabilities.checkedAt < CAPABILITIES_TTL_MS)
+        );
+      };
+      const send = async (entry: IngestQueueEntry): Promise<SendOutcome> => {
+        if (!isProven()) {
+          const check = await checkReceiverCapabilities(receiver, {
+            fetchImpl,
+            env,
+            now,
+            timeoutMs: Math.min(DEFAULT_SEND_TIMEOUT_MS, Math.max(1, deadline - now())),
+          });
+          if (!check.ok) {
+            const refused = check.status === null ? undefined : classifyIngestStatus(check.status);
+            return refused?.result === 'retry' ? refused : { result: 'retry', error: `capabilities: ${check.detail}` };
+          }
+        }
+        return sendEntry(fetchImpl, receiver, dir, entry, deadline);
+      };
       try {
         let stopped = false;
         for (const entryName of listEntryNames(dir)) {
@@ -899,7 +969,7 @@ export async function drainIngestQueues(options: DrainOptions = {}): Promise<Dra
               continue;
             }
           }
-          outcome ??= await sendEntry(fetchImpl, receiver, dir, entry, deadline);
+          outcome ??= await send(entry);
           updateState(root, name, { lastAttemptAt: now() });
           if (outcome.result === 'ok') {
             fs.rmSync(file, { force: true });
@@ -944,6 +1014,26 @@ export async function drainIngestQueues(options: DrainOptions = {}): Promise<Dra
     // fail-open
   }
   return result;
+}
+
+/**
+ * After a destination's address changed: forget what the receiver at the old one
+ * said (last success, capabilities, errors) and let what is queued be sent now.
+ * Never throws.
+ */
+export function resetIngestReceiver(name: string, env: NodeJS.ProcessEnv = process.env): void {
+  try {
+    const root = getIngestQueueRoot(env);
+    if (!root) return;
+    const dir = destinationDir(root, name);
+    fs.rmSync(path.join(dir, STATE_FILE), { force: true });
+    for (const entryName of listEntryNames(dir)) {
+      const entry = readJson<IngestQueueEntry>(path.join(dir, entryName));
+      if (entry) writeJsonAtomic(path.join(dir, entryName), { ...entry, attempts: 0, nextAttemptAt: entry.createdAt });
+    }
+  } catch {
+    // status only
+  }
 }
 
 /** Whether any destination has an entry queued. Reads directory listings only. Never throws. */

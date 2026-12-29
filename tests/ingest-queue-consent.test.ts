@@ -130,7 +130,11 @@ describe('ingest queue: evidence a receiver cannot store, and Kerno consent at s
 
       const drained = await drainIngestQueues({ fetchImpl: receiver.fetchImpl, resolveReceiver: () => plainReceiver });
       expect(drained).toMatchObject({ sent: 1, retried: 0, dead: 1, pending: 0 });
-      expect(receiver.calls.map((call) => call.url.slice(MC.length))).toEqual(['/api/v2/evidence/missing', '/api/v2/records']);
+      expect(receiver.calls.map((call) => call.url.slice(MC.length))).toEqual([
+        '/api/v2/capabilities',
+        '/api/v2/evidence/missing',
+        '/api/v2/records',
+      ]);
       const summary = summarizeIngestQueues()[0];
       expect(summary).toMatchObject({ depth: 0, dead: 1 });
       expect(summary.lastError).toContain('stores no evidence');
@@ -141,7 +145,7 @@ describe('ingest queue: evidence a receiver cannot store, and Kerno consent at s
       expect(queueEvidence()).toBe(false);
       const again = await drainIngestQueues({ fetchImpl: receiver.fetchImpl, resolveReceiver: () => plainReceiver });
       expect(again).toMatchObject({ sent: 0, dead: 0, pending: 0 });
-      expect(receiver.calls).toHaveLength(2);
+      expect(receiver.calls).toHaveLength(3);
     });
 
     it('a 501 on the upload (PUT) is the same: dead-lettered, later records still go', async () => {
@@ -221,7 +225,7 @@ describe('ingest queue: evidence a receiver cannot store, and Kerno consent at s
       const receiver = fakeFetch();
       const drained = await drainIngestQueues({ fetchImpl: receiver.fetchImpl });
       expect(drained).toMatchObject({ sent: 1, dead: 0 });
-      expect(hqCalls(receiver.calls)).toHaveLength(1);
+      expect(hqCalls(receiver.calls).map((call) => call.method)).toEqual(['GET', 'POST']);
     });
 
     it('deletes, unsent, what was queued for another login', async () => {
@@ -276,7 +280,7 @@ describe('ingest queue: evidence a receiver cannot store, and Kerno consent at s
         const drained = await drainIngestQueues({ fetchImpl: receiver.fetchImpl });
         expect(drained).toMatchObject({ sent: 1, dead: 1, pending: 0 });
         const urls = hqCalls(receiver.calls).map((call) => call.url.slice(HQ.length));
-        expect(urls).toEqual(['/v2/records']);
+        expect(urls).toEqual(['/v2/capabilities', '/v2/records']);
       });
 
       it('nothing new is queued as evidence for it', async () => {

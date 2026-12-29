@@ -427,6 +427,9 @@ describe('Kerno: queued proofs of the pushed commits are sent before the push go
   const receiver = (status: number) => {
     const calls: string[] = [];
     const fetchImpl = (async (input: string | URL, init?: RequestInit) => {
+      if (String(input).endsWith('/v2/capabilities')) {
+        return new Response(JSON.stringify({ contractVersion: '2', signals: [], recordTypes: ['WorkUnit'], proofs: true, evidence: true }), { status });
+      }
       calls.push(`${init?.method ?? 'GET'} ${String(input)}`);
       return new Response('{}', { status });
     }) as typeof fetch;
