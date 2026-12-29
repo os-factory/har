@@ -990,10 +990,12 @@ nothing is queued; `har kerno connect` sends it later.
 A browser login's key lasts 7 days and comes with a refresh token. When the key has
 expired, or Kerno refuses it, HAR renews it with the refresh token before sending
 (and points agent telemetry at the new key), so uploads keep going without a new
-login. When Kerno refuses the renewal too (the login was revoked, or its refresh
+login. Each login is renewed on its own portal's API, whatever `HAR_API_URL` says, and a
+portal that refuses or does not answer holds up no other. Every `har` command renews an
+expired login that receives repositories, also with nothing to upload. When Kerno refuses the renewal too (the login was revoked, or its refresh
 token expired), what is queued waits, and `status` and `repos add` say so: since
-when nothing was sent, how many uploads wait, and to log in again with
-`har kerno connect`. `status --json` has it per org as `uploadsRefused`. A login with
+when nothing was sent, how many uploads wait, and the command that logs in again to
+that portal. `status --json` has it per org as `uploadsRefused`. A login with
 `--api-key` has no refresh token: a refused key is reported the same way.
 
 Kerno identifies a repository by its remote, and so does the choice: **every

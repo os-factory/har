@@ -12,8 +12,8 @@ import {
 } from '../src/core/hq-repositories';
 import { enqueueIngest, summarizeIngestQueues } from '../src/core/ingest-queue';
 import { getOtelHooksConfigPath, refreshAgentTelemetryRoute } from '../src/core/otel-hooks';
-import { describeHqStatus, disconnectHq, runPortalConnect } from '../src/core/portal-connect';
-import { disconnectPortal, listPortalConnections } from '../src/core/portal-targets';
+import { describeHqStatus, disconnectHq, renewPortalLogin, runPortalConnect } from '../src/core/portal-connect';
+import { connectPortal, disconnectPortal, listPortalConnections, portalConnectionKey } from '../src/core/portal-targets';
 import { writeTelemetryLevel } from '../src/core/telemetry-config';
 import {
   buildHqDestination,
@@ -248,6 +248,25 @@ describe('several Kerno orgs, one org per repository', () => {
       [orgA, null, 1],
     ]);
   });
+});
+
+it('a renewed key reaches the file the agents read their Kerno key from', async () => {
+  const { record } = connectPortal({
+    portalUrl: PORTAL,
+    apiBaseUrl: 'http://api.test',
+    workspaceId: 'org-1',
+    token: 'key-old',
+    refreshToken: 'refresh',
+    expiresAt: '2026-01-01T00:00:00Z',
+  });
+  const reference = { path: tmp, url: 'https://github.com/acme/app.git' };
+  chooseHqRepositories([{ reference, scope: 'usage' }], process.env, { org: portalConnectionKey(record), backfill: false });
+  expect(routeEnv()).toContain('Bearer key-old');
+
+  const reply = async () => new Response(JSON.stringify({ token: 'key-new', expiresAt: '2099-01-01T00:00:00Z' }));
+  expect((await renewPortalLogin(record, reply as typeof fetch)).result).toBe('renewed');
+  expect(routeEnv()).toContain('Bearer key-new');
+  expect(routeEnv()).not.toContain('key-old');
 });
 
 describe('upgrading from one login', () => {

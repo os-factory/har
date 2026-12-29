@@ -68,7 +68,8 @@ describe('Kerno login renewal (BE-3989)', () => {
     process.env.HAR_PORTAL_TARGETS_PATH = path.join(tmp, 'portal-targets.json');
     process.env.HAR_KERNO_ORGS_PATH = path.join(tmp, 'kerno-orgs.json');
     process.env.HAR_CREDENTIALS_PATH = path.join(tmp, 'credentials.json');
-    process.env.HAR_API_URL = 'http://api.test';
+    // Never where a login is renewed: its own API is.
+    process.env.HAR_API_URL = 'http://other-api.test';
     delete process.env.HAR_PORTAL_TOKEN;
   });
 

@@ -29,7 +29,9 @@ import {
   identifyPortalConnection,
   isUnverifiedLogin,
   listPortalConnections,
+  markRenewalFailed,
   portalConnectionKey,
+  portalLoginNeedsRenewal,
   readPortalConnectionState,
   setPortalConnectionApi,
   setPortalConnectionName,
@@ -40,7 +42,7 @@ import {
 } from './portal-targets';
 import { getTelemetryLevel, type TelemetryLevel } from './telemetry-config';
 import { loginCommand } from './portal-login-command';
-import { envTokenPortal, readDestinations } from './telemetry-destinations';
+import { envTokenAppliesTo, envTokenPortal, readDestinations } from './telemetry-destinations';
 import { rebindTelemetrySpool } from './telemetry-spool';
 
 export interface PortalConnectInput {
@@ -219,7 +221,7 @@ export async function runPortalConnect(input: PortalConnectInput): Promise<Porta
 /** Look up again where the API of a saved login's portal is, and save the answer on the login. */
 export async function refreshPortalApi(
   record: PortalTargetRecord,
-  options: { apiUrl?: string; env?: NodeJS.ProcessEnv } = {},
+  options: { apiUrl?: string; env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch } = {},
 ): Promise<{ record: PortalTargetRecord; api: PortalApi }> {
   const api = await resolvePortalApi(record.portalUrl, options);
   return { record: setPortalConnectionApi(portalConnectionKey(record), api.store) ?? record, api };
@@ -266,46 +268,94 @@ const RENEW_TIMEOUT_MS = 10_000;
 export type PortalLoginRenewal =
   /** A new key is saved, and the agents' telemetry route uses it. */
   | { result: 'renewed'; record: PortalTargetRecord }
-  /** The portal refused the refresh token (expired or revoked): only a new login helps. */
+  /** The portal refused the refresh token (expired or revoked), or renews no login: only a new login helps. */
   | { result: 'refused'; detail: string }
   /** Not renewed this time (no refresh token, network, server error); tried again on the next send. */
   | { result: 'failed'; detail: string };
 
 /**
- * Renew a browser login's ingest key with its refresh token (the portal's
+ * Renew a browser login's ingest key with its refresh token (its own portal's
  * `POST /api/har/ingest/cli/refresh`), save the new key and point the agents'
- * telemetry at it. The old key stops working once renewed. Never throws.
+ * telemetry at it. The old key stops working once renewed. A portal whose API is
+ * not known is asked for it once. Never throws.
  */
 export async function renewPortalLogin(
   record: PortalTargetRecord,
   fetchImpl: typeof fetch = fetch,
+  timeoutMs = RENEW_TIMEOUT_MS,
 ): Promise<PortalLoginRenewal> {
+  const saved = getPortalConnection(portalConnectionKey(record));
+  if (!saved) return { result: 'failed', detail: 'logged out meanwhile' };
+  // Another har command renewed it, or the user logged in again, since `record` was read.
+  if (saved.token !== record.token) return { result: 'renewed', record: saved };
   if (!record.refreshToken) return { result: 'failed', detail: 'no refresh token' };
-  const apiUrl = loginApiUrl(record);
-  if (!apiUrl) return { result: 'failed', detail: `no API host known for ${record.portalUrl}` };
+  let apiUrl = loginApiUrl(record);
+  if (!apiUrl) {
+    try {
+      apiUrl = loginApiUrl((await refreshPortalApi(record, { env: {}, fetchImpl })).record);
+    } catch (err) {
+      return { result: 'failed', detail: (err as Error).message };
+    }
+  }
+  if (!apiUrl) return { result: 'failed', detail: `${record.portalUrl} does not say where its API is` };
   let response: Response;
   try {
     response = await fetchImpl(`${apiUrl}${KERNO_INGEST_PREFIX}/cli/refresh`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${record.refreshToken}` },
-      signal: AbortSignal.timeout(RENEW_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (err) {
     return { result: 'failed', detail: (err as Error).message };
   }
-  if (response.status === 401 || response.status === 403) {
+  if ([401, 403, 404, 405, 501].includes(response.status)) {
     return { result: 'refused', detail: `HTTP ${response.status}` };
   }
   if (!response.ok) return { result: 'failed', detail: `HTTP ${response.status}` };
   const body = (await response.json().catch(() => null)) as { token?: unknown; expiresAt?: unknown } | null;
   if (typeof body?.token !== 'string' || !body.token) return { result: 'failed', detail: 'no token in the reply' };
-  const saved = updatePortalTargetTokens(portalConnectionKey(record), {
+  const renewed = updatePortalTargetTokens(portalConnectionKey(record), {
     token: body.token,
     ...(typeof body.expiresAt === 'string' ? { expiresAt: body.expiresAt } : {}),
   });
-  if (!saved) return { result: 'failed', detail: 'logged out meanwhile' };
+  if (!renewed) return { result: 'failed', detail: 'logged out meanwhile' };
   refreshAgentTelemetryRoute();
-  return { result: 'renewed', record: saved };
+  return { result: 'renewed', record: renewed };
+}
+
+/** After a renewal that did not work, how long {@link renewExpiredLogins} leaves the login alone. */
+const RENEW_AGAIN_AFTER_MS = 10 * 60_000;
+
+/**
+ * Renew every expired login that receives repositories, with nothing to upload
+ * too: agents send their telemetry with that key on their own. All at once, so a
+ * portal that does not answer holds up no other. No request when none expired.
+ * Never throws.
+ */
+export async function renewExpiredLogins(
+  options: { env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch; timeoutMs?: number } = {},
+): Promise<void> {
+  const env = options.env ?? process.env;
+  try {
+    const now = Date.now();
+    const due = listPortalConnections().filter(
+      (record) => portalLoginNeedsRenewal(record, now) && !(now - Date.parse(record.renewalFailedAt ?? '') < RENEW_AGAIN_AFTER_MS),
+    );
+    if (due.length === 0) return;
+    const receiving = hqDestinations(readDestinations(env).destinations).filter(
+      (destination) => destination.enabled && (destination.repositories ?? []).length > 0 && !envTokenAppliesTo(env, destination),
+    );
+    await Promise.all(
+      due
+        .filter((record) => receiving.some((destination) => hqDestinationOrg(destination) === portalConnectionKey(record)))
+        .map(async (record) => {
+          const renewal = await renewPortalLogin(record, options.fetchImpl, options.timeoutMs ?? 3_000);
+          if (renewal.result !== 'renewed') markRenewalFailed(portalConnectionKey(record), new Date(now).toISOString());
+        }),
+    );
+  } catch {
+    // fail-open: tried again by a later command
+  }
 }
 
 /** The browser login callback names the org by its slug only: its display name is missing. */

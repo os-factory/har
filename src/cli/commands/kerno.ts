@@ -460,7 +460,7 @@ function printChosen(written: HqRepositoriesWrite, orgLabel: string): void {
   const note = levelCapNote(sent);
   if (note) info(note);
   const refused = sent.length > 0 ? uploadsRefused(written.destination.name, hqConnectionFor(written.destination)) : undefined;
-  if (refused) warn(describeUploadsRefused(refused));
+  if (refused) warn(describeUploadsRefused(refused, hqConnectionFor(written.destination)));
 }
 
 function localTime(ms: number): string {
@@ -470,13 +470,13 @@ function localTime(ms: number): string {
 }
 
 /** One line saying nothing reaches Kerno for this org until the login is fixed. */
-function describeUploadsRefused(refused: UploadsRefused): string {
+function describeUploadsRefused(refused: UploadsRefused, login: PortalTargetRecord | null | undefined): string {
   const since = refused.lastSuccessAt ? `nothing sent since ${localTime(refused.lastSuccessAt)}` : 'nothing sent yet';
   const why =
-    refused.error === INGEST_LOGIN_REFUSED
+    refused.error.startsWith(INGEST_LOGIN_REFUSED)
       ? 'Kerno refused this login and its renewal (expired or revoked)'
       : `Kerno refuses this login's key (${refused.error})`;
-  return `${why}: ${since}, ${plural(refused.waiting, 'upload')} waiting. Log in again: har kerno connect`;
+  return `${why}: ${since}, ${plural(refused.waiting, 'upload')} waiting. Log in again: ${login ? loginCommand(login) : 'har kerno connect'}`;
 }
 
 function plural(count: number, one: string): string {
@@ -996,7 +996,7 @@ async function handleHqStatus(argv: { json: boolean; org?: string }): Promise<vo
       if (org.connection.ingestBaseUrl) info(`  uploads: ${org.connection.ingestBaseUrl} (HAR_KERNO_INGEST_URL when logging in)`);
       if (org.connection.email) info(`  account: ${org.connection.email}`);
       if (isUnverifiedLogin(org.connection)) warn('  the portal has not checked this key: uploads fail if it is wrong');
-      if (org.uploadsRefused) warn(`  ${describeUploadsRefused(org.uploadsRefused)}`);
+      if (org.uploadsRefused) warn(`  ${describeUploadsRefused(org.uploadsRefused, org.connection)}`);
     } else if (org.key) {
       info(`${org.key}: logged out — nothing is sent there; its repositories are kept for the next login (${loginCommand(loginTargetOfKey(org.key))})`);
     } else {
