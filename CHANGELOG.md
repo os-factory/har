@@ -1,3 +1,9 @@
+## [2.45.0](https://github.com/os-factory/har/compare/v2.44.0...v2.45.0) (2026-12-29)
+
+### Features
+
+* **plugins:** add the Bombadil plugin ([#855](https://github.com/os-factory/har/issues/855)) ([b446c03](https://github.com/os-factory/har/commit/b446c03c80f2f71571df8e35ee6f8974ca630b1d))
+
 ## [2.44.0](https://github.com/os-factory/har/compare/v2.43.0...v2.44.0) (2026-12-28)
 
 ### Features
