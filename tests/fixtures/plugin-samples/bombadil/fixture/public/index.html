@@ -1,0 +1,20 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Acme Shop</title><link rel="icon" href="data:,"></head>
+<body>
+<h1>Acme Shop</h1>
+<a href="/about">About</a>
+<p>In your cart: <span id="count">0</span></p>
+<button id="add">Add one</button>
+<button id="remove">Remove one</button>
+<button id="wish">Add to wishlist</button>
+<p id="msg"></p>
+<script>
+let count = 0;
+const show = () => { document.getElementById('count').textContent = String(count); };
+document.getElementById('add').onclick = () => { count++; show(); };
+document.getElementById('remove').onclick = () => { count--; show(); };
+document.getElementById('wish').onclick = () => { document.getElementById('msg').textContent = 'Saved to your wishlist'; };
+</script>
+</body>
+</html>
