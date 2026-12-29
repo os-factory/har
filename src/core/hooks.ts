@@ -27,6 +27,7 @@ import {
   readFactoryProofPush,
   removeFactoryProofGitConfig,
   resolveFactoryProofMode,
+  ensureFactoryNotesNotCopiedOnAmend,
   runFactoryProofSetup,
 } from './proof';
 import { resolveVerifyLinePlan } from '../harness/verify-line';
@@ -508,6 +509,7 @@ export function installHooks(options: InstallHooksOptions): InstallHooksResult {
   // proofs half-configured.
   if (proofModeIncludesNotes(mode)) {
     result.factoryProof = { mode, setup: runFactoryProofSetup(checkout) };
+    ensureFactoryNotesNotCopiedOnAmend(checkout);
   }
 
   return result;
@@ -548,6 +550,8 @@ export function refreshGateHooks(repoPath: string): RefreshGateHooksResult {
       upsertMarkedBlock(file, GATE_BLOCKS[hook], { keepMode: true });
       result.refreshed.push(hook);
     }
+    // BE-4050: a clone set up before HAR stopped amends copying proof notes.
+    if (status.checkout) ensureFactoryNotesNotCopiedOnAmend(status.checkout);
   } catch {
     // never fails launch, verify or maintain
   }
