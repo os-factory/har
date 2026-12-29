@@ -1,3 +1,16 @@
+## [2.46.0](https://github.com/os-factory/har/compare/v2.45.0...v2.46.0) (2026-12-29)
+
+### Features
+
+* **cli:** add har env stop-services to stop a repo's shared services ([#797](https://github.com/os-factory/har/issues/797)) ([369fd04](https://github.com/os-factory/har/commit/369fd045370ab6aa64c15f1880004babf21c2e00)), closes [#795](https://github.com/os-factory/har/issues/795)
+
+### Bug Fixes
+
+* **harness:** stop when the repo's .gitignore hides HAR files ([#812](https://github.com/os-factory/har/issues/812)) ([40ef04c](https://github.com/os-factory/har/commit/40ef04c1a637c9d7bbc01702e9bba459475e6814))
+* **plugins:** write plugin reports to the slot's work dir ([#807](https://github.com/os-factory/har/issues/807)) ([46afa3c](https://github.com/os-factory/har/commit/46afa3c050d89b97b5922720ebb1d820ef3c8d57))
+* **proof:** don't copy the old proof note onto an amended commit ([#814](https://github.com/os-factory/har/issues/814)) ([9bb5e51](https://github.com/os-factory/har/commit/9bb5e51dee11aa037bc7521de68981e29f370f6e))
+* **validations:** bind a commit only to a passing run ([#815](https://github.com/os-factory/har/issues/815)) ([18dbb3d](https://github.com/os-factory/har/commit/18dbb3d760cf8f4d288aa2650f0eaa12d610ade1))
+
 ## [2.45.0](https://github.com/os-factory/har/compare/v2.44.0...v2.45.0) (2026-12-29)
 
 ### Features
