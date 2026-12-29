@@ -1,0 +1,186 @@
+{
+ "profile": "default",
+ "cases": [
+  {
+   "kind": "pass",
+   "name": "Maven: coverage above the pom's 80% line rule passes",
+   "env": {},
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "all JaCoCo coverage rules are met \\(line coverage 100%\\)",
+     "\"rules_from\": \"jacoco:check\"",
+     "\"command\": \"mvn -B -ntp verify\""
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "Maven: an untested class drops line coverage below the rule",
+   "setup": "cp extra/Shipping.java src/main/java/demo/",
+   "env": {},
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "1 JaCoCo coverage rule violated",
+     "bundle demo: lines covered ratio is 0\\.33, but expected minimum is 0\\.80",
+     "\"line_coverage\": 33\\.3"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "Maven: a failing test is an error before coverage is checked",
+   "setup": "perl -pi -e 's/assertEquals\\(90/assertEquals(91/' src/test/java/demo/PricesTest.java",
+   "env": {},
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "before JaCoCo could check coverage",
+     "maven-surefire-plugin"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "Maven: a build with no check goal is an error",
+   "setup": "perl -0pi -e 's{<execution>\\s*<id>check</id>.*?</execution>}{}s' pom.xml",
+   "env": {},
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "the build ran no JaCoCo coverage rule"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "Maven: no check goal, HARNESS_JACOCO_MIN_COVERAGE met by the report",
+   "setup": "perl -0pi -e 's{<execution>\\s*<id>check</id>.*?</execution>}{}s' pom.xml",
+   "env": {
+    "HARNESS_JACOCO_MIN_COVERAGE": "80"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "line coverage 100% meets HARNESS_JACOCO_MIN_COVERAGE 80%",
+     "target/site/jacoco/jacoco\\.xml"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "Maven: no check goal, line coverage below HARNESS_JACOCO_MIN_COVERAGE",
+   "setup": "perl -0pi -e 's{<execution>\\s*<id>check</id>.*?</execution>}{}s' pom.xml && cp extra/Shipping.java src/main/java/demo/",
+   "env": {
+    "HARNESS_JACOCO_MIN_COVERAGE": "80"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "line coverage 33\\.3% is below HARNESS_JACOCO_MIN_COVERAGE 80%"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "HARNESS_JACOCO_COMMAND that skips the check goal runs no rule",
+   "env": {
+    "HARNESS_JACOCO_COMMAND": "mvn -B -ntp test"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "\"command_from\": \"HARNESS_JACOCO_COMMAND\"",
+     "the build ran no JaCoCo coverage rule"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "Gradle: coverage above the violationRules minimum passes",
+   "setup": "rm pom.xml && mv gradle-build/* . && rmdir gradle-build",
+   "env": {},
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"rules_from\": \"jacocoTestCoverageVerification\"",
+     "\"build_tool\": \"gradle\""
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "Gradle: an untested class violates the rule",
+   "setup": "rm pom.xml && mv gradle-build/* . && rmdir gradle-build && cp extra/Shipping.java src/main/java/demo/",
+   "env": {},
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "bundle demo: lines covered ratio is 0\\.33, but expected minimum is 0\\.80"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "Gradle: no violationRules is an error, though the task runs",
+   "setup": "rm pom.xml && mv gradle-build/* . && rmdir gradle-build && perl -0pi -e 's/jacocoTestCoverageVerification \\{.*//s' build.gradle",
+   "env": {},
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "no violationRules in a Gradle build file"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "no Java build at the top of the work dir is refused",
+   "setup": "rm pom.xml",
+   "env": {},
+   "expect": {
+    "exit": 1,
+    "match": [
+     "no pom\\.xml or Gradle build at the top of the work dir"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "HARNESS_JACOCO_MIN_COVERAGE must be a percentage",
+   "env": {
+    "HARNESS_JACOCO_MIN_COVERAGE": "eighty"
+   },
+   "expect": {
+    "exit": 1,
+    "match": [
+     "HARNESS_JACOCO_MIN_COVERAGE must be a line coverage percentage"
+    ]
+   }
+  },
+  {
+   "kind": "tool-missing",
+   "name": "mvn is not installed",
+   "setup": "printf '#!/bin/sh\\necho \"mvn: command not found\" >&2\\nexit 127\\n' > \"$SHIM/mvn\" && chmod +x \"$SHIM/mvn\"",
+   "env": {},
+   "run": "direct",
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "the build command was not found: mvn -B -ntp verify"
+    ]
+   }
+  }
+ ]
+}

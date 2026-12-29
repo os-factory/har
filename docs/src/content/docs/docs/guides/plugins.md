@@ -100,6 +100,11 @@ The rule is the optional `detect` block in `template.manifest.json`. Any match c
 Detection only reads files; it never runs code. A plugin without `detect` (RocketSim
 today) is never added on its own; install it with `har env add-plugin`.
 
+`add-plugin` reads the same rule. When it matches, the plugin's optional starter
+config (such as a `sonar-project.properties`) is left out, so it never competes
+with the settings the repository already has. Optional CI workflows still follow
+`--with-ci`.
+
 ## Multi-stage plugins
 
 A plugin manifest may declare `stages: [...]` (preferred) or the legacy single

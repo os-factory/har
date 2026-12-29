@@ -116,9 +116,9 @@ describe('launch / release bindings', () => {
       at: '2026-11-12T10:00:05.000Z',
     });
     expect(listSessionBindings(repo)).toEqual([binding]);
-    expect(fs.readFileSync(path.join(repo, '.har', '.gitignore'), 'utf8')).toContain(
-      'session-bindings/',
-    );
+    // This repo's .gitignore predates the folder: the folder ignores itself instead.
+    expect(fs.readFileSync(path.join(repo, '.har', '.gitignore'), 'utf8')).not.toContain('session-bindings/');
+    expect(fs.readFileSync(path.join(repo, '.har', 'session-bindings', '.gitignore'), 'utf8')).toBe('*\n');
   });
 
   it('is idempotent: recording the same binding twice keeps one', () => {

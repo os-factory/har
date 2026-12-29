@@ -19,6 +19,7 @@ import { buildPluginAdaptationPrompt, writePluginAdaptationPrompt } from './plug
 import { HarnessEnvSettingSchema, HarnessStageRegistry, HarnessStageSchema, LINE_BUNDLE_KIND } from './schema';
 import { stampManifestWriter } from './manifest';
 import { getStageRegistryPath, readStageRegistry, writeStageRegistry, readCommittedStageRegistry } from './stages';
+import { matchPluginDetect } from './plugin-detect';
 
 /** Plugin id is a free-form slug discovered from manifests (no closed enum). */
 export type PluginId = string;
@@ -428,9 +429,15 @@ function applyPluginFromDir(
     }
   }
 
+  // A repo that already configures the tool (its detect rule matches) needs no
+  // starter config: one would compete with the settings it already has.
+  const toolConfigured = manifest.detect ? matchPluginDetect(resolved, manifest.detect).length > 0 : false;
   if (manifest.optionalFiles && !existingTool) {
     for (const file of manifest.optionalFiles) {
       if (file.skipFlag === 'skipCi' && options.skipCi) {
+        continue;
+      }
+      if (toolConfigured && file.skipFlag !== 'skipCi') {
         continue;
       }
       if (fs.existsSync(path.join(resolved, file.dest)) && !force) {

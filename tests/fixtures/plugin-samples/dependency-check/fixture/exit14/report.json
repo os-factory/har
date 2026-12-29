@@ -1,0 +1,12 @@
+{
+  "reportSchema": "1.1",
+  "dependencies": [
+    {
+      "fileName": "commons-text-1.9.jar",
+      "packages": [{ "id": "pkg:maven/org.apache.commons/commons-text@1.9" }],
+      "vulnerabilities": [
+        { "name": "CVE-2022-42889", "severity": "CRITICAL", "cvssv3": { "baseScore": 9.8 }, "source": "NVD" }
+      ]
+    }
+  ]
+}

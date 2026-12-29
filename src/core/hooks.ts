@@ -7,12 +7,13 @@ import { readStageRegistry } from '../harness/stages';
 import { resolveHarnessRoot, resolveRecordCheckout } from '../harness/manifest';
 import {
   computeStagedTree,
+  diffTrees,
   getCurrentBranch,
   getHeadSha,
   getHeadTree,
   isMergeOrRebaseInProgress,
 } from './change-batch';
-import { attachCommit, ensureValidationsIgnored, findValidation } from './validations';
+import { attachCommit, ensureValidationsIgnored, findValidation, listValidations } from './validations';
 import { markDirty } from './sync-context';
 import { checkRequiredLines, describeUnmetRequiredLines } from './line-results';
 import { renderSkillFiles } from '../harness/agent-skills';
@@ -910,6 +911,7 @@ function evaluateCommitGate(cwd: string): GateCheckResult {
       messages.push('  A full run of the verify pipeline counts too: har pipeline gate full --pipeline verify --agent <agentId>');
     }
   }
+  if (!record) messages.push(...describeDifferenceFromLastVerify(checkout, stagedTree));
   messages.push('  Run the full pipeline:   har env verify <agentId> --full');
   if (!lines.satisfied) {
     messages.push('  Then the required pipelines: har pipeline gate --agent <agentId>');
@@ -923,6 +925,30 @@ function evaluateCommitGate(cwd: string): GateCheckResult {
   );
 
   return { exitCode: mode === 'block' ? 1 : 0, stops: true, messages };
+}
+
+/**
+ * What separates this commit from the last passing full verify, so a file the
+ * slot's install changed (a lockfile) or one left unstaged is named (BE-4058).
+ */
+function describeDifferenceFromLastVerify(checkout: string, stagedTree: string): string[] {
+  // The main checkout also holds a copy of every slot's records: compare with
+  // this checkout's own verify, never another slot's tree.
+  const own = path.resolve(checkout);
+  const last = listValidations(checkout).find((r) => r.status === 'pass' && r.full && path.resolve(r.workDir) === own);
+  if (!last) return [];
+  const files = diffTrees(checkout, last.treeHash, stagedTree);
+  if (!files || files.length === 0) return [];
+  const shown = files.slice(0, 10).map((f) => {
+    const where = f.status === 'A' ? 'not in the verified tree' : f.status === 'D' ? 'verified, not in this commit' : 'differs';
+    return `    ${f.path} (${where})`;
+  });
+  return [
+    `  The last passing full verify (tree ${last.treeHash.slice(0, 8)}) differs from this commit in:`,
+    ...shown,
+    ...(files.length > 10 ? [`    … and ${files.length - 10} more`] : []),
+    '  Stage what you left out. If a file changed after that verify, verify again.',
+  ];
 }
 
 /**

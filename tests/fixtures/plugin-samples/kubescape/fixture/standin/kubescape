@@ -1,0 +1,8 @@
+#!/bin/sh
+# Stand-in for the kubescape binary: `version` prints STANDIN_VERSION (default
+# 4.0.23); a scan writes an empty report with a score of 100.
+if [ "$1" = "version" ]; then echo "Your current version is: v${STANDIN_VERSION:-4.0.23}"; exit 0; fi
+out=""
+while [ $# -gt 0 ]; do [ "$1" = "--output" ] && out="$2"; shift; done
+printf '{"summaryDetails":{"complianceScore":100,"controls":{},"frameworks":[]},"results":[],"resources":[]}\n' > "$out"
+exit 0

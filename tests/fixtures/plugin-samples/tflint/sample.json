@@ -1,0 +1,398 @@
+{
+ "profile": "default",
+ "cases": [
+  {
+   "kind": "pass",
+   "name": "a clean root module passes the default rules",
+   "env": {
+    "HARNESS_TFLINT_DIRS": "infra"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"issues_count\": 0",
+     "\"version\": \"0\\.66\\.0\"",
+     "\"dirs\": \\[\\s*\"infra\""
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "an unused variable fails, named with its rule, file and line",
+   "setup": "printf 'variable \"region\" {\\n  type = string\\n}\\n' >> infra/main.tf",
+   "env": {
+    "HARNESS_TFLINT_DIRS": "infra"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "1 issue at notice severity or above \\(1 warning\\)",
+     "terraform_unused_declarations",
+     "\"file\": \"infra/main\\.tf\"",
+     "\"line\": 18"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "deprecated interpolation fails",
+   "setup": "printf 'output \"x\" {\\n  value = \"${var.name}\"\\n}\\n' > infra/x.tf",
+   "env": {
+    "HARNESS_TFLINT_DIRS": "infra"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "terraform_deprecated_interpolation"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "--minimum-failure-severity=error lets a warning pass and lists it",
+   "setup": "printf 'variable \"region\" {\\n  type = string\\n}\\n' >> infra/main.tf",
+   "env": {
+    "HARNESS_TFLINT_DIRS": "infra",
+    "HARNESS_TFLINT_ARGS": "--minimum-failure-severity=error"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"warning\": 1",
+     "terraform_unused_declarations"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "the folder's .tflint.hcl turns the rule off",
+   "setup": "printf 'variable \"region\" {\\n  type = string\\n}\\n' >> infra/main.tf && printf 'rule \"terraform_unused_declarations\" {\\n  enabled = false\\n}\\n' > infra/.tflint.hcl",
+   "env": {
+    "HARNESS_TFLINT_DIRS": "infra"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"issues_count\": 0"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "a tflint-ignore comment skips one finding",
+   "setup": "printf '# tflint-ignore: terraform_unused_declarations\\nvariable \"region\" {\\n  type = string\\n}\\n' >> infra/main.tf",
+   "env": {
+    "HARNESS_TFLINT_DIRS": "infra"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"issues_count\": 0"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "without --recursive a nested module's issue is not checked",
+   "setup": "printf 'variable \"cidr\" {\\n  type = string\\n}\\n' >> infra/modules/net/main.tf",
+   "env": {
+    "HARNESS_TFLINT_DIRS": "infra"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"issues_count\": 0"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "--recursive checks the nested module",
+   "setup": "printf 'variable \"cidr\" {\\n  type = string\\n}\\n' >> infra/modules/net/main.tf",
+   "env": {
+    "HARNESS_TFLINT_DIRS": "infra",
+    "HARNESS_TFLINT_ARGS": "--recursive"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "\"file\": \"infra/modules/net/main\\.tf\""
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "--config \"$GITHUB_WORKSPACE/...\" shares one config across a recursive run",
+   "setup": "printf 'variable \"cidr\" {\\n  type = string\\n}\\n' >> infra/modules/net/main.tf && printf 'rule \"terraform_unused_declarations\" {\\n  enabled = false\\n}\\n' > shared.tflint.hcl",
+   "env": {
+    "HARNESS_TFLINT_DIRS": "infra",
+    "HARNESS_TFLINT_ARGS": "--recursive --config \"$GITHUB_WORKSPACE/shared.tflint.hcl\""
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"issues_count\": 0"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a relative --config in a recursive run is looked up in each folder, as TFLint does",
+   "setup": "printf 'rule \"terraform_unused_declarations\" {\\n  enabled = false\\n}\\n' > infra/.tflint.hcl",
+   "env": {
+    "HARNESS_TFLINT_DIRS": "infra",
+    "HARNESS_TFLINT_ARGS": "--recursive --config .tflint.hcl"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "tflint --init failed in infra",
+     "Failed to load TFLint config"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "the AWS ruleset installs and flags an instance type that doesn't exist",
+   "setup": "printf 'plugin \"aws\" {\\n  enabled = true\\n  version = \"0.50.0\"\\n  source  = \"github.com/terraform-linters/tflint-ruleset-aws\"\\n}\\n' > infra/.tflint.hcl && printf 'terraform {\\n  required_providers {\\n    aws = {\\n      source  = \"hashicorp/aws\"\\n      version = \"~> 5.0\"\\n    }\\n  }\\n}\\n' > infra/versions.tf && printf 'resource \"aws_instance\" \"web\" {\\n  ami           = \"ami-12345678\"\\n  instance_type = \"t2.superbig\"\\n}\\n' > infra/web.tf",
+   "env": {
+    "HARNESS_TFLINT_DIRS": "infra"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "aws_instance_invalid_type",
+     "\"severity\": \"error\"",
+     "\"file\": \"infra/web\\.tf\""
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a ruleset that doesn't exist is a tool error",
+   "setup": "printf 'plugin \"nope\" {\\n  enabled = true\\n  version = \"0.1.0\"\\n  source  = \"github.com/terraform-linters/tflint-ruleset-does-not-exist\"\\n}\\n' > infra/.tflint.hcl",
+   "env": {
+    "HARNESS_TFLINT_DIRS": "infra"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "tflint --init failed in infra"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "Terraform that doesn't parse is a tool error, with its file",
+   "setup": "printf 'resource \"x\" \"y\" {\\n' > infra/broken.tf",
+   "env": {
+    "HARNESS_TFLINT_DIRS": "infra"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "tflint could not check infra",
+     "Unclosed configuration block",
+     "infra/broken\\.tf"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "each folder in HARNESS_TFLINT_DIRS is checked",
+   "setup": "mkdir -p ops && printf 'variable \"x\" {}\\n' > ops/main.tf",
+   "env": {
+    "HARNESS_TFLINT_DIRS": "infra ops"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "\"file\": \"ops/main\\.tf\"",
+     "terraform_typed_variables"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a folder that doesn't exist is refused",
+   "env": {
+    "HARNESS_TFLINT_DIRS": "infra nope"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "HARNESS_TFLINT_DIRS names nope, which is not a folder in the work dir"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a folder outside the repo is refused",
+   "env": {
+    "HARNESS_TFLINT_DIRS": "../infra"
+   },
+   "expect": {
+    "exit": 1,
+    "match": [
+     "HARNESS_TFLINT_DIRS entry '\\.\\./infra' must be a folder inside the repo"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "--force in HARNESS_TFLINT_ARGS is refused",
+   "env": {
+    "HARNESS_TFLINT_DIRS": "infra",
+    "HARNESS_TFLINT_ARGS": "--force"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "HARNESS_TFLINT_ARGS cannot set --force"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "--format in HARNESS_TFLINT_ARGS is refused",
+   "env": {
+    "HARNESS_TFLINT_DIRS": "infra",
+    "HARNESS_TFLINT_ARGS": "-f compact"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "HARNESS_TFLINT_ARGS cannot set -f"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "HARNESS_TFLINT_VERSION=0.64.0 downloads and runs that release",
+   "env": {
+    "HARNESS_TFLINT_DIRS": "infra",
+    "HARNESS_TFLINT_VERSION": "0.64.0"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"version\": \"0\\.64\\.0\"",
+     "\"version_from\": \"HARNESS_TFLINT_VERSION\"",
+     "\"binary\": \"download\""
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a HARNESS_TFLINT_SHA256 that doesn't match is refused",
+   "env": {
+    "HARNESS_TFLINT_DIRS": "infra",
+    "HARNESS_TFLINT_SHA256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "XDG_CACHE_HOME": "${WORK_DIR}/.cache-sha"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "failed its SHA-256 check"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "a HARNESS_TFLINT_BIN at the version is used",
+   "env": {
+    "HARNESS_TFLINT_DIRS": "infra",
+    "HARNESS_TFLINT_BIN": "standin/tflint"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"binary\": \"HARNESS_TFLINT_BIN\""
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "a HARNESS_TFLINT_BIN at another version is not used",
+   "env": {
+    "HARNESS_TFLINT_DIRS": "infra",
+    "HARNESS_TFLINT_BIN": "standin/tflint",
+    "STANDIN_VERSION": "0.50.0"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "tflint 0\\.50\\.0, not 0\\.66\\.0",
+     "\"binary\": \"download\""
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "HARNESS_TFLINT_VERSION=latest is refused",
+   "env": {
+    "HARNESS_TFLINT_DIRS": "infra",
+    "HARNESS_TFLINT_VERSION": "latest"
+   },
+   "expect": {
+    "exit": 1,
+    "match": [
+     "HARNESS_TFLINT_VERSION must be a release number"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "an unmatched quote in HARNESS_TFLINT_ARGS is refused",
+   "env": {
+    "HARNESS_TFLINT_DIRS": "infra",
+    "HARNESS_TFLINT_ARGS": "--filter 'main.tf"
+   },
+   "expect": {
+    "exit": 1,
+    "match": [
+     "HARNESS_TFLINT_ARGS has an unmatched quote"
+    ]
+   }
+  },
+  {
+   "kind": "tool-missing",
+   "name": "no tflint and no network",
+   "setup": "printf '#!/bin/sh\\nexit 6\\n' > \"$SHIM/curl\" && chmod +x \"$SHIM/curl\"",
+   "env": {
+    "HARNESS_TFLINT_DIRS": "infra",
+    "HARNESS_TFLINT_BIN": "/nonexistent/tflint",
+    "XDG_CACHE_HOME": "/nonexistent-har-cache"
+   },
+   "run": "direct",
+   "expect": {
+    "exit": 1,
+    "match": [
+     "could not read tflint release v0\\.66\\.0",
+     "set HARNESS_TFLINT_BIN"
+    ]
+   }
+  }
+ ]
+}

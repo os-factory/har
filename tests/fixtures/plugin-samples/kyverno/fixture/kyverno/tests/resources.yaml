@@ -1,0 +1,37 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: good
+  namespace: default
+  labels: {team: payments}
+spec:
+  selector: {matchLabels: {app: good}}
+  template:
+    metadata: {labels: {app: good}}
+    spec:
+      containers: [{name: app, image: "nginx:1.27"}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: unlabelled
+  namespace: default
+spec:
+  selector: {matchLabels: {app: unlabelled}}
+  template:
+    metadata: {labels: {app: unlabelled}}
+    spec:
+      containers: [{name: app, image: "nginx:1.27"}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: latest
+  namespace: default
+  labels: {team: payments}
+spec:
+  selector: {matchLabels: {app: latest}}
+  template:
+    metadata: {labels: {app: latest}}
+    spec:
+      containers: [{name: app, image: "nginx:latest"}]

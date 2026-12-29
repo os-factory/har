@@ -1,0 +1,219 @@
+{
+ "profile": "default",
+ "cases": [
+  {
+   "kind": "pass",
+   "name": "CLI: a lockfile with no known vulnerabilities passes at the repo's threshold",
+   "setup": "rm pom.xml",
+   "env": {
+    "HARNESS_DEPENDENCY_CHECK_ARGS": "--failOnCVSS 7"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "Dependency-Check found no vulnerabilities",
+     "\"mode\": \"cli\"",
+     "\"options\": \\[\\s*\"--failOnCVSS\",\\s*\"7\"",
+     "nvdcve-\\{0\\}\\.json\\.gz"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "CLI: a vulnerable package at or above the threshold fails and names the advisory",
+   "setup": "rm pom.xml && cp vulnerable/package.json.sample package.json && cp vulnerable/package-lock.json.sample package-lock.json",
+   "env": {
+    "HARNESS_DEPENDENCY_CHECK_ARGS": "--failOnCVSS 7"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "at or above CVSS 7\\.0, the repo's threshold: minimist:1\\.2\\.5: GHSA-xvch-5gv4-984h \\(9\\.8\\)",
+     "\"package\": \"pkg:npm/minimist@1\\.2\\.5\""
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "CLI: with no threshold the vulnerability is listed and the missing threshold is noted",
+   "setup": "rm pom.xml && cp vulnerable/package.json.sample package.json && cp vulnerable/package-lock.json.sample package-lock.json",
+   "env": {},
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "Dependency-Check reported 1 vulnerability, below the repo's threshold or with no threshold set: minimist:1\\.2\\.5",
+     "sets no CVSS threshold"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "CLI: the GitHub Action's --noupdate and --out are dropped with a note",
+   "setup": "rm pom.xml",
+   "env": {
+    "HARNESS_DEPENDENCY_CHECK_ARGS": "--failOnCVSS 7 --noupdate --out reports"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "ignored --noupdate, --out reports from HARNESS_DEPENDENCY_CHECK_ARGS"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "CLI: when analyzers fail (exit 14) the report is judged against --failOnCVSS, and the failed analyzers are named",
+   "setup": "rm pom.xml",
+   "env": {
+    "HARNESS_DEPENDENCY_CHECK_BIN": "${WORK_DIR}/exit14/dependency-check",
+    "HARNESS_DEPENDENCY_CHECK_ARGS": "--failOnCVSS 7"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "commons-text-1\\.9\\.jar: CVE-2022-42889 \\(9\\.8\\)",
+     "the CLI skipped its CVSS check and the verdict comes from its report",
+     "needs dotnet 8 or newer",
+     "Maven Central search timed out"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "CLI: when analyzers fail (exit 14) and nothing reaches the threshold, the stage is an error",
+   "setup": "rm pom.xml",
+   "env": {
+    "HARNESS_DEPENDENCY_CHECK_BIN": "${WORK_DIR}/exit14/dependency-check",
+    "HARNESS_DEPENDENCY_CHECK_ARGS": "--failOnCVSS 10"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "some Dependency-Check analyzers failed \\(exit 14\\)",
+     "No vulnerability in its report reaches the threshold of 10"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "Maven: dependency-check:check runs with the data feed and a JSON report, and passes under the threshold",
+   "env": {},
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"mode\": \"maven\"",
+     "\"command\": \"mvn -B -ntp dependency-check:check '-Dformats=HTML,JSON' '-DnvdDatafeedUrl=",
+     "target/dependency-check-report\\.json"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "Maven: commons-text 1.9 (Text4Shell) fails at the pom's failBuildOnCVSS",
+   "setup": "sed -i.bak 's/1\\.10\\.0/1.9/' pom.xml && rm pom.xml.bak",
+   "env": {},
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "commons-text-1\\.9\\.jar: CVE-2022-42889 \\(9\\.8\\)",
+     "\"threshold\": 7"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "Gradle: commons-text 1.9 fails dependencyCheckAnalyze, with the data feed set by an init script",
+   "setup": "rm pom.xml && cp gradle-build/build.gradle gradle-build/settings.gradle . && sed -i.bak 's/1\\.10\\.0/1.9/' build.gradle && rm build.gradle.bak",
+   "env": {},
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "commons-text-1\\.9\\.jar: CVE-2022-42889",
+     "\"mode\": \"gradle\"",
+     "har-dependency-check\\.init\\.gradle"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "HARNESS_DEPENDENCY_CHECK_VERSION=latest is refused",
+   "env": {
+    "HARNESS_DEPENDENCY_CHECK_VERSION": "latest"
+   },
+   "expect": {
+    "exit": 1,
+    "match": [
+     "HARNESS_DEPENDENCY_CHECK_VERSION must be a release number"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a CLI download that doesn't match HARNESS_DEPENDENCY_CHECK_SHA256 is refused",
+   "setup": "rm pom.xml",
+   "env": {
+    "HARNESS_DEPENDENCY_CHECK_SHA256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "XDG_CACHE_HOME": "${WORK_DIR}/.cache-sha"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "does not match its SHA-256",
+     "refusing to run it"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a command that runs no Dependency-Check is an error",
+   "env": {
+    "HARNESS_DEPENDENCY_CHECK_COMMAND": "true"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "the command ran no Dependency-Check"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a missing command is an error",
+   "env": {
+    "HARNESS_DEPENDENCY_CHECK_COMMAND": "no-such-scanner --scan ."
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "the command was not found: no-such-scanner"
+    ]
+   }
+  },
+  {
+   "kind": "tool-missing",
+   "name": "no JDK for the CLI",
+   "setup": "rm pom.xml && printf '#!/bin/sh\\necho \"Unable to locate a Java Runtime\" >&2\\nexit 1\\n' > \"$SHIM/java\" && chmod +x \"$SHIM/java\"",
+   "env": {},
+   "run": "direct",
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "the Dependency-Check CLI needs a JDK"
+    ]
+   }
+  }
+ ]
+}

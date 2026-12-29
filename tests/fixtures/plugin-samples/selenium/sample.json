@@ -1,0 +1,161 @@
+{
+ "profile": "default",
+ "cases": [
+  {
+   "kind": "pass",
+   "name": "npm: the shop's Selenium tests pass in headless Chrome against the slot's app",
+   "setup": "[ -d node_modules ] || npm install --no-audit --no-fund --loglevel=error",
+   "env": {},
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "2 Selenium tests passed",
+     "\"mode\": \"npm\"",
+     "\"command\": \"npm test\"",
+     "\"base_url\": \"http://localhost:\\d+\"",
+     "test-results/junit\\.xml"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "npm: a changed heading fails the test that checks it, named with its assertion",
+   "setup": "[ -d node_modules ] || npm install --no-audit --no-fund --loglevel=error && sed -i.bak 's#<h1>Acme Shop</h1>#<h1>Acme Shap</h1>#' public/index.html && rm public/index.html.bak",
+   "env": {},
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "1 of 2 Selenium tests failed: test\\.home page shows the shop name",
+     "Acme Shap",
+     "\"passed\": 1"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "the slot's app not answering is an error, not a test failure",
+   "setup": "[ -d node_modules ] || npm install --no-audit --no-fund --loglevel=error && echo down > .sample-mode",
+   "env": {},
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "the slot's app does not answer at BASE_URL=http://localhost:\\d+",
+     "Start it with har env launch"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a Selenium Grid that does not answer is an error with its cause",
+   "setup": "[ -d node_modules ] || npm install --no-audit --no-fund --loglevel=error",
+   "env": {
+    "SELENIUM_REMOTE_URL": "http://localhost:4444/wd/hub"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "failed before reaching the app",
+     "Selenium Grid or remote server that does not answer",
+     "ECONNREFUSED"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a browser Selenium cannot start is an error with its cause",
+   "setup": "[ -d node_modules ] || npm install --no-audit --no-fund --loglevel=error",
+   "env": {
+    "SE_BROWSER_PATH": "/nonexistent/chrome"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "failed before reaching the app",
+     "Selenium found no browser driver",
+     "Unable to obtain browser driver"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "failures the build ignores pass with a note listing them",
+   "setup": "[ -d node_modules ] || npm install --no-audit --no-fund --loglevel=error && sed -i.bak 's#<h1>Acme Shop</h1>#<h1>Acme Shap</h1>#' public/index.html && rm public/index.html.bak",
+   "env": {
+    "HARNESS_SELENIUM_COMMAND": "npm test || true"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "1 ignored failure: test\\.home page shows the shop name",
+     "the build ignores test failures"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "pytest: the stage adds --junitxml, lists the failing browser test, and skips a report from an earlier run",
+   "env": {
+    "HARNESS_SELENIUM_COMMAND": "./extra/pytest -m selenium"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "--junitxml=",
+     "1 of 3 Selenium tests failed: tests\\.test_checkout\\.TestCheckout\\.test_pay_button\\[chrome\\]: selenium\\.common\\.exceptions\\.TimeoutException",
+     "\"skipped\": 1"
+    ]
+   },
+   "setup": "mkdir -p test-results && printf '<testsuites><testcase classname=\"test\" name=\"from an earlier run\"><failure message=\"old\"/></testcase></testsuites>' > test-results/junit.xml"
+  },
+  {
+   "kind": "fail",
+   "name": "a repo with no Selenium suite and no command is an error",
+   "setup": "node -e \"const p=require('./package.json');delete p.devDependencies;require('fs').writeFileSync('package.json',JSON.stringify(p))\"",
+   "env": {},
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "found no Selenium suite",
+     "HARNESS_SELENIUM_COMMAND"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a missing command is an error",
+   "env": {
+    "HARNESS_SELENIUM_COMMAND": "no-such-runner e2e"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "the command was not found: no-such-runner e2e"
+    ]
+   }
+  },
+  {
+   "kind": "tool-missing",
+   "name": "Maven is not installed",
+   "setup": "cp extra/pom.xml pom.xml && printf '#!/bin/sh\\necho \"mvn: command not found\" >&2\\nexit 127\\n' > \"$SHIM/mvn\" && chmod +x \"$SHIM/mvn\"",
+   "env": {},
+   "run": "direct",
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "\"mode\": \"maven\"",
+     "the command was not found: mvn -B -ntp verify"
+    ]
+   }
+  }
+ ]
+}

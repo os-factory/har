@@ -131,3 +131,38 @@ describe('applyPlugin existingTool (#661)', () => {
     expect(isHarnessOwnedPluginFile('playwright.config.js')).toBe(false);
   });
 });
+
+describe('sonarcloud plugin: SonarQube in Maven and Gradle builds (BE-4083)', () => {
+  const detect = () => readPluginManifest('sonarcloud').detect!;
+
+  it('detects the Sonar settings in pom.xml, build.gradle and build.gradle.kts', () => {
+    write('pom.xml', '<project><properties><sonar.projectKey>app</sonar.projectKey></properties></project>');
+    write('build.gradle.kts', 'plugins { id("org.sonarqube") version "7.3.0.8198" }');
+    expect(matchPluginDetect(repo, detect())).toEqual(['pom.xml', 'build.gradle.kts']);
+  });
+
+  it('does not detect a build without Sonar settings', () => {
+    write('pom.xml', '<project><artifactId>app</artifactId></project>');
+    write('build.gradle', 'plugins { id "java" }');
+    expect(matchPluginDetect(repo, detect())).toEqual([]);
+  });
+
+  it('writes no starter sonar-project.properties when the build already configures Sonar', () => {
+    scaffoldHarnessBoilerplate(repo, { force: true, profile: 'cli' });
+    write('build.gradle', 'plugins { id "org.sonarqube" version "6.0.0.5145" }');
+    const result = applyPlugin(repo, 'sonarcloud');
+    expect(result.filesWritten).not.toContain('sonar-project.properties');
+    expect(fs.existsSync(path.join(repo, 'sonar-project.properties'))).toBe(false);
+  });
+
+  it('writes the starter sonar-project.properties when nothing configures Sonar yet', () => {
+    scaffoldHarnessBoilerplate(repo, { force: true, profile: 'cli' });
+    expect(applyPlugin(repo, 'sonarcloud').filesWritten).toContain('sonar-project.properties');
+  });
+
+  it('installs from its product name, sonarqube, under its id', () => {
+    scaffoldHarnessBoilerplate(repo, { force: true, profile: 'cli' });
+    expect(applyPlugin(repo, 'sonarqube').pluginId).toBe('sonarcloud');
+    expect(readPluginLedger(repo)?.plugins.map((entry) => entry.id)).toContain('sonarcloud');
+  });
+});

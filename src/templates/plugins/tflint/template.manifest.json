@@ -1,0 +1,59 @@
+{
+  "id": "tflint",
+  "verificationStages": [
+    "terraform-lint"
+  ],
+  "stages": [
+    {
+      "id": "terraform-lint",
+      "kind": "test",
+      "description": "TFLint on the slot's Terraform folders with the repo's .tflint.hcl and rulesets",
+      "script": "stages/terraform-lint.sh",
+      "requiresAgentId": true,
+      "artifacts": [
+        {
+          "path": ".har/artifacts/terraform-lint",
+          "kind": "directory",
+          "description": "Every TFLint issue with rule, severity, file and line, and the log"
+        },
+        {
+          "path": ".har/artifacts/terraform-lint/report.json",
+          "kind": "report"
+        }
+      ],
+      "tier": "quick"
+    }
+  ],
+  "files": [
+    {
+      "src": ".har/stages/terraform-lint.sh",
+      "dest": ".har/stages/terraform-lint.sh",
+      "executable": true
+    },
+    {
+      "src": ".har/stages/TFLINT.md",
+      "dest": ".har/stages/TFLINT.md"
+    }
+  ],
+  "nextSteps": [
+    "tflint: set HARNESS_TFLINT_DIRS in .har/harness.env to the folders the repo's CI runs TFLint in (default .), and HARNESS_TFLINT_ARGS to its options, such as --recursive, --config or --minimum-failure-severity. The stage downloads the tflint release HARNESS_TFLINT_VERSION names once into ~/.cache/har/tflint and checks its SHA-256, and runs tflint --init for the rulesets .tflint.hcl declares",
+    "har env launch 1",
+    "./.har/stages/terraform-lint.sh 1",
+    "Open .har/artifacts/terraform-lint/report.json for the results",
+    "Read .har/stages/TFLINT.md for the adaptation guide",
+    "If the repo already runs TFLint in CI or pre-commit, copy that setup into .har/harness.env as described in Running it like the repo's CI in .har/stages/TFLINT.md, and report any weak CI setup to the person"
+  ],
+  "docsPath": ".har/stages/TFLINT.md",
+  "settings": [
+    "HARNESS_TFLINT_VERSION",
+    "HARNESS_TFLINT_SHA256",
+    "HARNESS_TFLINT_BIN",
+    "HARNESS_TFLINT_DIRS",
+    "HARNESS_TFLINT_ARGS"
+  ],
+  "detect": {
+    "paths": [
+      ".tflint.hcl"
+    ]
+  }
+}

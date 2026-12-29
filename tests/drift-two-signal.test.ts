@@ -6,6 +6,10 @@ import { finalizeHarness, scaffoldHarnessBoilerplate } from '../src/harness/gene
 import { readManifest } from '../src/harness/manifest';
 import { ensureHarnessSubdirIgnored } from '../src/core/gitignore';
 import { SESSION_BINDINGS_DIR } from '../src/core/session-bindings';
+import { GATE_SKIPS_DIR } from '../src/core/gate-skips';
+import { LINE_GATES_DIR } from '../src/core/line-gates';
+import { VALIDATIONS_DIR } from '../src/core/validations';
+import { execFileSync } from 'child_process';
 
 describe('two-signal drift (#237)', () => {
   const tmpDirs: string[] = [];
@@ -34,6 +38,7 @@ describe('two-signal drift (#237)', () => {
     expect(drift.unchanged.length).toBeGreaterThan(0);
   });
 
+  const RECORD_DIRS = [SESSION_BINDINGS_DIR, GATE_SKIPS_DIR, LINE_GATES_DIR, VALIDATIONS_DIR];
   it.each(['default', 'cli', 'ios'] as const)(
     'runtime-ignored record dirs leave a fresh %s harness .gitignore unchanged',
     (profile) => {
@@ -43,14 +48,31 @@ describe('two-signal drift (#237)', () => {
       const gitignore = path.join(repoPath, '.har', '.gitignore');
       const before = fs.readFileSync(gitignore, 'utf8');
 
-      // Launch records a session binding; it must not rewrite a fresh .gitignore.
-      ensureHarnessSubdirIgnored(repoPath, SESSION_BINDINGS_DIR);
+      // Launch, verify and the commit gate record into these; none may rewrite .gitignore.
+      for (const dir of RECORD_DIRS) ensureHarnessSubdirIgnored(repoPath, dir);
 
       expect(fs.readFileSync(gitignore, 'utf8')).toBe(before);
       const entry = compareHarnessToTemplate(repoPath).files.find((f) => f.file === '.gitignore');
       expect(entry?.status).toBe('unchanged');
     },
   );
+
+  it('keeps a record dir missing from an older .gitignore out of git without editing tracked files', () => {
+    const repoPath = fs.mkdtempSync(path.join(os.tmpdir(), 'har-two-signal-ignore-old-'));
+    tmpDirs.push(repoPath);
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: repoPath, encoding: 'utf8' });
+    git('init', '-q', '-b', 'main');
+    fs.mkdirSync(path.join(repoPath, '.har'));
+    fs.writeFileSync(path.join(repoPath, '.har', '.gitignore'), 'runs/\n');
+    git('add', '-A');
+    git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'init');
+
+    ensureHarnessSubdirIgnored(repoPath, GATE_SKIPS_DIR);
+    fs.mkdirSync(path.join(repoPath, '.har', GATE_SKIPS_DIR, '2026-12-22'), { recursive: true });
+    fs.writeFileSync(path.join(repoPath, '.har', GATE_SKIPS_DIR, '2026-12-22', 'abc.json'), '{}');
+
+    expect(git('status', '--porcelain', '--untracked-files=all')).toBe('');
+  });
 
   it('installed-bundle ledgers (plugins.json, lines.json) are never reported as stale extras', () => {
     const repoPath = scaffoldRepo('har-two-signal-ledgers-');

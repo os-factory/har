@@ -1,12 +1,13 @@
-# SonarQube Cloud Code-Quality Stage
+# SonarQube Code-Quality Stage (Cloud and Server)
 
-The `code-quality` stage analyzes the agent's session worktree with
-[SonarQube Cloud](https://sonarcloud.io) (formerly SonarCloud) and fails
-verification when the project's **quality gate** fails. Full verify
-(`verify --full`) runs it once it is listed in the verify plan (the `verify` line, or `verificationStages`).
+The `code-quality` stage analyzes the agent's session worktree with [SonarQube
+Cloud](https://sonarcloud.io) (formerly SonarCloud) or a self-hosted SonarQube
+Server, and fails verification when the project's **quality gate** fails. Full
+verify (`verify --full`) runs it once it is listed in the verify plan (the
+`verify` line, or `verificationStages`).
 
 Unlike the other security plugins, this stage is not offline: the scanner
-**uploads the analyzed source code to SonarQube Cloud**, and the quality gate is
+**uploads the analyzed source code to SonarQube Cloud or your server**, and the quality gate is
 computed there. Install it only for projects that already analyze on SonarQube
 Cloud (or a SonarQube Server you run).
 
@@ -29,6 +30,20 @@ sonar-scanner \
 
 With no `sonar-scanner` on PATH the stage runs `npx @sonar/scan` instead, which
 downloads the scanner engine and a Java runtime on first use (cached in `~/.sonar`).
+
+**Maven and Gradle.** When the build carries the Sonar settings (`pom.xml` with
+`sonar-maven-plugin` or `sonar.*` properties, or `build.gradle(.kts)` applying
+`org.sonarqube`), the stage runs the build's own Sonar task, as CI does, and
+reads the project key and server from the build:
+
+```bash
+./mvnw -B -ntp test-compile org.sonarsource.scanner.maven:sonar-maven-plugin:sonar   # or mvn
+./gradlew --console=plain testClasses sonar                                          # or gradle
+```
+
+A Maven project with no `sonar-project.properties` runs the same way. A Gradle
+build with no `testClasses` task (Android) runs `sonar` alone. Set
+`HARNESS_SONAR_SCANNER` for anything else, for example a .NET project.
 
 Artifacts land under `.har/artifacts/code-quality/` in the slot's work dir:
 
@@ -74,6 +89,20 @@ error. Then pick one of:
   **replaces the main branch's analysis**. Only do this on a scratch project
   dedicated to agents, never on the project your CI reports to.
 
+## SonarQube Server
+
+Set `HARNESS_SONAR_HOST_URL` in `.har/harness.env` to the server's URL. It
+overrides any `sonar.host.url` in `sonar-project.properties`. A server has no
+organizations, so the project key from `sonar-project.properties` or
+`HARNESS_SONAR_PROJECT_KEY` is enough. Create the token on the server under
+*My Account → Security*.
+
+Branch analysis needs Developer Edition or above. On Community Build the scan
+fails with a `sonar.branch.name` error, and the stage says so. Set
+`HARNESS_SONAR_BRANCH=off` there, together with
+`HARNESS_SONAR_PROJECT_KEY=<key>-agents`, so agent runs go to a project of their
+own and never replace the analysis your CI reports to.
+
 ## Configuration
 
 Set in `.har/harness.env` (non-secret values only):
@@ -86,7 +115,7 @@ Set in `.har/harness.env` (non-secret values only):
 | `HARNESS_SONAR_REGION` | empty (EU) | `us` for the US instance |
 | `HARNESS_SONAR_BRANCH` | `auto` | `auto` (slot branch), `off`, or a literal branch name |
 | `HARNESS_SONAR_QG_TIMEOUT` | `300` | Seconds to wait for SonarQube Cloud to compute the gate |
-| `HARNESS_SONAR_SCANNER` | `sonar-scanner`, else `npx --yes @sonar/scan@5` | Scanner command |
+| `HARNESS_SONAR_SCANNER` | the build's Maven or Gradle Sonar task when it carries the Sonar settings, else `sonar-scanner`, else `npx --yes @sonar/scan@5` | Scanner command |
 
 `SONAR_TOKEN` comes from the environment only.
 
@@ -101,8 +130,8 @@ Set in `.har/harness.env` (non-secret values only):
   property at it, e.g. `sonar.javascript.lcov.reportPaths=coverage/lcov.info`.
   Without one, new code counts as 0% covered and the default gate fails.
 - **Compiled languages.** Java/Kotlin need compiled classes
-  (`sonar.java.binaries`); C/C++ need a compilation database. Build first, or
-  run the Maven/Gradle Sonar plugin by setting `HARNESS_SONAR_SCANNER`.
+  (`sonar.java.binaries`), which the Maven and Gradle tasks above compile. C/C++
+  need a compilation database: build first, then run the scanner.
 - **Baseline.** If the gate fails on existing debt, keep `code-quality` out of
   `verificationStages` in `.har/stages.json` and run it by hand until the
   baseline is clean.

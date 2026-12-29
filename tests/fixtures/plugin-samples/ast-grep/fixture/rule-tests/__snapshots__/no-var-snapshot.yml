@@ -1,0 +1,8 @@
+id: no-var
+snapshots:
+  var a = 1:
+    labels:
+    - source: var a = 1
+      style: primary
+      start: 0
+      end: 9
