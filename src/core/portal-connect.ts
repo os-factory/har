@@ -6,32 +6,40 @@ import type { DestinationRepository } from '../harness/schema';
 import { listRegisteredRepos } from './control-registry';
 import {
   bindUnboundHqDestinations,
+  rebindHqDestination,
   hqDestinationOrg,
   hqDestinations,
   hqRepositoryCheckouts,
 } from './hq-repositories';
 import { purgeHqOutbox } from './hq-outbox';
+import { HarUsageError } from './expected-errors';
 import { hqStatusHint } from './hq-upgrade';
+import { rebindIngestQueue } from './ingest-queue';
 import { detectOtelHookFeatures, refreshAgentTelemetryRoute } from './otel-hooks';
 import { resolvePortalApi, type PortalApi } from './portal-discovery';
 import { isPortalApiKey, KERNO_INGEST_PREFIX, loginApiUrl, type LoginAddresses } from './portal-hosts';
 import { loginViaBrowser } from './portal-login';
 import {
+  normalizePortalUrl,
   connectPortal,
   disconnectPortal,
   displayPortalTargetLabel,
   redactPortalTargetRecord,
   getPortalConnection,
+  identifyPortalConnection,
+  isUnverifiedLogin,
   listPortalConnections,
   portalConnectionKey,
   readPortalConnectionState,
   setPortalConnectionApi,
   setPortalConnectionName,
+  UNCHECKED_ORG_PREFIX,
   type ConnectPortalResult,
   type PortalTargetRecord,
 } from './portal-targets';
 import { getTelemetryLevel, type TelemetryLevel } from './telemetry-config';
 import { envTokenPortal, readDestinations } from './telemetry-destinations';
+import { rebindTelemetrySpool } from './telemetry-spool';
 
 export interface PortalConnectInput {
   portalUrl: string;
@@ -42,6 +50,8 @@ export interface PortalConnectInput {
   org?: string;
   /** `--api-url`: the portal's API, for this login. */
   apiUrl?: string;
+  /** Save an API key the portal could not be asked about (`--allow-unchecked-key`). */
+  allowUncheckedKey?: boolean;
 }
 
 export interface PortalConnectResult {
@@ -52,35 +62,42 @@ export interface PortalConnectResult {
   others: PortalTargetRecord[];
   /** Where the portal's API is, and who said so. */
   api: PortalApi;
+  /** Why the API key was saved without being checked; absent when it was, or for a browser login. */
+  unchecked?: string;
 }
 
 function workspaceIdForApiKey(token: string): string {
-  return `key:${createHash('sha256').update(token).digest('hex').slice(0, 12)}`;
+  return `${UNCHECKED_ORG_PREFIX}${createHash('sha256').update(token).digest('hex').slice(0, 12)}`;
 }
 
 const KEY_CHECK_TIMEOUT_MS = 15_000;
 
+type KeyCheck =
+  | { organizationId: string; organizationName?: string }
+  /** The portal could not be asked, or did not say: nothing is known about the key. */
+  | { unchecked: string };
+
 /**
- * Ask the portal which org `apiKey` writes to, so a wrong key fails here and not at
- * the first sync. Null when the portal cannot say (an unknown portal host, or one
- * that predates the check): the key is then stored unchecked, as before.
+ * Ask the portal which org `apiKey` writes to, so a wrong key fails here and not
+ * at the first upload. Throws when the portal refuses the key.
  */
 async function orgForApiKey(
   login: LoginAddresses,
   apiKey: string,
-): Promise<{ organizationId: string; organizationName?: string } | null> {
+  timeoutMs = KEY_CHECK_TIMEOUT_MS,
+): Promise<KeyCheck> {
   const apiUrl = loginApiUrl(login);
-  if (!apiUrl) return null;
+  if (!apiUrl) return { unchecked: `${login.portalUrl} does not say where its API is` };
 
   let response: Response;
   try {
     response = await fetch(`${apiUrl}${KERNO_INGEST_PREFIX}/whoami`, {
       headers: { Authorization: `Bearer ${apiKey}` },
-      signal: AbortSignal.timeout(KEY_CHECK_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
-    throw new Error(`Could not check the key with ${apiUrl}: ${reason}`);
+    return { unchecked: `${apiUrl} could not be reached (${reason})` };
   }
   if (response.status === 401 || response.status === 403) {
     throw new Error(
@@ -89,28 +106,83 @@ async function orgForApiKey(
         : 'The ingest token was rejected — run `har kerno connect` without --api-key to log in again. Nothing was saved.',
     );
   }
-  if (response.status === 404) return null;
-  if (!response.ok) throw new Error(`Could not check the key with ${apiUrl}: HTTP ${response.status}`);
+  if (!response.ok) return { unchecked: `${apiUrl} did not check it (HTTP ${response.status})` };
 
   const body = (await response.json().catch(() => null)) as {
     organizationId?: unknown;
     organizationName?: unknown;
   } | null;
-  if (typeof body?.organizationId !== 'string' || !body.organizationId) return null;
+  if (typeof body?.organizationId !== 'string' || !body.organizationId) {
+    return { unchecked: `${apiUrl} did not say which org it writes to` };
+  }
   return {
     organizationId: body.organizationId,
     organizationName: typeof body.organizationName === 'string' ? body.organizationName : undefined,
   };
 }
 
-async function connectViaApiKey(login: LoginAddresses, apiKey: string): Promise<ConnectPortalResult> {
-  const org = await orgForApiKey(login, apiKey);
-  return connectPortal({
-    ...login,
-    workspaceId: org?.organizationId ?? workspaceIdForApiKey(apiKey),
-    workspaceName: org?.organizationName,
-    token: apiKey,
-  });
+async function connectViaApiKey(
+  login: LoginAddresses,
+  apiKey: string,
+  allowUnchecked: boolean,
+): Promise<ConnectPortalResult & { unchecked?: string }> {
+  const check = await orgForApiKey(login, apiKey);
+  // The same key, saved earlier: the same login, whatever is known of its org now.
+  const before = listPortalConnections().find(
+    (record) => record.token === apiKey && record.portalUrl === normalizePortalUrl(login.portalUrl),
+  );
+  if ('unchecked' in check) {
+    if (!allowUnchecked) {
+      throw new HarUsageError(
+        `Could not check the key: ${check.unchecked}. Nothing was saved. To save it unchecked, add --allow-unchecked-key.`,
+      );
+    }
+    const known = before && !isUnverifiedLogin(before) ? before : undefined;
+    const connected = connectPortal({
+      ...login,
+      workspaceId: known?.workspaceId ?? workspaceIdForApiKey(apiKey),
+      workspaceName: known?.workspaceName,
+      token: apiKey,
+      unverified: true,
+    });
+    return { ...connected, unchecked: check.unchecked };
+  }
+  if (before) identifyLogin(before, check);
+  return connectPortal({ ...login, workspaceId: check.organizationId, workspaceName: check.organizationName, token: apiKey });
+}
+
+/** Give a login the org its key turned out to write to, with its repositories and everything queued for it. */
+function identifyLogin(record: PortalTargetRecord, org: { organizationId: string; organizationName?: string }): void {
+  const from = portalConnectionKey(record);
+  const identified = identifyPortalConnection(from, { workspaceId: org.organizationId, workspaceName: org.organizationName });
+  if (!identified) return;
+  const to = portalConnectionKey(identified);
+  if (to === from) return;
+  const names = rebindHqDestination(from, to);
+  if (!names) return;
+  rebindIngestQueue({ destination: names.from, identity: from }, { destination: names.to, identity: to });
+  rebindTelemetrySpool({ identity: from }, { destination: names.to, identity: to });
+  refreshAgentTelemetryRoute();
+}
+
+const RECHECK_TIMEOUT_MS = 3_000;
+
+/**
+ * Ask again about the logins whose key was never checked. One the portal now
+ * names gets its real org, or joins the login already made to it. The others
+ * stay as they are. No request when every login was checked. Never throws.
+ */
+export async function recheckUnverifiedLogins(): Promise<void> {
+  // One at a time: two of them may turn out to be the same org.
+  for (const saved of listPortalConnections().filter(isUnverifiedLogin)) {
+    try {
+      const record = loginApiUrl(saved) ? saved : (await refreshPortalApi(saved, { env: {} })).record;
+      const check = await orgForApiKey(record, record.token, RECHECK_TIMEOUT_MS);
+      if ('organizationId' in check) identifyLogin(record, check);
+    } catch {
+      // Refused, or an unsafe address: still unverified.
+    }
+  }
 }
 
 /**
@@ -122,11 +194,14 @@ async function connectViaApiKey(login: LoginAddresses, apiKey: string): Promise<
 export async function runPortalConnect(input: PortalConnectInput): Promise<PortalConnectResult> {
   // The Kerno destination of an earlier single login is bound to no org: bind it
   // to that login now, so it keeps sending there rather than to the org added next.
+  await recheckUnverifiedLogins();
   const before = listPortalConnections();
   if (before.length === 1) bindUnboundHqDestinations(portalConnectionKey(before[0]));
   const api = await resolvePortalApi(input.portalUrl, { apiUrl: input.apiUrl });
   const login = { portalUrl: input.portalUrl, ...api.store };
-  const connected = input.apiKey ? await connectViaApiKey(login, input.apiKey) : await connectViaBrowser(input, login);
+  const connected: ConnectPortalResult & { unchecked?: string } = input.apiKey
+    ? await connectViaApiKey(login, input.apiKey, input.allowUncheckedKey === true)
+    : await connectViaBrowser(input, login);
   // A new key (or a new org) must reach the hook's direct.env now, not at the next launch.
   refreshAgentTelemetryRoute();
   const key = portalConnectionKey(connected.record);
@@ -135,13 +210,14 @@ export async function runPortalConnect(input: PortalConnectInput): Promise<Porta
     added: connected.added,
     others: listPortalConnections().filter((record) => portalConnectionKey(record) !== key),
     api,
+    ...(connected.unchecked ? { unchecked: connected.unchecked } : {}),
   };
 }
 
 /** Look up again where the API of a saved login's portal is, and save the answer on the login. */
 export async function refreshPortalApi(
   record: PortalTargetRecord,
-  options: { apiUrl?: string } = {},
+  options: { apiUrl?: string; env?: NodeJS.ProcessEnv } = {},
 ): Promise<{ record: PortalTargetRecord; api: PortalApi }> {
   const api = await resolvePortalApi(record.portalUrl, options);
   return { record: setPortalConnectionApi(portalConnectionKey(record), api.store) ?? record, api };

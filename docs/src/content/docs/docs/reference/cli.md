@@ -892,7 +892,7 @@ are off), `1` otherwise, one warning line per problem. `--json` prints the resul
 ## `har kerno`
 
 ```bash
-har kerno connect [--portal <url>] [--api-url <url>] [--org <org id>] [--api-key <key>] [--repo <path|url>]... [--scope off|usage|outline|full] [--content none|redacted|masked|raw] [--no-backfill] [--yes] [--json]
+har kerno connect [--portal <url>] [--api-url <url>] [--org <org id>] [--api-key <key> [--allow-unchecked-key]] [--repo <path|url>]... [--scope off|usage|outline|full] [--content none|redacted|masked|raw] [--no-backfill] [--yes] [--json]
 har kerno repos [list] [--org <org>] [--json]
 har kerno repos add [<path|url>...] [--org <org>] [--scope off|usage|outline|full] [--content none|redacted|masked|raw] [--no-backfill] [--yes] [--json]
 har kerno repos move [<path|url>...] --org <org> [--scope off|usage|outline|full] [--content none|redacted|masked|raw] [--no-backfill] [--json]
@@ -1063,8 +1063,14 @@ There are two ways to log in:
 - **A portal API key** is for CI, a server, or any machine without a browser.
   Create the key on the portal's API key page; the key decides the org.
   `har kerno connect --api-key <key>` checks the key with the portal, prints the
-  org it writes to, and saves nothing when the key is rejected (or when the
-  portal cannot be reached to check it). The key is the `hq` destination's
+  org it writes to, and saves nothing when the key is rejected or could not be
+  checked (the portal does not say where its API is, cannot be reached, or has no
+  key check). `--allow-unchecked-key` saves a key that could not be checked; a
+  rejected one is never saved. `connect` then warns instead of confirming the login,
+  `--json` says `"verified": false`, and `status` shows it. The login has a
+  provisional org id, `key:<hash>`, until the next `connect` or `status` can check
+  the key. Then it gets its real org, or joins the login already made to that org, and
+  keeps its repositories and what is queued for it. The key is the `hq` destination's
   credential; it is never refreshed, so when it is revoked or expires, create a
   new one.
 

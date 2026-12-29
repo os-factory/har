@@ -75,7 +75,7 @@ describe('runPortalConnect', () => {
 
     const result = await runPortalConnect({
       portalUrl: 'https://app.harhq.com',
-      apiKey: 'har_ingest_test',
+      apiKey: 'har_ingest_test', allowUncheckedKey: true,
       repoPath,
     });
 
@@ -87,16 +87,16 @@ describe('runPortalConnect', () => {
   });
 
   it('keeps the same connection when logging in to the same org again', async () => {
-    const a = await runPortalConnect({ portalUrl: 'https://app.harhq.com', apiKey: 'shared' });
-    const b = await runPortalConnect({ portalUrl: 'https://app.harhq.com', apiKey: 'shared' });
+    const a = await runPortalConnect({ portalUrl: 'https://app.harhq.com', apiKey: 'shared', allowUncheckedKey: true });
+    const b = await runPortalConnect({ portalUrl: 'https://app.harhq.com', apiKey: 'shared', allowUncheckedKey: true });
     expect(a.record.alias).toBe(b.record.alias);
     expect(b.added).toBe(false);
     expect(listPortalConnections()).toHaveLength(1);
   });
 
   it('adds a key of another org next to the first: both stay logged in', async () => {
-    await runPortalConnect({ portalUrl: 'https://app.harhq.com', apiKey: 'token-org-a' });
-    const second = await runPortalConnect({ portalUrl: 'https://app.harhq.com', apiKey: 'token-org-b' });
+    await runPortalConnect({ portalUrl: 'https://app.harhq.com', apiKey: 'token-org-a', allowUncheckedKey: true });
+    const second = await runPortalConnect({ portalUrl: 'https://app.harhq.com', apiKey: 'token-org-b', allowUncheckedKey: true });
     expect(second.added).toBe(true);
     expect(second.others.map((record) => record.token)).toEqual(['token-org-a']);
     expect(listPortalConnections().map((record) => record.token)).toEqual(['token-org-a', 'token-org-b']);
@@ -135,7 +135,7 @@ describe('runPortalConnect with a key the portal can check', () => {
   });
 
   it('keeps the connection of a key saved before the portal could say whose it is', async () => {
-    const before = await runPortalConnect({ portalUrl: 'https://portal.kerno.io', apiKey: 'sk-bf-live' });
+    const before = await runPortalConnect({ portalUrl: 'https://portal.kerno.io', apiKey: 'sk-bf-live', allowUncheckedKey: true });
     whoami['sk-bf-live'] = { status: 200, body: org };
 
     const after = await runPortalConnect({ portalUrl: 'https://portal.kerno.io', apiKey: 'sk-bf-live' });
@@ -167,7 +167,7 @@ describe('runPortalConnect with a key the portal can check', () => {
   });
 
   it('does not ask a portal host it does not know', async () => {
-    const { record } = await runPortalConnect({ portalUrl: 'https://har.example.com', apiKey: 'har_ingest_test' });
+    const { record } = await runPortalConnect({ portalUrl: 'https://har.example.com', apiKey: 'har_ingest_test', allowUncheckedKey: true });
 
     expect(whoamiCalls).toEqual([]);
     expect(record.token).toBe('har_ingest_test');
@@ -180,7 +180,7 @@ describe('describeHqStatus', () => {
     process.env.HAR_DESTINATIONS_DIR = path.join(tmpDir, 'destinations');
     writeTelemetryLevel('outline');
     expect(describeHqStatus()).toMatchObject({ connection: null, repositories: [], telemetryLevel: 'outline' });
-    await runPortalConnect({ portalUrl: 'https://app.harhq.com', apiKey: 'k' });
+    await runPortalConnect({ portalUrl: 'https://app.harhq.com', apiKey: 'k', allowUncheckedKey: true });
     const status = describeHqStatus();
     expect(status.connection?.token).toBe('k');
     expect(status.repositories).toEqual([]);
