@@ -40,10 +40,13 @@ import {
   describeHqStatus,
   disconnectHq,
   hqStatusJson,
+  refreshPortalApi,
   refreshPortalOrgNames,
   runPortalConnect,
   type HqStatus,
 } from '../../core/portal-connect';
+import type { PortalApi } from '../../core/portal-discovery';
+import { loginApiUrl, loginIngestBaseUrl } from '../../core/portal-hosts';
 import {
   displayPortalTargetLabel,
   getPortalConnection,
@@ -484,7 +487,9 @@ function loginExpiry(record: PortalTargetRecord, now = Date.now()): { expired: b
  * one of them (no browser), or log in to another org (or again, to renew a
  * login) in the browser. Null means the browser login.
  */
-async function promptExistingLogin(portalUrl: string): Promise<{ record: PortalTargetRecord; others: PortalTargetRecord[] } | null> {
+async function promptExistingLogin(
+  portalUrl: string,
+): Promise<{ record: PortalTargetRecord; others: PortalTargetRecord[]; api: PortalApi } | null> {
   const all = listPortalConnections();
   const sameHost = (record: PortalTargetRecord) => record.portalUrl.replace(/\/+$/, '') === portalUrl.replace(/\/+$/, '');
   if (!all.some(sameHost)) return null;
@@ -513,7 +518,23 @@ async function promptExistingLogin(portalUrl: string): Promise<{ record: PortalT
   touchPortalConnection(picked);
   const record = getPortalConnection(picked);
   if (!record) return null;
-  return { record, others: all.filter((other) => portalConnectionKey(other) !== picked) };
+  return { ...(await refreshPortalApi(record)), others: all.filter((other) => portalConnectionKey(other) !== picked) };
+}
+
+/** Say (stderr) when a login's uploads go to a guessed address, or to another one than before. */
+function reportUploadAddress(
+  record: PortalTargetRecord,
+  api: PortalApi,
+  moved: { from?: string; to: string } | undefined,
+): void {
+  if (!loginApiUrl(record)) {
+    warn(
+      `${record.portalUrl} does not say where its API is (${api.detail ?? 'no answer'}): uploads will go to ${loginIngestBaseUrl(record)}, which may be wrong.`,
+    );
+  } else if (api.source === 'saved') {
+    info(`${record.portalUrl} did not say where its API is this time (${api.detail ?? 'no answer'}): keeping ${api.apiBaseUrl}.`);
+  }
+  if (moved) info(`Uploads now go to ${moved.to}${moved.from ? ` (before: ${moved.from})` : ''}.`);
 }
 
 /** One line on the other orgs still logged in, after a login. */
@@ -552,7 +573,7 @@ export async function handleHqConnect(argv: HqConnectArgs): Promise<void> {
     // Already logged in here: offer those orgs first (a TTY, no --api-key / --org / --yes / --json).
     const reused =
       !argv.apiKey && !argv.org && !argv.yes && !argv.json && isInteractive() ? await promptExistingLogin(portalUrl) : null;
-    const { record, others } =
+    const { record, others, api } =
       reused ??
       (await runPortalConnect({
         portalUrl,
@@ -563,7 +584,7 @@ export async function handleHqConnect(argv: HqConnectArgs): Promise<void> {
     loggedIn = record;
     const org = portalConnectionKey(record);
     const label = displayPortalTargetLabel(record);
-    alignHqDestinationAfterLogin({ org });
+    const moved = alignHqDestinationAfterLogin({ org });
 
     // Repositories and scope: from the flags, else asked on a TTY, else none (print the command).
     let choices: HqRepositoryChoice[] | undefined;
@@ -579,6 +600,7 @@ export async function handleHqConnect(argv: HqConnectArgs): Promise<void> {
       if (record.email) info(`Account: ${record.email}`);
       printOtherOrgs(others);
     }
+    reportUploadAddress(record, api, moved);
 
     if (ask) choices = await promptRepositoryChoices(label, current?.path ?? null, org);
     const backfill = argv.backfill !== false;
@@ -662,15 +684,16 @@ export async function signInToHq(options: {
   const { portalUrl, source } = target ? { portalUrl: target.portalUrl, source: '--kerno' } : savedPortal();
   info(`Signing in to Kerno: ${portalUrl} (${source})`);
   try {
-    const { record, others } = await runPortalConnect({
+    const { record, others, api } = await runPortalConnect({
       portalUrl,
       repoPath: options.repoPath,
       ...(target?.orgId ? { org: target.orgId } : {}),
     });
     const org = portalConnectionKey(record);
-    alignHqDestinationAfterLogin({ org });
+    const moved = alignHqDestinationAfterLogin({ org });
     const label = displayPortalTargetLabel(record);
     success(`Logged in to ${label}${record.email ? ` (${record.email})` : ''}`);
+    reportUploadAddress(record, api, moved);
     printOtherOrgs(others);
     if (target?.orgId && record.workspaceId !== target.orgId) {
       warn(
@@ -869,6 +892,7 @@ async function handleHqStatus(argv: { json: boolean; org?: string }): Promise<vo
     if (org.connection) {
       info(`${displayPortalTargetLabel(org.connection)}${several ? `  (--org ${org.connection.alias})` : ''}`);
       info(`  portal: ${org.connection.portalUrl}`);
+      info(`  API: ${loginApiUrl(org.connection) ?? 'not known (har kerno connect asks the portal again)'}`);
       if (org.connection.email) info(`  account: ${org.connection.email}`);
     } else if (org.key) {
       info(`${org.key}: logged out — nothing is sent there; its repositories are kept for the next login (har kerno connect)`);

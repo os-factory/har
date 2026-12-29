@@ -13,7 +13,8 @@ import {
 import { purgeHqOutbox } from './hq-outbox';
 import { hqStatusHint } from './hq-upgrade';
 import { detectOtelHookFeatures, refreshAgentTelemetryRoute } from './otel-hooks';
-import { isPortalApiKey, KERNO_INGEST_PREFIX, kernoApiUrlFor } from './portal-hosts';
+import { resolvePortalApi, type PortalApi } from './portal-discovery';
+import { isPortalApiKey, KERNO_INGEST_PREFIX, loginApiUrl } from './portal-hosts';
 import { loginViaBrowser } from './portal-login';
 import {
   connectPortal,
@@ -24,6 +25,7 @@ import {
   listPortalConnections,
   portalConnectionKey,
   readPortalConnectionState,
+  setPortalConnectionApi,
   setPortalConnectionName,
   type ConnectPortalResult,
   type PortalTargetRecord,
@@ -46,6 +48,8 @@ export interface PortalConnectResult {
   added: boolean;
   /** The other orgs still logged in. */
   others: PortalTargetRecord[];
+  /** Where the portal's API is, and who said so. */
+  api: PortalApi;
 }
 
 function workspaceIdForApiKey(token: string): string {
@@ -60,10 +64,10 @@ const KEY_CHECK_TIMEOUT_MS = 15_000;
  * that predates the check): the key is then stored unchecked, as before.
  */
 async function orgForApiKey(
-  portalUrl: string,
+  login: { portalUrl: string; apiBaseUrl?: string },
   apiKey: string,
 ): Promise<{ organizationId: string; organizationName?: string } | null> {
-  const apiUrl = kernoApiUrlFor(portalUrl);
+  const apiUrl = loginApiUrl(login);
   if (!apiUrl) return null;
 
   let response: Response;
@@ -97,10 +101,11 @@ async function orgForApiKey(
   };
 }
 
-async function connectViaApiKey(portalUrl: string, apiKey: string): Promise<ConnectPortalResult> {
-  const org = await orgForApiKey(portalUrl, apiKey);
+async function connectViaApiKey(portalUrl: string, apiKey: string, apiBaseUrl?: string): Promise<ConnectPortalResult> {
+  const org = await orgForApiKey({ portalUrl, ...(apiBaseUrl ? { apiBaseUrl } : {}) }, apiKey);
   return connectPortal({
     portalUrl,
+    apiBaseUrl,
     workspaceId: org?.organizationId ?? workspaceIdForApiKey(apiKey),
     workspaceName: org?.organizationName,
     token: apiKey,
@@ -118,9 +123,10 @@ export async function runPortalConnect(input: PortalConnectInput): Promise<Porta
   // to that login now, so it keeps sending there rather than to the org added next.
   const before = listPortalConnections();
   if (before.length === 1) bindUnboundHqDestinations(portalConnectionKey(before[0]));
+  const api = await resolvePortalApi(input.portalUrl);
   const connected = input.apiKey
-    ? await connectViaApiKey(input.portalUrl, input.apiKey)
-    : await connectViaBrowser(input);
+    ? await connectViaApiKey(input.portalUrl, input.apiKey, storedApi(api))
+    : await connectViaBrowser(input, storedApi(api));
   // A new key (or a new org) must reach the hook's direct.env now, not at the next launch.
   refreshAgentTelemetryRoute();
   const key = portalConnectionKey(connected.record);
@@ -128,7 +134,19 @@ export async function runPortalConnect(input: PortalConnectInput): Promise<Porta
     record: connected.record,
     added: connected.added,
     others: listPortalConnections().filter((record) => portalConnectionKey(record) !== key),
+    api,
   };
+}
+
+/** What a login keeps of the lookup: HAR's own table is read again each time, not saved. */
+function storedApi(api: PortalApi): string | undefined {
+  return api.source === 'known' ? undefined : api.apiBaseUrl;
+}
+
+/** Ask the portal of a saved login again where its API is, and save the answer on the login. */
+export async function refreshPortalApi(record: PortalTargetRecord): Promise<{ record: PortalTargetRecord; api: PortalApi }> {
+  const api = await resolvePortalApi(record.portalUrl);
+  return { record: setPortalConnectionApi(portalConnectionKey(record), storedApi(api)) ?? record, api };
 }
 
 /**
@@ -150,7 +168,7 @@ const NAME_LOOKUP_TIMEOUT_MS = 3_000;
 
 /** The org's display name, per the portal's whoami for this login's key; undefined when it cannot say (never throws). */
 async function orgNameFromWhoami(record: PortalTargetRecord): Promise<string | undefined> {
-  const apiUrl = kernoApiUrlFor(record.portalUrl);
+  const apiUrl = loginApiUrl(record);
   if (!apiUrl) return undefined;
   try {
     const response = await fetch(`${apiUrl}${KERNO_INGEST_PREFIX}/whoami`, {
@@ -188,13 +206,14 @@ export async function refreshPortalOrgNames(records: readonly PortalTargetRecord
   );
 }
 
-async function connectViaBrowser(input: PortalConnectInput): Promise<ConnectPortalResult> {
+async function connectViaBrowser(input: PortalConnectInput, apiBaseUrl?: string): Promise<ConnectPortalResult> {
   const creds = await loginViaBrowser(input.portalUrl, {
     repos: listRegisteredReposForConnect(input.repoPath),
     ...(input.org ? { org: input.org } : {}),
   });
   const connected = connectPortal({
     portalUrl: input.portalUrl,
+    apiBaseUrl,
     workspaceId: creds.workspaceId,
     workspace: creds.workspace,
     workspaceSlug: creds.workspaceSlug,

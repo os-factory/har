@@ -27,7 +27,7 @@ import {
 } from '../harness/schema';
 import { getControlApiUrl, isControlEnabled } from './control-config';
 import { buildOtelHookScopes } from './destination-scopes';
-import { kernoApiUrlFor } from './portal-hosts';
+import { loginIngestBaseUrl } from './portal-hosts';
 import { warn } from '../utils/logging';
 import {
   getActivePortalConnection,
@@ -332,12 +332,12 @@ export function resolveDestinationHeaders(
  * Default ingest base URL of an `hq` destination: `HAR_KERNO_INGEST_URL` (or
  * the 2.x `HAR_HQ_INGEST_URL`), else
  * derived from the Kerno URL (`HAR_PORTAL_URL`, else `connection`'s portal, else
- * the most recent login's): the
- * API host's `/api/har/ingest` when HAR knows it, else `<portal>/ingest`.
+ * the most recent login's): the API's `/api/har/ingest` when the login or HAR
+ * knows it, else `<portal>/ingest`.
  */
 export function defaultHqIngestBaseUrl(
   env: NodeJS.ProcessEnv = process.env,
-  connection?: Pick<PortalTargetRecord, 'portalUrl'>,
+  connection?: Pick<PortalTargetRecord, 'portalUrl' | 'apiBaseUrl'>,
 ): string | undefined {
   if (usesLegacyHqIngestUrl(env) && !legacyIngestUrlWarned) {
     legacyIngestUrlWarned = true;
@@ -345,17 +345,17 @@ export function defaultHqIngestBaseUrl(
   }
   const override = env[HQ_INGEST_URL_ENV]?.trim() || env[LEGACY_HQ_INGEST_URL_ENV]?.trim();
   if (override) return override.replace(/\/+$/, '');
-  let portalUrl = env.HAR_PORTAL_URL?.trim() || connection?.portalUrl;
-  if (!portalUrl) {
+  let login = connection;
+  if (!login) {
     try {
-      portalUrl = getActivePortalConnection()?.portalUrl;
+      login = getActivePortalConnection() ?? undefined;
     } catch {
-      portalUrl = undefined;
+      login = undefined;
     }
   }
-  if (!portalUrl) return undefined;
-  const api = kernoApiUrlFor(portalUrl);
-  return api ? `${api}/api/har/ingest` : `${portalUrl.replace(/\/+$/, '')}/ingest`;
+  const envPortal = env.HAR_PORTAL_URL?.trim();
+  if (envPortal && envPortal.replace(/\/+$/, '') !== login?.portalUrl) return loginIngestBaseUrl({ portalUrl: envPortal });
+  return login ? loginIngestBaseUrl(login) : undefined;
 }
 
 /**

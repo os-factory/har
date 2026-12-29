@@ -26,9 +26,12 @@ const tty = { stdin: process.stdin.isTTY, stderr: process.stderr.isTTY };
 let tmp: string;
 let repo: string;
 let cwd: string;
+const networkFetch = global.fetch;
 
 beforeEach(() => {
   for (const key of ENV) saved[key] = process.env[key];
+  // Picking a saved login asks its portal where the API is: no network here.
+  (global as unknown as { fetch: unknown }).fetch = jest.fn().mockRejectedValue(new Error('offline'));
   tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'har-kerno-connect-')));
   process.env.HAR_PORTAL_TARGETS_PATH = path.join(tmp, 'portal-targets.json');
   process.env.HAR_DESTINATIONS_DIR = path.join(tmp, 'destinations');
@@ -57,6 +60,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  global.fetch = networkFetch;
   process.chdir(cwd);
   Object.defineProperty(process.stdin, 'isTTY', { value: tty.stdin, configurable: true });
   Object.defineProperty(process.stderr, 'isTTY', { value: tty.stderr, configurable: true });
@@ -119,6 +123,7 @@ describe('har kerno connect, logged in already', () => {
     (runPortalConnect as jest.Mock).mockImplementation(async () => ({
       ...connectPortal({ portalUrl: PORTAL, workspaceId: 'org_new', workspaceSlug: 'new', token: 'tn' }),
       others: [],
+      api: { source: 'none', detail: 'HTTP 404' },
     }));
 
     await connect('--scope', 'usage');
@@ -140,6 +145,7 @@ describe('har kerno connect, logged in already', () => {
     (runPortalConnect as jest.Mock).mockImplementation(async () => ({
       ...connectPortal({ portalUrl: PORTAL, workspaceId: 'org_kerno', workspaceSlug: 'kerno', token: 'tk2' }),
       others: [],
+      api: { source: 'none', detail: 'HTTP 404' },
     }));
     await connect('--org', 'org_kerno', '--scope', 'usage');
     await connect('--yes');
@@ -193,7 +199,7 @@ describe('har kerno connect, logged in already', () => {
       global.fetch = realFetch;
     }
 
-    expect(calls).toEqual(['https://api.dev.kerno.io/api/har/ingest/whoami', 'https://api.dev.kerno.io/api/har/ingest/whoami']);
+    expect(calls.filter((url) => url.endsWith('/whoami'))).toEqual(['https://api.dev.kerno.io/api/har/ingest/whoami', 'https://api.dev.kerno.io/api/har/ingest/whoami']);
     expect(choicesOf(0).slice(0, 2).map((choice) => choice.name)).toEqual(['Antoine org (my-org-whygpc)', 'kerno-eldjxo']);
     expect(getActivePortalConnection()).toMatchObject({ workspaceId: 'b9d5', workspaceName: 'Antoine org', alias: 'my-org-whygpc' });
   });

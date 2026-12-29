@@ -492,20 +492,27 @@ export function hqRepositoryCheckouts(
  * After a login to `org`: point its `hq` destination at that org's ingest URL,
  * binding it to the org. A destination bound to no org is the one the earlier
  * single login used (kept by `har kerno disconnect` for the next login): the
- * first org to log in while no other is logged in takes it.
+ * first org to log in while no other is logged in takes it. Returns the address
+ * it sent to before, when that changed: the caller says so, as it may have been
+ * set by hand (`har telemetry destination add --base-url`).
  */
-export function alignHqDestinationAfterLogin(options: { org: string; env?: NodeJS.ProcessEnv }): void {
+export function alignHqDestinationAfterLogin(options: {
+  org: string;
+  env?: NodeJS.ProcessEnv;
+}): { from?: string; to: string } | undefined {
   const env = options.env ?? process.env;
   const list = readDestinations(env).destinations;
   const others = listPortalConnections().filter((record) => portalConnectionKey(record) !== options.org);
   const existing =
     hqDestinations(list).find((destination) => destination.org === options.org) ??
     (others.length === 0 ? hqDestinations(list).find((destination) => !destination.org) : undefined);
-  if (!existing) return;
+  if (!existing) return undefined;
   const connection = getPortalConnection(options.org);
   const baseUrl = defaultHqIngestBaseUrl(env, connection ?? undefined) ?? existing.baseUrl;
-  if (baseUrl === existing.baseUrl && existing.org === options.org) return;
+  if (baseUrl === existing.baseUrl && existing.org === options.org) return undefined;
   writeHq({ ...existing, baseUrl, org: options.org }, env);
+  if (!baseUrl || baseUrl === existing.baseUrl) return undefined;
+  return { ...(existing.baseUrl ? { from: existing.baseUrl } : {}), to: baseUrl };
 }
 
 /**

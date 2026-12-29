@@ -921,6 +921,28 @@ Kerno receives only the repositories you choose, each at its scope:
 | `outline` | `usage` plus evidence (stage logs and artifacts) and the event records (every step and its timing), no agent text |
 | `full` | `outline` plus the text, per `--content`: `none` (default), `redacted`, `masked`, `raw` |
 
+### Where a portal's API is
+
+`connect` works with a portal at any URL. Before logging in, it asks the portal where
+its API is, without sending a credential:
+
+```text
+GET https://portal.example.com/.well-known/har.json
+
+{ "version": 1, "apiBaseUrl": "https://api.example.com" }
+```
+
+The address is saved on the login, so each login keeps its own: uploads go to
+`<apiBaseUrl>/api/har/ingest`, and the key check and the org name use it too. It must
+be `https` (`http` only on localhost) without credentials, else `connect` stops. A
+portal that serves no such document (an error, no answer within 3 seconds, a redirect
+to another address, something that is not this JSON) does not stop the login. HAR then
+uses the API it knows for Kerno's own portals, else the address an earlier login to
+that portal saved, else `<portal>/ingest`, with a warning that this is a guess.
+Running `connect` again, or picking an org already logged in, asks the portal again
+and says when the address uploads go to changes, also when that address was set by hand
+with `har telemetry destination add --base-url`. `status` shows each login's API.
+
 `connect` logs in with browser SSO, to the production portal unless `--portal`,
 `HAR_PORTAL_URL` or the saved login names another (`--api-key` stores a key
 instead). On a TTY it then asks which

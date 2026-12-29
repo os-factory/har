@@ -34,6 +34,8 @@ beforeEach(() => {
   whoami = {};
   whoamiCalls = [];
   (global as unknown as { fetch: unknown }).fetch = jest.fn(async (url: string, init?: RequestInit) => {
+    // These portals do not say where their API is.
+    if (String(url).endsWith('/.well-known/har.json')) return { ok: false, status: 404 };
     whoamiCalls.push(String(url));
     const key = String((init?.headers as Record<string, string>).Authorization).replace('Bearer ', '');
     const answer = whoami[key] ?? { status: 404 };
