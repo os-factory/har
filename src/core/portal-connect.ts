@@ -14,7 +14,7 @@ import {
 import { purgeHqOutbox } from './hq-outbox';
 import { HarUsageError } from './expected-errors';
 import { hqStatusHint } from './hq-upgrade';
-import { getIngestQueueRoot, isIngestKeyError, rebindIngestQueue, summarizeIngestQueue } from './ingest-queue';
+import { getIngestQueueRoot, isIngestKeyError, newerQueueError, rebindIngestQueue, summarizeIngestQueue } from './ingest-queue';
 import { detectOtelHookFeatures, refreshAgentTelemetryRoute } from './otel-hooks';
 import { resolvePortalApi, type PortalApi } from './portal-discovery';
 import { isPortalApiKey, KERNO_INGEST_PREFIX, loginApiUrl, type LoginAddresses } from './portal-hosts';
@@ -417,6 +417,37 @@ export interface HqOrgStatus {
   repositories: (DestinationRepository & { checkouts: string[] })[];
   /** Kerno refuses this org's key: what is waiting is not sent until the login is renewed or redone. */
   uploadsRefused?: UploadsRefused;
+  /** What its queue holds and how the last sends went; undefined when nothing was ever queued. */
+  uploads?: OrgUploads;
+}
+
+/** The upload queue of an org's destination, as saved: reading it sends nothing. */
+export interface OrgUploads {
+  /** Entries waiting to be sent. */
+  waiting: number;
+  /** When a send last went through (ms since epoch). */
+  lastSuccessAt?: number;
+  /** The last error, when nothing was sent since and something waits. */
+  failing?: { at: number; error: string };
+}
+
+function orgUploads(
+  destination: string | undefined,
+  login: Pick<PortalTargetRecord, 'createdAt' | 'updatedAt'>,
+  env: NodeJS.ProcessEnv,
+): OrgUploads | undefined {
+  const root = getIngestQueueRoot(env);
+  if (!destination || !root) return undefined;
+  const queue = summarizeIngestQueue(root, destination);
+  const error = queue.depth > 0 ? newerQueueError(queue) : undefined;
+  // A key refused before this login was saved says nothing about it.
+  const stale = error !== undefined && isIngestKeyError(error.error) && !uploadsRefused(destination, login, env);
+  if (queue.depth === 0 && !queue.lastSuccessAt) return undefined;
+  return {
+    waiting: queue.depth,
+    ...(queue.lastSuccessAt ? { lastSuccessAt: queue.lastSuccessAt } : {}),
+    ...(error && !stale ? { failing: error } : {}),
+  };
 }
 
 export interface UploadsRefused {
@@ -504,6 +535,7 @@ export function describeHqStatus(env: NodeJS.ProcessEnv = process.env): HqStatus
       destinations.find((entry) => !entry.org && hqDestinationOrg(entry) === key);
     if (destination) claimed.add(destination.name);
     const refused = uploadsRefused(destination?.name, record, env);
+    const uploads = orgUploads(destination?.name, record, env);
     return {
       key,
       connection: record,
@@ -511,6 +543,7 @@ export function describeHqStatus(env: NodeJS.ProcessEnv = process.env): HqStatus
       destinationEnabled: destination?.enabled === true,
       repositories: withCheckouts(destination?.repositories ?? []),
       ...(refused ? { uploadsRefused: refused } : {}),
+      ...(uploads ? { uploads } : {}),
     };
   });
   for (const destination of destinations) {
@@ -557,6 +590,12 @@ export function hqStatusJson(status: HqStatus): Record<string, unknown> {
       destinationEnabled: org.destinationEnabled,
       repositories: org.repositories,
       uploadsRefused: org.uploadsRefused ?? null,
+      uploads: {
+        waiting: org.uploads?.waiting ?? 0,
+        lastSuccessAt: org.uploads?.lastSuccessAt ?? null,
+        lastErrorAt: org.uploads?.failing?.at ?? null,
+        lastError: org.uploads?.failing?.error ?? null,
+      },
     })),
     envToken: status.envToken,
     envTokenPortal: status.envTokenPortal ?? null,
