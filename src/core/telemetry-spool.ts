@@ -12,7 +12,7 @@ import {
   type TelemetryDestination,
 } from '../harness/schema';
 import { otelScopesAllow } from './destination-scopes';
-import { hqConnectionIdentityOf, readTelemetryDestinations } from './telemetry-destinations';
+import { findDestination, heldForSavedLogin, hqConnectionIdentityOf, readTelemetryDestinations } from './telemetry-destinations';
 
 /**
  * A small durable spool for the OTLP payloads the CLI sends itself (today:
@@ -393,7 +393,13 @@ export async function flushTelemetrySpool(options: SpoolFlushOptions = {}): Prom
           }
           continue;
         }
-        if (destination.preset === 'hq' && !hqConsentHolds(entry, destination, options.env)) {
+        const consent = destination.preset === 'hq' ? hqConsentOf(entry, destination, options.env) : 'send';
+        if (consent === 'hold') {
+          requeue(entry);
+          result.pending += 1;
+          continue;
+        }
+        if (consent === 'drop') {
           // Logged out, another org, or the repository is no longer sent: never sent, not kept.
           removeQuietly(claim);
           result.dropped += 1;
@@ -458,11 +464,19 @@ export async function flushTelemetrySpool(options: SpoolFlushOptions = {}): Prom
   return result;
 }
 
-/** A Kerno copy goes only to the login it was spooled for, for a repository still sent with traces. */
-function hqConsentHolds(entry: SpoolEntry, destination: TelemetryDestination, env?: NodeJS.ProcessEnv): boolean {
+/**
+ * A Kerno copy goes only to the login it was spooled for, for a repository still
+ * sent with traces. `hold`: `HAR_PORTAL_TOKEN` replaces that login in this run.
+ */
+function hqConsentOf(
+  entry: SpoolEntry,
+  destination: TelemetryDestination,
+  env: NodeJS.ProcessEnv = process.env,
+): 'send' | 'hold' | 'drop' {
   const consent = entry.consent;
-  if (!consent || consent.identity !== hqConnectionIdentityOf(destination.name, env)) return false;
-  return otelScopesAllow(destination.scopes, consent.repositoryUrl, 'traces');
+  if (!consent || !otelScopesAllow(destination.scopes, consent.repositoryUrl, 'traces')) return 'drop';
+  if (consent.identity === hqConnectionIdentityOf(destination.name, env)) return 'send';
+  return heldForSavedLogin(consent.identity, env, findDestination(destination.name, env)) ? 'hold' : 'drop';
 }
 
 /**

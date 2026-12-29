@@ -611,6 +611,7 @@ describe('FactoryRun.evidenceScope', () => {
     process.env.HAR_DESTINATIONS_DIR = path.join(tmp, 'destinations');
     process.env.HAR_INGEST_QUEUE_DIR = path.join(tmp, 'queue');
     process.env.HAR_TELEMETRY_CONFIG_PATH = path.join(tmp, 'telemetry.json');
+    process.env.HAR_PORTAL_URL = 'http://hq.test';
     process.env.HAR_PORTAL_TOKEN = 'hq-ingest-key';
     repoPath = makeRepo(tmp);
   });

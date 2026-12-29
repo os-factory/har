@@ -8,6 +8,12 @@ const KERNO_API_BY_PORTAL_HOST: Readonly<Record<string, string>> = {
   'api.dev.kerno.io': 'https://api.dev.kerno.io',
 };
 
+/** Whether two portal URLs are one portal: the same address, or two names of a known one (`api.kerno.io` too). */
+export function isSamePortal(a: string, b: string): boolean {
+  const known = knownKernoApiUrl(a);
+  return a.replace(/\/+$/, '') === b.replace(/\/+$/, '') || (known !== undefined && known === knownKernoApiUrl(b));
+}
+
 /** Where Kerno's portal-api serves the har ingest routes. */
 export const KERNO_INGEST_PREFIX = '/api/har/ingest';
 

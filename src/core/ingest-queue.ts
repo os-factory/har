@@ -19,6 +19,8 @@ import {
 import { destinationAcceptsRepository, type RepositoryTarget } from './destination-scopes';
 import {
   destinationIngestBaseUrl,
+  envTokenElsewhere,
+  heldForSavedLogin,
   hqConnectionIdentity,
   readDestinations,
   resolveDestinationHeaders,
@@ -57,7 +59,8 @@ import {
  * Entries for a receiver keyed by the Kerno login carry a `consent` binding:
  * the connection identity and repository at enqueue time. They are sent only
  * while that login is still the current one and the repository is still
- * listed; otherwise they are deleted unsent (see `hq-outbox.ts` for the purge
+ * listed (a run where `HAR_PORTAL_TOKEN` replaces that login leaves them
+ * queued); otherwise they are deleted unsent (see `hq-outbox.ts` for the purge
  * on disconnect, org switch and `har kerno repos remove`).
  *
  * An entry is deleted once the receiver answered 2xx, so a drain sends it
@@ -324,8 +327,12 @@ export function enqueueIngest(
       queuedBody = { files };
     }
     const key = entryKey(kind, queuedBody);
-    // The same send already waiting: one entry is enough.
-    if (listEntryNames(dir).some((name) => name.endsWith(`-${key.slice(0, 16)}${ENTRY_SUFFIX}`))) return true;
+    // The same send already waiting for the same login: one entry is enough.
+    const identity = options.consent?.identity;
+    const waiting = listEntryNames(dir)
+      .filter((name) => name.endsWith(`-${key.slice(0, 16)}${ENTRY_SUFFIX}`))
+      .some((name) => readJson<IngestQueueEntry>(path.join(dir, name))?.consent?.identity === identity);
+    if (waiting) return true;
     const entry: IngestQueueEntry = {
       version: 1,
       kind,
@@ -395,6 +402,8 @@ export interface IngestReceiver {
    */
   consent?: {
     currentIdentity: () => string | undefined;
+    /** Whether an entry queued for this identity waits for a later run (the saved login, while `HAR_PORTAL_TOKEN` replaces it). */
+    holds?: (identity: string) => boolean;
     /** Whether it still takes this kind of data for the repository (evidence only at `outline` / `full`). */
     accepts: (target: RepositoryTarget, kind: IngestQueueKind) => boolean;
   };
@@ -701,7 +710,9 @@ export function resolveQueueReceiver(
   const baseUrl = destinationIngestBaseUrl(destination);
   if (!baseUrl) return 'withdrawn';
   const headers = resolveDestinationHeaders(destination, env);
-  if (!headers) return { error: 'no ingest key (set HAR_PORTAL_TOKEN or run har kerno connect)' };
+  if (!headers) {
+    return { error: envTokenElsewhere(env, destination) ?? 'no ingest key (set HAR_PORTAL_TOKEN or run har kerno connect)' };
+  }
   const holds = destination.preset === 'hq' ? { holdsExtensionRecords: true } : {};
   if (destination.auth?.kind === 'hq-token') {
     return {
@@ -711,6 +722,7 @@ export function resolveQueueReceiver(
       ...holds,
       consent: {
         currentIdentity: () => hqConnectionIdentity(env, destination),
+        holds: (identity) => heldForSavedLogin(identity, env, destination),
         accepts: (target, kind) => {
           try {
             return destinationAcceptsRepository(destination, target, kind);
@@ -727,20 +739,24 @@ export function resolveQueueReceiver(
 /**
  * Whether a login-keyed receiver may still be sent this entry: queued for the
  * login that is current now, about a repository it still lists. An entry
- * without a binding (queued before bindings existed) is not sent.
+ * without a binding (queued before bindings existed) is not sent. `hold`: not
+ * for this run's key, but for a login that is still saved.
  */
-function consentHolds(receiver: IngestReceiver, entry: IngestQueueEntry): boolean {
-  if (!receiver.consent) return true;
+function consentOf(receiver: IngestReceiver, entry: IngestQueueEntry): 'send' | 'hold' | 'drop' {
+  if (!receiver.consent) return 'send';
   const consent = entry.consent;
-  if (!consent || consent.identity !== receiver.consent.currentIdentity()) return false;
-  if (!consent.repoPath && !consent.repositoryUrl) return false;
-  return receiver.consent.accepts(
+  if (!consent || (!consent.repoPath && !consent.repositoryUrl)) return 'drop';
+  const current = consent.identity === receiver.consent.currentIdentity();
+  if (!current && !receiver.consent.holds?.(consent.identity)) return 'drop';
+  const accepted = receiver.consent.accepts(
     {
       ...(consent.repoPath ? { repoPath: consent.repoPath } : {}),
       ...(consent.repositoryUrl ? { repositoryUrl: consent.repositoryUrl } : {}),
     },
     entry.kind,
   );
+  if (!accepted) return 'drop';
+  return current ? 'send' : 'hold';
 }
 
 /** Destination names with a queue directory. */
@@ -834,7 +850,12 @@ export async function drainIngestQueues(options: DrainOptions = {}): Promise<Dra
             result.dead += 1;
             continue;
           }
-          if (!consentHolds(receiver, entry)) {
+          const consent = consentOf(receiver, entry);
+          if (consent === 'hold') {
+            result.pending += 1;
+            continue;
+          }
+          if (consent === 'drop') {
             // Logged out, another org, or the repository is no longer sent: never sent, not kept.
             fs.rmSync(file, { force: true });
             result.dead += 1;

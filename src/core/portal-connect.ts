@@ -31,7 +31,7 @@ import {
   type PortalTargetRecord,
 } from './portal-targets';
 import { getTelemetryLevel, type TelemetryLevel } from './telemetry-config';
-import { readDestinations } from './telemetry-destinations';
+import { envTokenPortal, readDestinations } from './telemetry-destinations';
 
 export interface PortalConnectInput {
   portalUrl: string;
@@ -251,6 +251,8 @@ export interface HqStatus {
   orgs: HqOrgStatus[];
   /** `HAR_PORTAL_TOKEN` is set (CI): sends without a stored login. */
   envToken: boolean;
+  /** The portal that token is a key of; other portals keep their saved login. */
+  envTokenPortal?: string;
   /**
    * The chosen repositories of every org and their scopes, each with the
    * checkouts on this machine that send at that scope: an entry with a remote
@@ -307,10 +309,12 @@ export function describeHqStatus(env: NodeJS.ProcessEnv = process.env): HqStatus
   }
   const features = detectOtelHookFeatures();
   const hint = hqStatusHint(env);
+  const tokenPortal = envTokenPortal(env);
   return {
     connection,
     orgs,
-    envToken: Boolean(env.HAR_PORTAL_TOKEN?.trim()),
+    envToken: tokenPortal !== undefined,
+    ...(tokenPortal ? { envTokenPortal: tokenPortal } : {}),
     repositories: orgs.flatMap((org) => org.repositories.map((entry) => ({ ...entry, ...(org.key ? { org: org.key } : {}) }))),
     destinationEnabled: destinations.some((destination) => destination.enabled),
     telemetryLevel: getTelemetryLevel(),
@@ -337,6 +341,7 @@ export function hqStatusJson(status: HqStatus): Record<string, unknown> {
       repositories: org.repositories,
     })),
     envToken: status.envToken,
+    envTokenPortal: status.envTokenPortal ?? null,
     repositories: status.repositories,
     destinationEnabled: status.destinationEnabled,
     telemetryLevel: status.telemetryLevel,

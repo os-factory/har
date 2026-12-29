@@ -25,14 +25,16 @@ import {
   type TelemetryDestination,
   type TelemetryDestinationsFile,
 } from '../harness/schema';
-import { getControlApiUrl, isControlEnabled } from './control-config';
+import { DEFAULT_PORTAL_URL, getControlApiUrl, isControlEnabled } from './control-config';
 import { buildOtelHookScopes } from './destination-scopes';
-import { KERNO_INGEST_PREFIX, loginIngestBaseUrl, type LoginAddresses } from './portal-hosts';
+import { isSamePortal, KERNO_INGEST_PREFIX, loginIngestBaseUrl, type LoginAddresses } from './portal-hosts';
 import { warn } from '../utils/logging';
 import {
   getActivePortalConnection,
   getPortalConnection,
   listPortalConnections,
+  normalizePortalUrl,
+  portalConnectionKey,
   portalTargetIdentityKey,
   type PortalTargetRecord,
 } from './portal-targets';
@@ -248,8 +250,8 @@ export function destinationIngestBaseUrl(destination: HarDestination): string | 
   return undefined;
 }
 
-/** What of a destination says which Kerno org it sends to. */
-export type HqOrgBinding = Pick<HarDestination, 'org'> | undefined;
+/** What of a destination says which Kerno org it sends to, and where. */
+export type HqOrgBinding = Pick<HarDestination, 'org' | 'baseUrl'> | undefined;
 
 /**
  * The login an `hq` destination sends with: the org it is bound to
@@ -267,15 +269,65 @@ export function hqConnectionFor(destination?: HqOrgBinding): PortalTargetRecord 
   }
 }
 
+/** The portal `HAR_PORTAL_TOKEN` is a key of: `HAR_PORTAL_URL`, else the hosted one. Undefined when it is not set. */
+export function envTokenPortal(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  if (!env.HAR_PORTAL_TOKEN?.trim()) return undefined;
+  return normalizePortalUrl(env.HAR_PORTAL_URL?.trim() || DEFAULT_PORTAL_URL);
+}
+
+function hostOf(url: string): string | undefined {
+  try {
+    return new URL(url).host;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
- * The Kerno ingest key of an `hq` destination: `HAR_PORTAL_TOKEN` (one org per
- * run, every `hq` destination), else the token of the org it is bound to (see
- * {@link hqConnectionFor}). Read at send time, never stored in the destination list.
+ * Whether `HAR_PORTAL_TOKEN` is the key of an `hq` destination in this run: the
+ * destination is on the token's portal. One bound to no org, with no login, is
+ * told by its address. Any other destination keeps its saved login.
+ */
+export function envTokenAppliesTo(env: NodeJS.ProcessEnv, destination: HqOrgBinding): boolean {
+  const portal = envTokenPortal(env);
+  if (!portal) return false;
+  if (!destination) return true;
+  const own = destination.org ? destination.org.split('#')[0] : hqConnectionFor(destination)?.portalUrl;
+  if (own) return isSamePortal(own, portal);
+  if (!destination.baseUrl) return true;
+  const expected = defaultHqIngestBaseUrl(env);
+  const host = hostOf(destination.baseUrl);
+  return host === hostOf(portal) || (expected !== undefined && host === hostOf(expected));
+}
+
+/** Why an `hq` destination has no key although `HAR_PORTAL_TOKEN` is set; undefined when that is not the case. */
+export function envTokenElsewhere(env: NodeJS.ProcessEnv, destination: HqOrgBinding): string | undefined {
+  const portal = envTokenPortal(env);
+  if (!portal || !destination || envTokenAppliesTo(env, destination) || hqConnectionFor(destination)) return undefined;
+  const own = destination.org?.split('#')[0] ?? destination.baseUrl ?? 'another portal';
+  return `HAR_PORTAL_TOKEN is a key for ${portal}, so nothing is sent to ${own}: set HAR_PORTAL_URL to the portal the key is for`;
+}
+
+const tokenElsewhereWarned = new Set<string>();
+
+function warnTokenElsewhere(env: NodeJS.ProcessEnv, destination: HqOrgBinding): void {
+  const reason = envTokenElsewhere(env, destination);
+  if (!reason || tokenElsewhereWarned.has(reason)) return;
+  tokenElsewhereWarned.add(reason);
+  warn(reason);
+}
+
+/**
+ * The Kerno ingest key of an `hq` destination: `HAR_PORTAL_TOKEN` when the
+ * destination is on that token's portal, else the token of the org it is bound
+ * to (see {@link hqConnectionFor}). Read at send time, never stored in the
+ * destination list.
  */
 export function resolveHqToken(env: NodeJS.ProcessEnv = process.env, destination?: HqOrgBinding): string | undefined {
-  const fromEnv = env.HAR_PORTAL_TOKEN?.trim();
-  if (fromEnv) return fromEnv;
-  return hqConnectionFor(destination)?.token || undefined;
+  if (envTokenAppliesTo(env, destination)) return env.HAR_PORTAL_TOKEN?.trim();
+  const token = hqConnectionFor(destination)?.token || undefined;
+  if (!token) warnTokenElsewhere(env, destination);
+  return token;
 }
 
 /**
@@ -290,9 +342,28 @@ export function hqConnectionIdentity(
   destination?: HqOrgBinding,
 ): string | undefined {
   const fromEnv = env.HAR_PORTAL_TOKEN?.trim();
-  if (fromEnv) return `env:${createHash('sha256').update(fromEnv).digest('hex').slice(0, 32)}`;
+  if (fromEnv && envTokenAppliesTo(env, destination)) {
+    return `env:${createHash('sha256').update(fromEnv).digest('hex').slice(0, 32)}`;
+  }
   const connection = hqConnectionFor(destination);
-  return connection?.token ? portalTargetIdentityKey(connection.portalUrl, connection.workspaceId) : undefined;
+  if (connection?.token) return portalTargetIdentityKey(connection.portalUrl, connection.workspaceId);
+  warnTokenElsewhere(env, destination);
+  return undefined;
+}
+
+/**
+ * Whether data queued for `identity` waits for a later run: `HAR_PORTAL_TOKEN`
+ * stands in for this destination's saved login in this run, and `identity` is
+ * that login. It is neither sent with the token nor deleted.
+ */
+export function heldForSavedLogin(
+  identity: string,
+  env: NodeJS.ProcessEnv,
+  destination: HqOrgBinding,
+): boolean {
+  if (!destination || !envTokenAppliesTo(env, destination)) return false;
+  const login = hqConnectionFor(destination);
+  return login !== undefined && portalConnectionKey(login) === identity;
 }
 
 /**
@@ -303,7 +374,6 @@ export function hqConnectionIdentity(
 export function hqConnectionIdentityOf(name: string, env: NodeJS.ProcessEnv = process.env): string | undefined {
   try {
     const destination = readDestinations(env).destinations.find((entry) => entry.name === name);
-    if (env.HAR_PORTAL_TOKEN?.trim()) return hqConnectionIdentity(env, destination);
     return destination ? hqConnectionIdentity(env, destination) : undefined;
   } catch {
     return undefined;
@@ -387,7 +457,7 @@ export function defaultHqIngestBaseUrl(
   }
   const ingestBaseUrl = ingestUrlFromEnv(env);
   if (ingestBaseUrl) return ingestBaseUrl;
-  const portalUrl = env.HAR_PORTAL_URL?.trim();
+  const portalUrl = envTokenPortal(env) ?? env.HAR_PORTAL_URL?.trim();
   const apiBaseUrl = apiUrlFromEnv(env);
   return portalUrl ? loginIngestBaseUrl({ portalUrl, ...(apiBaseUrl ? { apiBaseUrl } : {}) }) : undefined;
 }

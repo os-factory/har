@@ -894,7 +894,11 @@ async function handleHqStatus(argv: { json: boolean; org?: string }): Promise<vo
   }
 
   header('har kerno status');
-  if (status.envToken) info('Using HAR_PORTAL_TOKEN for this run: every chosen repository is sent with it (one org per run).');
+  if (status.envToken) {
+    info(
+      `Using HAR_PORTAL_TOKEN for this run, for the repositories sent to ${status.envTokenPortal} (set HAR_PORTAL_URL when the key is for another portal). Other portals keep their login.`,
+    );
+  }
   if (status.orgs.length === 0 && !status.envToken) {
     info('Not logged in to Kerno: nothing is sent there.');
     info('  repositories: none chosen — nothing is sent (har kerno repos add <repo> --scope usage)');
