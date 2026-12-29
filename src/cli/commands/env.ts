@@ -60,6 +60,7 @@ import {
   parseCleanupKeepPins,
   selectAutoApprovedCandidates,
 } from '../../core/cleanup-service';
+import { stopServices } from '../../core/shared-services';
 import { handleCommitGateOnboarding } from '../../core/commit-gate-onboarding';
 import {
   COMMIT_GATE_FLAG_VALUES,
@@ -626,6 +627,20 @@ export const envCommand = {
         handleArtifacts,
       )
       .command(
+        'stop-services',
+        "Stop the repo's shared services (database and other containers) once every slot is free",
+        (y: Argv) =>
+          y
+            .option('repo', { type: 'string', default: '.', describe: 'Path to the repository' })
+            .option('volumes', {
+              type: 'boolean',
+              default: false,
+              describe: 'Also delete their data (volumes); kept by default',
+            })
+            .option('json', { type: 'boolean', default: false, describe: 'Structured JSON output' }),
+        handleStopServices,
+      )
+      .command(
         'cleanup',
         'Discover stale session worktrees across registered repos and tear them down',
         (y: Argv) =>
@@ -704,7 +719,7 @@ export const envCommand = {
       )
       .demandCommand(
         1,
-        'Please specify a subcommand: init, maintain, add-plugin, add-stage, launch, recover, verify, complete, teardown, doctor, eject, adopt, status, logs, run-stage, artifacts, cleanup, runs',
+        'Please specify a subcommand: init, maintain, add-plugin, add-stage, launch, recover, verify, complete, teardown, doctor, eject, adopt, status, logs, run-stage, artifacts, stop-services, cleanup, runs',
       )
       .epilog(HAR_ENV_EPILOG),
   handler: () => {},
@@ -2080,6 +2095,38 @@ export async function handleArtifacts(argv: {
   for (const artifact of artifacts) {
     info(`${artifact.relativePath}  (${artifact.sizeBytes} bytes, ${artifact.modifiedAt})`);
   }
+}
+
+export async function handleStopServices(argv: { repo: string; volumes?: boolean; json?: boolean }): Promise<void> {
+  const result = stopServices({ repoPath: path.resolve(argv.repo), volumes: argv.volumes });
+  const code = result.status === 'in-use' || result.status === 'failed' ? 1 : 0;
+  if (argv.json) {
+    process.stdout.write(JSON.stringify(result, null, 2) + '\n');
+    return finishCommand(code);
+  }
+  switch (result.status) {
+    case 'none':
+      info('This harness has no shared services (HARNESS_INFRA_SERVICES is empty).');
+      break;
+    case 'in-use':
+      error(`Not stopped: ${result.project} is shared by slots that are still in use.`);
+      for (const slot of result.holders) {
+        info(`  slot ${slot.agentId}${slot.branch ? ` (${slot.branch})` : ''} in ${slot.harnessRoot}`);
+      }
+      info('Free them first (har env complete <id> or teardown <id>), then run this again.');
+      break;
+    case 'failed':
+      error(`Could not stop ${result.project}: ${result.error}`);
+      break;
+    case 'stopped':
+      success(`Stopped shared services: ${result.project}`);
+      info(
+        result.volumesRemoved
+          ? 'Their data was deleted. The next launch creates it again.'
+          : 'Their volumes were kept. The next launch starts them again.',
+      );
+  }
+  return finishCommand(code);
 }
 
 export async function handleCleanup(argv: {

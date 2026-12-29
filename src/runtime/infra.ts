@@ -15,7 +15,7 @@ import { pm2Argv } from '../utils/pm2';
 
 /** har_infra_enabled: service is listed in space-delimited HARNESS_INFRA_SERVICES. */
 export function infraEnabled(env: Record<string, string>, service: string): boolean {
-  const services = (env.HARNESS_INFRA_SERVICES ?? '').split(/\s+/).filter(Boolean);
+  const services = sharedServiceNames(env);
   return services.includes(service);
 }
 
@@ -298,7 +298,7 @@ export async function setupInfra(options: SetupInfraOptions): Promise<InfraPorts
   writeInfraState(harnessDir, ports);
 
   const project = composeProject(env);
-  const services = (env.HARNESS_INFRA_SERVICES ?? '').split(/\s+/).filter(Boolean);
+  const services = sharedServiceNames(env);
   const composeFile = path.join(harnessDir, 'docker-compose.agent.yml');
 
   const portEnv: NodeJS.ProcessEnv = {
@@ -413,6 +413,39 @@ export async function setupInfra(options: SetupInfraOptions): Promise<InfraPorts
   if (infraEnabled(env, 'headless-browser')) log(`  Browser:    http://localhost:${ports.AGENT_BROWSER_PORT}`);
   if (infraEnabled(env, 'mailpit')) log(`  Mailpit:    http://localhost:${ports.AGENT_MAILPIT_WEB_PORT}`);
   return ports;
+}
+
+/** The compose services this harness starts (`HARNESS_INFRA_SERVICES`). */
+export function sharedServiceNames(env: Record<string, string>): string[] {
+  return (env.HARNESS_INFRA_SERVICES ?? '').split(/\s+/).filter(Boolean);
+}
+
+/**
+ * The reverse of setupInfra: stop the shared app services and containers.
+ * Volumes stay unless `volumes`, so the next launch keeps its data. The caller
+ * checks that no slot uses them (core/shared-services.ts).
+ */
+export function stopSharedServices(options: {
+  env: Record<string, string>;
+  harnessDir: string;
+  volumes?: boolean;
+  exec?: ExecFn;
+  pm2Argv?: string[];
+}): { found: boolean; error?: string } {
+  const exec = options.exec ?? defaultExec;
+  const hasApps = fs.existsSync(path.join(options.harnessDir, 'ecosystem.shared.config.cjs'));
+  const hasContainers = sharedServiceNames(options.env).length > 0;
+  if (hasApps) {
+    // pm2 exits non-zero when none is running, which is the wanted state.
+    const [pm2Cmd, ...pm2Args] = options.pm2Argv ?? pm2Argv();
+    exec(pm2Cmd, [...pm2Args, 'delete', `/^har-${options.env.HARNESS_PROJECT_NAME}-shared-/`]);
+  }
+  if (hasContainers) {
+    const args = ['compose', '-p', composeProject(options.env), 'down', ...(options.volumes ? ['--volumes'] : [])];
+    const down = exec('docker', args);
+    if (down.code !== 0) return { found: true, error: failureTail(down) || `docker ${args.join(' ')} exited ${down.code}` };
+  }
+  return { found: hasApps || hasContainers };
 }
 
 // ── Per-slot database / bucket lifecycle (launch.sh + teardown.sh halves) ────
