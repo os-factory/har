@@ -14,7 +14,7 @@ import { purgeHqOutbox } from './hq-outbox';
 import { hqStatusHint } from './hq-upgrade';
 import { detectOtelHookFeatures, refreshAgentTelemetryRoute } from './otel-hooks';
 import { resolvePortalApi, type PortalApi } from './portal-discovery';
-import { isPortalApiKey, KERNO_INGEST_PREFIX, loginApiUrl } from './portal-hosts';
+import { isPortalApiKey, KERNO_INGEST_PREFIX, loginApiUrl, type LoginAddresses } from './portal-hosts';
 import { loginViaBrowser } from './portal-login';
 import {
   connectPortal,
@@ -40,6 +40,8 @@ export interface PortalConnectInput {
   repoPath?: string;
   /** Org the browser login preselects (`har onboard --kerno <portal>/<orgId>`). */
   org?: string;
+  /** `--api-url`: the portal's API, for this login. */
+  apiUrl?: string;
 }
 
 export interface PortalConnectResult {
@@ -64,7 +66,7 @@ const KEY_CHECK_TIMEOUT_MS = 15_000;
  * that predates the check): the key is then stored unchecked, as before.
  */
 async function orgForApiKey(
-  login: { portalUrl: string; apiBaseUrl?: string },
+  login: LoginAddresses,
   apiKey: string,
 ): Promise<{ organizationId: string; organizationName?: string } | null> {
   const apiUrl = loginApiUrl(login);
@@ -101,11 +103,10 @@ async function orgForApiKey(
   };
 }
 
-async function connectViaApiKey(portalUrl: string, apiKey: string, apiBaseUrl?: string): Promise<ConnectPortalResult> {
-  const org = await orgForApiKey({ portalUrl, ...(apiBaseUrl ? { apiBaseUrl } : {}) }, apiKey);
+async function connectViaApiKey(login: LoginAddresses, apiKey: string): Promise<ConnectPortalResult> {
+  const org = await orgForApiKey(login, apiKey);
   return connectPortal({
-    portalUrl,
-    apiBaseUrl,
+    ...login,
     workspaceId: org?.organizationId ?? workspaceIdForApiKey(apiKey),
     workspaceName: org?.organizationName,
     token: apiKey,
@@ -123,10 +124,9 @@ export async function runPortalConnect(input: PortalConnectInput): Promise<Porta
   // to that login now, so it keeps sending there rather than to the org added next.
   const before = listPortalConnections();
   if (before.length === 1) bindUnboundHqDestinations(portalConnectionKey(before[0]));
-  const api = await resolvePortalApi(input.portalUrl);
-  const connected = input.apiKey
-    ? await connectViaApiKey(input.portalUrl, input.apiKey, storedApi(api))
-    : await connectViaBrowser(input, storedApi(api));
+  const api = await resolvePortalApi(input.portalUrl, { apiUrl: input.apiUrl });
+  const login = { portalUrl: input.portalUrl, ...api.store };
+  const connected = input.apiKey ? await connectViaApiKey(login, input.apiKey) : await connectViaBrowser(input, login);
   // A new key (or a new org) must reach the hook's direct.env now, not at the next launch.
   refreshAgentTelemetryRoute();
   const key = portalConnectionKey(connected.record);
@@ -138,15 +138,13 @@ export async function runPortalConnect(input: PortalConnectInput): Promise<Porta
   };
 }
 
-/** What a login keeps of the lookup: HAR's own table is read again each time, not saved. */
-function storedApi(api: PortalApi): string | undefined {
-  return api.source === 'known' ? undefined : api.apiBaseUrl;
-}
-
-/** Ask the portal of a saved login again where its API is, and save the answer on the login. */
-export async function refreshPortalApi(record: PortalTargetRecord): Promise<{ record: PortalTargetRecord; api: PortalApi }> {
-  const api = await resolvePortalApi(record.portalUrl);
-  return { record: setPortalConnectionApi(portalConnectionKey(record), storedApi(api)) ?? record, api };
+/** Look up again where the API of a saved login's portal is, and save the answer on the login. */
+export async function refreshPortalApi(
+  record: PortalTargetRecord,
+  options: { apiUrl?: string } = {},
+): Promise<{ record: PortalTargetRecord; api: PortalApi }> {
+  const api = await resolvePortalApi(record.portalUrl, options);
+  return { record: setPortalConnectionApi(portalConnectionKey(record), api.store) ?? record, api };
 }
 
 /**
@@ -206,14 +204,13 @@ export async function refreshPortalOrgNames(records: readonly PortalTargetRecord
   );
 }
 
-async function connectViaBrowser(input: PortalConnectInput, apiBaseUrl?: string): Promise<ConnectPortalResult> {
+async function connectViaBrowser(input: PortalConnectInput, login: LoginAddresses): Promise<ConnectPortalResult> {
   const creds = await loginViaBrowser(input.portalUrl, {
     repos: listRegisteredReposForConnect(input.repoPath),
     ...(input.org ? { org: input.org } : {}),
   });
   const connected = connectPortal({
-    portalUrl: input.portalUrl,
-    apiBaseUrl,
+    ...login,
     workspaceId: creds.workspaceId,
     workspace: creds.workspace,
     workspaceSlug: creds.workspaceSlug,

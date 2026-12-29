@@ -27,7 +27,7 @@ import {
 } from '../harness/schema';
 import { getControlApiUrl, isControlEnabled } from './control-config';
 import { buildOtelHookScopes } from './destination-scopes';
-import { loginIngestBaseUrl } from './portal-hosts';
+import { KERNO_INGEST_PREFIX, loginIngestBaseUrl, type LoginAddresses } from './portal-hosts';
 import { warn } from '../utils/logging';
 import {
   getActivePortalConnection,
@@ -328,34 +328,68 @@ export function resolveDestinationHeaders(
   return headers;
 }
 
-/**
- * Default ingest base URL of an `hq` destination: `HAR_KERNO_INGEST_URL` (or
- * the 2.x `HAR_HQ_INGEST_URL`), else
- * derived from the Kerno URL (`HAR_PORTAL_URL`, else `connection`'s portal, else
- * the most recent login's): the API's `/api/har/ingest` when the login or HAR
- * knows it, else `<portal>/ingest`.
- */
-export function defaultHqIngestBaseUrl(
-  env: NodeJS.ProcessEnv = process.env,
-  connection?: Pick<PortalTargetRecord, 'portalUrl' | 'apiBaseUrl'>,
-): string | undefined {
+/** `HAR_KERNO_INGEST_URL`, or the 2.x `HAR_HQ_INGEST_URL` (with a deprecation warning, once). */
+export function ingestUrlFromEnv(env: NodeJS.ProcessEnv = process.env): string | undefined {
   if (usesLegacyHqIngestUrl(env) && !legacyIngestUrlWarned) {
     legacyIngestUrlWarned = true;
     warn(LEGACY_HQ_INGEST_URL_DEPRECATION);
   }
-  const override = env[HQ_INGEST_URL_ENV]?.trim() || env[LEGACY_HQ_INGEST_URL_ENV]?.trim();
-  if (override) return override.replace(/\/+$/, '');
+  const url = env[HQ_INGEST_URL_ENV]?.trim() || env[LEGACY_HQ_INGEST_URL_ENV]?.trim();
+  return url ? url.replace(/\/+$/, '') : undefined;
+}
+
+/** `HAR_API_URL`, without a trailing slash. */
+export function apiUrlFromEnv(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  return env.HAR_API_URL?.trim().replace(/\/+$/, '') || undefined;
+}
+
+const ignoredVariablesWarned = new Set<string>();
+
+/** Until 2.46 these variables changed where a saved login uploads. Say (once) that they no longer do. */
+function warnIgnoredVariables(env: NodeJS.ProcessEnv, login: LoginAddresses, baseUrl: string): void {
+  const api = apiUrlFromEnv(env);
+  const wanted: Array<[string, string | undefined]> = [
+    [HQ_INGEST_URL_ENV, ingestUrlFromEnv(env)],
+    ['HAR_API_URL', api ? `${api}${KERNO_INGEST_PREFIX}` : undefined],
+  ];
+  for (const [name, url] of wanted) {
+    if (!url || url === baseUrl || ignoredVariablesWarned.has(name)) continue;
+    ignoredVariablesWarned.add(name);
+    warn(
+      `${name} is set, but it only applies while logging in: uploads go to ${baseUrl}, saved on the login. To change it: har kerno connect --portal ${login.portalUrl} --api-url <url>`,
+    );
+  }
+}
+
+/**
+ * Default ingest base URL of an `hq` destination. With a login (`connection`,
+ * else the most recent one): the address saved on it, whatever the environment
+ * says, as that login's key is sent there. Without one (`HAR_PORTAL_TOKEN`, or
+ * not logged in yet): `HAR_KERNO_INGEST_URL`, else `HAR_API_URL`'s or
+ * `HAR_PORTAL_URL`'s.
+ */
+export function defaultHqIngestBaseUrl(
+  env: NodeJS.ProcessEnv = process.env,
+  connection?: LoginAddresses,
+): string | undefined {
   let login = connection;
-  if (!login) {
+  if (!login && !env.HAR_PORTAL_TOKEN?.trim()) {
     try {
       login = getActivePortalConnection() ?? undefined;
     } catch {
       login = undefined;
     }
   }
-  const envPortal = env.HAR_PORTAL_URL?.trim();
-  if (envPortal && envPortal.replace(/\/+$/, '') !== login?.portalUrl) return loginIngestBaseUrl({ portalUrl: envPortal });
-  return login ? loginIngestBaseUrl(login) : undefined;
+  if (login) {
+    const baseUrl = loginIngestBaseUrl(login);
+    warnIgnoredVariables(env, login, baseUrl);
+    return baseUrl;
+  }
+  const ingestBaseUrl = ingestUrlFromEnv(env);
+  if (ingestBaseUrl) return ingestBaseUrl;
+  const portalUrl = env.HAR_PORTAL_URL?.trim();
+  const apiBaseUrl = apiUrlFromEnv(env);
+  return portalUrl ? loginIngestBaseUrl({ portalUrl, ...(apiBaseUrl ? { apiBaseUrl } : {}) }) : undefined;
 }
 
 /**

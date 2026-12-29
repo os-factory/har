@@ -7,7 +7,7 @@ import { listRegisteredRepos, setRepoPortalSync } from './control-registry';
 import { readTelemetryPreference } from './telemetry-config';
 import { markAllRegisteredDirty } from './sync-context';
 import { includeInSyncSelection } from './control-sync-selection';
-import { loginApiUrl } from './portal-hosts';
+import { loginApiUrl, loginIngestBaseUrl, type LoginAddresses } from './portal-hosts';
 
 /**
  * The CLI's Kerno logins: one per org, as many orgs as the user logs in to
@@ -22,11 +22,8 @@ import { loginApiUrl } from './portal-hosts';
  * reading it sees no login and sends nothing to Kerno; it never sees, collapses
  * or deletes the logins kept here.
  */
-export interface PortalTargetRecord {
+export interface PortalTargetRecord extends LoginAddresses {
   alias: string;
-  portalUrl: string;
-  /** Base URL of the portal's API, as the portal gave it (`/.well-known/har.json`). Absent: a known portal, or one that did not say. */
-  apiBaseUrl?: string;
   /** Stable workspace/org id from the portal login callback. */
   workspaceId: string;
   workspaceName?: string;
@@ -347,6 +344,7 @@ export function redactPortalTargetRecord(record: PortalTargetRecord): Record<str
     key: portalConnectionKey(record),
     portalUrl: normalizePortalUrl(record.portalUrl),
     apiBaseUrl: loginApiUrl(record) ?? null,
+    ingestBaseUrl: loginIngestBaseUrl(record),
     workspaceId: record.workspaceId,
     workspaceName: record.workspaceName,
     workspaceSlug: record.workspaceSlug,
@@ -370,9 +368,7 @@ export interface ConnectPortalResult {
  * Save a login. Logging in to an org already saved refreshes its tokens and
  * keeps the rest; logging in to another org adds it next to the others.
  */
-export function connectPortal(input: {
-  portalUrl: string;
-  apiBaseUrl?: string;
+export function connectPortal(input: LoginAddresses & {
   workspaceId?: string;
   workspace?: string;
   workspaceSlug?: string;
@@ -400,7 +396,8 @@ export function connectPortal(input: {
   const record: PortalTargetRecord = {
     alias: previous?.alias ?? deriveTargetAlias(input, taken),
     portalUrl,
-    ...(input.apiBaseUrl ? { apiBaseUrl: input.apiBaseUrl } : {}),
+    ...(input.apiBaseUrl ? { apiBaseUrl: input.apiBaseUrl, apiBaseSource: input.apiBaseSource } : {}),
+    ...(input.ingestBaseUrl ? { ingestBaseUrl: input.ingestBaseUrl } : {}),
     workspaceId,
     workspaceName: input.workspaceName ?? input.workspace,
     workspaceSlug: input.workspaceSlug ?? input.workspace,
@@ -443,13 +440,19 @@ export function setPortalConnectionName(identityKey: string, workspaceName: stri
   return orgs[index];
 }
 
-/** Save where the portal's API is on the login `identityKey` names (undefined: the known one, or none). */
-export function setPortalConnectionApi(identityKey: string, apiBaseUrl: string | undefined): PortalTargetRecord | null {
+/** Save the addresses of the login `identityKey` names (none: the known API, or a guess). */
+export function setPortalConnectionApi(
+  identityKey: string,
+  { apiBaseUrl, apiBaseSource, ingestBaseUrl }: Omit<LoginAddresses, 'portalUrl'>,
+): PortalTargetRecord | null {
   const orgs = readOrgs();
   const index = orgs.findIndex((record) => portalConnectionKey(record) === identityKey);
   if (index < 0) return null;
-  if (orgs[index].apiBaseUrl === apiBaseUrl) return orgs[index];
-  orgs[index] = { ...orgs[index], apiBaseUrl, updatedAt: new Date().toISOString() };
+  const current = orgs[index];
+  if (current.apiBaseUrl === apiBaseUrl && current.apiBaseSource === apiBaseSource && current.ingestBaseUrl === ingestBaseUrl) {
+    return current;
+  }
+  orgs[index] = { ...current, apiBaseUrl, apiBaseSource, ingestBaseUrl, updatedAt: new Date().toISOString() };
   writeOrgs(orgs);
   return orgs[index];
 }

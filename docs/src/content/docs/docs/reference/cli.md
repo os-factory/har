@@ -892,7 +892,7 @@ are off), `1` otherwise, one warning line per problem. `--json` prints the resul
 ## `har kerno`
 
 ```bash
-har kerno connect [--portal <url>] [--org <org id>] [--api-key <key>] [--repo <path|url>]... [--scope off|usage|outline|full] [--content none|redacted|masked|raw] [--no-backfill] [--yes] [--json]
+har kerno connect [--portal <url>] [--api-url <url>] [--org <org id>] [--api-key <key>] [--repo <path|url>]... [--scope off|usage|outline|full] [--content none|redacted|masked|raw] [--no-backfill] [--yes] [--json]
 har kerno repos [list] [--org <org>] [--json]
 har kerno repos add [<path|url>...] [--org <org>] [--scope off|usage|outline|full] [--content none|redacted|masked|raw] [--no-backfill] [--yes] [--json]
 har kerno repos move [<path|url>...] --org <org> [--scope off|usage|outline|full] [--content none|redacted|masked|raw] [--no-backfill] [--json]
@@ -942,6 +942,21 @@ that portal saved, else `<portal>/ingest`, with a warning that this is a guess.
 Running `connect` again, or picking an org already logged in, asks the portal again
 and says when the address uploads go to changes, also when that address was set by hand
 with `har telemetry destination add --base-url`. `status` shows each login's API.
+
+`--api-url <url>` gives the API address instead, for this login only. Three variables
+do something close, each in one place:
+
+| Variable | Applies to |
+|---|---|
+| `HAR_PORTAL_URL` | the portal `connect` logs in to when `--portal` is absent, and the portal of `HAR_PORTAL_TOKEN` |
+| `HAR_API_URL` | the API of the login `connect` is making (`--api-url` wins), and of `HAR_PORTAL_TOKEN` |
+| `HAR_KERNO_INGEST_URL` | the upload address of the login `connect` is making (`--api-url` wins), and of `HAR_PORTAL_TOKEN` |
+
+`connect` says when an address comes from a variable, and saves it on that login. None of
+them changes a login already saved, so one portal's key never goes to another portal:
+`repos add` and `repos move` use the login's own address, and warn when a variable that
+used to change it is set. `har env doctor` warns when a login uploads to the host of
+another login's portal, with the `connect` command that corrects it.
 
 `connect` logs in with browser SSO, to the production portal unless `--portal`,
 `HAR_PORTAL_URL` or the saved login names another (`--api-key` stores a key
@@ -1220,8 +1235,8 @@ Mission Control is in the list by default while it is enabled; `remove mission-c
 keeps its entry, disabled, so it does not come back. A 2.0 prerelease
 `telemetry.json` is migrated on first read (renamed `telemetry.json.migrated`).
 
-- `--preset kerno` (2.x: `hq`, still accepted) takes the ingest base URL from `--base-url`, `HAR_KERNO_INGEST_URL` (2.x: `HAR_HQ_INGEST_URL`), or
-  the Kerno connection. The ingest key is never stored in the list: it is read at send
+- `--preset kerno` (2.x: `hq`, still accepted) takes the ingest base URL from `--base-url`, the Kerno connection, or, when not
+  logged in, `HAR_KERNO_INGEST_URL` (2.x: `HAR_HQ_INGEST_URL`). The ingest key is never stored in the list: it is read at send
   time from `HAR_PORTAL_TOKEN` or the connection (`har kerno connect`), sent as
   `Authorization: Bearer …`, and handed to otel-hook only as an `env:` header reference
   whose value lives in `~/.har/otel-hooks/direct.env` (mode `0600`). An `hq`

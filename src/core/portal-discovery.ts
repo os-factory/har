@@ -1,25 +1,33 @@
 import { PORTAL_DOCUMENT_PATH, PortalDocumentSchema } from '../harness/schema';
 import { HarUsageError } from './expected-errors';
-import { knownKernoApiUrl } from './portal-hosts';
+import { knownKernoApiUrl, type LoginAddresses } from './portal-hosts';
 import { listPortalConnections, normalizePortalUrl } from './portal-targets';
+import { apiUrlFromEnv, ingestUrlFromEnv } from './telemetry-destinations';
 
 /**
- * Where a portal's API is: what the portal itself says at
- * `/.well-known/har.json`, else the hosts HAR knows, else what an earlier login
- * to that portal found. Never sends a credential.
+ * Where the API of the portal being logged in to is: `--api-url`, `HAR_API_URL`,
+ * what the portal itself says at `/.well-known/har.json`, the hosts HAR knows,
+ * then what an earlier login to that portal found. Never sends a credential.
  */
 
 const DISCOVERY_TIMEOUT_MS = 3_000;
 const MAX_DOCUMENT_BYTES = 64 * 1024;
 const MAX_REDIRECTS = 3;
 
-/** `portal`: its document. `known`: HAR's own table. `saved`: an earlier login to it. `none`: nobody says. */
-export type PortalApiSource = 'portal' | 'known' | 'saved' | 'none';
+/**
+ * `flag`: `--api-url`. `env`: `HAR_API_URL`. `portal`: its document. `known`:
+ * HAR's own table. `saved`: an earlier login to it. `none`: nobody says.
+ */
+export type PortalApiSource = 'flag' | 'env' | 'portal' | 'known' | 'saved' | 'none';
 
 export interface PortalApi {
   /** Without a trailing slash; undefined when `source` is `none`. */
   apiBaseUrl?: string;
   source: PortalApiSource;
+  /** `HAR_KERNO_INGEST_URL`: where this login uploads, whatever its API. */
+  ingestBaseUrl?: string;
+  /** What the login keeps. HAR's own table is read again each time, not saved. */
+  store: Omit<LoginAddresses, 'portalUrl'>;
   /** Why the portal's document was not used, when it was not. */
   detail?: string;
 }
@@ -112,16 +120,41 @@ export async function discoverPortalApi(
   return { apiBaseUrl: parseApiBaseUrl(parsed.data.apiBaseUrl, `${portalUrl}${PORTAL_DOCUMENT_PATH}`) };
 }
 
-/** Where the API of `portalUrl` is, in order: its document, HAR's table, an earlier login to it. */
-export async function resolvePortalApi(portalUrl: string, fetchImpl: typeof fetch = fetch): Promise<PortalApi> {
-  const discovered = await discoverPortalApi(portalUrl, fetchImpl);
-  if ('apiBaseUrl' in discovered) return { apiBaseUrl: discovered.apiBaseUrl, source: 'portal' };
+/**
+ * Where the login being made to `portalUrl` finds its API (see the top of this
+ * file for the order). The variables apply here and nowhere else: what they give
+ * is saved on this login, and a later login without them looks again.
+ */
+export async function resolvePortalApi(
+  portalUrl: string,
+  options: { apiUrl?: string; env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch } = {},
+): Promise<PortalApi> {
+  if (options.apiUrl) {
+    const apiBaseUrl = parseApiBaseUrl(options.apiUrl, '--api-url');
+    return { apiBaseUrl, source: 'flag', store: { apiBaseUrl, apiBaseSource: 'flag' } };
+  }
+  const env = options.env ?? process.env;
+  const ingestBaseUrl = ingestUrlFromEnv(env);
+  const upload = ingestBaseUrl ? { ingestBaseUrl } : {};
+  const fromEnv = apiUrlFromEnv(env);
+  if (fromEnv) {
+    return { apiBaseUrl: fromEnv, source: 'env', ...upload, store: { apiBaseUrl: fromEnv, apiBaseSource: 'env', ...upload } };
+  }
+  const discovered = await discoverPortalApi(portalUrl, options.fetchImpl ?? fetch);
+  if ('apiBaseUrl' in discovered) {
+    const { apiBaseUrl } = discovered;
+    return { apiBaseUrl, source: 'portal', ...upload, store: { apiBaseUrl, apiBaseSource: 'portal', ...upload } };
+  }
   const { detail } = discovered;
   const known = knownKernoApiUrl(portalUrl);
-  if (known) return { apiBaseUrl: known, source: 'known', detail };
+  if (known) return { apiBaseUrl: known, source: 'known', detail, ...upload, store: upload };
   const saved = listPortalConnections()
     .filter((record) => record.portalUrl === normalizePortalUrl(portalUrl))
     .reverse()
-    .find((record) => record.apiBaseUrl)?.apiBaseUrl;
-  return saved ? { apiBaseUrl: saved, source: 'saved', detail } : { source: 'none', detail };
+    .find((record) => record.apiBaseUrl && record.apiBaseSource !== 'env');
+  if (saved?.apiBaseUrl) {
+    const { apiBaseUrl, apiBaseSource } = saved;
+    return { apiBaseUrl, source: 'saved', detail, ...upload, store: { apiBaseUrl, apiBaseSource, ...upload } };
+  }
+  return { source: 'none', detail, ...upload, store: upload };
 }
