@@ -16,6 +16,7 @@ import {
   type RunLineGateResult,
 } from '../../core/lines';
 import { dim, divider, error, header, info, success, warn } from '../../utils/logging';
+import { reportIgnoredHarnessPaths } from '../ignored-harness';
 import { LINE_SCOPES, lineScopeAudience, type LineScope } from '../../harness/line-scope';
 import { noteSessionWorktreeRedirect } from '../session-worktree-note';
 import { noteDeprecatedLineCommand, noteDeprecatedLineFlag } from '../deprecated-names';
@@ -69,6 +70,7 @@ function handleLineCreate(argv: {
     console.error('');
     console.error(`  Docs: ${result.lineDirRel}/README.md`);
     console.error('');
+    if (reportIgnoredHarnessPaths(repoPath)) return finishCommand(1);
   } catch (err: unknown) {
     return finishWithError(err);
   }
@@ -109,6 +111,7 @@ function handleLineAdd(argv: {
       console.error(`    ${step}`);
     }
     console.error('');
+    if (reportIgnoredHarnessPaths(repoPath)) return finishCommand(1);
   } catch (err: unknown) {
     return finishWithError(err);
   }

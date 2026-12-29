@@ -34,6 +34,7 @@ import {
   unmetNodeRequirements,
 } from './node-toolchain';
 import { findPathNode, probeNodeVersion } from '../utils/node-installs';
+import { ignoredHarnessPathFix, listHarnessPathsIgnoredByRepo } from '../core/worktree-untracked';
 
 /**
  * `har env doctor` — harness contract validation (#232).
@@ -58,6 +59,7 @@ export type DoctorCheckId =
   | 'ejected-runtime'
   | 'factory-lines'
   | 'node-toolchain'
+  | 'ignored-files'
   /** Added by `core/telemetry-health.ts` for `har env doctor`; runDoctor itself never reports it. */
   | 'telemetry-destinations'
   | 'ingest-destinations';
@@ -172,6 +174,7 @@ const CHECK_LABELS: Record<HarnessDoctorCheckId, string> = {
   'ejected-runtime': 'ejected runtime (user-owned)',
   'factory-lines': 'only the verify pipeline joins verify',
   'node-toolchain': 'Node toolchain satisfies engines',
+  'ignored-files': 'no HAR files hidden by the repo\'s ignore rules',
 };
 
 /** Legacy helper functions whose presence marks a pre-1.0 harness.env. */
@@ -716,9 +719,10 @@ export function runDoctor(repoPath: string, options: DoctorOptions = {}): Doctor
       if (!program) {
         findings.push({
           check: 'factory-lines',
-          severity: 'warning',
+          // BE-4015: without the verify pipeline, verify has nothing to run.
+          severity: line.id === VERIFY_LINE_ID && line.scope === 'team' ? 'error' : 'warning',
           file: line.programPath,
-          message: `pipeline "${line.id}" is in ${ledgerFile} but its program is missing or invalid`,
+          message: `pipeline "${line.id}" is in ${ledgerFile} but its program is missing or invalid${line.id === VERIFY_LINE_ID && line.scope === 'team' ? ', so verify runs no stage' : ''}`,
           remedy: `Reinstall it (\`har pipeline add ${line.id}${line.scope === 'personal' ? ' --personal' : ''}\`) or drop the entry from ${ledgerFile}`,
         });
         continue;
@@ -756,6 +760,18 @@ export function runDoctor(repoPath: string, options: DoctorOptions = {}): Doctor
         }
       }
     }
+  }
+
+  // HAR files the repo's own ignore rules hide are never committed, so slots
+  // and teammates never get them (BE-4015).
+  for (const hidden of listHarnessPathsIgnoredByRepo(repoPath)) {
+    findings.push({
+      check: 'ignored-files',
+      severity: 'error',
+      file: hidden.path,
+      message: `${hidden.path} is hidden by "${hidden.pattern}" (${hidden.source}:${hidden.line}), so git never commits it and a slot starts without it`,
+      remedy: `${ignoredHarnessPathFix(hidden)} Then commit it.`,
+    });
   }
 
   // 13. Node toolchain vs the harness's declared Node requirements.
