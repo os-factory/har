@@ -101,7 +101,10 @@ checkout's copy is used only when the slot has no `.har/stages.json`).
   `har hooks install` also runs `git factory setup`, which adds a fetch refspec that
   brings the remote's notes into the tracking ref
   `refs/notes/remotes/<remote>/factory` (never over your own `refs/notes/factory`),
-  and sets `notes.rewriteRef` so notes survive rebase and amend. When `git-factory` is missing, HAR prints a one-line hint.
+  and sets `notes.rewriteRef` so notes survive a rebase. HAR also sets `notes.rewrite.amend false`
+  (when `refs/notes/factory` is the only rewritten ref and the repo has no value of its own):
+  an amended commit gets its own proof from the `post-commit` hook, and git copying the old
+  note onto it would make the note unreadable. When `git-factory` is missing, HAR prints a one-line hint.
 - **`notes+trailers`** does the same, and adds a `commit-msg` hook that writes
   `Factory-Run` and `Factory-Attestation` trailers on commits of a verified tree,
   plus a `Work-Unit` trailer when the verify ran in a slot bound to a work unit
@@ -129,7 +132,7 @@ removes what HAR added for proofs, printing each item:
 
 - the notes fetch refspec of each remote (`+refs/notes/factory:refs/notes/remotes/<remote>/factory`,
   or an older one into `refs/notes/factory`);
-- `notes.rewriteRef` for `refs/notes/factory`;
+- `notes.rewriteRef` for `refs/notes/factory`, and HAR's `notes.rewrite.amend false`;
 - the `commit-msg` trailer hook: HAR's worker, and HAR's block in the `commit-msg` git
   runs or in husky's `.husky/commit-msg` (the rest of that file is kept).
 

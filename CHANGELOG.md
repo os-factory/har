@@ -1,3 +1,156 @@
+## [2.45.0](https://github.com/os-factory/har/compare/v2.44.0...v2.45.0) (2026-12-29)
+
+### Features
+
+* **plugins:** add the Bombadil plugin ([#855](https://github.com/os-factory/har/issues/855)) ([b446c03](https://github.com/os-factory/har/commit/b446c03c80f2f71571df8e35ee6f8974ca630b1d))
+
+## [2.44.0](https://github.com/os-factory/har/compare/v2.43.0...v2.44.0) (2026-12-28)
+
+### Features
+
+* **plugins:** add the Selenium plugin ([#854](https://github.com/os-factory/har/issues/854)) ([d131e9e](https://github.com/os-factory/har/commit/d131e9e1ea2ec752cb9177063312f80346560959))
+
+## [2.43.0](https://github.com/os-factory/har/compare/v2.42.0...v2.43.0) (2026-12-28)
+
+### Features
+
+* add OWASP Dependency-Check plugin ([#853](https://github.com/os-factory/har/issues/853)) ([fa5230f](https://github.com/os-factory/har/commit/fa5230f1e968aabca553e784ae14ebd901d495a4))
+
+## [2.42.0](https://github.com/os-factory/har/compare/v2.41.0...v2.42.0) (2026-12-28)
+
+### Features
+
+* add Kyverno plugin ([#852](https://github.com/os-factory/har/issues/852)) ([f52b638](https://github.com/os-factory/har/commit/f52b638bb35e3f81c35f9ed4ffab6082110d93db))
+
+## [2.41.0](https://github.com/os-factory/har/compare/v2.40.0...v2.41.0) (2026-12-28)
+
+### Features
+
+* add SpotBugs plugin ([#850](https://github.com/os-factory/har/issues/850)) ([efd8579](https://github.com/os-factory/har/commit/efd8579c14db9a1aab41607fcb23c1455866adf6))
+
+## [2.40.0](https://github.com/os-factory/har/compare/v2.39.0...v2.40.0) (2026-12-27)
+
+### Features
+
+* add JaCoCo plugin ([#848](https://github.com/os-factory/har/issues/848)) ([cf6d014](https://github.com/os-factory/har/commit/cf6d014eb7ed45b4f92f61b83c2535a0117a4f9a))
+
+## [2.39.0](https://github.com/os-factory/har/compare/v2.38.0...v2.39.0) (2026-12-27)
+
+### Features
+
+* **sonarcloud:** support SonarQube Server, Maven and Gradle, and the sonarqube name ([#847](https://github.com/os-factory/har/issues/847)) ([1133a2b](https://github.com/os-factory/har/commit/1133a2bcee0a78b9aea604dbf87ea2c3020e5dc4))
+
+## [2.38.0](https://github.com/os-factory/har/compare/v2.37.0...v2.38.0) (2026-12-26)
+
+### Features
+
+* **plugins:** add the ast-grep plugin, the repo's own structural code rules ([#846](https://github.com/os-factory/har/issues/846)) ([c9fdb35](https://github.com/os-factory/har/commit/c9fdb35815ea9188473c73bc4f8e1b2a11c4764e)), closes [#14199](https://github.com/os-factory/har/issues/14199)
+
+## [2.37.0](https://github.com/os-factory/har/compare/v2.36.0...v2.37.0) (2026-12-26)
+
+### Features
+
+* **plugins:** add the Squawk plugin, unsafe Postgres migrations a change adds ([#845](https://github.com/os-factory/har/issues/845)) ([76f14e4](https://github.com/os-factory/har/commit/76f14e4f011314e016668ea155d2ac20fbdab686)), closes [#7527](https://github.com/os-factory/har/issues/7527) [#7970](https://github.com/os-factory/har/issues/7970) [#211](https://github.com/os-factory/har/issues/211)
+
+## [2.36.0](https://github.com/os-factory/har/compare/v2.35.0...v2.36.0) (2026-12-26)
+
+### Features
+
+* **plugins:** add the TFLint plugin, Terraform lint with the repo's rulesets ([#844](https://github.com/os-factory/har/issues/844)) ([e0680a7](https://github.com/os-factory/har/commit/e0680a7392317d4ce8e434289163d3f038c111c3)), closes [#2519](https://github.com/os-factory/har/issues/2519) [#2512](https://github.com/os-factory/har/issues/2512) [#2522](https://github.com/os-factory/har/issues/2522) [#1327](https://github.com/os-factory/har/issues/1327)
+
+## [2.35.0](https://github.com/os-factory/har/compare/v2.34.0...v2.35.0) (2026-12-26)
+
+### Features
+
+* **plugins:** add the Kubescape plugin, Kubernetes posture scan with CI's thresholds ([#843](https://github.com/os-factory/har/issues/843)) ([cc73e66](https://github.com/os-factory/har/commit/cc73e66d4797e8860400f90e7032398f562cbbb4)), closes [#911](https://github.com/os-factory/har/issues/911)
+
+## [2.34.0](https://github.com/os-factory/har/compare/v2.33.0...v2.34.0) (2026-12-26)
+
+### Features
+
+* **plugins:** add the oasdiff plugin, breaking OpenAPI changes against the base branch ([#842](https://github.com/os-factory/har/issues/842)) ([d7a50ac](https://github.com/os-factory/har/commit/d7a50ac39d44bb2106a8e67fcf33325fc850fcdc)), closes [#34346](https://github.com/os-factory/har/issues/34346) [#34350](https://github.com/os-factory/har/issues/34350) [#15849](https://github.com/os-factory/har/issues/15849) [#15335](https://github.com/os-factory/har/issues/15335)
+
+## [2.33.0](https://github.com/os-factory/har/compare/v2.32.0...v2.33.0) (2026-12-26)
+
+### Features
+
+* **plugins:** add the buf plugin, protobuf lint, format and breaking-change check ([#841](https://github.com/os-factory/har/issues/841)) ([e21bfe4](https://github.com/os-factory/har/commit/e21bfe45819af1cc663ab40bb4f010ecfeae822b)), closes [#14749](https://github.com/os-factory/har/issues/14749) [#14853](https://github.com/os-factory/har/issues/14853)
+
+## [2.32.0](https://github.com/os-factory/har/compare/v2.31.0...v2.32.0) (2026-12-26)
+
+### Features
+
+* **plugins:** add the Conftest plugin, the repo's own Rego policies on config files ([#840](https://github.com/os-factory/har/issues/840)) ([35903f4](https://github.com/os-factory/har/commit/35903f4ba970c01c1a21c07f1cf61eeea4861077))
+
+## [2.31.0](https://github.com/os-factory/har/compare/v2.30.9...v2.31.0) (2026-12-23)
+
+### Features
+
+* **hooks:** name pushed commits that have no proof ([#808](https://github.com/os-factory/har/issues/808)) ([6daa52c](https://github.com/os-factory/har/commit/6daa52cee52a084309c739b21540621b5596a121))
+* **hooks:** name the files that differ from the last passing verify ([#800](https://github.com/os-factory/har/issues/800)) ([2d582f6](https://github.com/os-factory/har/commit/2d582f6bef37474a807b676fcfabfaab4c715016)), closes [#777](https://github.com/os-factory/har/issues/777)
+
+### Bug Fixes
+
+* **harness:** keep record folders out of git without editing .har/.gitignore ([#794](https://github.com/os-factory/har/issues/794)) ([adc8bbc](https://github.com/os-factory/har/commit/adc8bbc24b08dfc99b8ba68efbd8c5779ee382cc))
+* **stages:** run stage commands in a non-login shell ([#804](https://github.com/os-factory/har/issues/804)) ([1787ab0](https://github.com/os-factory/har/commit/1787ab00e5538f62198047da93f8d628451c45d6))
+* **toolchain:** pick Node from package.json devEngines.runtime ([#799](https://github.com/os-factory/har/issues/799)) ([f90a446](https://github.com/os-factory/har/commit/f90a446dd91df6250e4271359da26d5f9e79e1ac))
+* **verify:** run slot stages with the slot's own harness.env ([#803](https://github.com/os-factory/har/issues/803)) ([0b80bfc](https://github.com/os-factory/har/commit/0b80bfc135900aab3e4c668a2e30e79adce1ce11)), closes [#611](https://github.com/os-factory/har/issues/611)
+
+## [2.30.9](https://github.com/os-factory/har/compare/v2.30.8...v2.30.9) (2026-12-23)
+
+### Bug Fixes
+
+* **nuclei:** guide drops the shipped templates list when CI picks none ([#839](https://github.com/os-factory/har/issues/839)) ([b4f6c53](https://github.com/os-factory/har/commit/b4f6c53e361274d30ce8c95affce57dcce6aed9b)), closes [#838](https://github.com/os-factory/har/issues/838)
+
+## [2.30.8](https://github.com/os-factory/har/compare/v2.30.7...v2.30.8) (2026-12-23)
+
+### Bug Fixes
+
+* **codeql:** leave HAR's slot file out of the scan, and take the version from CI's log ([#831](https://github.com/os-factory/har/issues/831)) ([c908f10](https://github.com/os-factory/har/commit/c908f10efbf227ae085705c1f49bd984fbd06087)), closes [#830](https://github.com/os-factory/har/issues/830)
+* **shellcheck:** check named files whatever their extension, and skip symlinks ([#835](https://github.com/os-factory/har/issues/835)) ([072c675](https://github.com/os-factory/har/commit/072c67575b7de2ee442d190e246d037a6837b46c)), closes [#834](https://github.com/os-factory/har/issues/834)
+
+## [2.30.7](https://github.com/os-factory/har/compare/v2.30.6...v2.30.7) (2026-12-23)
+
+### Bug Fixes
+
+* **osv-scanner:** drop --all-packages and raise the memory default to 4096 ([#827](https://github.com/os-factory/har/issues/827)) ([3d64779](https://github.com/os-factory/har/commit/3d64779f2993b5ee5c21eb1cfca941bb532ced71)), closes [#826](https://github.com/os-factory/har/issues/826)
+
+## [2.30.6](https://github.com/os-factory/har/compare/v2.30.5...v2.30.6) (2026-12-23)
+
+### Bug Fixes
+
+* **grype:** stop when a Go repo is scanned without the Go toolchain ([#825](https://github.com/os-factory/har/issues/825)) ([0bdba68](https://github.com/os-factory/har/commit/0bdba68efaa1f0442441db0a8803aff257b3d2c1)), closes [#824](https://github.com/os-factory/har/issues/824)
+
+## [2.30.5](https://github.com/os-factory/har/compare/v2.30.4...v2.30.5) (2026-12-23)
+
+### Bug Fixes
+
+* **checkov:** report external Terraform modules that an offline scan skips ([#823](https://github.com/os-factory/har/issues/823)) ([efefcb7](https://github.com/os-factory/har/commit/efefcb72b44970d182f02cb38549b860d565f723)), closes [#822](https://github.com/os-factory/har/issues/822)
+
+## [2.30.4](https://github.com/os-factory/har/compare/v2.30.3...v2.30.4) (2026-12-23)
+
+### Bug Fixes
+
+* **codeql:** refuse a missing config file and read .har/ configs from the main checkout ([#821](https://github.com/os-factory/har/issues/821)) ([58870f5](https://github.com/os-factory/har/commit/58870f5a41d4785f463ef63b030a1bad193051e7)), closes [#820](https://github.com/os-factory/har/issues/820)
+
+## [2.30.3](https://github.com/os-factory/har/compare/v2.30.2...v2.30.3) (2026-12-23)
+
+### Bug Fixes
+
+* **shellcheck:** clearer over-memory error, and a limit in the guide that works ([#819](https://github.com/os-factory/har/issues/819)) ([d919bcd](https://github.com/os-factory/har/commit/d919bcd13cf64e228c0795a37ebd230474a94f92)), closes [#818](https://github.com/os-factory/har/issues/818)
+
+## [2.30.2](https://github.com/os-factory/har/compare/v2.30.1...v2.30.2) (2026-12-23)
+
+### Bug Fixes
+
+* **plugins:** read the documented health-check setting in Cypress and Playwright ([#790](https://github.com/os-factory/har/issues/790)) ([2021581](https://github.com/os-factory/har/commit/202158139d0bb15e6f2ad4d8b8e37cfa162a8df4)), closes [#785](https://github.com/os-factory/har/issues/785)
+
+## [2.30.1](https://github.com/os-factory/har/compare/v2.30.0...v2.30.1) (2026-12-23)
+
+### Bug Fixes
+
+* **plugin-ready:** expand ${WORK_DIR} in sample case env ([#792](https://github.com/os-factory/har/issues/792)) ([5a7d57a](https://github.com/os-factory/har/commit/5a7d57ad714b70259d98786ccb4d5dbbc1ce696c))
+
 ## [2.30.0](https://github.com/os-factory/har/compare/v2.29.0...v2.30.0) (2026-12-22)
 
 ### Features

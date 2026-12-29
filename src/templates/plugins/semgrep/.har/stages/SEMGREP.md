@@ -17,7 +17,7 @@ runs it automatically once it is listed in the verify plan (the `verify` line, o
 har env verify 1 --full
 ```
 
-Reports land under `.har/artifacts/sast/` in the **main repo root** (not the worktree):
+Reports land under `.har/artifacts/sast/` in the slot's work dir:
 
 | File | Contents |
 |------|----------|

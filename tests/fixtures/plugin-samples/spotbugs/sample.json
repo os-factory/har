@@ -1,0 +1,201 @@
+{
+ "profile": "default",
+ "cases": [
+  {
+   "kind": "pass",
+   "name": "Maven: a pom that binds the check goal and has no bugs passes",
+   "env": {},
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "SpotBugs found no bugs in 1 class\"",
+     "\"check_from\": \"spotbugs:check\"",
+     "\"command\": \"mvn -B -ntp verify -DskipTests\"",
+     "target/spotbugsXml\\.xml"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "Maven: a null dereference fails the check",
+   "setup": "cp extra/Names.java src/main/java/demo/",
+   "env": {},
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "SpotBugs found 2 bugs the build fails on",
+     "High NP_ALWAYS_NULL: Null pointer dereference of name in demo\\.Names\\.length\\(String\\) \\(demo/Names\\.java:8\\)",
+     "\"bugs_count\": 2"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "Maven: with no check execution the stage runs spotbugs:check directly",
+   "setup": "perl -0pi -e 's{<executions>.*?</executions>}{}s' pom.xml && cp extra/Names.java src/main/java/demo/",
+   "env": {},
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "\"command\": \"mvn -B -ntp compile spotbugs:check\"",
+     "NP_ALWAYS_NULL"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "Maven: failOnError false lets the build pass and the bugs are still reported",
+   "setup": "perl -0pi -e 's{</executions>}{</executions><configuration><failOnError>false</failOnError></configuration>}' pom.xml && cp extra/Names.java src/main/java/demo/",
+   "env": {},
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "SpotBugs reported 2 bugs, and the repo's SpotBugs settings let the build pass",
+     "NP_ALWAYS_NULL"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "Maven: a compile error is an error before SpotBugs runs",
+   "setup": "perl -pi -e 's/return price/return prize/' src/main/java/demo/Prices.java",
+   "env": {},
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "before SpotBugs could check it",
+     "maven-compiler-plugin"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "HARNESS_SPOTBUGS_COMMAND that skips SpotBugs runs no check",
+   "env": {
+    "HARNESS_SPOTBUGS_COMMAND": "mvn -B -ntp compile"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "\"command_from\": \"HARNESS_SPOTBUGS_COMMAND\"",
+     "the build ran no SpotBugs check"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "Gradle: spotbugsMain with no bugs passes",
+   "setup": "rm pom.xml && mv gradle-build/* . && rmdir gradle-build",
+   "env": {},
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "SpotBugs found no bugs",
+     "\"check_from\": \"spotbugs gradle task\"",
+     "\"build_tool\": \"gradle\""
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "Gradle: a null dereference fails spotbugsMain, read from the console",
+   "setup": "rm pom.xml && mv gradle-build/* . && rmdir gradle-build && cp extra/Names.java src/main/java/demo/",
+   "env": {},
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "SpotBugs found 2 bugs the build fails on",
+     "High NP: Null pointer dereference of name in demo\\.Names\\.length\\(String\\) \\(Names\\.java:8\\)"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "Gradle: with the XML report enabled the bugs come from the report",
+   "setup": "rm pom.xml && mv gradle-build/* . && rmdir gradle-build && cp extra/Names.java src/main/java/demo/ && printf 'spotbugsMain { reports { xml { required = true } } }\\n' >> build.gradle",
+   "env": {},
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "High NP_ALWAYS_NULL: Null pointer dereference of name in demo\\.Names\\.length\\(String\\) \\(demo/Names\\.java:8\\)",
+     "build/reports/spotbugs/main\\.xml"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "Gradle: with only an HTML report the stage names the file that lists the bugs",
+   "setup": "rm pom.xml && mv gradle-build/* . && rmdir gradle-build && cp extra/Names.java src/main/java/demo/ && printf 'spotbugsMain { reports { html { required = true } } }\\n' >> build.gradle",
+   "env": {},
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "the bugs are in build/reports/spotbugs/main\\.html"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "Gradle: ignoreFailures lets the build pass and the bugs are still reported",
+   "setup": "rm pom.xml && mv gradle-build/* . && rmdir gradle-build && cp extra/Names.java src/main/java/demo/ && printf 'spotbugs { ignoreFailures = true }\\n' >> build.gradle",
+   "env": {},
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "SpotBugs reported 2 bugs, and the repo's SpotBugs settings let the build pass"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "Gradle: a build without the SpotBugs plugin is an error naming the missing task",
+   "setup": "rm pom.xml && mv gradle-build/* . && rmdir gradle-build && perl -ni -e 'print unless /spotbugs/' build.gradle",
+   "env": {},
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "before SpotBugs could check it",
+     "spotbugsMain"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "no Java build at the top of the work dir is refused",
+   "setup": "rm pom.xml",
+   "env": {},
+   "expect": {
+    "exit": 1,
+    "match": [
+     "no pom\\.xml or Gradle build at the top of the work dir"
+    ]
+   }
+  },
+  {
+   "kind": "tool-missing",
+   "name": "mvn is not installed",
+   "setup": "printf '#!/bin/sh\\necho \"mvn: command not found\" >&2\\nexit 127\\n' > \"$SHIM/mvn\" && chmod +x \"$SHIM/mvn\"",
+   "env": {},
+   "run": "direct",
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "the build command was not found: mvn -B -ntp verify -DskipTests"
+    ]
+   }
+  }
+ ]
+}

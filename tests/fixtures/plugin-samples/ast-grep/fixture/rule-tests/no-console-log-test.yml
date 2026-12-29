@@ -1,0 +1,5 @@
+id: no-console-log
+valid:
+  - log.info("ready")
+invalid:
+  - console.log("ready")

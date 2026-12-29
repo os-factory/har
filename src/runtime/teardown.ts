@@ -3,10 +3,19 @@ import * as path from 'path';
 import * as os from 'os';
 import { readHarnessEnv } from '../harness/env';
 import { getHarnessDir, resolveHarnessRoot } from '../harness/manifest';
-import { readSlotRegistry, removeSlotRegistry } from '../core/slot-registry';
+import { listSlotRegistryEntries, readSlotRegistry, removeSlotRegistry } from '../core/slot-registry';
 import { resolveSlotWorktreePath } from '../core/slot-worktree';
+import { saveSlotArtifacts } from '../core/saved-artifacts';
 import { defaultExec, ExecFn, LogFn } from './exec';
-import { dropAgentDatabase, infraEnabled, infraPortDefault, removeMinioBucket, HttpRequestFn } from './infra';
+import {
+  composeProject,
+  dropAgentDatabase,
+  infraEnabled,
+  infraPortDefault,
+  removeMinioBucket,
+  sharedServiceNames,
+  HttpRequestFn,
+} from './infra';
 import { deleteAgentProcesses } from './process';
 import { defaultGit, GitRunner, removeSessionWorktree } from './worktree';
 import { detectProcessManager } from './launch';
@@ -116,6 +125,15 @@ export async function teardownSession(options: TeardownSessionOptions): Promise<
     for (const file of generated(dir)) fs.rmSync(file, { force: true });
   }
 
+  // The slot's reports go with its work dir: save the ones no verify saved.
+  if (ownsWorktree) {
+    const saved = saveSlotArtifacts({ harnessRoot: repoRoot, workDir: discoveredWorktree ?? workDir });
+    if (saved) {
+      out(`✓ Saved ${saved.count} stage file(s): ${path.relative(repoRoot, saved.dir)}`);
+      if (saved.skipped > 0) out(`WARN: ${saved.skipped} stage file(s) were not saved`);
+    }
+  }
+
   const removed = removeSessionWorktree({
     repoRoot,
     agentId,
@@ -179,6 +197,10 @@ export async function teardownSession(options: TeardownSessionOptions): Promise<
   }
 
   out(`✓ Agent ${agentId} torn down`);
+  // Never stopped here: another clone, or a slot still launching, may use them.
+  if (sharedServiceNames(env).length > 0 && listSlotRegistryEntries(repoRoot).length === 0) {
+    out(`  Shared services still run (${composeProject(env)}). To stop them: har env stop-services`);
+  }
   return { code: 0 };
 }
 

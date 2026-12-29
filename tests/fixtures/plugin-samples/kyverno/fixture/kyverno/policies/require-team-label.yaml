@@ -1,0 +1,18 @@
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: require-team-label
+spec:
+  validationFailureAction: Enforce
+  rules:
+    - name: check-team
+      match:
+        any:
+          - resources:
+              kinds: [Deployment]
+      validate:
+        message: "Deployments need a team label."
+        pattern:
+          metadata:
+            labels:
+              team: "?*"

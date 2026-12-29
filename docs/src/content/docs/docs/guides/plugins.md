@@ -100,6 +100,11 @@ The rule is the optional `detect` block in `template.manifest.json`. Any match c
 Detection only reads files; it never runs code. A plugin without `detect` (RocketSim
 today) is never added on its own; install it with `har env add-plugin`.
 
+`add-plugin` reads the same rule. When it matches, the plugin's optional starter
+config (such as a `sonar-project.properties`) is left out, so it never competes
+with the settings the repository already has. Optional CI workflows still follow
+`--with-ci`.
+
 ## Multi-stage plugins
 
 A plugin manifest may declare `stages: [...]` (preferred) or the legacy single
@@ -135,7 +140,8 @@ plugin manifest (config, stage scripts, scaffold specs, merged `package.json` ke
 ## Writing a plugin
 
 A plugin produces evidence, and nothing else. Its stages check the change and
-write what they found under `.har/artifacts/<stage>/`. What happens to that
+write what they found under `.har/artifacts/<stage>/` in the slot's work dir. HAR
+[saves a copy per run](/docs/reference/cli/) in the main checkout. What happens to that
 evidence, in a PR, a ticket or a chat, is up to each team. HAR will put
 evidence on PRs itself, once, for every plugin.
 

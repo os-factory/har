@@ -79,10 +79,14 @@ worktree. Each record includes `workDir` so the two locations remain traceable.
 
 The committed definition is read from the tree under test. `har env verify`,
 `har env run-stage` and `har pipeline gate --agent <id>` take `.har/stages.json`,
-the stage scripts, `.har/hooks/pre-verify.sh` and the pipeline programs from the
-slot's work dir when it has its own `.har/stages.json`, and from the main
-checkout only when it does not (a harness not committed yet). `harness.env`,
-the slot registry, run records, validations and `.har/local/` always come from
+the stage scripts, `.har/hooks/pre-verify.sh`, the pipeline programs and the
+stages' `harness.env` settings from the slot's work dir when it has its own
+`.har/stages.json`, and from the main checkout only when it does not (a harness
+not committed yet). An uncommitted `harness.env` edit in the main checkout
+therefore does not change a slot's verify: make it in the slot. What manages the
+slot reads the main checkout's `harness.env`: launch, teardown, setup, shared
+infrastructure, the worktree default and the proof mode (`HAR_FACTORY_PROOF`).
+The slot registry, run records, validations and `.har/local/` always come from
 the main checkout. Stages get both directories: `HAR_HARNESS_DIR` is the main
 checkout's `.har/` (state, shared infrastructure), `WORK_DIR` the tree under
 test.

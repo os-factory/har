@@ -1,9 +1,10 @@
 import * as path from 'path';
 import type { Argv } from 'yargs';
-import { finishWithError } from '../finish-command';
+import { finishCommand, finishWithError } from '../finish-command';
 import { harnessExists } from '../../harness/parser';
 import type { HarnessProfile } from '../../harness/generator';
 import { PluginId } from '../../harness/plugins';
+import { canonicalPluginId } from '../../harness/plugin-resolve';
 import { detectAgentTargets, recordAgentsAnswered, scaffoldedAgents } from '../../harness/agent-skills';
 import {
   HAR_AGENT_SLOT_MIN,
@@ -45,6 +46,7 @@ import {
 } from '../../core/telemetry-config';
 import chalk from 'chalk';
 import { emit, info, success, warn } from '../../utils/logging';
+import { reportIgnoredHarnessPaths } from '../ignored-harness';
 import { motionAllowed, railArrow, railColor, showBanner } from '../onboarding-rail';
 import type { AgentSkillTarget } from '../../harness/schema';
 import { harnessSetupNotes } from '../../core/worktree-untracked';
@@ -117,7 +119,7 @@ function parsePluginsFlag(raw: string | false | undefined): PluginId[] | undefin
   if (raw === false) return [];
   const available = listPluginChoices().map((p) => p.id);
   if (raw.trim() === '' || raw === 'none') return [];
-  const selected = raw.split(',').map((value) => value.trim()).filter(Boolean);
+  const selected = raw.split(',').map((value) => canonicalPluginId(value.trim())).filter(Boolean);
   const invalid = selected.filter((id) => !available.includes(id as PluginId));
   if (invalid.length > 0) {
     throw new Error(`Unknown plugin(s): ${invalid.join(', ')}. Available: ${available.join(', ')}`);
@@ -533,6 +535,7 @@ export async function handleOnboard(argv: OnboardArgs): Promise<void> {
       consent: readAgentHookConsent(),
       screen,
     });
+    if (reportIgnoredHarnessPaths(result.repoPath)) return finishCommand(1);
   } catch (err: unknown) {
     return finishWithError(err);
   } finally {

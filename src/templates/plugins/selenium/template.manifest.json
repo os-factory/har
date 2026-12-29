@@ -1,0 +1,81 @@
+{
+  "id": "selenium",
+  "verificationStages": [
+    "selenium-e2e"
+  ],
+  "stages": [
+    {
+      "id": "selenium-e2e",
+      "kind": "test",
+      "description": "The repo's Selenium browser tests (Maven, Gradle, pytest or npm), run in the slot against its app the way CI runs them",
+      "script": "stages/selenium-e2e.sh",
+      "requiresAgentId": true,
+      "artifacts": [
+        {
+          "path": ".har/artifacts/selenium-e2e",
+          "kind": "directory",
+          "description": "Every test with its outcome and failure message, and the run log"
+        },
+        {
+          "path": ".har/artifacts/selenium-e2e/report.json",
+          "kind": "report"
+        }
+      ],
+      "tier": "full"
+    }
+  ],
+  "files": [
+    {
+      "src": ".har/stages/selenium-e2e.sh",
+      "dest": ".har/stages/selenium-e2e.sh",
+      "executable": true
+    },
+    {
+      "src": ".har/stages/SELENIUM.md",
+      "dest": ".har/stages/SELENIUM.md"
+    }
+  ],
+  "nextSteps": [
+    "selenium-e2e: the stage runs `mvn -B -ntp verify` when the pom uses Selenium (./mvnw when the repo has one), `gradle test` for a Gradle build that uses it, pytest for a Python project that names it (through uv, poetry or .venv when the repo has them), and `npm test` when package.json depends on selenium-webdriver. The tests get BASE_URL and API_URL for the slot's app. Set HARNESS_SELENIUM_COMMAND in .har/harness.env to the command the repo's CI runs its browser tests with",
+    "har env launch 1",
+    "./.har/stages/selenium-e2e.sh 1",
+    "Open .har/artifacts/selenium-e2e/report.json for the results",
+    "Read .har/stages/SELENIUM.md for the adaptation guide",
+    "If the repo already runs Selenium tests in CI, copy that setup into .har/harness.env as described in Running it like the repo's CI in .har/stages/SELENIUM.md, and report any weak CI setup to the person"
+  ],
+  "docsPath": ".har/stages/SELENIUM.md",
+  "settings": [
+    "HARNESS_SELENIUM_COMMAND"
+  ],
+  "detect": {
+    "packageDependencies": [
+      "selenium-webdriver"
+    ],
+    "contents": [
+      {
+        "path": "pom.xml",
+        "pattern": "org\\.seleniumhq\\.selenium"
+      },
+      {
+        "path": "build.gradle",
+        "pattern": "org\\.seleniumhq\\.selenium"
+      },
+      {
+        "path": "build.gradle.kts",
+        "pattern": "org\\.seleniumhq\\.selenium"
+      },
+      {
+        "path": "gradle/libs.versions.toml",
+        "pattern": "org\\.seleniumhq\\.selenium"
+      },
+      {
+        "path": "requirements.txt",
+        "pattern": "^\\s*selenium\\b"
+      },
+      {
+        "path": "pyproject.toml",
+        "pattern": "[\"']selenium[\\s\"'<>=~!\\[]"
+      }
+    ]
+  }
+}

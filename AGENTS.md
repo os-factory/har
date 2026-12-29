@@ -240,6 +240,8 @@ Intentional holes (human-only, no MCP tool):
 
 - `har env cleanup` — cross-repo destructive teardown with interactive confirmation; an
   agent must free its own slot with complete/teardown instead.
+- `har env stop-services` — stops containers every slot of the repo shares, once all slots
+  are free. Teardown only prints the command; whether to stop them is a human decision.
 - `har env add-stage --custom` — authoring a project stage is an adaptation task done in
   the checkout, not a tool call; agents edit `.har/stages.json` + `stages/` directly.
 - `har env eject` / `har env adopt` — taking (or returning) ownership of the runtime

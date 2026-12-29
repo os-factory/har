@@ -160,7 +160,8 @@ function mentionedSettings(files) {
 
 // A fresh git repo from the sample fixture, harnessed with init + add-plugin, or with onboard.
 function makeFixture(name, { onboard = false, prepare } = {}) {
-  const dir = path.join(ART, name);
+  // The folder names the HAR project, so its containers: keep it from matching a real one.
+  const dir = path.join(ART, `plugin-ready-${PLUGIN}-${name}`);
   fs.rmSync(dir, { recursive: true, force: true });
   if (fs.existsSync(path.join(SAMPLES, 'fixture'))) fs.cpSync(path.join(SAMPLES, 'fixture'), dir, { recursive: true });
   else fs.mkdirSync(dir, { recursive: true });
@@ -212,6 +213,8 @@ function withSlot(fixture, fn) {
     // A slot left running keeps its processes and blocks the next run's launch.
     const down = har(['env', 'teardown', SLOT], fixture);
     check(`slot ${SLOT} tears down`, down.code === 0, (down.out + down.err).slice(-400));
+    const stop = har(['env', 'stop-services', '--volumes'], fixture);
+    check('the shared services stop', stop.code === 0, (stop.out + stop.err).slice(-400));
   }
 }
 
@@ -229,10 +232,10 @@ function cleanupCase(c, workDir, fixture) {
   sh('git reset -q --hard && git clean -qfd', workDir);
 }
 
-// Case env values and expect.match may name ${SLOT} and the slot's own env (${API_PORT},
+// Case env values and expect.match may name ${SLOT}, ${WORK_DIR} (the slot work dir) and the slot's own env (${API_PORT},
 // ${FE_PORT}, ...), so a case does not hard-code one slot's ports.
 function slotVars(workDir) {
-  const vars = { SLOT };
+  const vars = { SLOT, WORK_DIR: workDir };
   const file = path.join(workDir, `.env.agent.${SLOT}`);
   if (!fs.existsSync(file)) return vars;
   for (const line of fs.readFileSync(file, 'utf8').split('\n')) {

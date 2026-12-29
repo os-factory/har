@@ -243,7 +243,9 @@ export function attachCommit(
   meta?: AttachCommitMeta,
 ): ValidationRecord | undefined {
   const record = findValidation(checkoutDir, treeHash);
-  if (!record) return undefined;
+  // A commit is only bound to a passing run: after a failing re-verify of the same tree,
+  // a message-only amend would otherwise name the failed run (#605).
+  if (!record || record.status !== 'pass') return undefined;
 
   const updated: ValidationRecord = {
     ...record,

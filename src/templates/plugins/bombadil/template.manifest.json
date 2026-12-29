@@ -1,0 +1,67 @@
+{
+  "id": "bombadil",
+  "verificationStages": [
+    "ui-properties"
+  ],
+  "stages": [
+    {
+      "id": "ui-properties",
+      "kind": "test",
+      "description": "Bombadil explores the slot's running web app with random clicks, typing and navigation, and fails when a property breaks (the repo's spec, or no uncaught exceptions, console errors or HTTP errors)",
+      "script": "stages/ui-properties.sh",
+      "requiresAgentId": true,
+      "artifacts": [
+        {
+          "path": ".har/artifacts/ui-properties",
+          "kind": "directory",
+          "description": "Each violation with the value that broke it and the steps before it, the trace of each violating run, and the run log"
+        },
+        {
+          "path": ".har/artifacts/ui-properties/report.json",
+          "kind": "report"
+        }
+      ],
+      "tier": "full"
+    }
+  ],
+  "files": [
+    {
+      "src": ".har/stages/ui-properties.sh",
+      "dest": ".har/stages/ui-properties.sh",
+      "executable": true
+    },
+    {
+      "src": ".har/stages/BOMBADIL.md",
+      "dest": ".har/stages/BOMBADIL.md"
+    }
+  ],
+  "nextSteps": [
+    "ui-properties: the stage runs `bombadil browser fuzz` against the slot's app for 60 seconds, 4 runs at a time, with the spec in bombadil/spec.ts or bombadil/specification.ts, or Bombadil's built-in properties when there is none. It uses the repo's installed @antithesishq/bombadil, or installs the version package.json pins (else 0.9.0) into the user cache. It needs Chrome or Chromium",
+    "har env launch 1",
+    "./.har/stages/ui-properties.sh 1",
+    "Open .har/artifacts/ui-properties/report.json for any violation, with the command that replays it",
+    "Read .har/stages/BOMBADIL.md for the adaptation guide",
+    "If the repo already runs Bombadil in CI, copy that setup into .har/harness.env as described in Running it like the repo's CI in .har/stages/BOMBADIL.md, and report any weak CI setup to the person"
+  ],
+  "docsPath": ".har/stages/BOMBADIL.md",
+  "settings": [
+    "HARNESS_BOMBADIL_SPEC",
+    "HARNESS_BOMBADIL_URL",
+    "HARNESS_BOMBADIL_TIME_LIMIT",
+    "HARNESS_BOMBADIL_PARALLELISM",
+    {
+      "key": "HARNESS_BOMBADIL_FAIL_ON",
+      "values": [
+        "violation",
+        "never"
+      ]
+    },
+    "HARNESS_BOMBADIL_VERSION",
+    "HARNESS_BOMBADIL_ARGS"
+  ],
+  "detect": {
+    "packageDependencies": [
+      "@antithesishq/bombadil"
+    ]
+  }
+}

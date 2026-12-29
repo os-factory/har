@@ -203,6 +203,16 @@ export function finalizeStageEvidence(input: {
   });
 }
 
+/** Whether git ignores `file` in `checkout`, so writing it leaves the tree alone; true outside a git checkout. */
+export function artifactsIgnored(checkout: string, file: string): boolean {
+  const probe = spawnSync('git', ['check-ignore', '-q', '--no-index', file], {
+    cwd: checkout,
+    stdio: 'ignore',
+    timeout: 5000,
+  });
+  return probe.status === 0 || probe.status === 128;
+}
+
 /**
  * Where one verify of a slot stages its logs, or undefined when logs must not
  * be written there: the staging path is not ignored by git, so writing it
@@ -216,12 +226,6 @@ export function prepareStageLogStaging(input: {
   if (!input.workDir || !fs.existsSync(path.join(input.workDir, '.har'))) return undefined;
   const artifactsRoot = slotArtifactsRoot(input.workDir, input.artifactsDirName);
   const stagingDir = stageLogStagingDir(artifactsRoot);
-  const probe = spawnSync('git', ['check-ignore', '-q', '--no-index', path.join(stagingDir, STAGE_LOG_INDEX)], {
-    cwd: input.workDir,
-    stdio: 'ignore',
-    timeout: 5000,
-  });
-  if (probe.status === 1) return undefined;
-  if (probe.status !== 0 && probe.status !== 128) return undefined;
+  if (!artifactsIgnored(input.workDir, path.join(stagingDir, STAGE_LOG_INDEX))) return undefined;
   return { stagingDir, artifactsRoot };
 }

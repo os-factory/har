@@ -3,8 +3,12 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import {
+  formatIgnoredHarnessPaths,
   formatUntrackedWorktreeWarning,
+  ignoredHarnessPathFix,
+  listHarnessPathsIgnoredByRepo,
   listUntrackedAbsentFromWorktree,
+  verifyPipelineMissingFromHead,
 } from '../src/core/worktree-untracked';
 
 const tmpDirs: string[] = [];
@@ -108,5 +112,82 @@ describe('formatUntrackedWorktreeWarning', () => {
     const warning = formatUntrackedWorktreeWarning(many, 8);
     expect(warning).toContain('10 untracked paths');
     expect(warning).toContain('(+2 more)');
+  });
+});
+
+describe('HAR paths hidden by the repo ignore rules (BE-4015)', () => {
+  // nvm's .gitignore has `v*`, which also matches .har/lines/verify/.
+  function harRepo(rootIgnore: string): string {
+    const repo = makeRepo({
+      '.gitignore': rootIgnore,
+      '.har/.gitignore': 'artifacts/\nlogs/\n.env.agent.*\n',
+      '.har/manifest.json': '{}\n',
+      '.har/lines.json': JSON.stringify({
+        version: '1',
+        lines: [
+          {
+            id: 'verify',
+            source: 'local',
+            spec: 'verify',
+            stageIds: ['unit-tests'],
+            programPath: '.har/lines/verify/line.json',
+            installedAt: '2026-12-23T00:00:00.000Z',
+          },
+        ],
+      }),
+      '.har/lines/verify/line.json': '{}\n',
+      '.har/artifacts/run/report.log': 'x\n',
+      '.har/logs/verify.log': 'x\n',
+      '.har/.env.agent.1': 'SECRET=1\n',
+    });
+    git(repo, 'add -A');
+    git(repo, 'commit -qm har');
+    return fs.realpathSync(repo);
+  }
+
+  it('lists the verify pipeline hidden by a pattern in the root .gitignore', () => {
+    const repo = harRepo('v*\n');
+    const hidden = listHarnessPathsIgnoredByRepo(repo);
+    expect(hidden).toEqual([{ path: '.har/lines/verify/', source: '.gitignore', line: 1, pattern: 'v*' }]);
+    expect(verifyPipelineMissingFromHead(repo)).toBe('.har/lines/verify/line.json');
+    expect(formatIgnoredHarnessPaths(hidden).join('\n')).toContain(
+      'Add "!/.har/lines/verify/" to .gitignore below line 1.',
+    );
+  });
+
+  it('leaves out paths HAR itself ignores, whatever the root .gitignore also matches', () => {
+    const repo = harRepo('*.log\nlogs/\n.env*\nartifacts/\n');
+    expect(listHarnessPathsIgnoredByRepo(repo)).toEqual([]);
+    expect(verifyPipelineMissingFromHead(repo)).toBeUndefined();
+  });
+
+  it('suggests a negation that makes git see the path again', () => {
+    const repo = harRepo('# tools\nv*\nalias\n');
+    const [hidden] = listHarnessPathsIgnoredByRepo(repo);
+    expect(ignoredHarnessPathFix(hidden)).toBe('Add "!/.har/lines/verify/" to .gitignore below line 2.');
+    const lines = fs.readFileSync(path.join(repo, '.gitignore'), 'utf8').split('\n');
+    lines.splice(2, 0, '!/.har/lines/verify/');
+    fs.writeFileSync(path.join(repo, '.gitignore'), lines.join('\n'));
+    expect(listHarnessPathsIgnoredByRepo(repo)).toEqual([]);
+    git(repo, 'add .gitignore .har');
+    git(repo, 'commit -qm track');
+    expect(verifyPipelineMissingFromHead(repo)).toBeUndefined();
+  });
+
+  it('points a pattern from .git/info/exclude at the root .gitignore', () => {
+    const repo = harRepo('');
+    write(repo, '.har/lines/security/line.json', '{}\n');
+    fs.writeFileSync(path.join(repo, '.git', 'info', 'exclude'), 'security/\n');
+    const hidden = listHarnessPathsIgnoredByRepo(repo);
+    expect(hidden.map((h) => [h.path, h.source])).toEqual([['.har/lines/security/', '.git/info/exclude']]);
+    expect(ignoredHarnessPathFix(hidden[0])).toBe('Add "!/.har/lines/security/" to .gitignore.');
+    fs.writeFileSync(path.join(repo, '.gitignore'), '!/.har/lines/security/\n');
+    expect(listHarnessPathsIgnoredByRepo(repo)).toEqual([]);
+  });
+
+  it('writes the negation relative to a nested .gitignore', () => {
+    expect(
+      ignoredHarnessPathFix({ path: 'app/.har/lines/verify/', source: 'app/.gitignore', line: 3, pattern: 'v*' }),
+    ).toBe('Add "!/.har/lines/verify/" to app/.gitignore below line 3.');
   });
 });

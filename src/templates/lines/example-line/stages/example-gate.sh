@@ -28,7 +28,7 @@ escape_step_output() {
 
 ENV_FILE="${ENV_FILE:?No slot env for agent ${AGENT_ID} — run har env launch ${AGENT_ID} first}"
 WORK_DIR="${WORK_DIR:?No slot work dir for agent ${AGENT_ID} — run har env launch ${AGENT_ID} first}"
-ARTIFACTS_DIR="$HARNESS_DIR/artifacts/example-gate"
+ARTIFACTS_DIR="$WORK_DIR/.har/artifacts/example-gate"
 mkdir -p "$ARTIFACTS_DIR"
 
 echo "==> [example-gate agent-${AGENT_ID}] running in ${WORK_DIR}" >&2

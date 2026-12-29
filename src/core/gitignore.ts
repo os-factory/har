@@ -32,8 +32,9 @@ export function ensureRootGitignorePatterns(checkoutDir: string): void {
 }
 
 /**
- * Append `<subdir>/` to the checkout's `.har/.gitignore` when missing, so
- * record directories added after a repo was scaffolded stay out of git.
+ * Keep a `.har/<subdir>/` record directory out of git. A repo scaffolded before
+ * the directory existed doesn't list it in its tracked `.har/.gitignore`: the
+ * directory then ignores itself, so no tracked file changes.
  */
 export function ensureHarnessSubdirIgnored(checkoutDir: string, subdir: string): void {
   const harDir = path.join(checkoutDir, '.har');
@@ -41,6 +42,6 @@ export function ensureHarnessSubdirIgnored(checkoutDir: string, subdir: string):
   const gitignorePath = path.join(harDir, '.gitignore');
   const content = fs.existsSync(gitignorePath) ? fs.readFileSync(gitignorePath, 'utf8') : '';
   if (content.split('\n').some((line) => line.trim() === `${subdir}/`)) return;
-  const suffix = content.length === 0 || content.endsWith('\n') ? '' : '\n';
-  fs.writeFileSync(gitignorePath, `${content}${suffix}${subdir}/\n`);
+  fs.mkdirSync(path.join(harDir, subdir), { recursive: true });
+  fs.writeFileSync(path.join(harDir, subdir, '.gitignore'), '*\n');
 }

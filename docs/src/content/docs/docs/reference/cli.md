@@ -195,6 +195,7 @@ no `--agent-slots`, the profile template default is kept.
 | `agent <id> <command>` | Per-slot ops: `status`, `logs`, `restart`, `psql`, `health`, `url`, `reset-db`, `slow-queries`, `exec`, `attach` |
 | `run-stage <id> <stage> [args..] [-- args..]` | Run one registered harness stage by id, as verify runs it: in the slot work dir with `WORK_DIR`, `AGENT_ID` and the slot env file; args after `--` pass through verbatim |
 | `artifacts` | List result files under `.har/artifacts/` |
+| `stop-services` | Stop the repo's shared containers once every slot is free (`--volumes` also deletes their data) |
 | `cleanup` | Discover stale sessions and orphan worktrees across registered repos |
 | `runs list` | List persisted run records |
 | `runs get <runId>` | Return one run record |
@@ -428,6 +429,13 @@ the agent sessions that worked on the attempt up to the verify (plus those of
 earlier runs of the same tree) and, with `--pipeline` and `--station` (MCP `pipeline`,
 `station`), the verification pipeline station it ran at.
 
+Each slot writes in its own work dir, so slots never overwrite each other's
+reports. After each verify HAR also saves the run's logs and reports in the main
+checkout, under `.har/artifacts/<factory-run-id>/`. Teardown saves there, under a
+new id, whatever the slot still holds that no verify saved (a report from
+`run-stage` or a pipeline gate). `har env artifacts` in the main checkout lists
+them. The newest 50 saves are kept, and git ignores the folder.
+
 `har env launch` records which agent session launched the slot in
 `~/.har/sessions/<agent-tool>/<session-id>.json` (attempt, work unit, slot,
 repository URL and branch; never paths). `teardown` and `complete` close the
@@ -529,6 +537,7 @@ har env status [--json | --watch]
 har env logs 1 [service]
 har env run-stage 1 <stage> [args..] [--json]
 har env artifacts [--stage <id>] [--json]
+har env stop-services [--volumes] [--repo <path>] [--json]
 har env cleanup [--dry-run] [--yes] [--repo <path>]
                 [--keep repo:agentId,/path/to/worktree]
                 [--stale 7] [--orphans] [--include-review] [--json]
@@ -562,6 +571,13 @@ stage the way verify does: from the slot's work dir with `.env.agent.<id>`
 sourced (pinned Node, ports) and `WORK_DIR` / `AGENT_ID` / `ENV_FILE` exported.
 `artifacts` is the twin of
 `har_list_artifacts`.
+
+`stop-services` stops what the repo's slots share: the containers in
+`HARNESS_INFRA_SERVICES` and the apps in `.har/ecosystem.shared.config.cjs`.
+Teardown leaves them running and prints this command when the last slot is freed.
+It refuses while any slot is held, here or in another registered clone with the
+same `HARNESS_PROJECT_NAME`. Don't run it during a launch: a slot is recorded only
+after its services start. Volumes are kept unless you pass `--volumes`.
 
 `cleanup` scans every repo in `~/.har/repos.json` (plus `--repo` when set),
 classifies active slots and orphan directories under `~/worktrees`, and runs

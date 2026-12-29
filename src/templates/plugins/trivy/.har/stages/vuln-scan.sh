@@ -50,7 +50,7 @@ SCANNERS="${HARNESS_TRIVY_SCANNERS:-vuln,misconfig}"
 export TRIVY_CACHE_DIR="${TRIVY_CACHE_DIR:-$HOME/.cache/trivy}"
 
 # ── Artifact directory ────────────────────────────────────────────────────────
-ARTIFACT_DIR="$REPO_ROOT/.har/artifacts/vuln-scan"
+ARTIFACT_DIR="${WORK_DIR:-$REPO_ROOT}/.har/artifacts/vuln-scan"
 mkdir -p "$ARTIFACT_DIR"
 REPORT_JSON="$ARTIFACT_DIR/report.json"
 

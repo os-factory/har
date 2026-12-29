@@ -24,7 +24,7 @@ AGENT_ID="${1:-${AGENT_ID:?Usage: package-policy.sh <agent-id>}}"
 ENV_FILE="${ENV_FILE:?No slot env for agent ${AGENT_ID}. Run har env launch ${AGENT_ID} first}"
 WORK_DIR="${WORK_DIR:?No slot work dir for agent ${AGENT_ID}. Run har env launch ${AGENT_ID} first}"
 
-ARTIFACT_DIR="$REPO_ROOT/.har/artifacts/package-policy"
+ARTIFACT_DIR="${WORK_DIR:-$REPO_ROOT}/.har/artifacts/package-policy"
 mkdir -p "$ARTIFACT_DIR"
 rm -f "$ARTIFACT_DIR/report.json"
 

@@ -9,7 +9,7 @@ export interface ShellResult {
   timedOut?: boolean;
 }
 
-/** Quote a single token so it stays intact when a shell reads it (e.g. `source`d env files or `bash -lc`). */
+/** Quote a single token so it stays intact when a shell reads it (e.g. `source`d env files or `bash -c`). */
 export function quoteShellArg(arg: string): string {
   if (/^[A-Za-z0-9_./:=+-]+$/.test(arg)) return arg;
   return `'${arg.replace(/'/g, `'\\''`)}'`;
@@ -64,7 +64,7 @@ export function runShellCommand(
   command: string,
   options: RunScriptOptions = {},
 ): Promise<ShellResult> {
-  return spawnCaptured('bash', ['-lc', command], options);
+  return spawnCaptured('bash', ['-c', command], options);
 }
 
 /** SIGTERM first; SIGKILL this long after, for whatever is still alive. */

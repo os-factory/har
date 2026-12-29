@@ -1,0 +1,11 @@
+{
+  "name": "selenium-sample",
+  "private": true,
+  "scripts": {
+    "dev": "node server.js",
+    "test": "mkdir -p test-results && node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=test-results/junit.xml tests/*.test.js"
+  },
+  "devDependencies": {
+    "selenium-webdriver": "4.55.0"
+  }
+}

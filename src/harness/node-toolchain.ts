@@ -15,15 +15,15 @@ import { readStageRegistry } from './stages';
  * Node version requirements of a harness, and the Node a slot should pin.
  *
  * Sources (all must be satisfied):
- *  - harness root `package.json`: `engines.node`, `volta.node`
+ *  - harness root `package.json`: `engines.node`, `devEngines.runtime` (name `node`), `volta.node`
  *  - harness root `.nvmrc` / `.node-version`
- *  - `engines.node` of package.json files in directories the harness runs
+ *  - `engines.node` and `devEngines.runtime` of package.json files in directories the harness runs
  *    code in: npm/yarn workspaces of the root package.json, plus directories
  *    named by `cd <dir>`, `--prefix <dir>`, `-C|--dir|--cwd <dir>` in stage
  *    commands and in `.har/stages/*.sh` / `.har/hooks/*.sh`.
  */
 
-export type NodeRequirementField = 'engines.node' | 'volta.node' | '.nvmrc' | '.node-version';
+export type NodeRequirementField = 'engines.node' | 'devEngines.runtime' | 'volta.node' | '.nvmrc' | '.node-version';
 
 export interface NodeRequirement {
   /** File the requirement came from, relative to the harness root. */
@@ -178,7 +178,18 @@ export function collectNodeRequirements(root: string): NodeRequirements {
     if (parseRange(range)) add({ source: rel, field: 'engines.node', range });
     else ignored.push({ source: `${rel} engines.node`, value: range, reason: 'not a range HAR understands' });
   };
+  // npm (10.9.8+) refuses to install when devEngines.runtime doesn't match: an object or a list of them.
+  const devEngines = (pkg: Record<string, unknown> | null, rel: string) => {
+    const dev = pkg?.devEngines as Record<string, unknown> | undefined;
+    const runtimes = [dev?.runtime].flat().filter((r): r is Record<string, unknown> => !!r && typeof r === 'object');
+    for (const r of runtimes) {
+      if (r.name !== 'node' || typeof r.version !== 'string') continue;
+      if (parseRange(r.version)) add({ source: rel, field: 'devEngines.runtime', range: r.version });
+      else ignored.push({ source: `${rel} devEngines.runtime`, value: r.version, reason: 'not a range HAR understands' });
+    }
+  };
   engines(rootPkg, 'package.json');
+  devEngines(rootPkg, 'package.json');
   const volta = stringAt(rootPkg, 'volta', 'node');
   if (volta) {
     if (parseRange(volta)) add({ source: 'package.json', field: 'volta.node', range: volta });
@@ -210,7 +221,9 @@ export function collectNodeRequirements(root: string): NodeRequirements {
     seen.add(rel);
     const pkgFile = path.join(dir, 'package.json');
     if (!fs.existsSync(pkgFile)) continue;
-    engines(readJson(pkgFile), path.join(rel, 'package.json'));
+    const pkg = readJson(pkgFile);
+    engines(pkg, path.join(rel, 'package.json'));
+    devEngines(pkg, path.join(rel, 'package.json'));
   }
 
   return { requirements, ignored };

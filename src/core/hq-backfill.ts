@@ -154,7 +154,8 @@ export function queueHqBackfill(
           attestationDirs: [harnessRoot],
         });
         const names = queueIngest(batch, queueOptions);
-        if (validation.commitSha) {
+        // A later failing verify of the tree keeps the commit; never bind it to that run (#605).
+        if (validation.commitSha && validation.status === 'pass') {
           queueIngest(
             {
               records: [

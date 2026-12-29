@@ -37,7 +37,7 @@ REPORT_ONLY="${HARNESS_SNYK_REPORT_ONLY:-0}"
 SNYK_BIN="${HARNESS_SNYK_BIN:-}"
 CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/har/snyk/$SNYK_VERSION"
 
-ARTIFACT_DIR="$REPO_ROOT/.har/artifacts/snyk-scan"
+ARTIFACT_DIR="${WORK_DIR:-$REPO_ROOT}/.har/artifacts/snyk-scan"
 mkdir -p "$ARTIFACT_DIR"
 SCAN_LOG="$ARTIFACT_DIR/snyk.log"
 rm -f "$SCAN_LOG" "$ARTIFACT_DIR"/*.json

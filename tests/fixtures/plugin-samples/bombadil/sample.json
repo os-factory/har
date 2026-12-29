@@ -1,0 +1,187 @@
+{
+ "profile": "default",
+ "cases": [
+  {
+   "kind": "pass",
+   "name": "the shop breaks none of Bombadil's built-in properties, run with the repo's installed Bombadil",
+   "env": {
+    "HARNESS_BOMBADIL_TIME_LIMIT": "30s",
+    "HARNESS_BOMBADIL_PARALLELISM": "2"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "Bombadil explored http://localhost:\\d+ for 30s in \\d+ runs? \\(2 at a time\\) and broke none of its built-in properties",
+     "\"bombadil_from\": \"node_modules\"",
+     "\"bombadil_version\": \"0\\.9\\.0\"",
+     "\"spec\": \"built-in properties\""
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a button that throws breaks noUncaughtExceptions, named with the error, the button and the replay command",
+   "setup": "sed -i.bak 's#<p id=\"msg\"></p>#<button id=\"pay\">Pay now</button><p id=\"msg\"></p>#; s#</script>#document.getElementById(\"pay\").onclick = () => { throw new Error(\"payment form is missing\"); };</script>#' public/index.html && rm public/index.html.bak",
+   "env": {
+    "HARNESS_BOMBADIL_TIME_LIMIT": "30s",
+    "HARNESS_BOMBADIL_PARALLELISM": "2"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "Bombadil broke 1 property exploring http://localhost:\\d+",
+     "noUncaughtExceptions: Uncaught Error: payment form is missing",
+     "after click <button> \\\\\"Pay now\\\\\"",
+     "replay command in the result reruns it",
+     "\"replay\": \".*bombadil.* browser test .* --reproduce .*traces/run-\\d+\\.bin",
+     "traces/run-\\d+\\.bin"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "HARNESS_BOMBADIL_FAIL_ON=never lets a violation pass and lists it in the note",
+   "setup": "sed -i.bak 's#<p id=\"msg\"></p>#<button id=\"pay\">Pay now</button><p id=\"msg\"></p>#; s#</script>#document.getElementById(\"pay\").onclick = () => { throw new Error(\"payment form is missing\"); };</script>#' public/index.html && rm public/index.html.bak",
+   "env": {
+    "HARNESS_BOMBADIL_TIME_LIMIT": "30s",
+    "HARNESS_BOMBADIL_PARALLELISM": "2",
+    "HARNESS_BOMBADIL_FAIL_ON": "never"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "Bombadil found 1 violation, which HARNESS_BOMBADIL_FAIL_ON=never lets pass: noUncaughtExceptions",
+     "HARNESS_BOMBADIL_FAIL_ON=never: Bombadil broke 1 property",
+     "payment form is missing"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "the repo's spec in bombadil/spec.ts is found, and its own property breaks when the cart goes below zero",
+   "setup": "mkdir -p bombadil && cp extra/spec.ts bombadil/spec.ts",
+   "env": {
+    "HARNESS_BOMBADIL_TIME_LIMIT": "30s",
+    "HARNESS_BOMBADIL_PARALLELISM": "2"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "\"spec\": \"bombadil/spec.ts\"",
+     "cartNeverNegative: -1",
+     "after click <button> \\\\\"Remove one\\\\\"",
+     "bombadil/spec.ts"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "the slot's app not answering is an error, not a violation",
+   "setup": "echo down > .sample-mode",
+   "env": {},
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "the slot's app does not answer at http://localhost:\\d+",
+     "Start it with har env launch"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a spec setting that names no file is an error",
+   "env": {
+    "HARNESS_BOMBADIL_SPEC": "e2e/missing.spec.ts"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "HARNESS_BOMBADIL_SPEC e2e/missing.spec.ts is not a file in the work dir"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a first page on another host is an error",
+   "env": {
+    "HARNESS_BOMBADIL_URL": "https://staging.example.com/"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "HARNESS_BOMBADIL_URL https://staging.example.com/ is not on this machine"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a flag the stage sets itself is refused in HARNESS_BOMBADIL_ARGS",
+   "env": {
+    "HARNESS_BOMBADIL_ARGS": "--width 1280 --time-limit-fuzz 5m"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "HARNESS_BOMBADIL_ARGS cannot set --time-limit-fuzz"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "an unknown HARNESS_BOMBADIL_FAIL_ON is an error",
+   "env": {
+    "HARNESS_BOMBADIL_FAIL_ON": "sometimes"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "HARNESS_BOMBADIL_FAIL_ON takes violation or never \\(got 'sometimes'\\)"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "HARNESS_BOMBADIL_VERSION installs that release into the user cache with npm and runs it",
+   "env": {
+    "HARNESS_BOMBADIL_VERSION": "0.9.0",
+    "XDG_CACHE_HOME": "${WORK_DIR}/.sample-cache",
+    "HARNESS_BOMBADIL_TIME_LIMIT": "5s",
+    "HARNESS_BOMBADIL_PARALLELISM": "1"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "Installing @antithesishq/bombadil@0\\.9\\.0",
+     "\"bombadil_from\": \"HARNESS_BOMBADIL_VERSION\"",
+     "\"bombadil_version\": \"0\\.9\\.0\""
+    ]
+   }
+  },
+  {
+   "kind": "tool-missing",
+   "name": "without npm and with no Bombadil installed, the stage says how to get it",
+   "run": "direct",
+   "setup": "rm -rf node_modules && printf '#!/bin/sh\\necho \"npm: command not found\" >&2\\nexit 127\\n' > \"$SHIM/npm\" && chmod +x \"$SHIM/npm\"",
+   "env": {
+    "XDG_CACHE_HOME": "${WORK_DIR}/.no-cache"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "npm not found\\. The stage installs @antithesishq/bombadil@0\\.9\\.0 with npm"
+    ]
+   }
+  }
+ ]
+}

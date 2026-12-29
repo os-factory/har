@@ -1,0 +1,261 @@
+{
+ "profile": "default",
+ "cases": [
+  {
+   "kind": "pass",
+   "name": "the repo's policy tests pass, with both policy formats, at the default version",
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"tests_run\": 6",
+     "\"tests_from\": \"found\"",
+     "\"version\": \"1\\.19\\.2\"",
+     "deprecated Kyverno policy type"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a policy edit that breaks an expected result fails and names the test",
+   "setup": "sed -i.bak \"s/endsWith(':latest')/endsWith(':stable')/\" kyverno/policies/disallow-latest-tag.yaml && rm kyverno/policies/*.bak",
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "1 policy test failed",
+     "\"policy\": \"disallow-latest-tag\"",
+     "Deployment/default/latest",
+     "Want fail, got pass"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "kyverno apply of the policies to compliant manifests passes",
+   "env": {
+    "HARNESS_KYVERNO_POLICIES": "kyverno/policies",
+    "HARNESS_KYVERNO_RESOURCES": "deploy"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"apply_summary\"",
+     "\"fail\": 0"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "kyverno apply fails on a manifest that breaks a policy, with its rule and message",
+   "setup": "printf 'apiVersion: apps/v1\\nkind: Deployment\\nmetadata: {name: worker, namespace: default}\\nspec:\\n  selector: {matchLabels: {app: w}}\\n  template:\\n    metadata: {labels: {app: w}}\\n    spec:\\n      containers: [{name: w, image: \"busybox:latest\"}]\\n' > deploy/worker.yaml",
+   "env": {
+    "HARNESS_KYVERNO_POLICIES": "kyverno/policies",
+    "HARNESS_KYVERNO_RESOURCES": "deploy"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "2 policy results failed in kyverno apply",
+     "Deployment/default/worker",
+     "Deployments need a team label",
+     "Images must not use the latest tag"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "HARNESS_KYVERNO_TESTS=none runs only kyverno apply",
+   "env": {
+    "HARNESS_KYVERNO_POLICIES": "kyverno/policies",
+    "HARNESS_KYVERNO_RESOURCES": "deploy",
+    "HARNESS_KYVERNO_TESTS": "none"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"apply_policies\"",
+     "^(?![\\s\\S]*\"tests_run\")"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "a folder inside another listed one runs once, and an unmatched glob is noted",
+   "env": {
+    "HARNESS_KYVERNO_TESTS": "kyverno kyverno/tests policies/*"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"tests_run\": 6",
+     "no path matches HARNESS_KYVERNO_TESTS: policies/\\*"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "output options copied from CI are dropped with a note",
+   "env": {
+    "HARNESS_KYVERNO_TEST_ARGS": "test -o junit --fail-only"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "output options ignored \\(the stage writes JSON\\): -o junit --fail-only"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "a HARNESS_KYVERNO_TESTS folder with no test file runs no test and says so, as kyverno test passes",
+   "env": {
+    "HARNESS_KYVERNO_TESTS": "deploy"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"tests_run\": 0",
+     "no kyverno-test\\.yaml under deploy, so no policy test ran"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "--file-name in the test options finds test files with that name",
+   "setup": "mv kyverno/tests/kyverno-test.yaml kyverno/tests/test.yaml",
+   "env": {
+    "HARNESS_KYVERNO_TEST_ARGS": "--file-name test.yaml"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "\"tests_run\": 6",
+     "kyverno/tests"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "Kyverno 1.20 on classic ClusterPolicy files is an error that says which version to set",
+   "env": {
+    "HARNESS_KYVERNO_VERSION": "1.20.0"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "no longer runs kyverno\\.io/v1 policies",
+     "1\\.19\\.2 is the last release"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a repo with no kyverno-test.yaml and no apply paths has nothing to check",
+   "setup": "rm kyverno/tests/kyverno-test.yaml",
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "nothing to check: the repo has no kyverno-test\\.yaml"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "HARNESS_KYVERNO_POLICIES without HARNESS_KYVERNO_RESOURCES is refused",
+   "env": {
+    "HARNESS_KYVERNO_POLICIES": "kyverno/policies"
+   },
+   "expect": {
+    "exit": 1,
+    "match": [
+     "HARNESS_KYVERNO_RESOURCES is not"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "--cluster in HARNESS_KYVERNO_APPLY_ARGS is refused",
+   "env": {
+    "HARNESS_KYVERNO_POLICIES": "kyverno/policies",
+    "HARNESS_KYVERNO_RESOURCES": "deploy",
+    "HARNESS_KYVERNO_APPLY_ARGS": "--cluster"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "cannot use --cluster"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "HARNESS_KYVERNO_VERSION=latest is refused",
+   "env": {
+    "HARNESS_KYVERNO_VERSION": "latest"
+   },
+   "expect": {
+    "exit": 1,
+    "match": [
+     "HARNESS_KYVERNO_VERSION must be a release number"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a Kyverno older than 1.15.0, which has no JSON output, is refused with the version to set",
+   "env": {
+    "HARNESS_KYVERNO_VERSION": "1.10.3"
+   },
+   "expect": {
+    "exit": 1,
+    "match": [
+     "older than 1\\.15\\.0",
+     "1\\.19\\.2 runs the same kyverno\\.io/v1 policies"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a HARNESS_KYVERNO_SHA256 that doesn't match is refused",
+   "env": {
+    "HARNESS_KYVERNO_SHA256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "XDG_CACHE_HOME": "${WORK_DIR}/.cache-sha"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "failed its SHA-256 check"
+    ]
+   }
+  },
+  {
+   "kind": "tool-missing",
+   "name": "no kyverno and no network",
+   "setup": "printf '#!/bin/sh\\nexit 6\\n' > \"$SHIM/curl\" && chmod +x \"$SHIM/curl\"",
+   "env": {
+    "HARNESS_KYVERNO_BIN": "/nonexistent/kyverno",
+    "XDG_CACHE_HOME": "/nonexistent-har-cache"
+   },
+   "run": "direct",
+   "expect": {
+    "exit": 1,
+    "match": [
+     "could not read Kyverno release v1\\.19\\.2",
+     "set HARNESS_KYVERNO_BIN"
+    ]
+   }
+  }
+ ]
+}

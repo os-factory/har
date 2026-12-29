@@ -1,0 +1,60 @@
+{
+  "id": "squawk",
+  "verificationStages": [
+    "migration-lint"
+  ],
+  "stages": [
+    {
+      "id": "migration-lint",
+      "kind": "test",
+      "description": "Squawk on the Postgres migrations the slot adds or changes against the base branch",
+      "script": "stages/migration-lint.sh",
+      "requiresAgentId": true,
+      "artifacts": [
+        {
+          "path": ".har/artifacts/migration-lint",
+          "kind": "directory",
+          "description": "Every Squawk finding with rule, level, file and line, and the log"
+        },
+        {
+          "path": ".har/artifacts/migration-lint/report.json",
+          "kind": "report"
+        }
+      ],
+      "tier": "quick"
+    }
+  ],
+  "files": [
+    {
+      "src": ".har/stages/migration-lint.sh",
+      "dest": ".har/stages/migration-lint.sh",
+      "executable": true
+    },
+    {
+      "src": ".har/stages/SQUAWK.md",
+      "dest": ".har/stages/SQUAWK.md"
+    }
+  ],
+  "nextSteps": [
+    "squawk: set HARNESS_SQUAWK_FILES in .har/harness.env to the migration files the repo's CI lints, such as 'migrations/*.sql', and HARNESS_SQUAWK_ARGS to its options, such as --pg-version or --assume-in-transaction. The stage lints the ones the slot adds or changes against the base branch, with the repo's .squawk.toml, and downloads the squawk version HARNESS_SQUAWK_VERSION names once into ~/.cache/har/squawk, checked against the npm registry's SHA-512",
+    "har env launch 1",
+    "./.har/stages/migration-lint.sh 1",
+    "Open .har/artifacts/migration-lint/report.json for the results",
+    "Read .har/stages/SQUAWK.md for the adaptation guide",
+    "If the repo already runs Squawk in CI, copy that setup into .har/harness.env as described in Running it like the repo's CI in .har/stages/SQUAWK.md, and report any weak CI setup to the person"
+  ],
+  "docsPath": ".har/stages/SQUAWK.md",
+  "settings": [
+    "HARNESS_SQUAWK_VERSION",
+    "HARNESS_SQUAWK_BIN",
+    "HARNESS_SQUAWK_FILES",
+    "HARNESS_SQUAWK_AGAINST",
+    "HARNESS_SQUAWK_ALL",
+    "HARNESS_SQUAWK_ARGS"
+  ],
+  "detect": {
+    "paths": [
+      ".squawk.toml"
+    ]
+  }
+}
