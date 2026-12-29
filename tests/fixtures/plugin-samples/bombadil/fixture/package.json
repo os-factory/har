@@ -1,0 +1,10 @@
+{
+  "name": "bombadil-sample",
+  "private": true,
+  "scripts": {
+    "dev": "node server.js"
+  },
+  "devDependencies": {
+    "@antithesishq/bombadil": "0.9.0"
+  }
+}
