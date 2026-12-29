@@ -2,7 +2,6 @@ import inquirer from 'inquirer';
 import type { Argv } from 'yargs';
 import {
   DEFAULT_PORTAL_URL,
-  resolvePortalUrl,
   type PortalUrlSource,
 } from '../../core/control-config';
 import {
@@ -48,7 +47,15 @@ import {
   type PortalConnectResult,
 } from '../../core/portal-connect';
 import type { PortalApi } from '../../core/portal-discovery';
-import { loginApiUrl, loginIngestBaseUrl } from '../../core/portal-hosts';
+import { isSamePortal, loginApiUrl, loginIngestBaseUrl } from '../../core/portal-hosts';
+import {
+  anyLoginCommand,
+  choosePortal,
+  loggedOutOrgs,
+  loginCommand,
+  loginTargetOfKey,
+  type PortalChoice,
+} from '../../core/portal-login-command';
 import {
   displayPortalTargetLabel,
   getPortalConnection,
@@ -500,6 +507,34 @@ function loginExpiry(record: PortalTargetRecord, now = Date.now()): { expired: b
   return { expired: false, note: days >= 1 ? `key expires in ${days} day${days === 1 ? '' : 's'}` : 'key expires today' };
 }
 
+/** Ask which of the portals this machine knows to log in to. */
+async function promptPortal(choice: PortalChoice): Promise<string> {
+  const { portal } = await inquirer.prompt<{ portal: string }>([
+    {
+      type: 'list',
+      name: 'portal',
+      message: 'Which portal do you want to log in to?',
+      choices: choice.known.map((url) => ({ name: `${url}${portalNote(url)}`, value: url })),
+    },
+  ]);
+  return portal;
+}
+
+/** What this machine has on a portal, for the choice above. */
+function portalNote(portalUrl: string): string {
+  const logins = listPortalConnections().filter((record) => isSamePortal(record.portalUrl, portalUrl));
+  if (logins.length > 0) return `  — logged in to ${logins.map(orgChoiceName).join(', ')}`;
+  if (loggedOutOrgs().some((org) => isSamePortal(org.portalUrl, portalUrl))) return '  — logged out, repositories kept';
+  return '';
+}
+
+/** Say (stderr) which portal was taken when the machine knows several and nobody was asked. */
+function notePortalChoice(choice: PortalChoice): void {
+  if (choice.known.length < 2) return;
+  const why = choice.source === 'saved' ? 'the portal of the last login used' : 'the default';
+  info(`Using ${choice.url}, ${why}. Also known: ${choice.known.slice(1).join(', ')} (choose with --portal <url>).`);
+}
+
 /**
  * Interactive `har kerno connect` while logged in to orgs of this portal: use
  * one of them (no browser), or log in to another org (or again, to renew a
@@ -584,10 +619,15 @@ export async function handleHqConnect(argv: HqConnectArgs): Promise<void> {
     warn('--trajectory no longer applies: Kerno receives each repository at the scope you choose (--scope full --content raw).');
   }
 
-  const { url: portalUrl, source } = resolvePortalUrl(argv.portal);
-  if (!argv.json) {
-    header('har kerno connect');
-    info(`Portal: ${portalUrl} (${PORTAL_SOURCE_LABEL[source]})`);
+  const choice = choosePortal(argv.portal);
+  if (!argv.json) header('har kerno connect');
+  let portalUrl = choice.url;
+  if (choice.known.length > 1 && !argv.yes && !argv.json && isInteractive()) {
+    portalUrl = await promptPortal(choice);
+    info(`Portal: ${portalUrl}`);
+  } else {
+    if (!argv.json) info(`Portal: ${portalUrl} (${PORTAL_SOURCE_LABEL[choice.source]})`);
+    notePortalChoice(choice);
   }
 
   const current = currentRepository();
@@ -691,7 +731,7 @@ export async function handleHqConnect(argv: HqConnectArgs): Promise<void> {
 }
 
 function savedPortal(): { portalUrl: string; source: string } {
-  const { url, source } = resolvePortalUrl();
+  const { url, source } = choosePortal();
   return { portalUrl: url, source: PORTAL_SOURCE_LABEL[source] };
 }
 
@@ -714,6 +754,7 @@ export async function signInToHq(options: {
   const { target } = options;
   const { portalUrl, source } = target ? { portalUrl: target.portalUrl, source: '--kerno' } : savedPortal();
   info(`Signing in to Kerno: ${portalUrl} (${source})`);
+  if (!target) notePortalChoice(choosePortal());
   try {
     const { record, others, api } = await runPortalConnect({
       portalUrl,
@@ -734,7 +775,7 @@ export async function signInToHq(options: {
     return { label, org };
   } catch (err) {
     if (target) throw err;
-    warn(`Kerno sign-in did not complete: ${err instanceof Error ? err.message : String(err)}. Later: har kerno connect`);
+    warn(`Kerno sign-in did not complete: ${err instanceof Error ? err.message : String(err)}. Later: ${loginCommand({ portalUrl })}`);
     return null;
   }
 }
@@ -882,8 +923,8 @@ async function handleHqRepos(argv: HqReposArgs): Promise<void> {
     if (!org && !process.env.HAR_PORTAL_TOKEN) {
       info(
         argv.backfill === false
-          ? 'Not logged in: nothing is sent until you log in with har kerno connect.'
-          : `Not logged in: nothing is sent until you log in with har kerno connect, which also sends the last ${HQ_BACKFILL_DAYS} days of runs.`,
+          ? `Not logged in: nothing is sent until you log in with ${anyLoginCommand()}.`
+          : `Not logged in: nothing is sent until you log in with ${anyLoginCommand()}, which also sends the last ${HQ_BACKFILL_DAYS} days of runs.`,
       );
     } else {
       printBackfill(written.backfill, written.entries);
@@ -929,12 +970,12 @@ async function handleHqStatus(argv: { json: boolean; org?: string }): Promise<vo
     if (org.connection) {
       info(`${displayPortalTargetLabel(org.connection)}${several ? `  (--org ${orgRefOf(org.connection)})` : ''}`);
       info(`  portal: ${org.connection.portalUrl}`);
-      info(`  API: ${loginApiUrl(org.connection) ?? 'not known (har kerno connect asks the portal again)'}`);
+      info(`  API: ${loginApiUrl(org.connection) ?? `not known (${loginCommand(org.connection)} asks the portal again)`}`);
       if (org.connection.ingestBaseUrl) info(`  uploads: ${org.connection.ingestBaseUrl} (HAR_KERNO_INGEST_URL when logging in)`);
       if (org.connection.email) info(`  account: ${org.connection.email}`);
       if (isUnverifiedLogin(org.connection)) warn('  the portal has not checked this key: uploads fail if it is wrong');
     } else if (org.key) {
-      info(`${org.key}: logged out — nothing is sent there; its repositories are kept for the next login (har kerno connect)`);
+      info(`${org.key}: logged out — nothing is sent there; its repositories are kept for the next login (${loginCommand(loginTargetOfKey(org.key))})`);
     } else {
       warn(
         `Repositories bound to no org (${org.destination}): nothing is sent while several orgs are logged in. Send them to one: har kerno repos move <repo> --org <org>`,

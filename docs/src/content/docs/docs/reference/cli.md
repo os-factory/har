@@ -1021,6 +1021,14 @@ scope it had (or `--scope`): it leaves the old org, and what was queued for it t
 is deleted, not sent. `repos remove` removes a repository from whichever org
 receives it.
 
+**Which portal.** Without `--portal`, `connect` uses `HAR_PORTAL_URL`, then the portal
+of the last login used, then `https://portal.kerno.io`. When the machine knows several
+portals (its logins, and the logged-out orgs whose repositories are kept) and neither
+`--portal` nor `HAR_PORTAL_URL` is set, it asks which one on a terminal. With `--yes`,
+`--json` or no terminal it keeps that order, and says which portal it took and why.
+Messages about one org give the command that opens its portal
+(`har kerno connect --portal <url> --org <org id>`).
+
 `--org` takes an org's alias (shown by `status`), name, slug or id. It is compared, in
 this order, with the full key (`<portal>#<org id>`), the org id, the alias, then the
 slug and name, and the first of these that matches decides. So an alias always names

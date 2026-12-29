@@ -18,6 +18,7 @@ import {
   type IngestV2RecordsBody,
 } from '../harness/schema';
 import { destinationAcceptsRepository, type RepositoryTarget } from './destination-scopes';
+import { loginCommand, loginTargetOfKey } from './portal-login-command';
 import {
   destinationIngestBaseUrl,
   envTokenElsewhere,
@@ -758,7 +759,8 @@ export function resolveQueueReceiver(
   if (!baseUrl) return 'withdrawn';
   const headers = resolveDestinationHeaders(destination, env);
   if (!headers) {
-    return { error: envTokenElsewhere(env, destination) ?? 'no ingest key (set HAR_PORTAL_TOKEN or run har kerno connect)' };
+    const login = destination.org ? loginCommand(loginTargetOfKey(destination.org), env) : 'har kerno connect';
+    return { error: envTokenElsewhere(env, destination) ?? `no ingest key (set HAR_PORTAL_TOKEN or run ${login})` };
   }
   const holds = destination.preset === 'hq' ? { holdsExtensionRecords: true } : {};
   if (destination.auth?.kind === 'hq-token') {

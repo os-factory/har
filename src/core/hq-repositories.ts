@@ -22,6 +22,7 @@ import { queueHqBackfill, type HqBackfillOptions, type HqBackfillResult } from '
 import { pruneHqOutbox } from './hq-outbox';
 import { queueFactoryLines } from './ingest-publish';
 import { resetIngestReceiver } from './ingest-queue';
+import { loggedOutOrgs, loginCommand } from './portal-login-command';
 import { refreshAgentTelemetryRoute } from './otel-hooks';
 import {
   displayPortalTargetLabel,
@@ -152,6 +153,11 @@ export function resolveHqOrg(ref?: string): PortalTargetRecord | undefined {
   if (ref !== undefined && ref.trim()) {
     const named = findPortalConnection(ref);
     if (named) return named;
+    const wanted = ref.trim().toLowerCase();
+    const waiting = loggedOutOrgs().find(
+      ({ portalUrl, workspaceId }) => [`${portalUrl}#${workspaceId}`, workspaceId].some((value) => value?.toLowerCase() === wanted),
+    );
+    if (waiting) throw new Error(`Logged out of Kerno org "${ref}": ${loginCommand(waiting)}`);
     throw new Error(
       logins.length === 0
         ? `Not logged in to Kerno org "${ref}": har kerno connect`
