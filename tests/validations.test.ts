@@ -135,6 +135,18 @@ describe('validation store', () => {
     expect(listCommitBindings(dir).map((row) => row.commitSha)).toContain(commitSha);
   });
 
+  it('attachCommit binds no commit when the tree\'s latest verify failed (#605)', () => {
+    const dir = initRepo();
+    ensureValidationsIgnored(dir);
+    ensureCommitBindingsIgnored(dir);
+    const passed = recordValidation({ checkoutDir: dir, harnessRoot: dir, status: 'pass', full: true });
+    expect(attachCommit(dir, passed.treeHash, 'a'.repeat(40))?.runId).toBe(passed.runId);
+    const failed = recordValidation({ checkoutDir: dir, harnessRoot: dir, status: 'fail', full: true });
+    expect(failed.treeHash).toBe(passed.treeHash);
+    expect(attachCommit(dir, failed.treeHash, 'b'.repeat(40))).toBeUndefined();
+    expect(listCommitBindings(dir).map((row) => row.commitSha)).toEqual(['a'.repeat(40)]);
+  });
+
   it('returns undefined for unknown hashes and skips invalid files in list', () => {
     const dir = initRepo();
     expect(findValidation(dir, 'f'.repeat(40))).toBeUndefined();
