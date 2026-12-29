@@ -5,14 +5,14 @@
    "kind": "pass",
    "name": "the shop breaks none of Bombadil's built-in properties, run with the repo's installed Bombadil",
    "env": {
-    "HARNESS_BOMBADIL_TIME_LIMIT": "10s",
+    "HARNESS_BOMBADIL_TIME_LIMIT": "30s",
     "HARNESS_BOMBADIL_PARALLELISM": "2"
    },
    "expect": {
     "exit": 0,
     "status": "pass",
     "match": [
-     "Bombadil explored http://localhost:\\d+ for 10s in \\d+ runs? \\(2 at a time\\) and broke none of its built-in properties",
+     "Bombadil explored http://localhost:\\d+ for 30s in \\d+ runs? \\(2 at a time\\) and broke none of its built-in properties",
      "\"bombadil_from\": \"node_modules\"",
      "\"bombadil_version\": \"0\\.9\\.0\"",
      "\"spec\": \"built-in properties\""

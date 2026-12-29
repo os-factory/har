@@ -261,7 +261,8 @@ const erroredAt = lines.findIndex((l) => /runs? errored:$/.test(l));
 const errorLines = (erroredAt >= 0 ? lines.slice(erroredAt, erroredAt + 2)
   : lines.filter((l) => /^(Error|error)\b|^runs? [\d,]+.*: |failed|panicked/.test(l) && !/^Worker\s|^\[\d{4}-/.test(l)).slice(0, 6)).join(' ').slice(0, 700);
 let why = errorLines || lines.slice(-3).join(' | ').slice(0, 400) || `exit ${exit}`;
-if (/no actions available/.test(text)) why = `the page offered nothing to click, type or scroll (no actions available). Check ${origin} shows the app, or set HARNESS_BOMBADIL_URL to a page that does. ${why}`;
+if (/ended before evaluating any state/.test(text)) why = `the time limit ran out before Bombadil saw a page. Chrome can take several seconds to start the first time on a machine: raise HARNESS_BOMBADIL_TIME_LIMIT. ${why}`;
+else if (/no actions available/.test(text)) why = `the page offered nothing to click, type or scroll (no actions available). Check ${origin} shows the app, or set HARNESS_BOMBADIL_URL to a page that does. ${why}`;
 else if (/could not find|no (chrome|chromium)|failed to (launch|spawn)|DevTools listening|Session initialization failed/i.test(text)) why = `Chrome did not start: install Chrome or Chromium, or point CHROME at it. ${why}`;
 else if (spec && /\.(ts|js):\d+|SyntaxError|TypeError|ReferenceError|Cannot find module|specification/i.test(text)) why = `the spec ${scope.spec} did not load, or threw while running. ${why}`;
 fail(`Bombadil stopped with an error (exit ${exit}): ${why}. See .har/artifacts/ui-properties/bombadil.log`);
