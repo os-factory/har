@@ -31,7 +31,7 @@ const PATHS = {
   HAR_INGEST_QUEUE_DIR: 'queue',
   HAR_TELEMETRY_SPOOL_DIR: 'spool',
 };
-const VARS = ['HAR_PORTAL_URL', 'HAR_PORTAL_TOKEN', 'HAR_API_URL', 'HAR_KERNO_INGEST_URL', 'HAR_HQ_INGEST_URL'];
+const VARS = ['HAR_FACTORY_PROOF_BIN', 'HAR_PORTAL_URL', 'HAR_PORTAL_TOKEN', 'HAR_API_URL', 'HAR_KERNO_INGEST_URL', 'HAR_HQ_INGEST_URL'];
 const ENV_KEYS = [...Object.keys(PATHS), ...VARS, 'HAR_CONTROL_DISABLED'];
 const saved: Record<string, string | undefined> = {};
 let tmp: string;
@@ -172,6 +172,11 @@ it('a token alone never goes to a custom portal: says to set HAR_PORTAL_URL, and
 
   const dir = path.join(tmp, 'one');
   execFileSync('git', ['-c', 'user.name=h', '-c', 'user.email=h@t.local', 'commit', '-q', '--allow-empty', '-m', 'x'], { cwd: dir });
+  // The repository's fake git-factory: CI has no real one, and without one nothing is looked up.
+  const bin = path.join(tmp, 'git-factory');
+  const fake = path.join(__dirname, 'fixtures', 'factory-commits', 'fake-git-factory');
+  fs.writeFileSync(bin, `#!/bin/sh\nFAKE_GIT_FACTORY_VERSION=0.4.1 FAKE_GIT_FACTORY_VERIFY_NOTES=1 exec "${fake}" "$@"\n`, { mode: 0o755 });
+  process.env.HAR_FACTORY_PROOF_BIN = bin;
   const network = jest.spyOn(global, 'fetch').mockRejectedValue(new Error('no network'));
   try {
     const result = await runProofVerify({ repoPath: dir, covers: { policy: 'har-verify-full' } });
