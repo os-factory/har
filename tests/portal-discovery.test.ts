@@ -207,7 +207,7 @@ describe('a login keeps the API its portal gave', () => {
 
   it('logs in to a portal that says nothing, with the guessed address', async () => {
     const url = await serve((_req, res) => void res.writeHead(404).end());
-    const { record, api: found } = await runPortalConnect({ portalUrl: url, apiKey: 'k' });
+    const { record, api: found } = await runPortalConnect({ portalUrl: url, apiKey: 'k', allowUncheckedKey: true });
     expect(found).toMatchObject({ source: 'none', detail: 'HTTP 404' });
     const { destination } = chooseHqRepositories(usage('a'), process.env, { org: portalConnectionKey(record), backfill: false });
     expect(destination.baseUrl).toBe(`${url}/ingest`);

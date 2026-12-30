@@ -1203,6 +1203,49 @@ export function purgeIngestQueueEntries(
   return removed;
 }
 
+/**
+ * What was queued for the login `from.identity` now belongs to `to.identity`
+ * (its org became known): bind it to that, in the queue of `to.destination`.
+ * Returns how many entries were rebound. Never throws.
+ */
+export function rebindIngestQueue(
+  from: { destination: string; identity: string },
+  to: { destination: string; identity: string },
+  env: NodeJS.ProcessEnv = process.env,
+): number {
+  let rebound = 0;
+  try {
+    const root = getIngestQueueRoot(env);
+    if (!root) return 0;
+    const source = destinationDir(root, from.destination);
+    const target = destinationDir(root, to.destination);
+    for (const name of listEntryNames(source)) {
+      const file = path.join(source, name);
+      const entry = readJson<IngestQueueEntry>(file);
+      if (entry?.consent?.identity !== from.identity) continue;
+      if (source !== target) {
+        fs.mkdirSync(path.join(target, BLOBS_DIR), { recursive: true, mode: 0o700 });
+        const files = entry.kind === 'evidence' ? (entry.body as EvidenceQueueBody).files : [];
+        for (const { sha256 } of files) {
+          const blob = path.join(source, BLOBS_DIR, sha256);
+          if (fs.existsSync(blob)) fs.copyFileSync(blob, path.join(target, BLOBS_DIR, sha256));
+        }
+      }
+      writeJsonAtomic(path.join(target, name), { ...entry, consent: { ...entry.consent, identity: to.identity } });
+      if (source !== target) fs.rmSync(file, { force: true });
+      rebound += 1;
+    }
+    if (source !== target) {
+      collectBlobs(source);
+      const left = listEntryNames(source).length + listEntryNames(path.join(source, DEAD_DIR)).length;
+      if (left === 0) fs.rmSync(source, { recursive: true, force: true });
+    }
+  } catch {
+    // fail-open: the drain checks each binding again
+  }
+  return rebound;
+}
+
 // ---------------------------------------------------------------------------
 // Status
 // ---------------------------------------------------------------------------

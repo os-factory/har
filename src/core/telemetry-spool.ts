@@ -509,6 +509,31 @@ export function purgeTelemetrySpool(
   return removed;
 }
 
+/** Bind the copies spooled for the login `from.identity` to `to` (see `rebindIngestQueue`). Never throws. */
+export function rebindTelemetrySpool(
+  from: { identity: string },
+  to: { destination: string; identity: string },
+  env: NodeJS.ProcessEnv = process.env,
+): void {
+  try {
+    const dir = getTelemetrySpoolDir(env);
+    if (!dir) return;
+    for (const name of listEntries(dir)) {
+      const filePath = path.join(dir, name);
+      try {
+        const entry = JSON.parse(fs.readFileSync(filePath, 'utf8')) as SpoolEntry;
+        if (entry.consent?.identity !== from.identity) continue;
+        const target: SpoolTarget = { kind: 'destination', name: to.destination };
+        writeAtomic(filePath, { ...entry, target, consent: { ...entry.consent, identity: to.identity } });
+      } catch {
+        // unreadable, or sent meanwhile
+      }
+    }
+  } catch {
+    // fail-open: the flush checks each binding again
+  }
+}
+
 /** Entries currently queued (for `har telemetry destination flush`). */
 export function countSpooledPayloads(env: NodeJS.ProcessEnv = process.env): number {
   const dir = getTelemetrySpoolDir(env);

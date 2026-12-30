@@ -31,6 +31,8 @@ export interface PortalTargetRecord extends LoginAddresses {
   token: string;
   refreshToken?: string;
   expiresAt?: string;
+  /** Saved with `--allow-unchecked-key`: nobody confirmed the key, and the org id is made from it. */
+  unverified?: true;
   email?: string;
   trajectoryForwarding?: boolean;
   /** Canonical repo paths a 1.x CLI synced to this org (read by the 2.0 logout migration only). */
@@ -87,6 +89,14 @@ export function portalTargetIdentityKey(portalUrl: string, workspaceId: string):
 /** The stable, non-secret key of a login: `<portal>#<org id>`. */
 export function portalConnectionKey(record: Pick<PortalTargetRecord, 'portalUrl' | 'workspaceId'>): string {
   return portalTargetIdentityKey(record.portalUrl, record.workspaceId);
+}
+
+/** Prefix of an org id made from an API key the portal never confirmed. */
+export const UNCHECKED_ORG_PREFIX = 'key:';
+
+/** A login whose key was never confirmed, so its org is not known (earlier CLIs did not mark it). */
+export function isUnverifiedLogin(record: Pick<PortalTargetRecord, 'unverified' | 'workspaceId'>): boolean {
+  return record.unverified === true || record.workspaceId.startsWith(UNCHECKED_ORG_PREFIX);
 }
 
 /** The earlier one-login store, migrated once, then left empty. */
@@ -355,6 +365,7 @@ export function redactPortalTargetRecord(record: PortalTargetRecord): Record<str
     lastUsedAt: record.lastUsedAt,
     hasRefreshToken: Boolean(record.refreshToken),
     expiresAt: record.expiresAt,
+    verified: !isUnverifiedLogin(record),
   };
 }
 
@@ -378,6 +389,7 @@ export function connectPortal(input: LoginAddresses & {
   expiresAt?: string;
   email?: string;
   trajectoryForwarding?: boolean;
+  unverified?: boolean;
 }): ConnectPortalResult {
   const orgs = readOrgs();
   const workspaceId = resolveWorkspaceId(input);
@@ -404,6 +416,7 @@ export function connectPortal(input: LoginAddresses & {
     token: input.token,
     refreshToken: input.refreshToken,
     expiresAt: input.expiresAt,
+    ...(input.unverified ? { unverified: true as const } : {}),
     email: input.email,
     trajectoryForwarding: input.trajectoryForwarding ?? previous?.trajectoryForwarding ?? false,
     ...(previous?.attachedRepos?.length ? { attachedRepos: previous.attachedRepos } : {}),
@@ -438,6 +451,37 @@ export function setPortalConnectionName(identityKey: string, workspaceName: stri
   orgs[index] = { ...orgs[index], workspaceName, updatedAt: new Date().toISOString() };
   writeOrgs(orgs);
   return orgs[index];
+}
+
+/**
+ * Give the login `identityKey` names the org its portal says it has. When that
+ * org is logged in already, the two become one: the login already there stays,
+ * and takes this key only when its own has expired with no way to renew it.
+ */
+export function identifyPortalConnection(
+  identityKey: string,
+  org: { workspaceId: string; workspaceName?: string },
+): PortalTargetRecord | null {
+  const orgs = readOrgs();
+  const current = orgs.find((record) => portalConnectionKey(record) === identityKey);
+  if (!current) return null;
+  const newKey = portalTargetIdentityKey(current.portalUrl, org.workspaceId);
+  const same = orgs.find((record) => record !== current && portalConnectionKey(record) === newKey);
+  const updatedAt = new Date().toISOString();
+  let next: PortalTargetRecord;
+  if (same) {
+    const expired = !same.refreshToken && same.expiresAt !== undefined && Date.parse(same.expiresAt) <= Date.now();
+    const attachedRepos = [...new Set([...(same.attachedRepos ?? []), ...(current.attachedRepos ?? [])])];
+    next = {
+      ...same,
+      ...(expired ? { token: current.token, expiresAt: undefined, updatedAt } : {}),
+      ...(attachedRepos.length > 0 ? { attachedRepos } : {}),
+    };
+  } else {
+    next = { ...current, workspaceId: org.workspaceId, workspaceName: org.workspaceName ?? current.workspaceName, unverified: undefined, updatedAt };
+  }
+  writeOrgs(orgs.filter((record) => record !== (same ? current : undefined)).map((record) => (record === (same ?? current) ? next : record)));
+  return next;
 }
 
 /** Save the addresses of the login `identityKey` names (none: the known API, or a guess). */

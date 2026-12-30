@@ -40,11 +40,13 @@ import {
   describeHqStatus,
   disconnectHq,
   hqStatusJson,
+  recheckUnverifiedLogins,
   refreshPortalApi,
   refreshPortalOrgNames,
   runPortalConnect,
   uploadsRefused,
   type HqStatus,
+  type PortalConnectResult,
   type UploadsRefused,
 } from '../../core/portal-connect';
 import type { PortalApi } from '../../core/portal-discovery';
@@ -54,6 +56,7 @@ import { hqConnectionFor } from '../../core/telemetry-destinations';
 import {
   displayPortalTargetLabel,
   getPortalConnection,
+  isUnverifiedLogin,
   listPortalConnections,
   portalConnectionKey,
   touchPortalConnection,
@@ -162,6 +165,12 @@ function kernoCommandModule(name: 'kerno' | 'hq') {
                 .option('api-key', {
                   type: 'string',
                   describe: 'Log in with a portal API key (or an ingest token) instead of browser login; the key decides the org',
+                })
+                .option('allow-unchecked-key', {
+                  type: 'boolean',
+                  default: false,
+                  describe:
+                    'With --api-key: save the key even when the portal could not check it (a key it refuses is never saved)',
                 })
                 .option('trajectory', {
                   type: 'boolean',
@@ -486,6 +495,7 @@ interface HqConnectArgs extends ScopeFlags {
   portal?: string;
   apiUrl?: string;
   apiKey?: string;
+  allowUncheckedKey?: boolean;
   trajectory?: boolean;
   json?: boolean;
   yes?: boolean;
@@ -518,7 +528,8 @@ function loginExpiry(record: PortalTargetRecord, now = Date.now()): { expired: b
 async function promptExistingLogin(
   portalUrl: string,
   apiUrl?: string,
-): Promise<{ record: PortalTargetRecord; others: PortalTargetRecord[]; api: PortalApi } | null> {
+): Promise<Omit<PortalConnectResult, 'added'> | null> {
+  await recheckUnverifiedLogins();
   const all = listPortalConnections();
   const sameHost = (record: PortalTargetRecord) => record.portalUrl.replace(/\/+$/, '') === portalUrl.replace(/\/+$/, '');
   if (!all.some(sameHost)) return null;
@@ -606,11 +617,12 @@ export async function handleHqConnect(argv: HqConnectArgs): Promise<void> {
     // Already logged in here: offer those orgs first (a TTY, no --api-key / --org / --yes / --json).
     const reused =
       !argv.apiKey && !argv.org && !argv.yes && !argv.json && isInteractive() ? await promptExistingLogin(portalUrl, argv.apiUrl) : null;
-    const { record, others, api } =
+    const { record, others, api, unchecked } =
       reused ??
       (await runPortalConnect({
         portalUrl,
         apiKey: argv.apiKey,
+        ...(argv.allowUncheckedKey ? { allowUncheckedKey: true } : {}),
         ...(argv.apiUrl ? { apiUrl: argv.apiUrl } : {}),
         ...(current?.path ? { repoPath: current.path } : {}),
         ...(argv.org ? { org: argv.org } : {}),
@@ -630,7 +642,11 @@ export async function handleHqConnect(argv: HqConnectArgs): Promise<void> {
     const ask = !choices && !argv.yes && !argv.json && isInteractive();
 
     if (!argv.json) {
-      success(reused ? `Using ${label} (already logged in)` : `Logged in to ${label}`);
+      if (isUnverifiedLogin(record)) {
+        warn(
+          `Saved the login to ${label}, but its key was not checked${unchecked ? `: ${unchecked}` : ''}. If the key is wrong, uploads will fail. It is checked again on the next har kerno connect or status.`,
+        );
+      } else success(reused ? `Using ${label} (already logged in)` : `Logged in to ${label}`);
       if (record.email) info(`Account: ${record.email}`);
       printOtherOrgs(others);
     }
@@ -654,6 +670,7 @@ export async function handleHqConnect(argv: HqConnectArgs): Promise<void> {
         JSON.stringify(
           {
             ok: true,
+            verified: !isUnverifiedLogin(record),
             connection: redactPortalTargetRecord(record),
             others: others.map(redactPortalTargetRecord),
             chosen: written?.entries ?? [],
@@ -899,6 +916,8 @@ async function handleHqRepos(argv: HqReposArgs): Promise<void> {
 }
 
 async function handleHqStatus(argv: { json: boolean; org?: string }): Promise<void> {
+  // The only request status makes, and only while a key was never checked.
+  await recheckUnverifiedLogins();
   let status = describeHqStatus();
   if (argv.org) {
     try {
@@ -933,6 +952,7 @@ async function handleHqStatus(argv: { json: boolean; org?: string }): Promise<vo
       info(`  API: ${loginApiUrl(org.connection) ?? 'not known (har kerno connect asks the portal again)'}`);
       if (org.connection.ingestBaseUrl) info(`  uploads: ${org.connection.ingestBaseUrl} (HAR_KERNO_INGEST_URL when logging in)`);
       if (org.connection.email) info(`  account: ${org.connection.email}`);
+      if (isUnverifiedLogin(org.connection)) warn('  the portal has not checked this key: uploads fail if it is wrong');
       if (org.uploadsRefused) warn(`  ${describeUploadsRefused(org.uploadsRefused)}`);
     } else if (org.key) {
       info(`${org.key}: logged out — nothing is sent there; its repositories are kept for the next login (har kerno connect)`);

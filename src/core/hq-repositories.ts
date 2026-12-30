@@ -37,6 +37,7 @@ import {
   defaultHqIngestBaseUrl,
   hqConnectionFor,
   readDestinations,
+  writeDestinations,
 } from './telemetry-destinations';
 
 /**
@@ -526,6 +527,33 @@ export function bindUnboundHqDestinations(org: string, env: NodeJS.ProcessEnv = 
   const unbound = hqDestinations(readDestinations(env).destinations).filter((destination) => !destination.org);
   for (const destination of unbound) addDestination({ ...destination, org }, { replace: true, env });
   return unbound.length;
+}
+
+/**
+ * The org `from` turned out to be `to` (its key was confirmed): its destination
+ * now sends to `to`, or, when `to` has one, that one takes its repositories.
+ * Returns the destination names, for what is queued under the old one.
+ */
+export function rebindHqDestination(
+  from: string,
+  to: string,
+  env: NodeJS.ProcessEnv = process.env,
+): { from: string; to: string } | undefined {
+  const file = readDestinations(env);
+  const old = hqDestinations(file.destinations).find((destination) => destination.org === from);
+  if (!old) return undefined;
+  const target = hqDestinations(file.destinations).find((destination) => destination.org === to);
+  if (!target) {
+    writeDestinations({ ...file, destinations: file.destinations.map((entry) => (entry === old ? { ...old, org: to } : entry)) }, env);
+    return { from: old.name, to: old.name };
+  }
+  const missing = (old.repositories ?? []).filter((entry) => !findRepositoryEntry(target, referenceOfEntry(entry)));
+  const merged = { ...upsertRepositories(target, missing), enabled: target.enabled || old.enabled };
+  writeDestinations(
+    { ...file, destinations: file.destinations.filter((entry) => entry !== old).map((entry) => (entry === target ? merged : entry)) },
+    env,
+  );
+  return { from: old.name, to: target.name };
 }
 
 /** A repository offered at login. */

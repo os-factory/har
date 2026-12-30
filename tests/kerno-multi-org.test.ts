@@ -30,7 +30,6 @@ import { getRouteEnvPath } from '../src/core/telemetry-route';
  */
 
 const PORTAL = 'https://app.harhq.com';
-const ORG_A = `${PORTAL}#key:a`;
 const ENV_KEYS = [
   'HAR_TELEMETRY',
   'HAR_TELEMETRY_CONFIG_PATH',
@@ -279,7 +278,8 @@ describe('upgrading from one login', () => {
     await login('key-b');
 
     const [bound] = hqDestinations(readDestinations().destinations);
-    expect(bound.org).toBe(ORG_A);
+    // Its key was never checked: the portal now says which org it is.
+    expect(bound.org).toBe(`${PORTAL}#org-key-a`);
     expect(resolveHqToken(process.env, bound)).toBe('key-a');
     expect(listPortalConnections().map((record) => record.token)).toEqual(['key-a', 'key-b']);
   });
