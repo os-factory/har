@@ -83,6 +83,7 @@ describe('Kerno login renewal (BE-3989)', () => {
   const login = (expiresAt: string, refreshToken: string | undefined = 'refresh-1'): PortalTargetRecord =>
     connectPortal({
       portalUrl: 'http://portal.test',
+      apiBaseUrl: 'http://api.test',
       workspaceId: 'org-1',
       token: 'key-old',
       ...(refreshToken ? { refreshToken } : {}),
