@@ -1,3 +1,10 @@
+## [2.46.1](https://github.com/os-factory/har/compare/v2.46.0...v2.46.1) (2026-12-30)
+
+### Bug Fixes
+
+* **kerno:** renew an expired login, and say when uploads are refused ([#817](https://github.com/os-factory/har/issues/817)) ([f896f82](https://github.com/os-factory/har/commit/f896f8251e43cd50bba569969c49e31457c97b15))
+* **plugin-ready:** keep fixture runs out of the developer's HAR settings ([#788](https://github.com/os-factory/har/issues/788)) ([936e58c](https://github.com/os-factory/har/commit/936e58c9414fc21637a1ea8700c29c18a5b28a25))
+
 ## [2.46.0](https://github.com/os-factory/har/compare/v2.45.0...v2.46.0) (2026-12-29)
 
 ### Features
