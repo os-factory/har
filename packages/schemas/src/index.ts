@@ -16,3 +16,4 @@ export * from './work-context';
 export * from './ingest-v2';
 export * from './ingest-v2-fixtures';
 export * from './ingest-v2-contract';
+export * from './portal-document';

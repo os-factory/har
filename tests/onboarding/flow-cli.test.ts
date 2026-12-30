@@ -90,7 +90,7 @@ jest.mock('../../src/core/portal-connect', () => {
       const others = before.filter(
         (record) => record.portalUrl !== result.record.portalUrl || record.workspaceId !== result.record.workspaceId,
       );
-      return { ...result, others };
+      return { ...result, others, api: { source: 'none', detail: 'HTTP 404' } };
     }),
   };
 });

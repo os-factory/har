@@ -7,6 +7,7 @@ import { listRegisteredRepos, setRepoPortalSync } from './control-registry';
 import { readTelemetryPreference } from './telemetry-config';
 import { markAllRegisteredDirty } from './sync-context';
 import { includeInSyncSelection } from './control-sync-selection';
+import { loginApiUrl } from './portal-hosts';
 
 /**
  * The CLI's Kerno logins: one per org, as many orgs as the user logs in to
@@ -24,6 +25,8 @@ import { includeInSyncSelection } from './control-sync-selection';
 export interface PortalTargetRecord {
   alias: string;
   portalUrl: string;
+  /** Base URL of the portal's API, as the portal gave it (`/.well-known/har.json`). Absent: a known portal, or one that did not say. */
+  apiBaseUrl?: string;
   /** Stable workspace/org id from the portal login callback. */
   workspaceId: string;
   workspaceName?: string;
@@ -343,6 +346,7 @@ export function redactPortalTargetRecord(record: PortalTargetRecord): Record<str
     alias: record.alias,
     key: portalConnectionKey(record),
     portalUrl: normalizePortalUrl(record.portalUrl),
+    apiBaseUrl: loginApiUrl(record) ?? null,
     workspaceId: record.workspaceId,
     workspaceName: record.workspaceName,
     workspaceSlug: record.workspaceSlug,
@@ -368,6 +372,7 @@ export interface ConnectPortalResult {
  */
 export function connectPortal(input: {
   portalUrl: string;
+  apiBaseUrl?: string;
   workspaceId?: string;
   workspace?: string;
   workspaceSlug?: string;
@@ -395,6 +400,7 @@ export function connectPortal(input: {
   const record: PortalTargetRecord = {
     alias: previous?.alias ?? deriveTargetAlias(input, taken),
     portalUrl,
+    ...(input.apiBaseUrl ? { apiBaseUrl: input.apiBaseUrl } : {}),
     workspaceId,
     workspaceName: input.workspaceName ?? input.workspace,
     workspaceSlug: input.workspaceSlug ?? input.workspace,
@@ -433,6 +439,17 @@ export function setPortalConnectionName(identityKey: string, workspaceName: stri
   if (index < 0) return null;
   if (orgs[index].workspaceName === workspaceName) return orgs[index];
   orgs[index] = { ...orgs[index], workspaceName, updatedAt: new Date().toISOString() };
+  writeOrgs(orgs);
+  return orgs[index];
+}
+
+/** Save where the portal's API is on the login `identityKey` names (undefined: the known one, or none). */
+export function setPortalConnectionApi(identityKey: string, apiBaseUrl: string | undefined): PortalTargetRecord | null {
+  const orgs = readOrgs();
+  const index = orgs.findIndex((record) => portalConnectionKey(record) === identityKey);
+  if (index < 0) return null;
+  if (orgs[index].apiBaseUrl === apiBaseUrl) return orgs[index];
+  orgs[index] = { ...orgs[index], apiBaseUrl, updatedAt: new Date().toISOString() };
   writeOrgs(orgs);
   return orgs[index];
 }
