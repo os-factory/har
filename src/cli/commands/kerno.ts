@@ -58,6 +58,7 @@ import {
   getPortalConnection,
   isUnverifiedLogin,
   listPortalConnections,
+  orgRefOf,
   portalConnectionKey,
   touchPortalConnection,
   redactPortalTargetRecord,
@@ -202,7 +203,7 @@ function kernoCommandModule(name: 'kerno' | 'hq') {
                 .option('org', {
                   type: 'string',
                   describe:
-                    'The org (alias, name or id, as har kerno status shows): add sends to it, move moves to it, remove and list stick to it. Needed when logged in to several orgs',
+                    'The org (alias, name or id, as har kerno status shows, or <org>@<portal host>): add sends to it, move moves to it, remove and list stick to it. Needed when logged in to several orgs',
                 })
                 .positional('repos', {
                   type: 'string',
@@ -272,7 +273,7 @@ function parseScopeFlags(flags: ScopeFlags): { scope?: DestinationRepositoryScop
 /** The exact command that chooses repositories later. */
 function chooseCommand(repos: readonly string[], scope = 'usage', org?: PortalTargetRecord): string {
   const targets = repos.length > 0 ? repos : ['.'];
-  const orgFlag = org && listPortalConnections().length > 1 ? ` --org ${shellWord(org.alias)}` : '';
+  const orgFlag = org && listPortalConnections().length > 1 ? ` --org ${shellWord(orgRefOf(org))}` : '';
   return `har kerno repos add ${targets.map(shellWord).join(' ')} --scope ${scope}${orgFlag}`;
 }
 
@@ -357,7 +358,8 @@ async function promptRepositoryChoices(
   }
   // A repository goes to one org: another org's is shown, not chosen. With nothing left to choose, say so instead of asking.
   if (candidates.every((candidate) => candidate.otherOrg)) {
-    const alias = getPortalConnection(org)?.alias ?? '<org>';
+    const connection = getPortalConnection(org);
+    const alias = connection ? shellWord(orgRefOf(connection)) : '<org>';
     info(`Every repository found here already goes to another org, and a repository goes to one org:`);
     for (const candidate of candidates) {
       info(`  ${candidate.path} goes to ${candidate.otherOrg}. To send it to ${orgLabel} instead: har kerno repos move ${candidate.path} --org ${alias}`);
@@ -947,7 +949,7 @@ async function handleHqStatus(argv: { json: boolean; org?: string }): Promise<vo
   const several = status.orgs.length > 1;
   for (const org of status.orgs) {
     if (org.connection) {
-      info(`${displayPortalTargetLabel(org.connection)}${several ? `  (--org ${org.connection.alias})` : ''}`);
+      info(`${displayPortalTargetLabel(org.connection)}${several ? `  (--org ${orgRefOf(org.connection)})` : ''}`);
       info(`  portal: ${org.connection.portalUrl}`);
       info(`  API: ${loginApiUrl(org.connection) ?? 'not known (har kerno connect asks the portal again)'}`);
       if (org.connection.ingestBaseUrl) info(`  uploads: ${org.connection.ingestBaseUrl} (HAR_KERNO_INGEST_URL when logging in)`);

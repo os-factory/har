@@ -25,9 +25,11 @@ import { resetIngestReceiver } from './ingest-queue';
 import { refreshAgentTelemetryRoute } from './otel-hooks';
 import {
   displayPortalTargetLabel,
+  findPortalConnection,
   getActivePortalConnection,
   getPortalConnection,
   listPortalConnections,
+  orgRefOf,
   portalConnectionKey,
   type PortalTargetRecord,
 } from './portal-targets';
@@ -141,25 +143,15 @@ export function hqConnectionForRepository(repoPath: string, env: NodeJS.ProcessE
 }
 
 /**
- * The org a command acts on: `ref` (alias, name, slug, org id or key) when
- * given, else the one login. Throws when `ref` names no login, or when several
+ * The org a command acts on: `ref` (see `findPortalConnection`) when given, else
+ * the one login. Throws when `ref` names no login, or when several
  * orgs are logged in and none is named. Undefined when no org is logged in.
  */
 export function resolveHqOrg(ref?: string): PortalTargetRecord | undefined {
   const logins = listPortalConnections();
   if (ref !== undefined && ref.trim()) {
-    const wanted = ref.trim().toLowerCase();
-    const exact = logins.find(
-      (record) => portalConnectionKey(record).toLowerCase() === wanted || record.workspaceId.toLowerCase() === wanted,
-    );
-    if (exact) return exact;
-    const matches = logins.filter((record) =>
-      [record.alias, record.workspaceSlug, record.workspaceName].some((value) => value?.trim().toLowerCase() === wanted),
-    );
-    if (matches.length === 1) return matches[0];
-    if (matches.length > 1) {
-      throw new Error(`"${ref}" names ${matches.length} Kerno orgs (${matches.map(displayPortalTargetLabel).join(', ')}): use the org id`);
-    }
+    const named = findPortalConnection(ref);
+    if (named) return named;
     throw new Error(
       logins.length === 0
         ? `Not logged in to Kerno org "${ref}": har kerno connect`
@@ -172,9 +164,9 @@ export function resolveHqOrg(ref?: string): PortalTargetRecord | undefined {
   return logins[0];
 }
 
-/** `<alias>` and its label, for messages that list the orgs `--org` accepts. */
+/** The `--org` value of a login and its label, for messages that list the orgs `--org` accepts. */
 export function orgChoiceLabel(record: PortalTargetRecord): string {
-  return `${record.alias} (${displayPortalTargetLabel(record)})`;
+  return `${orgRefOf(record)} (${displayPortalTargetLabel(record)})`;
 }
 
 /** A label for the org `key` names: its login's, else the key. */
@@ -225,7 +217,7 @@ export class HqRepositoryConflictError extends Error {
     super(
       `${entry.url ?? entry.path ?? 'This repository'} already goes to ${hqOrgLabel(owner)}, and a repository goes to one org. ` +
         `To send it to ${targetConnection ? displayPortalTargetLabel(targetConnection) : 'this org'} instead: ` +
-        `har kerno repos move ${shellWord(entry.path ?? entry.url ?? '.')}${targetConnection ? ` --org ${targetConnection.alias}` : ''}`,
+        `har kerno repos move ${shellWord(entry.path ?? entry.url ?? '.')}${targetConnection ? ` --org ${shellWord(orgRefOf(targetConnection))}` : ''}`,
     );
     this.name = 'HqRepositoryConflictError';
   }

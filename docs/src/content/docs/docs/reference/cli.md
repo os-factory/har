@@ -1030,7 +1030,12 @@ scope it had (or `--scope`): it leaves the old org, and what was queued for it t
 is deleted, not sent. `repos remove` removes a repository from whichever org
 receives it.
 
-`--org` takes an org's alias (shown by `status`), name, slug or id. When only one org
+`--org` takes an org's alias (shown by `status`), name, slug or id. It is compared, in
+this order, with the full key (`<portal>#<org id>`), the org id, the alias, then the
+slug and name, and the first of these that matches decides. So an alias always names
+its own login, also when another portal has an org with that name. `<org>@<portal host>`
+(`--org acme@portal-b.example.com`) names the org on one portal. When several logins
+still match, the error lists the `--org` value of each. When only one org
 is logged in, commands use it and `--org` is not needed. When several are logged in,
 `repos add`, `repos move` and `disconnect` need `--org` and say so (`disconnect --all`
 logs out of every org). `connect` and onboarding choose for the org just logged in.

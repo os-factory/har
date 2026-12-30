@@ -262,26 +262,56 @@ export function getPortalConnection(key: string): PortalTargetRecord | null {
   return readOrgs().find((record) => portalConnectionKey(record) === key) ?? null;
 }
 
+/** The portal's host, as `--org <org>@<host>` names it. */
+function portalHostOf(record: PortalTargetRecord): string {
+  try {
+    return new URL(record.portalUrl).host.toLowerCase();
+  } catch {
+    return record.portalUrl.toLowerCase();
+  }
+}
+
+/** What `--org` is compared with, most exact first. The first level that matches decides. */
+const ORG_REF_LEVELS: ReadonlyArray<(record: PortalTargetRecord) => Array<string | undefined>> = [
+  (record) => [portalConnectionKey(record)],
+  (record) => [record.workspaceId],
+  (record) => [record.alias],
+  (record) => [record.workspaceSlug, record.workspaceName],
+];
+
+function matchLogins(ref: string, logins: readonly PortalTargetRecord[]): PortalTargetRecord[] {
+  const wanted = ref.trim().toLowerCase();
+  if (!wanted) return [];
+  for (const level of ORG_REF_LEVELS) {
+    const matches = logins.filter((record) => level(record).some((value) => value?.trim().toLowerCase() === wanted));
+    if (matches.length > 0) return matches;
+  }
+  // `<org>@<portal host>`: tried last, as a name may hold an @ itself.
+  const at = wanted.lastIndexOf('@');
+  if (at <= 0) return [];
+  const host = wanted.slice(at + 1);
+  return matchLogins(wanted.slice(0, at), logins.filter((record) => portalHostOf(record) === host));
+}
+
+/** The `--org` value that names exactly this login: its alias, or its key when another login's org id is that alias. */
+export function orgRefOf(record: PortalTargetRecord, logins: readonly PortalTargetRecord[] = readOrgs()): string {
+  const key = portalConnectionKey(record);
+  const matches = matchLogins(record.alias, logins);
+  return matches.length === 1 && portalConnectionKey(matches[0]) === key ? record.alias : key;
+}
+
 /**
- * The login `ref` names: its key (`<portal>#<org id>`), org id, slug, name or
- * alias, case ignored. Throws when two logins match (one name on two portals):
- * the key or org id tells them apart.
+ * The login `ref` names: its key (`<portal>#<org id>`), else org id, else alias,
+ * else slug or name, case ignored, each also as `<ref>@<portal host>`. Null when
+ * none does. Throws when the deciding level names several, listing the value that
+ * names each.
  */
 export function findPortalConnection(ref: string): PortalTargetRecord | null {
-  const wanted = ref.trim().toLowerCase();
-  if (!wanted) return null;
-  const orgs = readOrgs();
-  const exact = orgs.find(
-    (record) => portalConnectionKey(record).toLowerCase() === wanted || record.workspaceId.toLowerCase() === wanted,
-  );
-  if (exact) return exact;
-  const matches = orgs.filter((record) =>
-    [record.alias, record.workspaceSlug, record.workspaceName].some((value) => value?.trim().toLowerCase() === wanted),
-  );
+  const logins = readOrgs();
+  const matches = matchLogins(ref, logins);
   if (matches.length > 1) {
-    throw new Error(
-      `"${ref}" names ${matches.length} Kerno orgs (${matches.map(displayPortalTargetLabel).join(', ')}): use the org id`,
-    );
+    const choices = matches.map((record) => `--org ${orgRefOf(record, logins)} (${displayPortalTargetLabel(record)})`);
+    throw new Error(`"${ref}" names ${matches.length} Kerno orgs. Use one of: ${choices.join(', ')}`);
   }
   return matches[0] ?? null;
 }
