@@ -1,0 +1,184 @@
+{
+ "profile": "default",
+ "cases": [
+  {
+   "kind": "pass",
+   "name": "the shop API passes its collection, run with the repo's installed Newman, with the CI environment's localhost URL moved to the slot",
+   "env": {},
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "Newman ran 1 collection against http://localhost:\\d+: 4 requests and 7 assertions, all passed",
+     "\"newman_from\": \"node_modules\"",
+     "\"newman_version\": \"6\\.2\\.3\"",
+     "\"environment\": \"api/ci\\.postman_environment\\.json\"",
+     "\"baseUrl\": \"http://localhost:\\d+\""
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "an API that answers 200 where the test expects 201 fails, named with the request, the test and the error",
+   "setup": "echo bug > .sample-mode",
+   "env": {},
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "Newman: 1 of 7 assertions failed against http://localhost:\\d+",
+     "Items / Create item \\\\\"status is 201\\\\\": expected response to have status code 201 but got 200"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a URL variable nothing defines fails on the request error alone, with how to point it at the slot",
+   "setup": "rm api/ci.postman_environment.json && sed -i.bak 's/{{baseUrl}}/{{apiHost}}/g' api/shop.postman_collection.json && rm api/shop.postman_collection.json.bak",
+   "env": {},
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "4 of 4 requests errored",
+     "Health: getaddrinfo ENOTFOUND \\{\\{apihost\\}\\}",
+     "set HARNESS_POSTMAN_URL_VAR to the variable that holds the API base URL"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "HARNESS_POSTMAN_URL_VAR points the named variable at the slot",
+   "setup": "rm api/ci.postman_environment.json && sed -i.bak 's/{{baseUrl}}/{{apiHost}}/g' api/shop.postman_collection.json && rm api/shop.postman_collection.json.bak",
+   "env": {
+    "HARNESS_POSTMAN_URL_VAR": "apiHost"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "4 requests and 7 assertions, all passed",
+     "\"apiHost\": \"http://localhost:\\d+\""
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "with two environments none is used and the note names them, and baseUrl still goes to the slot",
+   "setup": "cp api/ci.postman_environment.json api/prod.postman_environment.json",
+   "env": {},
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "2 Postman environments found, so none is used: set HARNESS_POSTMAN_ENVIRONMENT",
+     "\"baseUrl\": \"http://localhost:\\d+\""
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "the slot's API not answering is an error, not a failure",
+   "setup": "echo down > .sample-mode",
+   "env": {},
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "the slot's API does not answer at http://localhost:\\d+",
+     "Start it with har env launch"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a repo with no collection is an error that says how to add one",
+   "setup": "rm api/shop.postman_collection.json",
+   "env": {},
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "no Postman collection found in the repo",
+     "set HARNESS_POSTMAN_COLLECTION to its path or URL"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "an API URL on another host is an error",
+   "env": {
+    "HARNESS_POSTMAN_URL": "https://staging.example.com"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "HARNESS_POSTMAN_URL https://staging\\.example\\.com is not on this machine"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a flag the stage sets itself is refused in HARNESS_POSTMAN_ARGS",
+   "env": {
+    "HARNESS_POSTMAN_ARGS": "--reporters junit"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "HARNESS_POSTMAN_ARGS cannot set --reporters"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "HARNESS_POSTMAN_ARGS passes Newman flags through, such as --folder",
+   "env": {
+    "HARNESS_POSTMAN_ARGS": "--folder Items"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "3 requests and 5 assertions, all passed",
+     "--folder Items"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "HARNESS_POSTMAN_NEWMAN_VERSION installs that release into the user cache with npm and runs it",
+   "env": {
+    "HARNESS_POSTMAN_NEWMAN_VERSION": "6.2.3",
+    "XDG_CACHE_HOME": "${WORK_DIR}/.sample-cache"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "Installing newman@6\\.2\\.3",
+     "\"newman_from\": \"HARNESS_POSTMAN_NEWMAN_VERSION\"",
+     "\"newman_version\": \"6\\.2\\.3\""
+    ]
+   }
+  },
+  {
+   "kind": "tool-missing",
+   "name": "without npm and with no Newman installed, the stage says how to get it",
+   "run": "direct",
+   "setup": "rm -rf node_modules && printf '#!/bin/sh\\necho \"npm: command not found\" >&2\\nexit 127\\n' > \"$SHIM/npm\" && chmod +x \"$SHIM/npm\"",
+   "env": {
+    "XDG_CACHE_HOME": "${WORK_DIR}/.no-cache"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "npm not found\\. The stage installs newman@6\\.2\\.3 with npm"
+    ]
+   }
+  }
+ ]
+}
