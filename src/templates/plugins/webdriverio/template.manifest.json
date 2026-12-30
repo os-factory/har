@@ -1,0 +1,62 @@
+{
+  "id": "webdriverio",
+  "verificationStages": [
+    "wdio-e2e"
+  ],
+  "stages": [
+    {
+      "id": "wdio-e2e",
+      "kind": "test",
+      "description": "The repo's WebdriverIO browser tests, run with its wdio config, headless, against the slot's app",
+      "script": "stages/wdio-e2e.sh",
+      "requiresAgentId": true,
+      "artifacts": [
+        {
+          "path": ".har/artifacts/wdio-e2e",
+          "kind": "directory",
+          "description": "Every test with its outcome and error, each worker's results, and the run log"
+        },
+        {
+          "path": ".har/artifacts/wdio-e2e/report.json",
+          "kind": "report"
+        }
+      ],
+      "tier": "full"
+    }
+  ],
+  "files": [
+    {
+      "src": ".har/stages/wdio-e2e.sh",
+      "dest": ".har/stages/wdio-e2e.sh",
+      "executable": true
+    },
+    {
+      "src": ".har/stages/wdio-har-reporter.mjs",
+      "dest": ".har/stages/wdio-har-reporter.mjs"
+    },
+    {
+      "src": ".har/stages/WEBDRIVERIO.md",
+      "dest": ".har/stages/WEBDRIVERIO.md"
+    }
+  ],
+  "nextSteps": [
+    "wdio-e2e: the stage runs `wdio run` with the repo's wdio.conf.ts or wdio.conf.js and its installed WebdriverIO, headless, with the base URL set to the slot's app. Set HARNESS_WDIO_CONFIG in .har/harness.env to the config the repo's CI runs when there are several",
+    "har env launch 1",
+    "./.har/stages/wdio-e2e.sh 1",
+    "Open .har/artifacts/wdio-e2e/report.json for the results",
+    "Read .har/stages/WEBDRIVERIO.md for the adaptation guide",
+    "If the repo already runs WebdriverIO tests in CI, copy that setup into .har/harness.env as described in Running it like the repo's CI in .har/stages/WEBDRIVERIO.md, and report any weak CI setup to the person"
+  ],
+  "docsPath": ".har/stages/WEBDRIVERIO.md",
+  "settings": [
+    "HARNESS_WDIO_CONFIG",
+    "HARNESS_WDIO_URL",
+    "HARNESS_WDIO_ARGS"
+  ],
+  "detect": {
+    "packageDependencies": [
+      "@wdio/cli",
+      "webdriverio"
+    ]
+  }
+}
