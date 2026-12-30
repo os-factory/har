@@ -1,3 +1,20 @@
+## [2.49.0](https://github.com/os-factory/har/compare/v2.48.0...v2.49.0) (2026-12-30)
+
+### Features
+
+* **kerno:** let a portal say where its API is ([#866](https://github.com/os-factory/har/issues/866)) ([0c19896](https://github.com/os-factory/har/commit/0c19896c746d88799f89164b4d15ebdc125f95a2)), closes [#865](https://github.com/os-factory/har/issues/865) [#856](https://github.com/os-factory/har/issues/856)
+* **kerno:** say when uploads to a portal fail ([#874](https://github.com/os-factory/har/issues/874)) ([fc406b9](https://github.com/os-factory/har/commit/fc406b9f2cc4ba729a5fba971a1642c437aa0af2)), closes [#865](https://github.com/os-factory/har/issues/865) [#860](https://github.com/os-factory/har/issues/860) [#865](https://github.com/os-factory/har/issues/865)
+
+### Bug Fixes
+
+* **kerno:** count an upload as sent only on an ingest reply ([#869](https://github.com/os-factory/har/issues/869)) ([1f47a1b](https://github.com/os-factory/har/commit/1f47a1bab7eccfe20f71e12a4d6fe2c7a0d03be9)), closes [#865](https://github.com/os-factory/har/issues/865) [#861](https://github.com/os-factory/har/issues/861)
+* **kerno:** do not report an unchecked API key as a login ([#870](https://github.com/os-factory/har/issues/870)) ([54ea573](https://github.com/os-factory/har/commit/54ea5732e420e38369eeac9c02ca48e001d76e60)), closes [#865](https://github.com/os-factory/har/issues/865) [#859](https://github.com/os-factory/har/issues/859)
+* **kerno:** keep each login's own portal addresses ([#867](https://github.com/os-factory/har/issues/867)) ([8ec53f3](https://github.com/os-factory/har/commit/8ec53f3e3ecda7ffb11cdc27b740fa02b3f95983)), closes [#865](https://github.com/os-factory/har/issues/865) [#857](https://github.com/os-factory/har/issues/857)
+* **kerno:** make --org name one login on several portals ([#871](https://github.com/os-factory/har/issues/871)) ([180a0b1](https://github.com/os-factory/har/commit/180a0b105ebd8d66946ec1eaf0793aa72a1d11f1)), closes [#865](https://github.com/os-factory/har/issues/865) [#863](https://github.com/os-factory/har/issues/863)
+* **kerno:** name the portal in every hint to log in ([#872](https://github.com/os-factory/har/issues/872)) ([23b198d](https://github.com/os-factory/har/commit/23b198d113c3a6cc8eb4ea42e8d218c2b289fd4b)), closes [#865](https://github.com/os-factory/har/issues/865) [#864](https://github.com/os-factory/har/issues/864)
+* **kerno:** renew an expired login on every portal ([#873](https://github.com/os-factory/har/issues/873)) ([7acf9e2](https://github.com/os-factory/har/commit/7acf9e2247ec27668dbf4c5652bb55ac073d21f4)), closes [#865](https://github.com/os-factory/har/issues/865) [#862](https://github.com/os-factory/har/issues/862)
+* **kerno:** use HAR_PORTAL_TOKEN only for its own portal ([#868](https://github.com/os-factory/har/issues/868)) ([3058dd5](https://github.com/os-factory/har/commit/3058dd500008698f3562c8ddaa378fa82b743b05)), closes [#865](https://github.com/os-factory/har/issues/865) [#858](https://github.com/os-factory/har/issues/858)
+
 ## [2.48.0](https://github.com/os-factory/har/compare/v2.47.0...v2.48.0) (2026-12-30)
 
 ### Features
