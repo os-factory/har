@@ -32,7 +32,7 @@ import { telemetryHasDestination } from '../core/telemetry-route';
 import type { HarnessProfile } from '../harness/generator';
 import { AGENT_SKILL_TARGETS, scaffoldedAgents } from '../harness/agent-skills';
 import { readManifest } from '../harness/manifest';
-import { detectPlugins, type DetectedPlugin } from '../harness/plugin-detect';
+import { describeDetectReasons, detectPlugins, type DetectedPlugin } from '../harness/plugin-detect';
 import { PluginId } from '../harness/plugins';
 import type { AgentSkillTarget } from '../harness/schema';
 import { HAR_AGENT_SLOT_MIN, HAR_AGENT_SLOT_ONBOARD_MAX } from '../harness/stages';
@@ -208,7 +208,7 @@ export function describeOnboardingPlugins(answers: Pick<RepositoryAnswers, 'plug
   return [
     'Verification tools found in this repository; their stages join the verify pipeline:',
     ...answers.detectedPlugins.map(
-      (plugin) => `  ${plugin.id.padEnd(width)}  → ${plugin.stageIds.join(', ')}  (found: ${plugin.reasons.join(', ')})`,
+      (plugin) => `  ${plugin.id.padEnd(width)}  → ${plugin.stageIds.join(', ')}  (found: ${describeDetectReasons(plugin.reasons)})`,
     ),
     'Your own config and tests are kept: HAR only adds the stage under .har/.',
     later,

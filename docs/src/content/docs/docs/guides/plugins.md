@@ -91,11 +91,17 @@ The rule is the optional `detect` block in `template.manifest.json`. Any match c
 }
 ```
 
-- `paths`: exact repo-relative files or directories (no globs).
-- `packageDependencies`: names in the root `package.json` (`dependencies`,
+- `paths`: exact files or directories (no globs).
+- `packageDependencies`: names in `package.json` (`dependencies`,
   `devDependencies`, `peerDependencies`, `optionalDependencies`).
-- `contents`: `{ "path", "pattern" }` pairs, matching when the repo-relative file's
-  text matches the regex (multiline), such as an `.npmrc` that names a registry.
+- `contents`: `{ "path", "pattern" }` pairs, matching when the file's text
+  matches the regex (multiline), such as an `.npmrc` that names a registry.
+
+Each rule is checked at the repo root and in every workspace package of a
+monorepo: the folders with a `package.json` that match `workspaces` in the root
+`package.json` (npm, Yarn, Bun) or `packages` in `pnpm-workspace.yaml`, with `*`,
+`**` and `!` exclusions. The reason names the package, such as
+`@wdio/cli in apps/web/package.json`.
 
 Detection only reads files; it never runs code. A plugin without `detect` (RocketSim
 today) is never added on its own; install it with `har env add-plugin`.

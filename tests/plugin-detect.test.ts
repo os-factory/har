@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { scaffoldHarnessBoilerplate } from '../src/harness/generator';
-import { detectPlugins, matchPluginDetect } from '../src/harness/plugin-detect';
+import { detectPlugins, listWorkspacePackages, matchPluginDetect } from '../src/harness/plugin-detect';
 import { comparePluginToTemplate } from '../src/harness/plugin-drift';
 import { readPluginLedger } from '../src/harness/plugin-ledger';
 import {
@@ -63,6 +63,40 @@ describe('plugin detect rules (#661)', () => {
     write('.npmrc', 'save-exact=true\nregistry=https://npm.cloudsmith.io/acme/npm/\n');
     expect(matchPluginDetect(repo, rule)).toEqual(['.npmrc']);
     expect(detectPlugins(repo).map((plugin) => plugin.id)).toContain('cloudsmith');
+  });
+
+  it('detects a tool that only an npm workspace package depends on', () => {
+    write('package.json', JSON.stringify({ private: true, workspaces: ['apps/*'] }));
+    write('apps/web/package.json', JSON.stringify({ devDependencies: { '@wdio/cli': '^9.0.0' } }));
+    write('apps/api/package.json', JSON.stringify({ dependencies: { express: '^5.0.0' } }));
+    expect(listWorkspacePackages(repo)).toEqual(['apps/api', 'apps/web']);
+    expect(detectPlugins(repo).find((plugin) => plugin.id === 'webdriverio')?.reasons).toEqual([
+      '@wdio/cli in apps/web/package.json',
+    ]);
+  });
+
+  it('reads pnpm-workspace.yaml and checks config files in each workspace package, skipping excluded ones', () => {
+    write('package.json', JSON.stringify({ private: true }));
+    write('pnpm-workspace.yaml', "packages:\n  - 'example-project/*'\n  - '!example-project/legacy'\n");
+    write('example-project/react-app/package.json', '{}');
+    write('example-project/react-app/playwright.config.ts');
+    write('example-project/legacy/package.json', JSON.stringify({ devDependencies: { cypress: '^13.0.0' } }));
+    write('example-project/no-package/cypress.config.ts');
+    expect(listWorkspacePackages(repo)).toEqual(['example-project/react-app']);
+    expect(matchPluginDetect(repo, { paths: ['playwright.config.ts'], packageDependencies: ['cypress'] })).toEqual([
+      'example-project/react-app/playwright.config.ts',
+    ]);
+  });
+
+  it('reads the Yarn workspaces object and ** patterns, and never walks node_modules', () => {
+    write('package.json', JSON.stringify({ workspaces: { packages: ['./packages/**'] } }));
+    write('packages/ui/button/package.json', JSON.stringify({ devDependencies: { cypress: '^13.0.0' } }));
+    write('packages/node_modules/dep/package.json', JSON.stringify({ devDependencies: { cypress: '^13.0.0' } }));
+    write('tools/script/package.json', JSON.stringify({ devDependencies: { cypress: '^13.0.0' } }));
+    expect(listWorkspacePackages(repo)).toEqual(['packages/ui/button']);
+    expect(matchPluginDetect(repo, { packageDependencies: ['cypress'] })).toEqual([
+      'cypress in packages/ui/button/package.json',
+    ]);
   });
 
   it('finds nothing in an empty repository, even with an unreadable package.json', () => {
@@ -150,6 +184,16 @@ describe('sonarcloud plugin: SonarQube in Maven and Gradle builds (BE-4083)', ()
   it('writes no starter sonar-project.properties when the build already configures Sonar', () => {
     scaffoldHarnessBoilerplate(repo, { force: true, profile: 'cli' });
     write('build.gradle', 'plugins { id "org.sonarqube" version "6.0.0.5145" }');
+    const result = applyPlugin(repo, 'sonarcloud');
+    expect(result.filesWritten).not.toContain('sonar-project.properties');
+    expect(fs.existsSync(path.join(repo, 'sonar-project.properties'))).toBe(false);
+  });
+
+  it('writes no starter sonar-project.properties when a workspace package already configures Sonar', () => {
+    scaffoldHarnessBoilerplate(repo, { force: true, profile: 'cli' });
+    write('package.json', JSON.stringify({ private: true, workspaces: ['apps/*'] }));
+    write('apps/web/package.json', '{}');
+    write('apps/web/sonar-project.properties', 'sonar.projectKey=web\n');
     const result = applyPlugin(repo, 'sonarcloud');
     expect(result.filesWritten).not.toContain('sonar-project.properties');
     expect(fs.existsSync(path.join(repo, 'sonar-project.properties'))).toBe(false);

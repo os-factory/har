@@ -43,7 +43,7 @@ import {
 } from '../harness/adaptation-prompt';
 import type { HarnessProfile } from '../harness/generator';
 import { harnessExists } from '../harness/parser';
-import type { DetectedPlugin } from '../harness/plugin-detect';
+import { describeDetectReasons, type DetectedPlugin } from '../harness/plugin-detect';
 import {
   listPluginIds,
   PluginId,
@@ -437,7 +437,7 @@ export async function runOnboarding(
           });
           pluginsApplied.push(pluginId);
           success(
-            `Plugin ${pluginId} → stage ${result.stageId}${detected ? ` (found: ${detected.reasons.join(', ')})` : ''}`,
+            `Plugin ${pluginId} → stage ${result.stageId}${detected ? ` (found: ${describeDetectReasons(detected.reasons)})` : ''}`,
           );
           for (const w of result.warnings) pluginWarnings.push(w);
         } catch (err) {
