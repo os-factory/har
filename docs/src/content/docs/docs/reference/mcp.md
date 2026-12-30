@@ -99,7 +99,7 @@ or `lines`, returns an error that names the new tool or input.
 
 | Tool | Inputs | Result |
 | --- | --- | --- |
-| `har_control_up` | `repo`, `detach` | Starts local Mission Control and syncs remembered repositories |
+| `har_control_up` | `repo`, `detach` | Starts local Mission Control and syncs remembered repositories. `notice` says Mission Control is removed in HAR 3.0 |
 
 ## Recommended agent sequence
 

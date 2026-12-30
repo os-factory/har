@@ -3,6 +3,7 @@ import inquirer from 'inquirer';
 import type { Argv } from 'yargs';
 import { getControlApiUrl, isControlEnabled } from '../../core/control-config';
 import { handleHqConnect } from './kerno';
+import { CONTROL_REMOVAL_NOTICE } from '../../core/control-removal';
 import { inspectControlUpReadiness } from '../../core/control-port';
 import {
   discoverHarRepos,
@@ -48,7 +49,7 @@ import { refreshAgentRouteAndReport } from './telemetry-destination';
 
 export const controlCommand = {
   command: 'control <subcommand>',
-  describe: 'Mission Control dashboard (local)',
+  describe: 'Mission Control dashboard (local; removed in HAR 3.0)',
   builder: (yargs: Argv) => {
     const chain = yargs
       .command(
@@ -215,6 +216,7 @@ export const controlCommand = {
 
 async function handleUp(argv: { detach: boolean; build: boolean }): Promise<void> {
   header('har control up');
+  warn(CONTROL_REMOVAL_NOTICE);
   const readiness = inspectControlUpReadiness(process.cwd());
   for (const message of readiness.warnings) {
     warn(message);

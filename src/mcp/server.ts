@@ -1,5 +1,6 @@
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import * as path from 'path';
+import { CONTROL_REMOVAL_NOTICE } from '../core/control-removal';
 import { LINE_SCOPES } from '../harness/line-scope';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import {
@@ -492,7 +493,7 @@ export const HAR_MCP_TOOLS: Tool[] = [
   {
     name: 'har_control_up',
     description:
-      'Start local Mission Control (a single self-contained Docker container backed by SQLite) and sync all harness repositories that were scaffolded with har onboard or har_init_harness.',
+      'Start local Mission Control (a single self-contained Docker container backed by SQLite) and sync all harness repositories that were scaffolded with har onboard or har_init_harness. Mission Control will be removed in HAR 3.0; the result carries a `notice` to pass on to the user.',
     inputSchema: objectJsonSchema({
       repo: repoJsonProperty,
       detach: { type: 'boolean', description: 'Run the container in detached mode (default true)' },
@@ -1113,6 +1114,7 @@ export async function handleMcpToolCall(
           apiReady: result.apiReady,
           otlpHttpUrl: otlp.http,
           ...(otlp.grpc ? { otlpGrpcUrl: otlp.grpc } : {}),
+          notice: CONTROL_REMOVAL_NOTICE,
         }),
       );
     }
