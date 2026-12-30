@@ -1,0 +1,10 @@
+{
+  "name": "postman-sample",
+  "private": true,
+  "scripts": {
+    "dev": "node server.js"
+  },
+  "devDependencies": {
+    "newman": "6.2.3"
+  }
+}
