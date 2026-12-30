@@ -987,6 +987,17 @@ is a no-op when it is sent again. The command says how many verify runs and sess
 telemetry (spans, metrics) is not backfilled. When the machine is not logged in,
 nothing is queued; `har kerno connect` sends it later.
 
+After repositories are chosen, `connect`, `repos add` and `repos move` ask the portal
+whether it takes uploads, send what they queued for a few seconds, and say how it went.
+When uploads fail the choice is still saved and the exit code stays 0, with a warning
+instead of the confirmation: `Saved, but <address> does not accept uploads (HTTP 404).
+12 uploads are waiting. Check with: har env doctor`. Uploads that did not finish in time
+are not a failure: the next `har` commands send them. With `--json`, `uploads` has the
+`status` (`sent`, `sending` or `failing`), what was sent, what waits, and the `error`.
+`status` warns about an org whose uploads fail, from what the last sends recorded;
+`status --json` has `uploads` per org (`waiting`, `lastSuccessAt`, `lastErrorAt`,
+`lastError`).
+
 A browser login's key lasts 7 days and comes with a refresh token. When the key has
 expired, or Kerno refuses it, HAR renews it with the refresh token before sending
 (and points agent telemetry at the new key), so uploads keep going without a new

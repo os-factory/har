@@ -32,6 +32,7 @@ import {
   type HqRepositoryCandidate,
   type HqRepositoryChoice,
   type HqRepositoriesWrite,
+  hqDestinations,
 } from '../../core/hq-repositories';
 import { hqLoginDefaults } from '../../core/hq-upgrade';
 import type { KernoOrgTarget } from '../../core/kerno-org-url';
@@ -58,8 +59,9 @@ import {
   loginTargetOfKey,
   type PortalChoice,
 } from '../../core/portal-login-command';
+import { checkUploads, type UploadCheck } from '../../core/upload-check';
 import { INGEST_LOGIN_REFUSED } from '../../core/ingest-queue';
-import { hqConnectionFor } from '../../core/telemetry-destinations';
+import { hqConnectionFor, readDestinations } from '../../core/telemetry-destinations';
 import {
   displayPortalTargetLabel,
   getPortalConnection,
@@ -72,7 +74,7 @@ import {
   type PortalTargetRecord,
 } from '../../core/portal-targets';
 import { describeTelemetryLevel, getTelemetryLevel, levelIncludes } from '../../core/telemetry-config';
-import {
+import { type HarDestination,
   DESTINATION_REPOSITORY_CONTENT,
   DESTINATION_REPOSITORY_SCOPES,
   type DestinationRepository,
@@ -434,11 +436,13 @@ function scopeDetail(entry: Pick<DestinationRepository, 'scope' | 'content'>): s
   return entry.scope === 'full' ? `full (text: ${entry.content ?? 'none'})` : entry.scope;
 }
 
-function printChosen(written: HqRepositoriesWrite, orgLabel: string): void {
+function printChosen(written: HqRepositoriesWrite, orgLabel: string, uploads?: UploadCheck): void {
   const { entries } = written;
   const sent = entries.filter((entry) => entry.scope !== 'off');
   entries.forEach((entry, index) => {
-    if (entry.scope !== 'off') success(`${orgLabel} receives ${describeRepositoryEntry(entry)}`);
+    // Saved, but nothing arrives while uploads fail: no success line, the reason follows.
+    if (entry.scope !== 'off' && uploads?.status === 'failing') info(`Chosen for ${orgLabel}: ${describeRepositoryEntry(entry)}`);
+    else if (entry.scope !== 'off') success(`${orgLabel} receives ${describeRepositoryEntry(entry)}`);
     else info(`Not sent: ${entry.path ?? entry.url}`);
     // The entry is the remote: every other checkout of it sends at the same scope.
     const merged = findRepositoryEntry(written.destination, {
@@ -459,8 +463,35 @@ function printChosen(written: HqRepositoriesWrite, orgLabel: string): void {
   });
   const note = levelCapNote(sent);
   if (note) info(note);
-  const refused = sent.length > 0 ? uploadsRefused(written.destination.name, hqConnectionFor(written.destination)) : undefined;
-  if (refused) warn(describeUploadsRefused(refused, hqConnectionFor(written.destination)));
+}
+
+/** The check of a destination that repositories were just chosen for; undefined when nothing can be sent yet (no login). */
+async function checkChosenUploads(
+  destination: HarDestination | undefined,
+  entries: readonly DestinationRepository[],
+): Promise<UploadCheck | undefined> {
+  if (!destination || !entries.some((entry) => entry.scope !== 'off')) return undefined;
+  if (!hqConnectionFor(destination) && !process.env.HAR_PORTAL_TOKEN?.trim()) return undefined;
+  return checkUploads(destination);
+}
+
+/** How the uploads queued by this command went. */
+function printUploads(uploads: UploadCheck | undefined, destination: HarDestination | undefined): void {
+  if (!uploads || !destination) return;
+  if (uploads.status === 'failing') {
+    const login = hqConnectionFor(destination);
+    const refused = uploads.keyRefused ? uploadsRefused(destination.name, login) : undefined;
+    if (refused) {
+      warn(`Saved, but uploads fail. ${describeUploadsRefused(refused, login)}`);
+      return;
+    }
+    const waiting = uploads.waiting === 1 ? '1 upload is waiting' : `${uploads.waiting} uploads are waiting`;
+    warn(`Saved, but ${uploads.ingestBaseUrl} does not accept uploads (${uploads.error}). ${waiting}. Check with: har env doctor`);
+  } else if (uploads.status === 'sending') {
+    info(`Uploads: ${uploads.sent} sent, ${uploads.waiting} still to send. The next har commands send them.`);
+  } else if (uploads.sent > 0) {
+    info(`Uploads: ${uploads.sent} sent.`);
+  }
 }
 
 function localTime(ms: number): string {
@@ -484,13 +515,17 @@ function plural(count: number, one: string): string {
 }
 
 /** One line on the runs made before the repositories were chosen: sent now, or not sent and why. */
-function printBackfill(backfill: HqBackfillResult | undefined, entries: readonly DestinationRepository[]): void {
+function printBackfill(
+  backfill: HqBackfillResult | undefined,
+  entries: readonly DestinationRepository[],
+  uploads?: UploadCheck,
+): void {
   if (!entries.some((entry) => entry.scope !== 'off')) return;
   if (!backfill) {
     info(`Earlier runs are not sent (--no-backfill): Kerno gets what runs from now on. Send the last ${HQ_BACKFILL_DAYS} days: run this again without --no-backfill.`);
     return;
   }
-  if (backfill.queued.length === 0) return;
+  if (backfill.queued.length === 0 || uploads?.status === 'failing') return;
   const parts = [
     ...(backfill.factoryRuns > 0 ? [plural(backfill.factoryRuns, 'verify run')] : []),
     ...(backfill.sessions > 0 ? [plural(backfill.sessions, 'agent session')] : []),
@@ -705,6 +740,9 @@ export async function handleHqConnect(argv: HqConnectArgs): Promise<void> {
         ? backfillHqRepositories(kept)
         : undefined;
 
+    const receiving = hqDestinations(readDestinations().destinations).find((destination) => destination.org === org);
+    const uploads = await checkChosenUploads(receiving, written?.entries ?? kept);
+
     if (argv.json) {
       const status = describeHqStatus();
       const own = status.repositories.filter((entry) => entry.org === org);
@@ -718,6 +756,7 @@ export async function handleHqConnect(argv: HqConnectArgs): Promise<void> {
             chosen: written?.entries ?? [],
             repositories: own,
             backfill: backfilled ?? null,
+            uploads: uploads ?? null,
             next: own.some((entry) => entry.scope !== 'off') ? null : chooseCommand(repoFlags, 'usage', record),
           },
           null,
@@ -728,13 +767,15 @@ export async function handleHqConnect(argv: HqConnectArgs): Promise<void> {
     }
 
     if (written) {
-      printChosen(written, label);
-      printBackfill(backfilled, written.entries);
+      printChosen(written, label, uploads);
+      printBackfill(backfilled, written.entries, uploads);
+      printUploads(uploads, receiving);
     } else if (!ask) {
       if (kept.length > 0) {
         info(`${label} keeps receiving ${kept.length === 1 ? 'the repository' : `the ${kept.length} repositories`} chosen before:`);
         for (const entry of kept) info(`  ${describeRepositoryEntry(entry)}`);
-        printBackfill(backfilled, kept);
+        printBackfill(backfilled, kept, uploads);
+        printUploads(uploads, receiving);
       } else {
         info(`No repository chosen: nothing is sent to ${label} yet. Choose with:`);
         info(`  ${chooseCommand(repoFlags, 'usage', record)}`);
@@ -880,6 +921,7 @@ async function handleHqRepos(argv: HqReposArgs): Promise<void> {
         ...(flags.content ? { content: flags.content } : {}),
         backfill: argv.backfill !== false,
       });
+      const uploads = await checkChosenUploads(moved.destination, moved.entries);
       if (argv.json) {
         process.stdout.write(
           JSON.stringify(
@@ -888,6 +930,7 @@ async function handleHqRepos(argv: HqReposArgs): Promise<void> {
               moved: moved.entries.map((entry, index) => ({ ...entry, from: moved.movedFrom[index] ?? null })),
               repositories: moved.destination.repositories ?? [],
               backfill: moved.backfill ?? null,
+              uploads: uploads ?? null,
             },
             null,
             2,
@@ -898,8 +941,9 @@ async function handleHqRepos(argv: HqReposArgs): Promise<void> {
       for (const from of new Set(moved.movedFrom)) {
         if (from) info(`Moved from ${hqOrgLabel(from)}: what was queued for it there is deleted, not sent.`);
       }
-      printChosen(moved, org.label);
-      printBackfill(moved.backfill, moved.entries);
+      printChosen(moved, org.label, uploads);
+      printBackfill(moved.backfill, moved.entries, uploads);
+      printUploads(uploads, moved.destination);
       printAgentTelemetryNote(describeHqStatus());
       return;
     }
@@ -926,6 +970,7 @@ async function handleHqRepos(argv: HqReposArgs): Promise<void> {
       process.env,
       { backfill: argv.backfill !== false, ...(org ? { org: org.key } : {}) },
     );
+    const uploads = await checkChosenUploads(written.destination, written.entries);
     if (argv.json) {
       process.stdout.write(
         JSON.stringify(
@@ -934,6 +979,7 @@ async function handleHqRepos(argv: HqReposArgs): Promise<void> {
             chosen: written.entries,
             repositories: written.destination.repositories ?? [],
             backfill: written.backfill ?? null,
+            uploads: uploads ?? null,
           },
           null,
           2,
@@ -941,7 +987,7 @@ async function handleHqRepos(argv: HqReposArgs): Promise<void> {
       );
       return;
     }
-    printChosen(written, org ? org.label : 'Kerno');
+    printChosen(written, org ? org.label : 'Kerno', uploads);
     if (!org && !process.env.HAR_PORTAL_TOKEN) {
       info(
         argv.backfill === false
@@ -949,7 +995,8 @@ async function handleHqRepos(argv: HqReposArgs): Promise<void> {
           : `Not logged in: nothing is sent until you log in with ${anyLoginCommand()}, which also sends the last ${HQ_BACKFILL_DAYS} days of runs.`,
       );
     } else {
-      printBackfill(written.backfill, written.entries);
+      printBackfill(written.backfill, written.entries, uploads);
+      printUploads(uploads, written.destination);
     }
     printAgentTelemetryNote(describeHqStatus());
   } catch (err) {
@@ -997,6 +1044,11 @@ async function handleHqStatus(argv: { json: boolean; org?: string }): Promise<vo
       if (org.connection.email) info(`  account: ${org.connection.email}`);
       if (isUnverifiedLogin(org.connection)) warn('  the portal has not checked this key: uploads fail if it is wrong');
       if (org.uploadsRefused) warn(`  ${describeUploadsRefused(org.uploadsRefused, org.connection)}`);
+      else if (org.uploads?.failing) {
+        const { waiting, lastSuccessAt, failing } = org.uploads;
+        const since = lastSuccessAt ? `nothing sent since ${localTime(lastSuccessAt)}` : 'nothing sent yet';
+        warn(`  uploads fail (${failing.error}): ${since}, ${plural(waiting, 'upload')} waiting. Check with: har env doctor`);
+      }
     } else if (org.key) {
       info(`${org.key}: logged out — nothing is sent there; its repositories are kept for the next login (${loginCommand(loginTargetOfKey(org.key))})`);
     } else {

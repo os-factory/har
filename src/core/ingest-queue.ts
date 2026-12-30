@@ -449,6 +449,9 @@ type SendOutcome =
 
 const EVIDENCE_UNSUPPORTED = { result: 'unsupported', error: 'receiver stores no evidence (HTTP 501)' } as const satisfies SendOutcome;
 
+/** End of the error recorded when only evidence was refused: records and proofs still go. */
+const EVIDENCE_NOT_SENT = ': evidence not sent';
+
 function fetchErrorCode(err: unknown): string {
   if (err instanceof Error) {
     if (err.name === 'TimeoutError' || err.name === 'AbortError') return 'timeout';
@@ -526,8 +529,8 @@ async function request(
         target = next;
         continue;
       }
-      const text = await response.text().catch(() => '');
-      return { status: response.status, text };
+      // A body cut short is no answer: it must not read as an empty reply.
+      return { status: response.status, text: await response.text() };
     }
   } catch (err) {
     return { error: fetchErrorCode(err) };
@@ -1059,14 +1062,16 @@ export async function drainIngestQueues(options: DrainOptions = {}): Promise<Dra
             // Said once, in the status line; later evidence for this receiver is skipped for an hour.
             updateState(root, name, {
               lastErrorAt: now(),
-              lastError: `${outcome.error}: evidence not sent`,
+              lastError: `${outcome.error}${EVIDENCE_NOT_SENT}`,
               evidenceRefused: { at: now(), detail: outcome.error },
             });
             moveToDead(dir, entryName, entry, outcome.error);
             result.dead += 1;
             continue;
           }
-          updateState(root, name, { lastErrorAt: now(), lastError: outcome.error });
+          // Cut off by the end of this drain's budget: late, not failing.
+          const late = outcome.result === 'retry' && now() >= deadline && /\btimeout\b/.test(outcome.error);
+          if (!late) updateState(root, name, { lastErrorAt: now(), lastError: outcome.error });
           if (outcome.result === 'reject') {
             moveToDead(dir, entryName, entry, outcome.error);
             result.dead += 1;
@@ -1278,6 +1283,19 @@ export interface IngestQueueSummary {
   lastErrorAt?: number;
   lastError?: string;
   capabilities?: IngestQueueState['capabilities'];
+}
+
+/** The last error of a queue when nothing was sent since, except a receiver that only refuses evidence. */
+export function newerQueueError(queue: IngestQueueSummary): { at: number; error: string } | undefined {
+  const { lastErrorAt: at, lastError: error, lastSuccessAt = 0 } = queue;
+  if (at === undefined || !error || error.endsWith(EVIDENCE_NOT_SENT)) return undefined;
+  return at > lastSuccessAt || (at === lastSuccessAt && queue.depth > 0) ? { at, error } : undefined;
+}
+
+/** Record why uploads to a destination fail, found by a check and not by a send. Never throws. */
+export function recordIngestFailure(name: string, error: string, env: NodeJS.ProcessEnv = process.env): void {
+  const root = getIngestQueueRoot(env);
+  if (root) updateState(root, name, { lastErrorAt: Date.now(), lastError: error });
 }
 
 /** Per-destination queue depth and last outcome, for `har telemetry status` and `har env doctor`. Never sends. */
