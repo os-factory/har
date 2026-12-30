@@ -1,3 +1,9 @@
+## [2.48.0](https://github.com/os-factory/har/compare/v2.47.0...v2.48.0) (2026-12-30)
+
+### Features
+
+* **plugins:** add the WebdriverIO plugin ([#877](https://github.com/os-factory/har/issues/877)) ([08e60a0](https://github.com/os-factory/har/commit/08e60a04028130de77369f7f6f81b3363ec04ece))
+
 ## [2.47.0](https://github.com/os-factory/har/compare/v2.46.1...v2.47.0) (2026-12-30)
 
 ### Features
