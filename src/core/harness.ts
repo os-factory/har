@@ -36,7 +36,9 @@ import {
   PluginId,
   syncBundledPluginStageReuse,
 } from '../harness/plugins';
+import { findNewerHarness, newerHarnessMessage } from '../harness/newer-harness';
 import { harnessExists } from '../harness/parser';
+import { HarUsageError } from './expected-errors';
 import { HarnessManifest, HarnessStage } from '../harness/schema';
 
 export interface InitHarnessOptions extends ScaffoldOptions {
@@ -165,12 +167,22 @@ function ensureVerificationPlan(repoPath: string): void {
   else ensureVerifyLine(repoPath);
 }
 
+/**
+ * Stop before reading or writing a harness this version does not know. The
+ * CLI and MCP call it for every operation on a repository's harness.
+ */
+export function assertSupportedHarness(repoPath: string): void {
+  const newer = findNewerHarness(repoPath);
+  if (newer) throw new HarUsageError(newerHarnessMessage(newer, getHarPackageVersion()));
+}
+
 export async function initHarness(options: InitHarnessOptions): Promise<InitHarnessResult> {
   const repoPath = path.resolve(options.repoPath);
 
   if (!fs.existsSync(repoPath)) {
     throw new Error(`Path not found: ${repoPath}`);
   }
+  assertSupportedHarness(repoPath);
 
   const scaffold = scaffoldHarnessBoilerplate(repoPath, {
     force: options.force,
@@ -204,6 +216,7 @@ export async function maintainHarness(options: MaintainHarnessOptions): Promise<
   if (!fs.existsSync(harnessDir)) {
     throw new Error('No .har/ found. Run "har onboard" first.');
   }
+  assertSupportedHarness(repoPath);
   // Read before anything below stamps the manifest with this version.
   const upgradeSlots = upgradeSlotWarning(repoPath, readManifest(repoPath)?.cliVersion) ?? undefined;
 

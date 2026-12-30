@@ -16,6 +16,14 @@ Upgrading to HAR 2.0? It changes one default and removes nothing — see
 This page covers routine upgrades within the same major version.
 :::
 
+## "This harness needs HAR 3"
+
+Your repository's `.har/` was moved to the HAR 3 format, and your installed HAR is
+older. Run `har upgrade`, then repeat the command. Nothing was changed.
+
+Until you upgrade, the commit gate cannot check your work: it blocks commits in HAR
+worktrees and warns elsewhere. Update HAR in CI too.
+
 ## Safe upgrade path
 
 ```bash

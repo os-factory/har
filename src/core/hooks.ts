@@ -5,6 +5,8 @@ import { run } from '../utils/shell';
 import { CommitGateConfig, CommitGateConfigSchema } from '../harness/schema';
 import { readStageRegistry } from '../harness/stages';
 import { resolveHarnessRoot, resolveRecordCheckout } from '../harness/manifest';
+import { isNewerHarness } from '../harness/newer-harness';
+import { getHarPackageVersion } from './package-version';
 import {
   computeStagedTree,
   diffTrees,
@@ -830,6 +832,24 @@ export function checkCommitGate(cwd: string, env: NodeJS.ProcessEnv = process.en
   };
 }
 
+/**
+ * A HAR 3 harness: this version cannot read its gate settings or its
+ * verification, so it applies the default policy (block in a HAR worktree,
+ * warn elsewhere) instead of letting the commit through unchecked in silence.
+ */
+function newerHarnessGateResult(checkout: string): GateCheckResult {
+  const blocks = isAgentWorktree(checkout) || /-har-workspace-\d+-[a-z0-9]+$/.test(getCurrentBranch(checkout) ?? '');
+  return {
+    exitCode: blocks ? 1 : 0,
+    stops: true,
+    messages: [
+      `har: ${blocks ? 'commit blocked' : 'warning'} — this harness needs HAR 3, run har upgrade. ` +
+        `HAR ${getHarPackageVersion()} cannot check whether this change was verified.`,
+      ...(blocks ? [BYPASS_HINT] : []),
+    ],
+  };
+}
+
 function evaluateCommitGate(cwd: string): GateCheckResult {
   const checkout = resolveCheckoutRoot(cwd);
   if (!checkout) return { exitCode: 0, messages: [] };
@@ -838,7 +858,7 @@ function evaluateCommitGate(cwd: string): GateCheckResult {
   // launching checkout's config and records instead of letting it through.
   const harnessCheckout = resolveRecordCheckout(checkout);
   if (!fs.existsSync(path.join(harnessCheckout, '.har', 'stages.json'))) {
-    return { exitCode: 0, messages: [] };
+    return isNewerHarness(harnessCheckout) ? newerHarnessGateResult(checkout) : { exitCode: 0, messages: [] };
   }
 
   const gate = getCommitGateConfig(harnessCheckout);

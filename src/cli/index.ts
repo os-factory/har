@@ -1,6 +1,7 @@
 import yargs from 'yargs';
 import { hideBin } from 'yargs/helpers';
 import { getHarPackageVersion } from '../core/package-version';
+import { assertSupportedHarness } from '../core/harness';
 import { commandPathFromArgs, initErrorReporting } from '../core/error-reporting';
 import { syncDirtyRepos } from '../core/sync-context';
 import { drainDueIngestQueues } from '../core/ingest-queue';
@@ -20,8 +21,24 @@ import { telemetryCommand } from './commands/telemetry';
 import { worktreeCommand } from './commands/worktree';
 import { tuiCommand } from './commands/tui';
 import { upgradeCommand } from './commands/upgrade';
+import { finishWithError } from './finish-command';
 import { HAR_ROOT_EPILOG } from './help-text';
 import { runHqUpgradeMigration } from '../core/hq-upgrade';
+
+/**
+ * Commands that read or write a repository's harness. `har hooks` is not one:
+ * git runs its workers, and the commit gate answers for itself.
+ */
+const HARNESS_COMMANDS = new Set(['onboard', 'env', 'plugin', 'pipeline', 'line', 'agents']);
+
+export async function refuseNewerHarness(argv: { _: Array<string | number>; repo?: unknown }): Promise<void> {
+  if (!HARNESS_COMMANDS.has(String(argv._[0])) || typeof argv.repo !== 'string') return;
+  try {
+    assertSupportedHarness(argv.repo);
+  } catch (err: unknown) {
+    await finishWithError(err);
+  }
+}
 
 export async function runCli(): Promise<void> {
   const args = hideBin(process.argv);
@@ -35,6 +52,7 @@ export async function runCli(): Promise<void> {
   await yargs(args)
     .scriptName('har')
     .usage('$0 <command> [options]')
+    .middleware(refuseNewerHarness)
     .command(onboardCommand)
     .command(envCommand)
     .command(agentsCommand)
