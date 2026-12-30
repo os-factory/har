@@ -39,6 +39,7 @@ import {
   type PortalTargetRecord,
 } from './portal-targets';
 import { getTelemetryLevel, type TelemetryLevel } from './telemetry-config';
+import { loginCommand } from './portal-login-command';
 import { envTokenPortal, readDestinations } from './telemetry-destinations';
 import { rebindTelemetrySpool } from './telemetry-spool';
 
@@ -104,7 +105,7 @@ async function orgForApiKey(
     throw new Error(
       isPortalApiKey(apiKey)
         ? 'The API key was rejected — it was revoked, has expired, or belongs to another environment. Nothing was saved.'
-        : 'The ingest token was rejected — run `har kerno connect` without --api-key to log in again. Nothing was saved.',
+        : `The ingest token was rejected — run \`${loginCommand(login)}\` without --api-key to log in again. Nothing was saved.`,
     );
   }
   if (!response.ok) return { unchecked: `${apiUrl} did not check it (HTTP ${response.status})` };
