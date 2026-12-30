@@ -1,3 +1,9 @@
+## [2.47.0](https://github.com/os-factory/har/compare/v2.46.1...v2.47.0) (2026-12-30)
+
+### Features
+
+* **plugins:** add the Postman plugin ([#876](https://github.com/os-factory/har/issues/876)) ([4aedccf](https://github.com/os-factory/har/commit/4aedccff7cef388a93a8b05a149958f5e5540b96))
+
 ## [2.46.1](https://github.com/os-factory/har/compare/v2.46.0...v2.46.1) (2026-12-30)
 
 ### Bug Fixes
