@@ -106,17 +106,42 @@ function sampleProblems(s) {
 const badSample = sampleProblems(sample);
 if (badSample.length && station !== 'static') finish(`${SAMPLE_JSON}: ${badSample.join('; ')}`);
 
-// Commands run in a fixture repo must not see this repo's own stage env.
+// Commands run in a fixture repo must not see this repo's own stage env, and must not
+// touch the developer's HAR settings: onboarding and launch write telemetry, agent hooks
+// and the Kerno repository list. HOME stays real so scanner caches and tools are found.
+const HAR_STATE = path.join(ART, '.har-state');
+const sandboxed = {
+  HAR_TELEMETRY_CONFIG_PATH: path.join(HAR_STATE, 'telemetry.json'),
+  HAR_OTEL_HOOKS_HOME: path.join(HAR_STATE, 'otel-hooks'),
+  HAR_AGENT_SETTINGS_HOME: path.join(HAR_STATE, 'agent-settings'),
+  HAR_AGENT_HOME: path.join(HAR_STATE, 'agent-home'),
+  HAR_DESTINATIONS_DIR: path.join(HAR_STATE, 'destinations'),
+  HAR_ERROR_REPORTING_CONFIG_PATH: path.join(HAR_STATE, 'error-reporting.json'),
+  HAR_PORTAL_TARGETS_PATH: path.join(HAR_STATE, 'portal-targets.json'),
+  HAR_CREDENTIALS_PATH: path.join(HAR_STATE, 'credentials.json'),
+  HAR_KERNO_ORGS_PATH: path.join(HAR_STATE, 'kerno-orgs.json'),
+  HAR_PREFERENCES_PATH: path.join(HAR_STATE, 'preferences.json'),
+  HAR_CONTROL_REGISTRY_PATH: path.join(HAR_STATE, 'repos.json'),
+  HAR_CONTROL_SYNC_SELECTION_PATH: path.join(HAR_STATE, 'sync-selection.json'),
+  HAR_CONTROL_SYNC_NOTICE_PATH: path.join(HAR_STATE, 'sync-notice.json'),
+  HAR_SESSIONS_DIR: path.join(HAR_STATE, 'sessions'),
+  HAR_FACTORY_PROOF_HOME: path.join(HAR_STATE, 'factory-proof'),
+  HAR_INGEST_QUEUE_DIR: path.join(HAR_STATE, 'queue'),
+  HAR_TELEMETRY_SPOOL_DIR: path.join(HAR_STATE, 'spool'),
+};
 const cleanEnv = (extra = {}) => {
   const env = { ...process.env };
-  for (const k of ['WORK_DIR', 'ENV_FILE', 'AGENT_ID', 'HAR_HARNESS_DIR', 'PLUGIN', 'PLUGIN_PATH']) delete env[k];
-  return { ...env, ...extra };
+  for (const k of ['WORK_DIR', 'ENV_FILE', 'AGENT_ID', 'HAR_HARNESS_DIR', 'PLUGIN', 'PLUGIN_PATH', 'HAR_TELEMETRY', 'HAR_PORTAL_TOKEN']) delete env[k];
+  return { ...env, ...sandboxed, ...extra };
 };
 const run = (cmd, args, opts = {}) => {
   const r = spawnSync(cmd, args, { encoding: 'utf8', maxBuffer: 64 << 20, timeout: 15 * 60_000, ...opts, env: cleanEnv(opts.env) });
   return { code: r.status ?? 1, out: r.stdout || '', err: (r.stderr || '') + (r.error ? String(r.error) : '') };
 };
-const har = (args, cwd, env) => run('node', [path.join(HAR_SRC, 'dist/index.js'), ...args], { cwd, env });
+// A slot change in a fixture would otherwise sync it to the developer's Mission Control,
+// and may recreate that shared container. Only for har: HAR's own tests need it unset.
+const har = (args, cwd, env) => run('node', [path.join(HAR_SRC, 'dist/index.js'), ...args],
+  { cwd, env: { HAR_CONTROL_DISABLED: 'true', ...env } });
 const sh = (script, cwd, env) => run('bash', ['-c', script], { cwd, env });
 // HAR's --json commands and stage scripts print one JSON document on stdout: anything
 // else there is itself a failure, so do not dig a document out of surrounding text.
