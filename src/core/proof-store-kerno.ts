@@ -8,7 +8,6 @@ import {
   ingestUrl,
   type IngestV2ProofsLookupRequest,
 } from '../harness/schema';
-import { DEFAULT_PORTAL_URL } from './control-config';
 import { destinationAcceptsRepository } from './destination-scopes';
 import { callFactoryProof, type FactoryAttestationEntry, firstLine } from './proof';
 import type { ProofSource } from './proof-verify';
@@ -16,6 +15,7 @@ import {
   defaultHqIngestBaseUrl,
   destinationIngestBaseUrl,
   enabledDestinations,
+  envTokenElsewhere,
   resolveDestinationHeaders,
 } from './telemetry-destinations';
 
@@ -32,29 +32,35 @@ const LOOKUP_TIMEOUT_MS = 10_000;
 export interface KernoProofReceiver {
   baseUrl: string;
   headers: Record<string, string>;
+  /** Why it cannot be asked: the repository goes to a portal there is no key for. */
+  unavailable?: string;
 }
 
 /**
- * Where to look proofs up, or undefined when this repository is not connected:
- * `HAR_PORTAL_TOKEN` (CI: a portal API key; Kerno at `HAR_PORTAL_URL`, default
- * the hosted portal), else the saved login, for a repository it sends proofs of.
+ * Where to look proofs up, or undefined when this repository is not connected.
+ * A repository that sends its proofs to a portal is looked up there only, with
+ * `HAR_PORTAL_TOKEN` when that is the token's portal, else with the saved login.
+ * One that goes nowhere is looked up on the token's portal (CI: a portal API
+ * key; Kerno at `HAR_PORTAL_URL`, default the hosted portal).
  */
 export function resolveKernoProofReceiver(
   repoPath: string,
   env: NodeJS.ProcessEnv = process.env,
 ): KernoProofReceiver | undefined {
-  const token = env.HAR_PORTAL_TOKEN?.trim();
-  if (token) {
-    const baseUrl = defaultHqIngestBaseUrl({ ...env, HAR_PORTAL_URL: env.HAR_PORTAL_URL?.trim() || DEFAULT_PORTAL_URL });
-    return baseUrl ? { baseUrl, headers: { Authorization: `Bearer ${token}` } } : undefined;
-  }
   const destination = enabledDestinations(env).find(
     (entry) => entry.preset === 'hq' && entry.proofs && destinationAcceptsRepository(entry, { repoPath }, 'proofs'),
   );
-  if (!destination) return undefined;
+  if (!destination) {
+    const token = env.HAR_PORTAL_TOKEN?.trim();
+    const baseUrl = token ? defaultHqIngestBaseUrl(env) : undefined;
+    return baseUrl ? { baseUrl, headers: { Authorization: `Bearer ${token}` } } : undefined;
+  }
   const baseUrl = destinationIngestBaseUrl(destination);
+  if (!baseUrl) return undefined;
   const headers = resolveDestinationHeaders(destination, env);
-  return baseUrl && headers ? { baseUrl, headers } : undefined;
+  if (headers) return { baseUrl, headers };
+  const unavailable = envTokenElsewhere(env, destination);
+  return unavailable ? { baseUrl, headers: {}, unavailable } : undefined;
 }
 
 export function kernoProofSource(input: {
@@ -72,6 +78,7 @@ export function kernoProofSource(input: {
     attestations: () => [],
     async refresh(timeoutMs) {
       const base = { source: 'kerno' } as const;
+      if (receiver.unavailable) return { ...base, status: 'unavailable', detail: receiver.unavailable };
       if (timeoutMs <= 0) return { ...base, status: 'failed', detail: 'no time left' };
       const body: IngestV2ProofsLookupRequest = { shas: [target.commit], trees: [target.tree] };
       try {

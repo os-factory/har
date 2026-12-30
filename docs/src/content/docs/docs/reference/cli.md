@@ -845,7 +845,7 @@ would be without `--wait`.
 With `all`, the local notes come first. When they do not prove the commit and the
 repository is connected to Kerno with a scope above `off`, or `HAR_PORTAL_TOKEN` is set
 (CI: a portal API key; `HAR_PORTAL_URL` for a Kerno other than the hosted one), HAR asks
-Kerno for the proofs it holds for that commit and its tree: once, or on every round with
+that Kerno (only the portal the repository goes to, when it goes to one) for the proofs it holds for that commit and its tree: once, or on every round with
 `--wait`. Only the commit and tree ids are sent. Kerno gives envelopes, not a verdict:
 the same `git factory verify` checks each one, on a throwaway copy of the notes, so
 nothing is written to `refs/notes/factory`. `coverage.attestation.source` says `notes` or
@@ -1081,7 +1081,12 @@ Either way, logging in sends nothing by itself: Kerno still receives only the
 repositories you choose (`--repo` / `--scope` / `--content`, or
 `har kerno repos add`). In CI, `HAR_PORTAL_URL` and `HAR_PORTAL_TOKEN` (the key)
 replace a stored login, and the repository still has to be in the `hq`
-destination's list.
+destination's list. The key belongs to one portal: `HAR_PORTAL_URL`, else the hosted
+one. It is used only for destinations on that portal. Another portal's destination
+keeps its saved login, or, without one, sends nothing and a warning says to set
+`HAR_PORTAL_URL`. What is already queued for a saved login stays queued while the key
+replaces it, and is sent by the next run without `HAR_PORTAL_TOKEN`. `status` names the
+portal the key applies to.
 
 `har control login` remains a deprecated alias for `har kerno connect`.
 
