@@ -1,0 +1,60 @@
+{
+  "id": "postman",
+  "verificationStages": [
+    "api-collections"
+  ],
+  "stages": [
+    {
+      "id": "api-collections",
+      "kind": "test",
+      "description": "Newman runs the repo's Postman collections against the slot's running API, and fails when a test assertion fails or a request errors",
+      "script": "stages/api-collections.sh",
+      "requiresAgentId": true,
+      "artifacts": [
+        {
+          "path": ".har/artifacts/api-collections",
+          "kind": "directory",
+          "description": "Each failed assertion or request with its error, Newman's JSON report for each collection, and the run log"
+        },
+        {
+          "path": ".har/artifacts/api-collections/report.json",
+          "kind": "report"
+        }
+      ],
+      "tier": "full"
+    }
+  ],
+  "files": [
+    {
+      "src": ".har/stages/api-collections.sh",
+      "dest": ".har/stages/api-collections.sh",
+      "executable": true
+    },
+    {
+      "src": ".har/stages/POSTMAN.md",
+      "dest": ".har/stages/POSTMAN.md"
+    }
+  ],
+  "nextSteps": [
+    "api-collections: the stage runs every Postman collection in the repo (any JSON file with the Postman collection schema) with Newman against the slot's API, and moves variables that hold a localhost URL to the slot's port. It uses the repo's installed newman, or installs the version package.json pins (else 6.2.3) into the user cache",
+    "har env launch 1",
+    "./.har/stages/api-collections.sh 1",
+    "Open .har/artifacts/api-collections/report.json for each failed assertion or request",
+    "Read .har/stages/POSTMAN.md for the adaptation guide",
+    "If the repo already runs Newman or the Postman CLI in CI, copy that setup into .har/harness.env as described in Running it like the repo's CI in .har/stages/POSTMAN.md, and report any weak CI setup to the person"
+  ],
+  "docsPath": ".har/stages/POSTMAN.md",
+  "settings": [
+    "HARNESS_POSTMAN_COLLECTION",
+    "HARNESS_POSTMAN_ENVIRONMENT",
+    "HARNESS_POSTMAN_URL",
+    "HARNESS_POSTMAN_URL_VAR",
+    "HARNESS_POSTMAN_NEWMAN_VERSION",
+    "HARNESS_POSTMAN_ARGS"
+  ],
+  "detect": {
+    "packageDependencies": [
+      "newman"
+    ]
+  }
+}
