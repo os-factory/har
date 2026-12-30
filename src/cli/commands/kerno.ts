@@ -149,6 +149,11 @@ function kernoCommandModule(name: 'kerno' | 'hq') {
                   type: 'string',
                   describe: `Portal base URL (or HAR_PORTAL_URL; default ${DEFAULT_PORTAL_URL})`,
                 })
+                .option('api-url', {
+                  type: 'string',
+                  describe:
+                    "Base URL of the portal's API, for this login only (default: HAR_API_URL, else what the portal says at /.well-known/har.json)",
+                })
                 .option('org', {
                   type: 'string',
                   describe:
@@ -479,6 +484,7 @@ function printBackfill(backfill: HqBackfillResult | undefined, entries: readonly
 
 interface HqConnectArgs extends ScopeFlags {
   portal?: string;
+  apiUrl?: string;
   apiKey?: string;
   trajectory?: boolean;
   json?: boolean;
@@ -511,6 +517,7 @@ function loginExpiry(record: PortalTargetRecord, now = Date.now()): { expired: b
  */
 async function promptExistingLogin(
   portalUrl: string,
+  apiUrl?: string,
 ): Promise<{ record: PortalTargetRecord; others: PortalTargetRecord[]; api: PortalApi } | null> {
   const all = listPortalConnections();
   const sameHost = (record: PortalTargetRecord) => record.portalUrl.replace(/\/+$/, '') === portalUrl.replace(/\/+$/, '');
@@ -540,7 +547,7 @@ async function promptExistingLogin(
   touchPortalConnection(picked);
   const record = getPortalConnection(picked);
   if (!record) return null;
-  return { ...(await refreshPortalApi(record)), others: all.filter((other) => portalConnectionKey(other) !== picked) };
+  return { ...(await refreshPortalApi(record, { apiUrl })), others: all.filter((other) => portalConnectionKey(other) !== picked) };
 }
 
 /** Say (stderr) when a login's uploads go to a guessed address, or to another one than before. */
@@ -549,9 +556,13 @@ function reportUploadAddress(
   api: PortalApi,
   moved: { from?: string; to: string } | undefined,
 ): void {
-  if (!loginApiUrl(record)) {
+  if (api.ingestBaseUrl) {
+    info(`Uploads go to ${api.ingestBaseUrl}, from HAR_KERNO_INGEST_URL: saved on this login.`);
+  } else if (api.source === 'flag' || api.source === 'env') {
+    info(`API: ${api.apiBaseUrl}, from ${api.source === 'flag' ? '--api-url' : 'HAR_API_URL'}: saved on this login.`);
+  } else if (!loginApiUrl(record)) {
     warn(
-      `${record.portalUrl} does not say where its API is (${api.detail ?? 'no answer'}): uploads will go to ${loginIngestBaseUrl(record)}, which may be wrong.`,
+      `${record.portalUrl} does not say where its API is (${api.detail ?? 'no answer'}): uploads will go to ${loginIngestBaseUrl(record)}, which may be wrong. Give the address with --api-url.`,
     );
   } else if (api.source === 'saved') {
     info(`${record.portalUrl} did not say where its API is this time (${api.detail ?? 'no answer'}): keeping ${api.apiBaseUrl}.`);
@@ -594,12 +605,13 @@ export async function handleHqConnect(argv: HqConnectArgs): Promise<void> {
   try {
     // Already logged in here: offer those orgs first (a TTY, no --api-key / --org / --yes / --json).
     const reused =
-      !argv.apiKey && !argv.org && !argv.yes && !argv.json && isInteractive() ? await promptExistingLogin(portalUrl) : null;
+      !argv.apiKey && !argv.org && !argv.yes && !argv.json && isInteractive() ? await promptExistingLogin(portalUrl, argv.apiUrl) : null;
     const { record, others, api } =
       reused ??
       (await runPortalConnect({
         portalUrl,
         apiKey: argv.apiKey,
+        ...(argv.apiUrl ? { apiUrl: argv.apiUrl } : {}),
         ...(current?.path ? { repoPath: current.path } : {}),
         ...(argv.org ? { org: argv.org } : {}),
       }));
@@ -915,6 +927,7 @@ async function handleHqStatus(argv: { json: boolean; org?: string }): Promise<vo
       info(`${displayPortalTargetLabel(org.connection)}${several ? `  (--org ${org.connection.alias})` : ''}`);
       info(`  portal: ${org.connection.portalUrl}`);
       info(`  API: ${loginApiUrl(org.connection) ?? 'not known (har kerno connect asks the portal again)'}`);
+      if (org.connection.ingestBaseUrl) info(`  uploads: ${org.connection.ingestBaseUrl} (HAR_KERNO_INGEST_URL when logging in)`);
       if (org.connection.email) info(`  account: ${org.connection.email}`);
       if (org.uploadsRefused) warn(`  ${describeUploadsRefused(org.uploadsRefused)}`);
     } else if (org.key) {

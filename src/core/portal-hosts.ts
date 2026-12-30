@@ -29,19 +29,28 @@ export function knownKernoApiUrl(portalUrl: string): string | undefined {
   }
 }
 
-export function kernoApiUrlFor(portalUrl: string): string | undefined {
-  const override = process.env.HAR_API_URL?.trim().replace(/\/+$/, '');
-  return override || knownKernoApiUrl(portalUrl);
+/**
+ * The addresses saved on a login when it was made. Nothing in the environment
+ * changes them afterwards: a login's key only ever goes to its own portal.
+ */
+export interface LoginAddresses {
+  portalUrl: string;
+  /** The portal's API. Absent: a known portal, or one that did not say. */
+  apiBaseUrl?: string;
+  /** Who gave `apiBaseUrl`: the portal, `connect --api-url`, or `HAR_API_URL` at login. */
+  apiBaseSource?: 'portal' | 'flag' | 'env';
+  /** Upload address given by `HAR_KERNO_INGEST_URL` at login; it wins over the API's. */
+  ingestBaseUrl?: string;
 }
 
-/** The API a login uses: `HAR_API_URL`, else what its portal said when logging in, else the known one. */
-export function loginApiUrl(login: { portalUrl: string; apiBaseUrl?: string }): string | undefined {
-  const override = process.env.HAR_API_URL?.trim().replace(/\/+$/, '');
-  return override || login.apiBaseUrl || knownKernoApiUrl(login.portalUrl);
+/** The API a login uses: the one saved on it, else the known one. */
+export function loginApiUrl(login: LoginAddresses): string | undefined {
+  return login.apiBaseUrl || knownKernoApiUrl(login.portalUrl);
 }
 
 /** Where a login's uploads go: its API's ingest routes, else a guess on the portal's own host. */
-export function loginIngestBaseUrl(login: { portalUrl: string; apiBaseUrl?: string }): string {
+export function loginIngestBaseUrl(login: LoginAddresses): string {
+  if (login.ingestBaseUrl) return login.ingestBaseUrl;
   const api = loginApiUrl(login);
   return api ? `${api}${KERNO_INGEST_PREFIX}` : `${login.portalUrl.replace(/\/+$/, '')}/ingest`;
 }

@@ -1,5 +1,7 @@
 import type { DoctorFinding, DoctorReport } from '../harness/doctor';
 import type { HarDestination } from '../harness/schema';
+import { knownKernoApiUrl, loginApiUrl } from './portal-hosts';
+import { displayPortalTargetLabel, listPortalConnections, portalConnectionKey, type PortalTargetRecord } from './portal-targets';
 import {
   checkReceiverCapabilities,
   getIngestQueueRoot,
@@ -78,6 +80,40 @@ function describe(health: Omit<IngestDestinationHealth, 'summary' | 'status'>, n
   return `${health.name}: ${parts.join(', ')}`;
 }
 
+function hostOf(url: string | undefined): string | undefined {
+  try {
+    return url ? new URL(url).host : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The hosts a login's portal answers on. An API that `HAR_API_URL` gave says nothing about the portal. */
+function portalHosts(login: PortalTargetRecord): Set<string | undefined> {
+  const api = login.apiBaseSource === 'env' ? knownKernoApiUrl(login.portalUrl) : loginApiUrl(login);
+  return new Set([hostOf(login.portalUrl), hostOf(api)]);
+}
+
+/** Logins whose uploads (and key) go to the host of another saved login's portal: a wrong address, e.g. from a variable. */
+export function misdirectedLogins(destinations: readonly HarDestination[]): DoctorFinding[] {
+  const logins = listPortalConnections();
+  return destinations.flatMap((destination): DoctorFinding[] => {
+    const login = logins.find((record) => portalConnectionKey(record) === destination.org);
+    const host = hostOf(destination.baseUrl);
+    if (!login || !host || !destination.enabled || portalHosts(login).has(host)) return [];
+    const other = logins.find((record) => record.portalUrl !== login.portalUrl && portalHosts(record).has(host));
+    if (!other) return [];
+    return [
+      {
+        check: 'ingest-destinations',
+        severity: 'warning',
+        message: `${destination.name}: ${displayPortalTargetLabel(login)} uploads, with its key, to ${host}, which belongs to ${displayPortalTargetLabel(other)}`,
+        remedy: `Log in again without HAR_API_URL and HAR_KERNO_INGEST_URL set, which corrects the address: har kerno connect --portal ${login.portalUrl}`,
+      },
+    ];
+  });
+}
+
 /** Ingest queue health per destination. Never throws. */
 export async function collectIngestHealth(options: CollectIngestHealthOptions = {}): Promise<IngestHealthReport> {
   try {
@@ -135,10 +171,12 @@ export async function collectIngestHealth(options: CollectIngestHealthOptions = 
     const hints = [hqStatusHint(env), usesLegacyHqIngestUrl(env) ? LEGACY_HQ_INGEST_URL_DEPRECATION : undefined].filter(
       (hint): hint is string => hint !== undefined,
     );
+    const findings = misdirectedLogins(list);
     return {
-      status: out.length === 0 ? 'skip' : out.some((entry) => entry.status === 'warn') ? 'warn' : 'pass',
+      status: out.length === 0 ? 'skip' : findings.length > 0 || out.some((entry) => entry.status === 'warn') ? 'warn' : 'pass',
       destinations: out,
       notes: root ? [] : ['no queue directory (test runner)'],
+      ...(findings.length > 0 ? { findings } : {}),
       ...(hints.length > 0 ? { hints } : {}),
     };
   } catch (err) {

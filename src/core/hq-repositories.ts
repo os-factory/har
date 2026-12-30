@@ -312,7 +312,7 @@ export function chooseHqRepositories(
   if (!base) {
     const baseUrl = defaultHqIngestBaseUrl(env, connection ?? undefined);
     if (!baseUrl) {
-      throw new Error('Kerno ingest URL unknown: log in first (har kerno connect), or set HAR_KERNO_INGEST_URL');
+      throw new Error('Kerno ingest URL unknown: log in first (har kerno connect), or set HAR_PORTAL_URL or HAR_KERNO_INGEST_URL');
     }
     base = { ...buildHqDestination({ baseUrl, name: newHqDestinationName(list, connection), ...(org ? { org } : {}) }), repositories: [] };
   }

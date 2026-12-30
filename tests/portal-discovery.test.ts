@@ -142,14 +142,14 @@ describe('resolvePortalApi', () => {
   it('uses the document, then the known hosts, then an earlier login, then nothing', async () => {
     const answer = (body: string, status = 200) => jest.fn(async () => new Response(body, { status })) as unknown as typeof fetch;
     const missing = answer('', 404);
-    expect(await resolvePortalApi('https://portal.kerno.io', answer(JSON.stringify(doc('https://new.example'))))).toEqual({
+    expect(await resolvePortalApi('https://portal.kerno.io', { fetchImpl: answer(JSON.stringify(doc('https://new.example'))) })).toMatchObject({
       apiBaseUrl: 'https://new.example',
       source: 'portal',
     });
-    expect(await resolvePortalApi('https://portal.kerno.io', missing)).toMatchObject({ apiBaseUrl: 'https://api.kerno.io', source: 'known' });
-    expect(await resolvePortalApi('https://portal.example.com', missing)).toEqual({ source: 'none', detail: 'HTTP 404' });
+    expect(await resolvePortalApi('https://portal.kerno.io', { fetchImpl: missing })).toMatchObject({ apiBaseUrl: 'https://api.kerno.io', source: 'known' });
+    expect(await resolvePortalApi('https://portal.example.com', { fetchImpl: missing })).toEqual({ source: 'none', detail: 'HTTP 404', store: {} });
     connectPortal({ portalUrl: 'https://portal.example.com', apiBaseUrl: 'https://api.example.com', workspaceId: 'o', token: 't' });
-    expect(await resolvePortalApi('https://portal.example.com/', missing)).toMatchObject({
+    expect(await resolvePortalApi('https://portal.example.com/', { fetchImpl: missing })).toMatchObject({
       apiBaseUrl: 'https://api.example.com',
       source: 'saved',
     });
@@ -208,7 +208,7 @@ describe('a login keeps the API its portal gave', () => {
   it('logs in to a portal that says nothing, with the guessed address', async () => {
     const url = await serve((_req, res) => void res.writeHead(404).end());
     const { record, api: found } = await runPortalConnect({ portalUrl: url, apiKey: 'k' });
-    expect(found).toEqual({ source: 'none', detail: 'HTTP 404' });
+    expect(found).toMatchObject({ source: 'none', detail: 'HTTP 404' });
     const { destination } = chooseHqRepositories(usage('a'), process.env, { org: portalConnectionKey(record), backfill: false });
     expect(destination.baseUrl).toBe(`${url}/ingest`);
   });
