@@ -1,0 +1,184 @@
+{
+ "profile": "default",
+ "cases": [
+  {
+   "kind": "pass",
+   "name": "the shop's WebdriverIO specs pass in headless Chrome against the slot's app, with the repo's config and installed WebdriverIO",
+   "setup": "[ -d node_modules ] || npm ci --no-audit --no-fund --loglevel=error",
+   "env": {},
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "2 WebdriverIO tests passed, in 2 spec files on chrome \\d+",
+     "\"config\": \"wdio\\.conf\\.js\"",
+     "\"wdio_version\": \"10\\.2\\.0\"",
+     "\"base_url\": \"http://localhost:\\d+\"",
+     "--headless --baseUrl http://localhost:\\d+"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a changed page title fails the test that checks it, named with its suite and WebdriverIO's expected and received values",
+   "setup": "[ -d node_modules ] || npm ci --no-audit --no-fund --loglevel=error && sed -i.bak 's#<title>Sign in · Acme Shop</title>#<title>Sign in · Acme Shap</title>#' public/sign-in.html && rm public/sign-in.html.bak",
+   "env": {},
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "1 of 2 WebdriverIO tests failed on chrome \\d+: Sign in › opens the sign-in form from the home page: Expect chrome's window to have title",
+     "Received: \\\\\"Sign in · Acme Shap\\\\\"",
+     "\"passed\": 1"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a before hook that fails is reported with the hook's error",
+   "setup": "[ -d node_modules ] || npm ci --no-audit --no-fund --loglevel=error && printf \"import { browser, \\$ } from '@wdio/globals'\\ndescribe('Account', () => {\\n  before(async () => { await browser.url('/'); await \\$('#account').waitForExist({ timeout: 1000 }) })\\n  it('shows the account', async () => {})\\n})\\n\" > test/specs/account.e2e.js",
+   "env": {},
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "1 of 3 WebdriverIO tests failed",
+     "Account › shows the account",
+     "element \\(\\\\\"#account\\\\\"\\) still not existing after 1000ms",
+     "\"hooks\""
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "the slot's app not answering is an error, not a test failure",
+   "setup": "[ -d node_modules ] || npm ci --no-audit --no-fund --loglevel=error && echo down > .sample-mode",
+   "env": {},
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "the slot's app does not answer at http://localhost:\\d+",
+     "Start it with har env launch"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "HARNESS_WDIO_ARGS passes a spec selection to wdio run",
+   "setup": "[ -d node_modules ] || npm ci --no-audit --no-fund --loglevel=error",
+   "env": {
+    "HARNESS_WDIO_ARGS": "--spec ./test/specs/home.e2e.js"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "1 WebdriverIO test passed, in 1 spec file",
+     "--spec ./test/specs/home\\.e2e\\.js"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "HARNESS_WDIO_CONFIG runs a config in a subfolder, with its specs found from there",
+   "setup": "[ -d node_modules ] || npm ci --no-audit --no-fund --loglevel=error && mkdir -p e2e && sed 's#\\./test/specs#../test/specs#' wdio.conf.js > e2e/wdio.local.conf.js && rm wdio.conf.js",
+   "env": {
+    "HARNESS_WDIO_CONFIG": "e2e/wdio.local.conf.js"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "2 WebdriverIO tests passed",
+     "\"config\": \"e2e/wdio\\.local\\.conf\\.js\"",
+     "\"project\": \"\\.\""
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "two configs at the same level run the first, with a note naming both",
+   "setup": "[ -d node_modules ] || npm ci --no-audit --no-fund --loglevel=error && cp wdio.conf.js wdio.conf.mjs",
+   "env": {},
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "2 wdio configs found, ran wdio\\.conf\\.js: set HARNESS_WDIO_CONFIG to the one CI runs \\(wdio\\.conf\\.js, wdio\\.conf\\.mjs\\)"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "HARNESS_WDIO_ARGS cannot set the base URL",
+   "setup": "[ -d node_modules ] || npm ci --no-audit --no-fund --loglevel=error",
+   "env": {
+    "HARNESS_WDIO_ARGS": "--baseUrl https://staging.example.com"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "HARNESS_WDIO_ARGS cannot set --baseUrl"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a HARNESS_WDIO_URL that is not on this machine is an error",
+   "setup": "[ -d node_modules ] || npm ci --no-audit --no-fund --loglevel=error",
+   "env": {
+    "HARNESS_WDIO_URL": "https://staging.example.com"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "HARNESS_WDIO_URL https://staging\\.example\\.com is not on this machine"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a config that does not load is an error with wdio's error lines",
+   "setup": "[ -d node_modules ] || npm ci --no-audit --no-fund --loglevel=error && echo 'export const broken = (' >> wdio.conf.js",
+   "env": {},
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "wdio failed \\(exit 1\\) with no failing test, and no test ran",
+     "wdio\\.log"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a repo with no wdio config is an error",
+   "setup": "[ -d node_modules ] || npm ci --no-audit --no-fund --loglevel=error && rm wdio.conf.js",
+   "env": {},
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "found no wdio\\.conf\\.ts or wdio\\.conf\\.js in the repo"
+    ]
+   }
+  },
+  {
+   "kind": "tool-missing",
+   "name": "without the repo's dependencies installed, the stage says how to get WebdriverIO",
+   "run": "direct",
+   "setup": "rm -rf node_modules",
+   "env": {},
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "WebdriverIO is not installed: no node_modules/\\.bin/wdio next to wdio\\.conf\\.js or above it"
+    ]
+   }
+  }
+ ]
+}
