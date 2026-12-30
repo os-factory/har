@@ -31,6 +31,8 @@ export interface PortalTargetRecord extends LoginAddresses {
   token: string;
   refreshToken?: string;
   expiresAt?: string;
+  /** When a renewal of the expired key last did not work (ISO). */
+  renewalFailedAt?: string;
   /** Saved with `--allow-unchecked-key`: nobody confirmed the key, and the org id is made from it. */
   unverified?: true;
   email?: string;
@@ -549,11 +551,19 @@ export function updatePortalTargetTokens(
     token: tokens.token,
     refreshToken: tokens.refreshToken ?? current.refreshToken,
     expiresAt: tokens.expiresAt ?? current.expiresAt,
+    renewalFailedAt: undefined,
+    // Renewing is not using: the login used last stays the one commands default to.
+    lastUsedAt: current.lastUsedAt ?? current.updatedAt ?? current.createdAt,
     updatedAt: new Date().toISOString(),
   };
   orgs[index] = next;
   writeOrgs(orgs);
   return next;
+}
+
+/** Remember when renewing the login last failed, so not every command tries again. */
+export function markRenewalFailed(identityKey: string, at: string): void {
+  writeOrgs(readOrgs().map((record) => (portalConnectionKey(record) === identityKey ? { ...record, renewalFailedAt: at } : record)));
 }
 
 /** Renewed this long before it expires, so a send never starts with a key about to lapse. */
