@@ -448,6 +448,8 @@ export const ControlUpOutputSchema = z.object({
   otlpHttpUrl: z.string().optional(),
   /** OTLP/gRPC endpoint, absent when the port is not published. */
   otlpGrpcUrl: z.string().optional(),
+  /** Mission Control is removed in HAR 3.0: tell the user. */
+  notice: z.string().optional(),
 });
 
 export { StageResultSchema };

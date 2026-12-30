@@ -1050,6 +1050,9 @@ destination's list.
 
 ## `har control`
 
+Mission Control is [removed in HAR 3.0](/docs/guides/mission-control/#removal-in-har-30).
+It keeps working in every 2.x release, and `har control up` prints a notice.
+
 ```bash
 har control up [--build] [-d|--detach|--no-detach]
 har control down

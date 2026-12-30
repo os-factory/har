@@ -3,6 +3,11 @@ title: Mission Control
 description: Observe local repositories, worktrees, runs, validations, and artifacts.
 ---
 
+:::caution[Removed in HAR 3.0]
+Mission Control works in every 2.x release and leaves in HAR 3.0. See
+[what changes and when](#removal-in-har-30).
+:::
+
 Mission Control is HAR's open-source local dashboard. It combines run records and
 slot state from registered repositories without replacing the repository-owned
 harness.
@@ -471,3 +476,21 @@ before the launch, marked **Before launch · main checkout**. Records are never 
 `har control sync` talks to local Mission Control only. To send to a hosted receiver,
 use `har kerno connect` or `har telemetry destination add`; the 1.x
 `har control sync --cloud` upload was removed in 2.0.
+
+## Removal in HAR 3.0
+
+HAR 3.0 removes Mission Control: `har control`, the `har_control_up` MCP tool and
+the Docker image. Nothing changes in 2.x, and 3.0 ships at least 30 days after the
+first release that carries this notice.
+
+| You use Mission Control for | In HAR 3.0 |
+|---|---|
+| Slots, work, runs and stage health | [`har tui`](/docs/guides/terminal-ui/), which shows them today without Mission Control |
+| Agent cost and tokens | The Cost tab of `har tui`. It still reads Mission Control today; it will read local files before 3.0 |
+| Traces and metrics over time | Your own [OTLP backend](/docs/guides/otlp-backends/), such as Langfuse or a Collector |
+| A view shared by a team | Kerno, with [`har kerno connect`](/docs/reference/cli/#har-kerno) |
+| History already stored | Not moved to another tool. A one-time export will be available before 3.0 |
+
+You do not need to do anything yet. To prepare, try `har tui`, and add an OTLP
+backend now if you want traces kept past the upgrade: it receives them alongside
+Mission Control.
