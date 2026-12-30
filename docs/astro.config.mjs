@@ -147,6 +147,7 @@ export default defineConfig({
 				{
 					label: 'Project',
 					items: [
+						{ label: 'Where HAR is going', slug: 'docs/project/where-har-is-going' },
 						{ label: 'Architecture', slug: 'docs/project/architecture' },
 						{ label: 'HAR 1.0.0', link: '/blog/har-1-0-0/' },
 						{ label: 'Contributing', slug: 'docs/project/contributing' },
