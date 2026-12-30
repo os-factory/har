@@ -1320,7 +1320,11 @@ queue, up to 14 days. Each destination has its own retry queue in `~/.har/queue/
 deleting a slot's work dir loses nothing. Receivers upsert by natural key, so a resend
 is a no-op. Sending never blocks verify, commit or teardown; every `har` command drains
 what is due within about 1.5 s, and `har telemetry flush` sends everything now (exit 1
-while something is still queued, pipeline records waiting for Kerno aside). Entries a receiver rejects (HTTP 400/413/422) move to
+while something is still queued, pipeline records waiting for Kerno aside). An entry
+counts as sent only when the receiver answers with an ingest v2 reply (or an empty 2xx):
+a web page answered with HTTP 200, or a redirect to another host, keeps it queued. A
+receiver that never took anything is first asked for `GET v2/capabilities`, and gets
+nothing until it answers that. Entries a receiver rejects (HTTP 400/413/422) move to
 `dead/`; entries older than 14 days expire. `har env doctor` adds one line per receiver
 with its queue and whether it answers `GET v2/capabilities`, and names a receiver that
 does not support ingest v2 yet.

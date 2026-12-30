@@ -45,7 +45,8 @@ function fakeFetch(reply: (url: string, auth: string | undefined) => number | [n
     const auth = (init?.headers as Record<string, string> | undefined)?.Authorization;
     calls.push({ url, auth });
     const answer = reply(url, auth);
-    const [status, body] = Array.isArray(answer) ? answer : [answer, {}];
+    const capabilities = { contractVersion: '2', signals: [], recordTypes: ['WorkUnit'], proofs: true, evidence: true };
+    const [status, body] = Array.isArray(answer) ? answer : [answer, url.endsWith('/v2/capabilities') ? capabilities : {}];
     return new Response(status === 204 ? null : JSON.stringify(body), { status });
   }) as typeof fetch;
   return { calls, fetchImpl };

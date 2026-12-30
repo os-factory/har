@@ -21,6 +21,7 @@ import { readGitRemote, sanitizeGitRemoteUrl } from './git-remote';
 import { queueHqBackfill, type HqBackfillOptions, type HqBackfillResult } from './hq-backfill';
 import { pruneHqOutbox } from './hq-outbox';
 import { queueFactoryLines } from './ingest-publish';
+import { resetIngestReceiver } from './ingest-queue';
 import { refreshAgentTelemetryRoute } from './otel-hooks';
 import {
   displayPortalTargetLabel,
@@ -512,6 +513,7 @@ export function alignHqDestinationAfterLogin(options: {
   if (baseUrl === existing.baseUrl && existing.org === options.org) return undefined;
   writeHq({ ...existing, baseUrl, org: options.org }, env);
   if (!baseUrl || baseUrl === existing.baseUrl) return undefined;
+  resetIngestReceiver(existing.name, env);
   return { ...(existing.baseUrl ? { from: existing.baseUrl } : {}), to: baseUrl };
 }
 

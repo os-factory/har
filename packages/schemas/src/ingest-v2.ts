@@ -574,6 +574,21 @@ export const IngestV2ProofsResponseSchema = z.object({
 export type IngestV2ProofsResponse = z.infer<typeof IngestV2ProofsResponseSchema>;
 
 /**
+ * What a sender needs of a 2xx reply to `v2/records` or `v2/proofs` to take it
+ * as the receiver's own: nothing, or a JSON object whose `results`, if any, is a
+ * list. Looser than the reply schemas on purpose: a receiver ahead of this
+ * package may name record types or statuses it does not know.
+ */
+export function isIngestV2WriteReply(text: string): boolean {
+  if (text.trim() === '') return true;
+  try {
+    return z.object({ results: z.array(z.object({})).optional() }).safeParse(JSON.parse(text)).success;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * `POST v2/proofs/lookup`: the proofs a receiver holds for these commits and
  * trees, at most {@link INGEST_V2_MAX_PROOF_LOOKUP} together. Optional for a
  * receiver (Kerno answers it); one that does not answers 404.
