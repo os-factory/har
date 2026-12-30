@@ -17,10 +17,13 @@ import {
   type IngestV2RecordsBody,
 } from '../harness/schema';
 import { destinationAcceptsRepository, type RepositoryTarget } from './destination-scopes';
+import { portalLoginNeedsRenewal } from './portal-targets';
 import {
   destinationIngestBaseUrl,
+  envTokenAppliesTo,
   envTokenElsewhere,
   heldForSavedLogin,
+  hqConnectionFor,
   hqConnectionIdentity,
   readDestinations,
   resolveDestinationHeaders,
@@ -412,11 +415,30 @@ export interface IngestReceiver {
    * maximum age) until it does. Any other receiver has them dropped unsent.
    */
   holdsExtensionRecords?: boolean;
+  /**
+   * Set for a Kerno browser login that holds a refresh token: `due` when its
+   * saved key has expired; `renew` gets a new key and resolves to the headers
+   * that carry it, or to why it could not.
+   */
+  renewal?: {
+    due: () => boolean;
+    renew: () => Promise<{ headers: Record<string, string> } | { error: string }>;
+  };
+}
+
+/** Start of the error a queue records while its receiver refuses the key (HTTP 401 or 403). */
+export const INGEST_KEY_REJECTED = 'ingest key rejected';
+/** The error a Kerno queue records when its login can no longer be renewed. */
+export const INGEST_LOGIN_REFUSED = 'Kerno refused the saved login and its renewal (expired or revoked): run har kerno connect';
+
+/** Whether a queue's last error means its receiver refuses the key, so nothing is sent until the login is fixed. */
+export function isIngestKeyError(error: string | undefined): boolean {
+  return !!error && (error.startsWith(INGEST_KEY_REJECTED) || error === INGEST_LOGIN_REFUSED);
 }
 
 type SendOutcome =
   | { result: 'ok' }
-  | { result: 'retry'; error: string }
+  | { result: 'retry'; error: string; keyRejected?: boolean }
   | { result: 'reject'; error: string }
   /** Evidence a receiver without evidence storage refused (501): dead-lettered, never blocks the queue. */
   | { result: 'unsupported'; error: string };
@@ -442,7 +464,9 @@ export function classifyIngestStatus(status: number): SendOutcome {
   if (status === 404 || status === 405 || status === 501) {
     return { result: 'retry', error: `receiver has no ingest v2 (HTTP ${status})` };
   }
-  if (status === 401 || status === 403) return { result: 'retry', error: `ingest key rejected (HTTP ${status})` };
+  if (status === 401 || status === 403) {
+    return { result: 'retry', error: `${INGEST_KEY_REJECTED} (HTTP ${status})`, keyRejected: true };
+  }
   if (status === 408 || status === 429 || status >= 500) return { result: 'retry', error: `HTTP ${status}` };
   return { result: 'reject', error: `rejected (HTTP ${status})` };
 }
@@ -715,11 +739,31 @@ export function resolveQueueReceiver(
   }
   const holds = destination.preset === 'hq' ? { holdsExtensionRecords: true } : {};
   if (destination.auth?.kind === 'hq-token') {
+    const login = envTokenAppliesTo(env, destination) ? undefined : hqConnectionFor(destination);
+    const renewal: IngestReceiver['renewal'] = login?.refreshToken
+      ? {
+          due: () => {
+            const current = hqConnectionFor(destination);
+            return !!current && portalLoginNeedsRenewal(current);
+          },
+          renew: async () => {
+            const current = hqConnectionFor(destination);
+            if (!current) return { error: 'logged out' };
+            const { renewPortalLogin } = await import('./portal-connect');
+            const renewed = await renewPortalLogin(current);
+            if (renewed.result === 'refused') return { error: INGEST_LOGIN_REFUSED };
+            if (renewed.result === 'failed') return { error: `login not renewed: ${renewed.detail}` };
+            const fresh = resolveDestinationHeaders(destination, env);
+            return fresh ? { headers: fresh } : { error: 'no ingest key after renewal' };
+          },
+        }
+      : undefined;
     return {
       name,
       baseUrl,
       headers,
       ...holds,
+      ...(renewal ? { renewal } : {}),
       consent: {
         currentIdentity: () => hqConnectionIdentity(env, destination),
         holds: (identity) => heldForSavedLogin(identity, env, destination),
@@ -810,8 +854,8 @@ export async function drainIngestQueues(options: DrainOptions = {}): Promise<Dra
       const dir = destinationDir(root, name);
       const entries = listEntryNames(dir);
       if (entries.length === 0) continue;
-      const receiver = resolve(name);
-      if (receiver === 'withdrawn') {
+      const resolved = resolve(name);
+      if (resolved === 'withdrawn') {
         // The user removed or disabled it: nothing more goes there.
         for (const entryName of entries) {
           const entry = readJson<IngestQueueEntry>(path.join(dir, entryName));
@@ -821,8 +865,8 @@ export async function drainIngestQueues(options: DrainOptions = {}): Promise<Dra
         collectBlobs(dir);
         continue;
       }
-      if ('error' in receiver) {
-        updateState(root, name, { lastErrorAt: now(), lastError: receiver.error });
+      if ('error' in resolved) {
+        updateState(root, name, { lastErrorAt: now(), lastError: resolved.error });
         result.pending += entries.length;
         continue;
       }
@@ -831,7 +875,23 @@ export async function drainIngestQueues(options: DrainOptions = {}): Promise<Dra
         result.pending += entries.length;
         continue;
       }
+      let receiver: IngestReceiver = resolved;
+      // Renew an expired login before sending, or once when the receiver refuses the key.
+      let renewTried = false;
+      let renewError: string | undefined;
+      const renewKey = async (): Promise<boolean> => {
+        if (renewTried || !receiver.renewal) return false;
+        renewTried = true;
+        const renewed = await receiver.renewal.renew();
+        if ('error' in renewed) {
+          renewError = renewed.error;
+          return false;
+        }
+        receiver = { ...receiver, headers: renewed.headers };
+        return true;
+      };
       try {
+        if (receiver.renewal?.due()) await renewKey();
         let stopped = false;
         for (const entryName of listEntryNames(dir)) {
           if (stopped || now() >= deadline) {
@@ -900,6 +960,10 @@ export async function drainIngestQueues(options: DrainOptions = {}): Promise<Dra
             }
           }
           outcome ??= await sendEntry(fetchImpl, receiver, dir, entry, deadline);
+          if (outcome.result === 'retry' && outcome.keyRejected) {
+            if (await renewKey()) outcome = await sendEntry(fetchImpl, receiver, dir, entry, deadline);
+            else if (renewError === INGEST_LOGIN_REFUSED) outcome = { ...outcome, error: INGEST_LOGIN_REFUSED };
+          }
           updateState(root, name, { lastAttemptAt: now() });
           if (outcome.result === 'ok') {
             fs.rmSync(file, { force: true });
