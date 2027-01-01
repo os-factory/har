@@ -1,0 +1,171 @@
+{
+ "profile": "default",
+ "cases": [
+  {
+   "kind": "pass",
+   "name": "the shop's e2e tests pass in strict-cache mode against the slot's app, with the repo's config and installed e2e, and no model call",
+   "setup": "[ -d node_modules ] || npm ci --no-audit --no-fund --loglevel=error",
+   "env": {},
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "2 e2e tests passed, in 2 files on web, with no model call",
+     "\"config\": \"e2e\\.config\\.ts\"",
+     "\"e2e_version\": \"0\\.26\\.1\"",
+     "\"app_url\": \"http://localhost:\\d+\"",
+     "e2e run --config e2e\\.config\\.ts --strict-cache --reporter json,list"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a changed heading fails the test that checks it, named with its describe block and e2e's expected and observed text",
+   "setup": "[ -d node_modules ] || npm ci --no-audit --no-fund --loglevel=error && sed -i.bak 's#<h1>Sign in</h1>#<h1>Sign up</h1>#' public/sign-in.html && rm public/sign-in.html.bak",
+   "env": {},
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "1 of 2 e2e tests failed on web: Sign in › opens the sign-in form from the home page: ASSERTION_FAILED: expect\\.toHaveText failed",
+     "expected: text \\\\\"Sign in\\\\\" observed: text \\\\\"Sign up\\\\\"",
+     "\"passed\": 1"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "an agent step with no committed recording fails without calling the model, even with a model key in the environment",
+   "setup": "[ -d node_modules ] || npm ci --no-audit --no-fund --loglevel=error && printf \"import { test } from '@e2e-dev/web';\\ntest('a visitor reaches the sign-in form', async ({ app, agent }) => {\\n  await app.open('/');\\n  await agent.act('open the sign-in page');\\n});\\n\" > tests/agent.e2e.ts",
+   "env": {
+    "AI_GATEWAY_API_KEY": "not-a-real-key"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "a visitor reaches the sign-in form: MODEL_PROVIDER_FAILED: the model has no credential: AI_GATEWAY_API_KEY is not set, so no request was sent",
+     "1 failing test has a step with no committed recording",
+     "\"reason\": \"no-entry\""
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "the slot's app not answering is an error, not a test failure",
+   "setup": "[ -d node_modules ] || npm ci --no-audit --no-fund --loglevel=error && echo down > .sample-mode",
+   "env": {},
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "the app does not answer, so 2 tests could not start: APP_UNREACHABLE",
+     "Start the slot's app with har env launch",
+     "APP_URL was left to the config"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "HARNESS_E2E_ARGS passes a test file to e2e run",
+   "setup": "[ -d node_modules ] || npm ci --no-audit --no-fund --loglevel=error",
+   "env": {
+    "HARNESS_E2E_ARGS": "tests/home.e2e.ts"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "1 e2e test passed, in 1 file on web",
+     "--reporter json,list tests/home\\.e2e\\.ts"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "HARNESS_E2E_CONFIG runs a config in a subfolder, with its tests found from there",
+   "setup": "[ -d node_modules ] || npm ci --no-audit --no-fund --loglevel=error && mkdir -p shop && cp e2e.config.ts shop/ && cp -R tests shop/ && rm e2e.config.ts && rm -r tests",
+   "env": {
+    "HARNESS_E2E_CONFIG": "shop/e2e.config.ts"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "2 e2e tests passed, in 2 files on web",
+     "\"config\": \"shop/e2e\\.config\\.ts\""
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "HARNESS_E2E_ARGS cannot turn the replay cache off",
+   "setup": "[ -d node_modules ] || npm ci --no-audit --no-fund --loglevel=error",
+   "env": {
+    "HARNESS_E2E_ARGS": "--no-cache"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "HARNESS_E2E_ARGS cannot set --no-cache"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a HARNESS_E2E_URL that is not on this machine is an error",
+   "setup": "[ -d node_modules ] || npm ci --no-audit --no-fund --loglevel=error",
+   "env": {
+    "HARNESS_E2E_URL": "https://staging.example.com"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "HARNESS_E2E_URL https://staging\\.example\\.com is not on this machine"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a config that does not load is an error with e2e's error",
+   "setup": "[ -d node_modules ] || npm ci --no-audit --no-fund --loglevel=error && echo 'export const broken = (' >> e2e.config.ts",
+   "env": {},
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "e2e could not run the suite \\(exit 2\\)"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a repo with no e2e config is an error",
+   "setup": "[ -d node_modules ] || npm ci --no-audit --no-fund --loglevel=error && rm e2e.config.ts",
+   "env": {},
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "found no e2e\\.config\\.ts in the repo"
+    ]
+   }
+  },
+  {
+   "kind": "tool-missing",
+   "name": "without the repo's dependencies installed, the stage says how to get e2e",
+   "run": "direct",
+   "setup": "rm -rf node_modules",
+   "env": {},
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "e2e is not installed: no node_modules/\\.bin/e2e next to e2e\\.config\\.ts or above it"
+    ]
+   }
+  }
+ ]
+}
