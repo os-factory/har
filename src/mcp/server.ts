@@ -7,7 +7,7 @@ import {
   ListToolsRequestSchema,
   type Tool,
 } from '@modelcontextprotocol/sdk/types.js';
-import { addPlugin, describeProject, initHarness, maintainHarness, VERIFY_LINE_MISSING_MESSAGE } from '../core/harness';
+import { addPlugin, assertSupportedHarness, describeProject, initHarness, maintainHarness, VERIFY_LINE_MISSING_MESSAGE } from '../core/harness';
 import { controlOtlpEndpoints, startControlAndSync } from '../core/control-lifecycle';
 import { getHarPackageVersion } from '../core/package-version';
 import { detectDockerStatus, formatDockerRequirementWarning } from '../core/docker-status';
@@ -706,6 +706,9 @@ function renamedPipelineError(
   return { content: [{ type: 'text', text: JSON.stringify({ error: message }) }], isError: true };
 }
 
+/** Tools that do not read the repository's harness, so they work whatever its format. */
+const TOOLS_WITHOUT_HARNESS = new Set(['har_control_up', 'har_kerno_status', 'har_proof_show', 'har_proof_verify']);
+
 export async function handleMcpToolCall(
   toolName: string,
   args: Record<string, unknown>,
@@ -715,6 +718,7 @@ export async function handleMcpToolCall(
 
   const renamed = renamedPipelineError(toolName, args);
   if (renamed) return renamed;
+  if (!TOOLS_WITHOUT_HARNESS.has(toolName)) assertSupportedHarness(repo);
 
   switch (toolName) {
     case 'har_describe_project': {
