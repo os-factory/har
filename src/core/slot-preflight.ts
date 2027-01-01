@@ -16,11 +16,13 @@ import {
   allocateAppPorts,
   harnessUsesPm2,
   isPortInUse,
+  loadInfraState,
   pickFreePort,
   portStep,
   defaultAppPort,
   slotPortLaneEnd,
 } from './slot-ports';
+import { infraPortLane, type InfraPortLane } from '../runtime/infra';
 import { harnessAllocatesAppPorts } from '../harness/capabilities';
 import { getAgentSlotIds, getAgentSlotRange } from '../harness/stages';
 import { readSlotRegistry, isSlotResumable } from './slot-registry';
@@ -340,10 +342,25 @@ export function inspectSlotReadiness(
   }
 
   if (infraEnabled(env, 'db')) {
-    const dbDefault = Number(env.HARNESS_DB_PORT_DEFAULT ?? 15432);
-    const dbStart = Number(env.HARNESS_DB_PORT_SCAN_START ?? dbDefault);
-    const dbEnd = Number(env.HARNESS_DB_PORT_SCAN_END ?? dbDefault + 67);
-    const dbCheck = checkInfraPort(env, 'AGENT_DB_PORT', dbDefault, dbStart, dbEnd);
+    // Report the port launch will use: persisted AGENT_DB_PORT first, then the
+    // db lane (HARNESS_INFRA_PORT_LANES or the legacy triplet), like the runtime.
+    let dbLane: InfraPortLane | undefined;
+    try {
+      dbLane = infraPortLane(env, 'db');
+    } catch {
+      dbLane = undefined;
+    }
+    const dbDefault = dbLane?.defaultPort ?? Number(env.HARNESS_DB_PORT_DEFAULT ?? 15432);
+    const dbStart = dbLane?.scanStart ?? Number(env.HARNESS_DB_PORT_SCAN_START ?? dbDefault);
+    const dbEnd = dbLane?.scanEnd ?? Number(env.HARNESS_DB_PORT_SCAN_END ?? dbDefault + 67);
+    const persistedDbPort = loadInfraState(harnessRoot, repoPath).AGENT_DB_PORT ?? env.AGENT_DB_PORT;
+    const dbCheck = checkInfraPort(
+      persistedDbPort !== undefined ? { ...env, AGENT_DB_PORT: persistedDbPort } : env,
+      'AGENT_DB_PORT',
+      dbDefault,
+      dbStart,
+      dbEnd,
+    );
     if (dbCheck.error) {
       blockers.push({
         code: 'db_port_exhausted',
