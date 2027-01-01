@@ -1,3 +1,9 @@
+## [2.50.0](https://github.com/os-factory/har/compare/v2.49.0...v2.50.0) (2027-01-01)
+
+### Features
+
+* **plugins:** add the e2e plugin ([#883](https://github.com/os-factory/har/issues/883)) ([27e9b20](https://github.com/os-factory/har/commit/27e9b204e0132d652e1ff2905a6029e20098b167))
+
 ## [2.49.0](https://github.com/os-factory/har/compare/v2.48.0...v2.49.0) (2026-12-30)
 
 ### Features
