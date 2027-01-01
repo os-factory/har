@@ -1,0 +1,14 @@
+{
+  "name": "e2e-sample",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node server.js",
+    "test:e2e": "e2e run"
+  },
+  "devDependencies": {
+    "@e2e-dev/web": "0.17.2",
+    "ai": "7.1.23",
+    "e2e": "0.26.1"
+  }
+}

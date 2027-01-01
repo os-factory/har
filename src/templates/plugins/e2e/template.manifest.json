@@ -1,0 +1,73 @@
+{
+  "id": "e2e",
+  "verificationStages": [
+    "e2e-tests"
+  ],
+  "stages": [
+    {
+      "id": "e2e-tests",
+      "kind": "test",
+      "description": "The repo's e2e tests, run with its e2e config in strict-cache mode, replaying the committed recordings against the slot's app",
+      "script": "stages/e2e-tests.sh",
+      "requiresAgentId": true,
+      "artifacts": [
+        {
+          "path": ".har/artifacts/e2e-tests",
+          "kind": "directory",
+          "description": "Every failing test with its error, e2e's own report and the run log"
+        },
+        {
+          "path": ".har/artifacts/e2e-tests/report.json",
+          "kind": "report"
+        }
+      ],
+      "tier": "full"
+    }
+  ],
+  "files": [
+    {
+      "src": ".har/stages/e2e-tests.sh",
+      "dest": ".har/stages/e2e-tests.sh",
+      "executable": true
+    },
+    {
+      "src": ".har/stages/E2E.md",
+      "dest": ".har/stages/E2E.md"
+    }
+  ],
+  "nextSteps": [
+    "e2e-tests: the stage runs `e2e run --strict-cache` with the repo's e2e.config.ts and its installed e2e, with APP_URL set to the slot's app. Set HARNESS_E2E_CONFIG in .har/harness.env to the config the repo's CI runs when there are several",
+    "har env launch 1",
+    "./.har/stages/e2e-tests.sh 1",
+    "Open .har/artifacts/e2e-tests/report.json for the results",
+    "Read .har/stages/E2E.md for the adaptation guide",
+    "If the repo already runs e2e tests in CI, copy that setup into .har/harness.env as described in Running it like the repo's CI in .har/stages/E2E.md, and report any weak CI setup to the person"
+  ],
+  "docsPath": ".har/stages/E2E.md",
+  "settings": [
+    "HARNESS_E2E_CONFIG",
+    "HARNESS_E2E_URL",
+    "HARNESS_E2E_ARGS",
+    {
+      "key": "HARNESS_E2E_MODEL",
+      "values": [
+        "off",
+        "on"
+      ]
+    }
+  ],
+  "detect": {
+    "paths": [
+      "e2e.config.ts",
+      "e2e.config.mts",
+      "e2e.config.js",
+      "e2e.config.mjs",
+      "tests/e2e.config.ts",
+      "e2e/e2e.config.ts",
+      "tests/e2e/e2e.config.ts"
+    ],
+    "packageDependencies": [
+      "e2e"
+    ]
+  }
+}
