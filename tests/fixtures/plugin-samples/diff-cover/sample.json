@@ -1,0 +1,149 @@
+{
+ "profile": "default",
+ "cases": [
+  {
+   "kind": "pass",
+   "name": "new code with its tests meets codecov.yml's 80% patch target",
+   "setup": "cat extra/shipping.js >> src/prices.js && cp extra/shipping.test.js test/",
+   "env": {},
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "diff coverage 100% meets the target 80% from codecov\\.yml",
+     "\"command\": \"npm run test:coverage\"",
+     "\"compare_branch\": \"main\"",
+     "\"reports\": \\[\\s*\"lcov\\.info\""
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "new code with no test is below the patch target, named with its lines",
+   "setup": "cat extra/shipping.js >> src/prices.js",
+   "env": {},
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "diff coverage 27\\.3% is below the target 80% from codecov\\.yml",
+     "8 of 11 changed lines not covered: src/prices\\.js lines 11, 12, 13, 14, 15, 16, 17, 18",
+     "\"excluded\": \\[\\s*\"scripts\""
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "a change no coverage report measures has nothing to check",
+   "setup": "printf '\\nMore notes.\\n' >> README.md",
+   "env": {},
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "no changed line against main is measured by the coverage report"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "an informational patch check reports the gap and passes",
+   "setup": "cat extra/shipping.js >> src/prices.js && perl -pi -e 's/threshold: 0%/informational: true/' codecov.yml",
+   "env": {},
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "the patch check in codecov\\.yml is informational, so this passes: diff coverage 27\\.3% is below",
+     "\"blocking\": false"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "target auto compares with the run's project coverage",
+   "setup": "cat extra/shipping.js >> src/prices.js",
+   "env": {
+    "HARNESS_DIFF_COVER_TARGET": "auto"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "diff coverage 27\\.3% is below the project's [\\d.]+% \\(target auto from HARNESS_DIFF_COVER_TARGET\\)",
+     "\"project_coverage\": [\\d.]+"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a failing test is an error before diff coverage is measured",
+   "setup": "perl -pi -e 's/withTax\\(10, 0\\.2\\), 12/withTax(10, 0.2), 13/' test/prices.test.js",
+   "env": {},
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "the coverage command failed \\(exit 1\\) before diff coverage could be measured"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a command that writes no coverage report is an error",
+   "env": {
+    "HARNESS_DIFF_COVER_COMMAND": "npm test"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "\"command_from\": \"HARNESS_DIFF_COVER_COMMAND\"",
+     "the coverage command wrote no coverage report"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "HARNESS_DIFF_COVER_TARGET must be a percentage or auto",
+   "env": {
+    "HARNESS_DIFF_COVER_TARGET": "most"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "HARNESS_DIFF_COVER_TARGET must be a percentage from 0 to 100, such as 80, or auto"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a base branch that does not exist is refused",
+   "env": {
+    "HARNESS_DIFF_COVER_COMPARE_BRANCH": "origin/release"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "HARNESS_DIFF_COVER_COMPARE_BRANCH 'origin/release' is not a branch or commit in this repo"
+    ]
+   }
+  },
+  {
+   "kind": "tool-missing",
+   "name": "the coverage command's tool is not installed",
+   "env": {
+    "HARNESS_DIFF_COVER_COMMAND": "definitely-not-installed-runner --coverage"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "the coverage command was not found: definitely-not-installed-runner --coverage"
+    ]
+   }
+  }
+ ]
+}
