@@ -1,3 +1,9 @@
+## [2.52.0](https://github.com/os-factory/har/compare/v2.51.0...v2.52.0) (2027-01-02)
+
+### Features
+
+* add pre-commit plugin ([#886](https://github.com/os-factory/har/issues/886)) ([16c3f7e](https://github.com/os-factory/har/commit/16c3f7e231071ca05085195cdd22160910748e8b))
+
 ## [2.51.0](https://github.com/os-factory/har/compare/v2.50.0...v2.51.0) (2027-01-02)
 
 ### Features
