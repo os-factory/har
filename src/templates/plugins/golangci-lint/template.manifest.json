@@ -1,0 +1,66 @@
+{
+  "id": "golangci-lint",
+  "verificationStages": [
+    "go-lint"
+  ],
+  "stages": [
+    {
+      "id": "go-lint",
+      "kind": "test",
+      "description": "golangci-lint with the repo's own config, in the module folders and at the version the repo's CI uses, failing on any issue it reports",
+      "script": "stages/go-lint.sh",
+      "requiresAgentId": true,
+      "artifacts": [
+        {
+          "path": ".har/artifacts/go-lint",
+          "kind": "directory",
+          "description": "Every issue with its linter, file and line, the linters that ran, the config each folder used, and golangci-lint's log"
+        },
+        {
+          "path": ".har/artifacts/go-lint/report.json",
+          "kind": "report"
+        }
+      ],
+      "tier": "quick"
+    }
+  ],
+  "files": [
+    {
+      "src": ".har/stages/go-lint.sh",
+      "dest": ".har/stages/go-lint.sh",
+      "executable": true
+    },
+    {
+      "src": ".har/stages/GOLANGCI-LINT.md",
+      "dest": ".har/stages/GOLANGCI-LINT.md"
+    }
+  ],
+  "nextSteps": [
+    "Install Go (https://go.dev/dl/), the version in go.mod or newer. The stage downloads golangci-lint 2.16.0 once into ~/.cache/har/golangci-lint, or uses golangci-lint on PATH at that version",
+    "har env launch 1",
+    "./.har/stages/go-lint.sh 1",
+    "Open .har/artifacts/go-lint/report.json for the issues",
+    "Read .har/stages/GOLANGCI-LINT.md for the adaptation guide",
+    "If the repo runs golangci-lint in CI, copy its golangci-lint version, module folders, config file, new-issues-only mode and extra options into .har/harness.env as described in Running it like the repo's CI in .har/stages/GOLANGCI-LINT.md, and report any weak CI setup to the person. This takes priority over making the stage pass"
+  ],
+  "docsPath": ".har/stages/GOLANGCI-LINT.md",
+  "settings": [
+    "HARNESS_GOLANGCI_LINT_VERSION",
+    "HARNESS_GOLANGCI_LINT_BIN",
+    "HARNESS_GOLANGCI_LINT_DIRS",
+    "HARNESS_GOLANGCI_LINT_CONFIG",
+    {
+      "key": "HARNESS_GOLANGCI_LINT_ISSUES",
+      "values": ["all", "new"]
+    },
+    "HARNESS_GOLANGCI_LINT_ARGS"
+  ],
+  "detect": {
+    "paths": [
+      ".golangci.yml",
+      ".golangci.yaml",
+      ".golangci.toml",
+      ".golangci.json"
+    ]
+  }
+}

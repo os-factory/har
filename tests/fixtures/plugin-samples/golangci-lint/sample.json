@@ -1,0 +1,477 @@
+{
+  "cases": [
+    {
+      "name": "a clean module passes",
+      "kind": "pass",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done",
+      "env": {
+        "HARNESS_GOLANGCI_LINT_BIN": "bin/golangci-lint"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"outcome\": \"passed\"",
+          "\"version\": \"2\\.16\\.0\"",
+          "\"go_version\": \"1\\.27\\.5\"",
+          "\"config\": \"\\.golangci\\.yml\"",
+          "\"issues_count\": 0",
+          "\"issues_scope\": \"all\"",
+          "found no issues in \\. \\(6 linters\\)"
+        ]
+      }
+    },
+    {
+      "name": "an unchecked error committed fails",
+      "kind": "fail",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done && mkdir -p \"$(dirname internal/shop/load.go)\" && printf '%s' 'package shop\n\nimport \"os\"\n\n// Load opens a price file.\nfunc Load(name string) {\n\tf, _ := os.Open(name)\n\tf.Close()\n}\n' > internal/shop/load.go && git add -A && git -c user.email=dev@example.com -c user.name=Fixture -c commit.gpgsign=false commit --no-verify -qm change",
+      "env": {
+        "HARNESS_GOLANGCI_LINT_BIN": "bin/golangci-lint"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"failed\"",
+          "\"errcheck\": 1",
+          "\"file\": \"internal/shop/load\\.go\"",
+          "\"line\": 8",
+          "found 1 issue \\(errcheck 1\\)\\. First: internal/shop/load\\.go:8 errcheck: Error return value of `f\\.Close` is not checked"
+        ]
+      },
+      "cleanup": "git reset -q --hard HEAD~1"
+    },
+    {
+      "name": "an uncommitted change is linted",
+      "kind": "fail",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done && mkdir -p \"$(dirname internal/shop/load.go)\" && printf '%s' 'package shop\n\nimport \"os\"\n\n// Load opens a price file.\nfunc Load(name string) {\n\tf, _ := os.Open(name)\n\tf.Close()\n}\n' > internal/shop/load.go",
+      "env": {
+        "HARNESS_GOLANGCI_LINT_BIN": "bin/golangci-lint"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"failed\"",
+          "\"issues_count\": 1"
+        ]
+      }
+    },
+    {
+      "name": "an unused function fails",
+      "kind": "fail",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done && mkdir -p \"$(dirname internal/shop/discount.go)\" && printf '%s' 'package shop\n\nfunc discount(p int) int { return p / 2 }\n' > internal/shop/discount.go",
+      "env": {
+        "HARNESS_GOLANGCI_LINT_BIN": "bin/golangci-lint"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"unused\": 1",
+          "func discount is unused"
+        ]
+      }
+    },
+    {
+      "name": "nolint naming the linter passes",
+      "kind": "pass",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done && mkdir -p \"$(dirname internal/shop/load.go)\" && printf '%s' 'package shop\n\nimport \"os\"\n\n// Load opens a price file.\nfunc Load(name string) {\n\tf, _ := os.Open(name)\n\tf.Close() //nolint:errcheck // read-only file\n}\n' > internal/shop/load.go",
+      "env": {
+        "HARNESS_GOLANGCI_LINT_BIN": "bin/golangci-lint"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"issues_count\": 0"
+        ]
+      }
+    },
+    {
+      "name": "a linter the config disables passes",
+      "kind": "pass",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done && mkdir -p \"$(dirname internal/shop/load.go)\" && printf '%s' 'package shop\n\nimport \"os\"\n\n// Load opens a price file.\nfunc Load(name string) {\n\tf, _ := os.Open(name)\n\tf.Close()\n}\n' > internal/shop/load.go && printf 'version: \"2\"\\n\\nlinters:\\n  disable:\\n    - errcheck\\n' > .golangci.yml",
+      "env": {
+        "HARNESS_GOLANGCI_LINT_BIN": "bin/golangci-lint"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"issues_count\": 0",
+          "found no issues in \\. \\(5 linters\\)"
+        ]
+      },
+      "cleanup": "git checkout -q -- .golangci.yml"
+    },
+    {
+      "name": "code that does not compile fails as typecheck",
+      "kind": "fail",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done && mkdir -p \"$(dirname internal/shop/tax.go)\" && printf '%s' 'package shop\n\n// Tax adds tax.\nfunc Tax(p int) int { return undefinedRate(p) }\n' > internal/shop/tax.go",
+      "env": {
+        "HARNESS_GOLANGCI_LINT_BIN": "bin/golangci-lint"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"typecheck\": 1",
+          "undefined: undefinedRate",
+          "1 typecheck issue means a package does not compile or a dependency is missing"
+        ]
+      }
+    },
+    {
+      "name": "new issues only passes an issue already on the base branch",
+      "kind": "pass",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done && mkdir -p \"$(dirname internal/shop/load.go)\" && printf '%s' 'package shop\n\nimport \"os\"\n\n// Load opens a price file.\nfunc Load(name string) {\n\tf, _ := os.Open(name)\n\tf.Close()\n}\n' > internal/shop/load.go && git add -A && git -c user.email=dev@example.com -c user.name=Fixture -c commit.gpgsign=false commit --no-verify -qm change && git update-ref refs/remotes/origin/main HEAD",
+      "env": {
+        "HARNESS_GOLANGCI_LINT_BIN": "bin/golangci-lint",
+        "HARNESS_GOLANGCI_LINT_ISSUES": "new"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"issues_scope\": \"new\"",
+          "\"compare_branch\": \"origin/main\"",
+          "found no new issues since origin/main"
+        ]
+      },
+      "cleanup": "git update-ref -d refs/remotes/origin/main && git reset -q --hard HEAD~1"
+    },
+    {
+      "name": "new issues only fails on an issue the change adds",
+      "kind": "fail",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done && mkdir -p \"$(dirname internal/shop/load.go)\" && printf '%s' 'package shop\n\nimport \"os\"\n\n// Load opens a price file.\nfunc Load(name string) {\n\tf, _ := os.Open(name)\n\tf.Close()\n}\n' > internal/shop/load.go && git add -A && git -c user.email=dev@example.com -c user.name=Fixture -c commit.gpgsign=false commit --no-verify -qm change && git update-ref refs/remotes/origin/main HEAD && mkdir -p \"$(dirname internal/shop/save.go)\" && printf '%s' 'package shop\n\nimport \"os\"\n\n// Save opens a price file.\nfunc Save(name string) {\n\tf, _ := os.Create(name)\n\tf.Close()\n}\n' > internal/shop/save.go",
+      "env": {
+        "HARNESS_GOLANGCI_LINT_BIN": "bin/golangci-lint",
+        "HARNESS_GOLANGCI_LINT_ISSUES": "new"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "found 1 new issue since origin/main \\(errcheck 1\\)\\. First: internal/shop/save\\.go:8",
+          "\"issues_count\": 1"
+        ]
+      },
+      "cleanup": "git update-ref -d refs/remotes/origin/main && git reset -q --hard HEAD~1"
+    },
+    {
+      "name": "the default run leaves a nested module out",
+      "kind": "pass",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done && mkdir -p tools && printf 'module example.com/tools\\n\\ngo 1.27\\n' > tools/go.mod && mkdir -p \"$(dirname tools/load.go)\" && printf '%s' 'package tools\n\nimport \"os\"\n\n// Load opens a price file.\nfunc Load(name string) {\n\tf, _ := os.Open(name)\n\tf.Close()\n}\n' > tools/load.go",
+      "env": {
+        "HARNESS_GOLANGCI_LINT_BIN": "bin/golangci-lint"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"issues_count\": 0"
+        ]
+      }
+    },
+    {
+      "name": "HARNESS_GOLANGCI_LINT_DIRS lints each module CI lints",
+      "kind": "fail",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done && mkdir -p tools && printf 'module example.com/tools\\n\\ngo 1.27\\n' > tools/go.mod && mkdir -p \"$(dirname tools/load.go)\" && printf '%s' 'package tools\n\nimport \"os\"\n\n// Load opens a price file.\nfunc Load(name string) {\n\tf, _ := os.Open(name)\n\tf.Close()\n}\n' > tools/load.go",
+      "env": {
+        "HARNESS_GOLANGCI_LINT_BIN": "bin/golangci-lint",
+        "HARNESS_GOLANGCI_LINT_DIRS": ". tools"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"dir\": \"tools\"",
+          "\"file\": \"tools/load\\.go\"",
+          "\"config\": \"\\.golangci\\.yml\"",
+          "\"issues_count\": 1"
+        ]
+      }
+    },
+    {
+      "name": "a config CI names is used",
+      "kind": "pass",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done && mkdir -p \"$(dirname internal/shop/load.go)\" && printf '%s' 'package shop\n\nimport \"os\"\n\n// Load opens a price file.\nfunc Load(name string) {\n\tf, _ := os.Open(name)\n\tf.Close()\n}\n' > internal/shop/load.go && mkdir -p .github && printf 'version: \"2\"\\n\\nlinters:\\n  disable:\\n    - errcheck\\n' > .github/.golangci.yml",
+      "env": {
+        "HARNESS_GOLANGCI_LINT_BIN": "bin/golangci-lint",
+        "HARNESS_GOLANGCI_LINT_CONFIG": ".github/.golangci.yml"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"config\": \"\\.github/\\.golangci\\.yml\"",
+          "\"config_setting\": \"\\.github/\\.golangci\\.yml\"",
+          "\"issues_count\": 0"
+        ]
+      }
+    },
+    {
+      "name": "HARNESS_GOLANGCI_LINT_CONFIG=none leaves the config out",
+      "kind": "fail",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done && mkdir -p \"$(dirname internal/shop/load.go)\" && printf '%s' 'package shop\n\nimport \"os\"\n\n// Load opens a price file.\nfunc Load(name string) {\n\tf, _ := os.Open(name)\n\tf.Close()\n}\n' > internal/shop/load.go && printf 'version: \"2\"\\n\\nlinters:\\n  disable:\\n    - errcheck\\n' > .golangci.yml",
+      "env": {
+        "HARNESS_GOLANGCI_LINT_BIN": "bin/golangci-lint",
+        "HARNESS_GOLANGCI_LINT_CONFIG": "none"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"config\": \"none found\"",
+          "\"errcheck\": 1"
+        ]
+      },
+      "cleanup": "git checkout -q -- .golangci.yml"
+    },
+    {
+      "name": "extra options CI passes are kept",
+      "kind": "pass",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done",
+      "env": {
+        "HARNESS_GOLANGCI_LINT_BIN": "bin/golangci-lint",
+        "HARNESS_GOLANGCI_LINT_ARGS": "--timeout=5m --build-tags=integration"
+      },
+      "expect": {
+        "exit": 0,
+        "status": "pass",
+        "match": [
+          "\"extra_args\": \"--timeout=5m --build-tags=integration\"",
+          "--timeout=5m --build-tags=integration"
+        ]
+      }
+    },
+    {
+      "name": "a golangci-lint v1 config is an error naming the migration",
+      "kind": "fail",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done && printf 'linters:\\n  enable:\\n    - errcheck\\n' > .golangci.yml",
+      "env": {
+        "HARNESS_GOLANGCI_LINT_BIN": "bin/golangci-lint"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"error\"",
+          "unsupported version of the configuration",
+          "golangci-lint migrate"
+        ]
+      },
+      "cleanup": "git checkout -q -- .golangci.yml"
+    },
+    {
+      "name": "a folder with no Go files is an error",
+      "kind": "fail",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done && mkdir -p docs && printf 'notes\\n' > docs/README.md",
+      "env": {
+        "HARNESS_GOLANGCI_LINT_BIN": "bin/golangci-lint",
+        "HARNESS_GOLANGCI_LINT_DIRS": "docs"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "\"outcome\": \"error\"",
+          "golangci-lint exited 5 without a report in docs",
+          "no go files to analyze"
+        ]
+      }
+    },
+    {
+      "name": "a config file that does not exist is refused",
+      "kind": "fail",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done",
+      "env": {
+        "HARNESS_GOLANGCI_LINT_BIN": "bin/golangci-lint",
+        "HARNESS_GOLANGCI_LINT_CONFIG": "ci/lint.yml"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "HARNESS_GOLANGCI_LINT_CONFIG file 'ci/lint\\.yml' not found"
+        ]
+      }
+    },
+    {
+      "name": "a folder outside the repo is refused",
+      "kind": "fail",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done",
+      "env": {
+        "HARNESS_GOLANGCI_LINT_BIN": "bin/golangci-lint",
+        "HARNESS_GOLANGCI_LINT_DIRS": "../other"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "HARNESS_GOLANGCI_LINT_DIRS holds folders inside the repo"
+        ]
+      }
+    },
+    {
+      "name": "a folder that does not exist is refused",
+      "kind": "fail",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done",
+      "env": {
+        "HARNESS_GOLANGCI_LINT_BIN": "bin/golangci-lint",
+        "HARNESS_GOLANGCI_LINT_DIRS": "backend"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "HARNESS_GOLANGCI_LINT_DIRS folder 'backend' not found"
+        ]
+      }
+    },
+    {
+      "name": "an issue scope that is not all or new is refused",
+      "kind": "fail",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done",
+      "env": {
+        "HARNESS_GOLANGCI_LINT_BIN": "bin/golangci-lint",
+        "HARNESS_GOLANGCI_LINT_ISSUES": "changed"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "HARNESS_GOLANGCI_LINT_ISSUES must be all or new \\(got 'changed'\\)"
+        ]
+      }
+    },
+    {
+      "name": "--fix is refused in HARNESS_GOLANGCI_LINT_ARGS",
+      "kind": "fail",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done",
+      "env": {
+        "HARNESS_GOLANGCI_LINT_BIN": "bin/golangci-lint",
+        "HARNESS_GOLANGCI_LINT_ARGS": "--fix"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "HARNESS_GOLANGCI_LINT_ARGS cannot set --fix"
+        ]
+      }
+    },
+    {
+      "name": "a new-issues flag is refused in HARNESS_GOLANGCI_LINT_ARGS",
+      "kind": "fail",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done",
+      "env": {
+        "HARNESS_GOLANGCI_LINT_BIN": "bin/golangci-lint",
+        "HARNESS_GOLANGCI_LINT_ARGS": "--new-from-rev=HEAD~"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "HARNESS_GOLANGCI_LINT_ARGS cannot set --new-from-rev=HEAD~: use HARNESS_GOLANGCI_LINT_ISSUES=new"
+        ]
+      }
+    },
+    {
+      "name": "a config flag is refused in HARNESS_GOLANGCI_LINT_ARGS",
+      "kind": "fail",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done",
+      "env": {
+        "HARNESS_GOLANGCI_LINT_BIN": "bin/golangci-lint",
+        "HARNESS_GOLANGCI_LINT_ARGS": "-c ci/lint.yml"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "HARNESS_GOLANGCI_LINT_ARGS cannot set -c: use HARNESS_GOLANGCI_LINT_CONFIG"
+        ]
+      }
+    },
+    {
+      "name": "a golangci-lint v1 version is refused",
+      "kind": "fail",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done",
+      "env": {
+        "HARNESS_GOLANGCI_LINT_BIN": "bin/golangci-lint",
+        "HARNESS_GOLANGCI_LINT_VERSION": "1.64.8"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "HARNESS_GOLANGCI_LINT_VERSION must be a golangci-lint v2 release"
+        ]
+      }
+    },
+    {
+      "name": "a version that is not a release is refused",
+      "kind": "fail",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done",
+      "env": {
+        "HARNESS_GOLANGCI_LINT_BIN": "bin/golangci-lint",
+        "HARNESS_GOLANGCI_LINT_VERSION": "2.x"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "HARNESS_GOLANGCI_LINT_VERSION must be a golangci-lint release"
+        ]
+      }
+    },
+    {
+      "name": "HARNESS_GOLANGCI_LINT_BIN at another version is refused",
+      "kind": "fail",
+      "setup": "for f in .env.agent.*; do printf 'GO_BIN=%s/bin/go\\n' \"$W\" >> \"$f\"; done",
+      "env": {
+        "HARNESS_GOLANGCI_LINT_BIN": "bin/golangci-lint",
+        "HARNESS_GOLANGCI_LINT_VERSION": "2.15.0"
+      },
+      "expect": {
+        "exit": 1,
+        "status": "fail",
+        "match": [
+          "HARNESS_GOLANGCI_LINT_BIN is golangci-lint 2\\.16\\.0, not 2\\.15\\.0"
+        ]
+      }
+    },
+    {
+      "name": "no Go toolchain",
+      "kind": "tool-missing",
+      "run": "direct",
+      "env": {
+        "GO_BIN": "/nonexistent/go"
+      },
+      "expect": {
+        "exit": 1,
+        "match": [
+          "golangci-lint needs the Go toolchain and go was not found",
+          "\"outcome\": \"error\""
+        ]
+      }
+    },
+    {
+      "name": "no golangci-lint and the download failing",
+      "kind": "tool-missing",
+      "run": "direct",
+      "setup": "cp bin/go \"$SHIM/go\" && printf '#!/bin/sh\\nexit 22\\n' > \"$SHIM/curl\" && chmod +x \"$SHIM/curl\"",
+      "env": {
+        "GO_BIN": "",
+        "HARNESS_GOLANGCI_LINT_VERSION": "2.15.98"
+      },
+      "expect": {
+        "exit": 1,
+        "match": [
+          "Could not read the checksum of golangci-lint-2\\.15\\.98-[\\w-]+\\.tar\\.gz from https://github\\.com/golangci/golangci-lint/releases/download/v2\\.15\\.98/golangci-lint-2\\.15\\.98-checksums\\.txt"
+        ]
+      }
+    }
+  ]
+}

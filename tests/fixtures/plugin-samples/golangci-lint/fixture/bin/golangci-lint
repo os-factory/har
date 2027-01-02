@@ -1,0 +1,152 @@
+#!/usr/bin/env node
+'use strict';
+// Stand-in for golangci-lint 2.16.0, for the plugin-ready samples: the real one
+// needs a Go toolchain, which the test machine may not have. It follows what the
+// real 2.16.0 binary was seen to do: the version text, config path on stderr
+// (exit 6 with no config), the JSON report shape, exit 1 for issues, exit 3 for
+// an unknown flag, a missing or v1 config and no go on PATH, exit 5 for no Go
+// files, //nolint, a linter the config disables, --new-from-merge-base, nested
+// modules left out of ./..., and a package that does not compile reported as a
+// typecheck issue that stops the other linters on it. Three rules, line by line:
+//   errcheck   a bare x.Close() statement
+//   unused     an unexported top-level func no other line in its package names
+//   typecheck  a call to an identifier starting with "undefined"
+const fs = require('fs');
+const path = require('path');
+const { spawnSync } = require('child_process');
+
+const die = (msg, code) => { process.stderr.write(msg + '\n'); process.exit(code); };
+const args = process.argv.slice(2);
+const cmd = args[0];
+if (cmd === 'version') {
+  process.stdout.write('golangci-lint has version 2.16.0 built with go1.27.4 from 4142a21e on 2026-12-09T12:11:09Z\n');
+  process.exit(0);
+}
+const sub = cmd === 'config' ? args[1] : cmd;
+if (sub !== 'run' && sub !== 'path') die('Error: unknown command "' + cmd + '" for "golangci-lint"', 3);
+const opts = {};
+const pkgs = [];
+const VALUE = new Set(['output.json.path', 'output.text.path', 'path-mode', 'config', 'new-from-merge-base', 'timeout', 'build-tags', 'concurrency']);
+const BOOL = new Set(['allow-parallel-runners', 'no-config', 'verbose', 'v', 'whole-files']);
+const rest = args.slice(cmd === 'config' ? 2 : 1);
+for (let i = 0; i < rest.length; i++) {
+  const a = rest[i];
+  if (!a.startsWith('-')) { pkgs.push(a); continue; }
+  const raw = a.replace(/^--?/, '');
+  const eq = raw.indexOf('=');
+  const name = eq < 0 ? raw : raw.slice(0, eq);
+  if (VALUE.has(name)) opts[name] = eq < 0 ? rest[++i] : raw.slice(eq + 1);
+  else if (BOOL.has(name)) opts[name] = true;
+  else die('Error: unknown flag: ' + a + '\nThe command is terminated due to an error: unknown flag: ' + a, 3);
+}
+
+// Config: --config, else .golangci.{yml,yaml,toml,json} from the current folder up.
+const cwd = process.cwd();
+let configFile = '';
+if (opts.config) configFile = path.resolve(cwd, opts.config);
+else if (!opts['no-config']) {
+  for (let d = cwd; ; d = path.dirname(d)) {
+    const hit = ['.golangci.yml', '.golangci.yaml', '.golangci.toml', '.golangci.json'].map((f) => path.join(d, f)).find((f) => fs.existsSync(f));
+    if (hit) { configFile = hit; break; }
+    if (d === path.dirname(d)) break;
+  }
+}
+if (sub === 'path') {
+  if (!configFile) die('level=warning msg="No config file detected"', 6);
+  die(path.relative(cwd, configFile), 0);
+}
+let disabled = new Set();
+if (configFile) {
+  let text;
+  try { text = fs.readFileSync(configFile, 'utf8'); } catch {
+    const m = "can't load config: can't read viper config: open " + configFile + ': no such file or directory';
+    die('Error: ' + m + '\nThe command is terminated due to an error: ' + m, 3);
+  }
+  if (!/^\s*"?version"?\s*:\s*["']?2["']?/m.test(text)) {
+    const m = 'can\'t load config: unsupported version of the configuration: "" See https://golangci-lint.run/docs/product/migration-guide for migration instructions';
+    die('Error: ' + m + '\nThe command is terminated due to an error: ' + m, 3);
+  }
+  const block = /disable:\s*\n((?:\s*-\s*\S+\s*\n?)+)/.exec(text);
+  if (block) disabled = new Set(block[1].split('\n').map((l) => l.replace(/^\s*-\s*/, '').trim()).filter(Boolean));
+}
+const pathDirs = (process.env.PATH || '').split(path.delimiter);
+if (!pathDirs.some((d) => d && fs.existsSync(path.join(d, 'go')))) {
+  die('level=error msg="Running error: context loading failed: failed to load packages: failed to load packages: failed to load with go/packages: err: go command required, not found: exec: \\"go\\": executable file not found in $PATH: stderr: "', 3);
+}
+
+// Packages: folders holding .go files under each pattern; ./... stops at nested modules.
+const packages = new Map();
+const walk = (dir, recurse, top) => {
+  if (!fs.existsSync(dir)) return;
+  if (!top && fs.existsSync(path.join(dir, 'go.mod'))) return;
+  const entries = fs.readdirSync(dir, { withFileTypes: true });
+  const files = entries.filter((e) => e.isFile() && e.name.endsWith('.go') && !e.name.endsWith('_test.go')).map((e) => path.join(dir, e.name));
+  if (files.length) packages.set(dir, files);
+  if (recurse) for (const e of entries) if (e.isDirectory() && !/^[._]/.test(e.name) && e.name !== 'vendor' && e.name !== 'testdata') walk(path.join(dir, e.name), true, false);
+};
+for (const p of pkgs.length ? pkgs : ['./...']) {
+  const recurse = p.endsWith('/...');
+  walk(path.resolve(cwd, recurse ? p.slice(0, -4) || '.' : p), recurse, true);
+}
+if (!packages.size) die('level=error msg="Running error: context loading failed: no go files to analyze: running `go mod tidy` may solve the problem"', 5);
+
+const issues = [];
+const add = (linter, file, line, column, text, source) => issues.push({ FromLinter: linter, Text: text, Severity: '', SourceLines: [source],
+  Pos: { Filename: opts['path-mode'] === 'abs' ? file : path.relative(cwd, file), Offset: 0, Line: line, Column: column }, ExpectNoLint: false, ExpectedNoLintLinter: '' });
+const nolint = (src, linter) => { const m = /\/\/nolint(?::([\w,]+))?/.exec(src); return m && (!m[1] || m[1].split(',').includes(linter)); };
+for (const [dir, files] of packages) {
+  const lines = files.map((f) => ({ f, l: fs.readFileSync(f, 'utf8').split('\n') }));
+  const broken = [];
+  for (const { f, l } of lines) l.forEach((src, n) => {
+    const m = /\b(undefined\w*)\(/.exec(src);
+    // go prints a file in the current folder as ./name.go and others relative to it.
+    const shown = path.dirname(f) === cwd ? './' + path.basename(f) : path.relative(cwd, f);
+    if (m && !/^\s*\/\//.test(src)) broken.push(shown + ':' + (n + 1) + ':' + (m.index + 1) + ': undefined: ' + m[1]);
+  });
+  if (broken.length) {
+    const mod = (/^module\s+(\S+)/m.exec(fs.existsSync(path.join(cwd, 'go.mod')) ? fs.readFileSync(path.join(cwd, 'go.mod'), 'utf8') : '') || [])[1] || 'main';
+    const pkg = path.relative(cwd, dir) ? mod + '/' + path.relative(cwd, dir) : mod;
+    add('typecheck', files[0], 1, 0, ': # ' + pkg + '\n' + broken.join('\n'), 'package ' + path.basename(dir));
+    continue;
+  }
+  const all = lines.flatMap(({ l }) => l).join('\n');
+  for (const { f, l } of lines) l.forEach((src, n) => {
+    let m = /^(\s*)(\w+)\.Close\(\)\s*(\/\/.*)?$/.exec(src);
+    if (m && !disabled.has('errcheck') && !nolint(src, 'errcheck')) add('errcheck', f, n + 1, m[1].length + m[2].length + 7, 'Error return value of `' + m[2] + '.Close` is not checked', src);
+    m = /^func ([a-z]\w*)\(/.exec(src);
+    if (m && m[1] !== 'main' && m[1] !== 'init' && !disabled.has('unused') && !nolint(src, 'unused') &&
+      (all.match(new RegExp('\\b' + m[1] + '\\b', 'g')) || []).length === 1) add('unused', f, n + 1, 6, 'func ' + m[1] + ' is unused', src);
+  });
+}
+
+// --new-from-merge-base: only issues on lines changed since the merge base, or in untracked files.
+let kept = issues;
+if (opts['new-from-merge-base']) {
+  const git = (a) => spawnSync('git', a, { cwd, encoding: 'utf8' });
+  const mb = git(['merge-base', opts['new-from-merge-base'], 'HEAD']);
+  if (mb.status !== 0) die('level=error msg="Running error: can\'t get merge base: ' + (mb.stderr || '').trim() + '"', 3);
+  const top = git(['rev-parse', '--show-toplevel']).stdout.trim();
+  const changed = new Map();
+  let file = '';
+  for (const l of git(['diff', '-U0', mb.stdout.trim()]).stdout.split('\n')) {
+    if (l.startsWith('+++ ')) file = l === '+++ /dev/null' ? '' : path.join(top, l.slice(6));
+    const h = /^@@ -\S+ \+(\d+)(?:,(\d+))? @@/.exec(l);
+    if (h && file) for (let k = 0; k < Number(h[2] ?? 1); k++) (changed.get(file) || changed.set(file, new Set()).get(file)).add(Number(h[1]) + k);
+  }
+  const untracked = new Set(git(['ls-files', '-o', '--exclude-standard', '--full-name']).stdout.split('\n').filter(Boolean).map((f) => path.join(top, f)));
+  kept = issues.filter((i) => {
+    const f = path.resolve(cwd, i.Pos.Filename);
+    return untracked.has(f) || (i.FromLinter === 'typecheck' ? changed.has(f) : (changed.get(f) || new Set()).has(i.Pos.Line));
+  });
+}
+
+const enabled = ['errcheck', 'govet', 'ineffassign', 'staticcheck', 'typecheck', 'unused'].filter((l) => !disabled.has(l));
+const linters = ['asciicheck', 'bodyclose', 'errcheck', 'govet', 'ineffassign', 'staticcheck', 'typecheck', 'unused']
+  .map((Name) => (enabled.includes(Name) ? { Name, Enabled: true } : { Name }));
+if (opts['output.json.path']) fs.writeFileSync(path.resolve(cwd, opts['output.json.path']), JSON.stringify({ Issues: kept, Report: { Linters: linters } }) + '\n');
+const text = kept.map((i) => i.Pos.Filename + ':' + i.Pos.Line + ':' + i.Pos.Column + ': ' + i.Text + ' (' + i.FromLinter + ')').join('\n');
+const counts = {};
+for (const i of kept) counts[i.FromLinter] = (counts[i.FromLinter] || 0) + 1;
+const summary = kept.length ? kept.length + ' issues:\n' + Object.entries(counts).map(([k, v]) => '* ' + k + ': ' + v).join('\n') : '0 issues.';
+process.stderr.write((text ? text + '\n' : '') + summary + '\n');
+process.exit(kept.length ? 1 : 0);
