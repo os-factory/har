@@ -1,3 +1,9 @@
+## [2.51.0](https://github.com/os-factory/har/compare/v2.50.0...v2.51.0) (2027-01-02)
+
+### Features
+
+* add diff-cover plugin ([#884](https://github.com/os-factory/har/issues/884)) ([e9aaa9e](https://github.com/os-factory/har/commit/e9aaa9eed760c4bbfd0a8b4be105731d72d77fa0))
+
 ## [2.50.0](https://github.com/os-factory/har/compare/v2.49.0...v2.50.0) (2027-01-01)
 
 ### Features
