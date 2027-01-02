@@ -1,0 +1,122 @@
+#!/usr/bin/env node
+'use strict';
+// Stand-in for the Clearance CLI. CLEARANCE_SAMPLE selects the outcome.
+// SHAs come from this process's cwd (the slot) and the slot's baseCommit,
+// because the stage passes -C of the main worktree and a real review stores
+// the slot's commits.
+const { execFileSync } = require('child_process');
+const fs = require('fs');
+
+const args = process.argv.slice(2);
+const mode = process.env.CLEARANCE_SAMPLE || 'pass';
+
+function git(gitArgs) {
+  return execFileSync('git', gitArgs, { encoding: 'utf8' }).trim();
+}
+
+function command() {
+  // The real CLI takes the verb first. `-C` before the verb exits 64.
+  if (!args[0] || args[0].startsWith('-')) {
+    fail(64, 'invalidUsage', `Unknown option '${args[0] || ''}'`, 'Run clearance --help');
+  }
+  return args[0];
+}
+
+function fail(code, errorCode, message, recovery) {
+  process.stderr.write(`Error: ${message}\n${JSON.stringify({ code: errorCode, message, recovery })}\n`);
+  process.exit(code);
+}
+
+const verb = command();
+if (mode === 'timeout' && verb === 'context') {
+  setInterval(() => {}, 1000);
+  return;
+}
+if (mode === 'unavailable' && verb === 'context') {
+  fail(69, 'appUnavailable', 'Clearance is not available', 'Run the clearance command from Clearance.app');
+}
+if (verb === 'context') {
+  const home = process.env.HOME || '/home/ubuntu';
+  process.stdout.write(`${JSON.stringify({
+    workingTree: process.cwd(),
+    storageDirectory: `${home}/Library/Application Support/Clearance`,
+    hasConfiguration: true,
+    repoUUID: '11111111-1111-4111-8111-111111111111',
+  })}\n`);
+  process.exit(0);
+}
+
+function shas() {
+  let base = '';
+  const dir = process.env.HAR_HARNESS_DIR;
+  const id = process.env.AGENT_ID;
+  if (dir && id) {
+    try {
+      const slot = JSON.parse(fs.readFileSync(`${dir}/slots/agent-${id}.json`, 'utf8'));
+      if (slot.baseCommit) base = String(slot.baseCommit);
+    } catch {
+      /* fall through to merge-base */
+    }
+  }
+  if (!base) {
+    try {
+      base = git(['merge-base', 'HEAD', 'main']);
+    } catch {
+      base = git(['rev-parse', 'HEAD']);
+    }
+  }
+  const head = git(['rev-parse', 'HEAD']);
+  if (mode === 'nomatch') return { base: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', head };
+  return { base, head };
+}
+
+const reviewId = '22222222-2222-4222-8222-222222222222';
+if (verb === 'list') {
+  if (mode === 'badjson') {
+    process.stdout.write('not json\n');
+    process.exit(0);
+  }
+  if (mode === 'nonzero') {
+    fail(74, 'storeAccessFailed', 'Could not read the review store', 'Check that Clearance can open this repository');
+  }
+  const range = shas();
+  process.stdout.write(`${JSON.stringify([{
+    id: reviewId,
+    createdAt: '2026-12-18T12:00:00.000Z',
+    range: { baseSHA: range.base, headSHA: range.head, baseName: 'main', headName: 'slot' },
+    verdict: 'needsAttention',
+    findingCounts: { mustFix: 1, nit: 1 },
+  }])}\n`);
+  process.exit(0);
+}
+if (verb === 'show') {
+  const range = shas();
+  const home = process.env.HOME || '/home/ubuntu';
+  const pending = mode === 'block';
+  process.stdout.write(`${JSON.stringify({
+    id: reviewId,
+    createdAt: '2026-12-18T12:00:00.000Z',
+    range: { baseSHA: range.base, headSHA: range.head },
+    summary: { headline: 'Review', overview: `stored at ${home}/Library and dev@example.com` },
+    findings: [
+      {
+        id: '33333333-3333-4333-8333-333333333333',
+        severity: 'mustFix',
+        status: pending ? 'pending' : 'dismissed',
+        title: 'Live key in the query for person@example.com',
+        detail: `token in ${home}/secrets`,
+        locations: [{ path: 'src/app.js', lineRange: { start: 1, end: 2 } }],
+        reason: pending ? undefined : 'Dismissed in the app',
+      },
+      {
+        id: '44444444-4444-4444-8444-444444444444',
+        severity: 'nit',
+        status: 'pending',
+        title: 'Name is long',
+        locations: [{ path: 'src/app.js', lineRange: { start: 4, end: 4 } }],
+      },
+    ],
+  })}\n`);
+  process.exit(0);
+}
+fail(64, 'invalidUsage', `unexpected ${verb || 'command'}`, 'Run clearance --help');

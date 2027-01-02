@@ -8,8 +8,9 @@
 // Inputs (env): PLUGIN=<id> for a bundled plugin, or PLUGIN_PATH=<dir> for a plugin
 //   outside HAR (path, npm or git, such as one made from os-factory/har-plugin);
 //   HAR_SRC=<HAR checkout, built> (default: this repo);
-//   PLUGIN_READY_SLOT=<slot> for the fixture slots (default 5: slot 1 is the one most
-//   likely held by another repo on a dev machine, and HAR guards slots across repos)
+//   PLUGIN_READY_SLOT=<slot> for the fixture slots (default 5, or the profile's
+//   highest slot when 5 is outside agentSlots). Slot 1 is the one most likely
+//   held by another repo on a dev machine, and HAR guards slots across repos.
 // Samples: tests/fixtures/plugin-samples/<id>/sample.json and .../fixture/, or
 //   <dir>/samples/sample.json and <dir>/samples/fixture/ for PLUGIN_PATH.
 // Run with scripts/plugin-ready.sh <id> or scripts/plugin-ready.sh --path <dir>.
@@ -26,7 +27,26 @@ const PLUGIN_PATH = process.env.PLUGIN_PATH ? path.resolve(process.env.PLUGIN_PA
 let PLUGIN = process.env.PLUGIN;
 const ROOT = path.resolve(process.env.HAR_HARNESS_DIR || path.join(import.meta.dirname, '..'), '..');
 const HAR_SRC = path.resolve((process.env.HAR_SRC || ROOT).replace(/^~(?=\/)/, process.env.HOME));
-const SLOT = String(process.env.PLUGIN_READY_SLOT || 5);
+let SLOT = String(process.env.PLUGIN_READY_SLOT || 5);
+
+// A cli profile only allows slots 1 to 3, so the default slot 5 cannot launch
+// there. Stay inside the fixture's agentSlots. An explicit PLUGIN_READY_SLOT
+// that is already inside the range is kept.
+function useFixtureSlot(fixture) {
+  const requested = Number(process.env.PLUGIN_READY_SLOT || 5);
+  let slot = Number.isInteger(requested) && requested > 0 ? requested : 5;
+  try {
+    const registry = JSON.parse(fs.readFileSync(path.join(fixture, '.har/stages.json'), 'utf8'));
+    const min = registry.agentSlots?.min;
+    const max = registry.agentSlots?.max;
+    if (Number.isInteger(min) && slot < min) slot = min;
+    if (Number.isInteger(max) && slot > max) slot = max;
+  } catch {
+    /* launch reports a missing harness */
+  }
+  if (String(slot) !== String(requested)) log(`slot ${requested} is outside this profile's agentSlots; using ${slot}`);
+  SLOT = String(slot);
+}
 const started = Date.now();
 const checks = [];
 const log = (msg) => process.stderr.write(`==> [plugin-ready ${station} ${PLUGIN || '?'}] ${msg}\n`);
@@ -202,6 +222,7 @@ function failDetail(text, n = 400) {
 
 // Launch SLOT in a fixture, run fn(workDir), always tear the slot down.
 function withSlot(fixture, fn) {
+  useFixtureSlot(fixture);
   const launch = har(['env', 'launch', SLOT], fixture);
   fs.writeFileSync(path.join(ART, 'launch.log'), launch.out + launch.err);
   if (!check(`slot ${SLOT} launches`, launch.code === 0, failDetail(launch.out + launch.err))) return;

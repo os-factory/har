@@ -34,9 +34,9 @@ describe('plugin template stage scripts follow the 1.0 stage surface', () => {
   // The runner exports WORK_DIR, ENV_FILE, AGENT_ID and HAR_HARNESS_DIR with
   // harness.env and the slot env file already sourced — agent-slot.sh is
   // retired, so a fresh plugin install must not reference it (#290).
-  // Every bundled plugin's stage scripts (#780), except the two review plugins,
+  // Every bundled plugin's stage scripts (#780), except the review plugins,
   // which never read the slot env file (ENV_FILE).
-  const ownRunnerSetup = ['coderabbit', 'ticket-review'];
+  const ownRunnerSetup = ['coderabbit', 'ticket-review', 'clearance'];
   const stagePaths = [
     ...bundledPluginStageScripts().filter((rel) => !ownRunnerSetup.some((id) => rel.includes(`/plugins/${id}/`))),
     'src/templates/plugins/custom-stage-skeleton.sh',
