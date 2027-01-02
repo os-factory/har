@@ -91,6 +91,49 @@ export function resetPm2CommandCache(): void {
   cachedArgv = undefined;
 }
 
+/**
+ * Parse the JSON array printed by `pm2 jlist`.
+ *
+ * pm2 can print warnings before the list (for example "In-memory PM2 is
+ * out-of-date"), so parsing the whole stdout as JSON fails and callers lose
+ * processes that are actually running. Find the first bracket-balanced JSON
+ * array instead of assuming the output starts with `[`.
+ */
+export function parsePm2Jlist(raw: string): Pm2Process[] | undefined {
+  for (let start = raw.indexOf('['); start !== -1; start = raw.indexOf('[', start + 1)) {
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    for (let index = start; index < raw.length; index++) {
+      const char = raw[index];
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (char === '\\') escaped = true;
+        else if (char === '"') inString = false;
+        continue;
+      }
+      if (char === '"') {
+        inString = true;
+        continue;
+      }
+      if (char === '[') depth++;
+      else if (char === ']') {
+        depth--;
+        if (depth === 0) {
+          try {
+            const parsed: unknown = JSON.parse(raw.slice(start, index + 1));
+            if (Array.isArray(parsed)) return parsed as Pm2Process[];
+          } catch {
+            /* keep looking for the JSON array */
+          }
+          break;
+        }
+      }
+    }
+  }
+  return undefined;
+}
+
 /** Live PM2 process list; [] when no daemon runs, undefined when pm2 cannot be queried. */
 export function listPm2Processes(): Pm2Process[] | undefined {
   if (!pm2DaemonRunning()) return [];
@@ -101,8 +144,7 @@ export function listPm2Processes(): Pm2Process[] | undefined {
       stdio: ['pipe', 'pipe', 'ignore'],
       timeout: 3000,
     });
-    const procs = JSON.parse(raw) as Pm2Process[];
-    return Array.isArray(procs) ? procs : undefined;
+    return parsePm2Jlist(raw);
   } catch {
     return undefined;
   }

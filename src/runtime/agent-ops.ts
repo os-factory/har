@@ -7,7 +7,7 @@ import { readSlotRegistry } from '../core/slot-registry';
 import { defaultExec, ExecFn } from './exec';
 import { infraEnabled, runPg } from './infra';
 import { pm2DeleteRegex, pm2SlotPrefix, tmuxSessionName } from './process';
-import { pm2Argv } from '../utils/pm2';
+import { pm2Argv, parsePm2Jlist } from '../utils/pm2';
 
 export const AGENT_OP_COMMANDS = [
   'status', 'logs', 'restart', 'psql', 'health', 'url',
@@ -84,15 +84,9 @@ export async function runAgentOp(options: AgentOpOptions): Promise<{ code: numbe
         return { code: result.code };
       }
       const jlist = exec(pm2Cmd, [...pm2Prefix, 'jlist']);
-      let names: string[] = [];
-      try {
-        const parsed = JSON.parse(jlist.stdout) as Array<{ name?: string }>;
-        names = parsed
-          .map((p) => p.name ?? '')
-          .filter((name) => name.startsWith(`${prefix}-`));
-      } catch {
-        /* no pm2 or empty list — fall through to the no-processes message */
-      }
+      const names = (parsePm2Jlist(jlist.stdout) ?? [])
+        .map((p) => p.name ?? '')
+        .filter((name) => name.startsWith(`${prefix}-`));
       if (names.length === 0) {
         out(`No processes found for ${prefix}`);
         return { code: 0 };
