@@ -1,0 +1,61 @@
+{
+  "id": "pre-commit",
+  "verificationStages": [
+    "pre-commit-hooks"
+  ],
+  "stages": [
+    {
+      "id": "pre-commit-hooks",
+      "kind": "test",
+      "description": "The hooks in the repo's .pre-commit-config.yaml on every file in the slot, as CI runs them with pre-commit run --all-files, failing when a hook fails or rewrites a file",
+      "script": "stages/pre-commit-hooks.sh",
+      "requiresAgentId": true,
+      "artifacts": [
+        {
+          "path": ".har/artifacts/pre-commit-hooks",
+          "kind": "directory",
+          "description": "Every hook with its result, each failing hook's id, exit code and output, the files the hooks rewrote, and pre-commit's log"
+        },
+        {
+          "path": ".har/artifacts/pre-commit-hooks/report.json",
+          "kind": "report"
+        }
+      ],
+      "tier": "quick"
+    }
+  ],
+  "files": [
+    {
+      "src": ".har/stages/pre-commit-hooks.sh",
+      "dest": ".har/stages/pre-commit-hooks.sh",
+      "executable": true
+    },
+    {
+      "src": ".har/stages/PRE-COMMIT.md",
+      "dest": ".har/stages/PRE-COMMIT.md"
+    }
+  ],
+  "nextSteps": [
+    "pre-commit: install it with `pipx install pre-commit` or `uv tool install pre-commit`. Without it the stage runs pre-commit 4.7.0 with uvx or pipx, and HARNESS_PRE_COMMIT_VERSION pins another version",
+    "pre-commit: hooks with `language: system` call tools from PATH, so install the ones the repo's config names",
+    "har env launch 1",
+    "./.har/stages/pre-commit-hooks.sh 1",
+    "Open .har/artifacts/pre-commit-hooks/report.json for the results",
+    "Read .har/stages/PRE-COMMIT.md for the adaptation guide",
+    "If the repo runs pre-commit in CI, copy that job's config, hook and skip list into .har/harness.env as described in Running it like the repo's CI in .har/stages/PRE-COMMIT.md, and report any weak CI setup to the person"
+  ],
+  "docsPath": ".har/stages/PRE-COMMIT.md",
+  "settings": [
+    "HARNESS_PRE_COMMIT_CONFIG",
+    "HARNESS_PRE_COMMIT_FILES",
+    "HARNESS_PRE_COMMIT_SKIP",
+    "HARNESS_PRE_COMMIT_ARGS",
+    "HARNESS_PRE_COMMIT_VERSION"
+  ],
+  "detect": {
+    "paths": [
+      ".pre-commit-config.yaml",
+      ".pre-commit-config.yml"
+    ]
+  }
+}

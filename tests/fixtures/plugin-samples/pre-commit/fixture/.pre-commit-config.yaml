@@ -1,0 +1,20 @@
+# The shop's commit checks. CI runs them with `pre-commit run --all-files`.
+repos:
+  - repo: local
+    hooks:
+      - id: trailing-whitespace
+        name: Trim trailing whitespace
+        language: system
+        entry: perl -pi -e 's/[ \t]+$//'
+        types: [text]
+      - id: no-print
+        name: No print() in library code
+        language: pygrep
+        entry: '^\s*print\('
+        files: ^src/
+        types: [python]
+      - id: toml-syntax
+        name: TOML files parse
+        language: system
+        entry: python3 -c 'import sys, tomllib; [tomllib.load(open(f, "rb")) for f in sys.argv[1:]]'
+        types: [toml]

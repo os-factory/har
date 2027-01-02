@@ -1,0 +1,181 @@
+{
+ "profile": "default",
+ "cases": [
+  {
+   "kind": "pass",
+   "name": "a clean change passes every hook that has files",
+   "setup": "printf '\\n\\ndef discount(amount, pct):\\n    \"\"\"Amount after a percentage discount.\"\"\"\\n    return round(amount * (1 - pct / 100), 2)\\n' >> src/shop/prices.py",
+   "env": {},
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "2 pre-commit hooks passed, 1 skipped",
+     "\"config\": \".pre-commit-config.yaml\"",
+     "\"hooks_failed\": 0"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a print() in library code fails the pygrep hook, named with file and line",
+   "setup": "cat extra/debug-print.py >> src/shop/prices.py",
+   "env": {},
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "1 of 2 pre-commit hooks failed: no-print \\(src/shop/prices\\.py:16:    print\\(",
+     "\"hooks_failed\": 1",
+     "\"lines_about_changed_files\": \\[\\s*\"src/shop/prices\\.py:16:"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a hook that rewrites a file fails and names the file, leaving the fix in place",
+   "setup": "printf 'Run the checks before you push.   \\n' >> README.md",
+   "env": {},
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "trailing-whitespace rewrote 1 file \\(README\\.md\\)",
+     "The rewrites stay in the work dir",
+     "\"files_changed_by_hooks\": \\[\\s*\"README\\.md\""
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a new file the agent has not committed is checked too",
+   "setup": "printf 'print(\"debug\")\\n' > src/shop/debug.py",
+   "env": {},
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "no-print \\(src/shop/debug\\.py:1:print\\(",
+     "\"untracked_files_checked\": 1"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "HARNESS_PRE_COMMIT_SKIP skips a hook the way SKIP does",
+   "setup": "cat extra/debug-print.py >> src/shop/prices.py",
+   "env": {
+    "HARNESS_PRE_COMMIT_SKIP": "no-print"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "1 pre-commit hook passed, 2 skipped",
+     "\"skipped_hooks\": \\[\\s*\"no-print\""
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "HARNESS_PRE_COMMIT_FILES=changed checks only the files that differ from the base branch",
+   "setup": "cat extra/debug-print.py >> src/shop/prices.py",
+   "env": {
+    "HARNESS_PRE_COMMIT_FILES": "changed"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "fail",
+    "match": [
+     "1 of 2 pre-commit hooks failed: no-print \\(src/shop/prices\\.py:16:",
+     "\"compare_branch\": \"main\"",
+     "\"changed_files_checked\": 1"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "HARNESS_PRE_COMMIT_FILES=changed with no change has nothing to check",
+   "env": {
+    "HARNESS_PRE_COMMIT_FILES": "changed"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "no file differs from main, so there is nothing for the hooks to check"
+    ]
+   }
+  },
+  {
+   "kind": "pass",
+   "name": "HARNESS_PRE_COMMIT_ARGS runs the one hook CI runs",
+   "setup": "printf 'Trailing.   \\n' >> README.md",
+   "env": {
+    "HARNESS_PRE_COMMIT_ARGS": "no-print"
+   },
+   "expect": {
+    "exit": 0,
+    "status": "pass",
+    "match": [
+     "1 pre-commit hook passed",
+     "\"args\": \\[\\s*\"no-print\""
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "a broken config stops pre-commit before any hook runs",
+   "setup": "printf 'repos: [\\n' > .pre-commit-config.yaml",
+   "env": {},
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "pre-commit stopped before the hooks ran on all tracked files: An error has occurred: InvalidConfigError"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "HARNESS_PRE_COMMIT_CONFIG naming a missing file is an error",
+   "env": {
+    "HARNESS_PRE_COMMIT_CONFIG": "ci/pre-commit.yaml"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "no pre-commit config at ci/pre-commit\\.yaml \\(HARNESS_PRE_COMMIT_CONFIG\\)"
+    ]
+   }
+  },
+  {
+   "kind": "fail",
+   "name": "HARNESS_PRE_COMMIT_ARGS cannot pick the files",
+   "env": {
+    "HARNESS_PRE_COMMIT_ARGS": "--all-files"
+   },
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "HARNESS_PRE_COMMIT_ARGS cannot set --all-files"
+    ]
+   }
+  },
+  {
+   "kind": "tool-missing",
+   "name": "pre-commit, uvx and pipx are all missing",
+   "run": "direct",
+   "env": {},
+   "expect": {
+    "exit": 1,
+    "status": "error",
+    "match": [
+     "pre-commit is not installed, and neither uvx nor pipx is there to run it"
+    ]
+   }
+  }
+ ]
+}
