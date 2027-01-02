@@ -1,0 +1,66 @@
+{
+  "id": "diff-cover",
+  "verificationStages": [
+    "diff-coverage"
+  ],
+  "stages": [
+    {
+      "id": "diff-coverage",
+      "kind": "test",
+      "description": "Coverage of the lines this change adds or edits (Codecov's patch check), measured by diff-cover against the target in the repo's codecov.yml",
+      "script": "stages/diff-coverage.sh",
+      "requiresAgentId": true,
+      "artifacts": [
+        {
+          "path": ".har/artifacts/diff-coverage",
+          "kind": "directory",
+          "description": "The diff coverage, the target and where it came from, every changed file with its uncovered lines, diff-cover's JSON report and the coverage command's log"
+        },
+        {
+          "path": ".har/artifacts/diff-coverage/report.json",
+          "kind": "report"
+        }
+      ],
+      "tier": "full"
+    }
+  ],
+  "files": [
+    {
+      "src": ".har/stages/diff-coverage.sh",
+      "dest": ".har/stages/diff-coverage.sh",
+      "executable": true
+    },
+    {
+      "src": ".har/stages/DIFF-COVER.md",
+      "dest": ".har/stages/DIFF-COVER.md"
+    }
+  ],
+  "nextSteps": [
+    "diff-cover: install it with `pipx install diff-cover` or `uv tool install diff-cover`. Without it the stage runs diff-cover 12.1.3 with uvx or pipx, and HARNESS_DIFF_COVER_VERSION pins another version",
+    "diff-cover: the stage runs the repo's tests with coverage: the package.json script test:coverage or coverage, `go test -coverprofile=coverage.out ./...` for Go, or `pytest --cov --cov-report=xml` when pytest-cov is installed. Set HARNESS_DIFF_COVER_COMMAND in .har/harness.env to the command the repo's CI runs before it uploads coverage",
+    "har env launch 1",
+    "./.har/stages/diff-coverage.sh 1",
+    "Open .har/artifacts/diff-coverage/report.json for the results",
+    "Read .har/stages/DIFF-COVER.md for the adaptation guide",
+    "If the repo uploads coverage in CI, copy that job's test command into .har/harness.env as described in Running it like the repo's CI in .har/stages/DIFF-COVER.md, and report any weak CI setup to the person"
+  ],
+  "docsPath": ".har/stages/DIFF-COVER.md",
+  "settings": [
+    "HARNESS_DIFF_COVER_COMMAND",
+    "HARNESS_DIFF_COVER_REPORTS",
+    "HARNESS_DIFF_COVER_TARGET",
+    "HARNESS_DIFF_COVER_COMPARE_BRANCH",
+    "HARNESS_DIFF_COVER_VERSION"
+  ],
+  "detect": {
+    "contents": [
+      { "path": "codecov.yml", "pattern": "(?<![\\s\\S])(?![\\s\\S]*patch:\\s*(off|false)\\b)" },
+      { "path": ".codecov.yml", "pattern": "(?<![\\s\\S])(?![\\s\\S]*patch:\\s*(off|false)\\b)" },
+      { "path": "codecov.yaml", "pattern": "(?<![\\s\\S])(?![\\s\\S]*patch:\\s*(off|false)\\b)" },
+      { "path": ".codecov.yaml", "pattern": "(?<![\\s\\S])(?![\\s\\S]*patch:\\s*(off|false)\\b)" },
+      { "path": ".github/codecov.yml", "pattern": "(?<![\\s\\S])(?![\\s\\S]*patch:\\s*(off|false)\\b)" },
+      { "path": ".github/.codecov.yml", "pattern": "(?<![\\s\\S])(?![\\s\\S]*patch:\\s*(off|false)\\b)" },
+      { "path": "dev/codecov.yml", "pattern": "(?<![\\s\\S])(?![\\s\\S]*patch:\\s*(off|false)\\b)" }
+    ]
+  }
+}
